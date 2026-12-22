@@ -52,8 +52,8 @@ public final class TestFileSet {
 
     /**
      * Opens {@code file} without following links, verifies that it is the plain regular file it was before it was opened and
-     * that every folder above it is a plain folder ({@link PlainFile}), and passes the size read directly from the opened
-     * channel to {@link TestFileInput#open} so size measurement never races with a second path lookup.
+     * that every folder above it is a plain folder ({@link PlainFile}). The size is read directly from the opened channel for
+     * {@link TestFileInput#open}, so size measurement never races with a second path lookup.
      */
     static void readPlain(Path file, OpenedConsumer consumer) throws IOException {
         try (FileChannel channel = PlainFile.inspect(file).open(file)) {

@@ -34,9 +34,9 @@ import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.RecordingOutput;
 
 /**
- * 05 and (ARC-035, the CLI argument model; defect): a secret is never given as an option of the
+ * ARC-035, the CLI argument model: a secret is never given as an option of the
  * command line. The runner refuses an option that names a secret of the product, in every spelling that Spring Boot binds to the same
- * name, before any command runs, and the refusal and everything printed hold the name of the secret and never its value. The
+ * name, before any command runs. The refusal and everything printed hold the name of the secret and never its value. The
  * options with a dot that are no secret ({@code ledger.secrets.home}, a path) still pass. The tests name the new error code by its
  * name, so that they run (and fail) on the code before the fix.
  */

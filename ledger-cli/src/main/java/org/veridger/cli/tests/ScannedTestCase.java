@@ -18,7 +18,6 @@ import org.veridger.domain.value.VisibleText;
  * Raw test case discovered statically from source code before normalization into a v2 {@link CaseLine}.
  */
 record ScannedTestCase(
-        SourceScanLanguage language,
         @Nullable String explicitKind,
         String rawTestRef,
         String framework,
@@ -29,7 +28,7 @@ record ScannedTestCase(
         @Nullable String expectedResult,
         @Nullable String priority,
         String relativePath,
-        @Nullable List<String> tags,
+        @Nullable List<@Nullable String> tags,
         boolean disabled) {
 
     static final int MAX_PATH_CHARS = TestCaseText.MAX_PATH;

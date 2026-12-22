@@ -22,7 +22,7 @@ class ReleaseNotesLinksTest {
     private static String job(String name) {
         int from = WORKFLOW.indexOf("\n  " + name + ":\n");
         assertThat(from).as(name).isNotNegative();
-        var matcher = Pattern.compile("\n  [a-z-]+:\n").matcher(WORKFLOW);
+        var matcher = Pattern.compile("\n {2}[a-z-]+:\n").matcher(WORKFLOW);
         int to = WORKFLOW.length();
         while (matcher.find()) {
             if (matcher.start() > from + 1) {

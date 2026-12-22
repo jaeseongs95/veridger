@@ -31,15 +31,6 @@ public class PackagedSeed {
         }
     }
 
-    /** The digest of the codes of the seed. */
-    public String digest() {
-        try {
-            return bundle.digest();
-        } catch (SeedUnavailableException unavailable) {
-            throw refused(unavailable);
-        }
-    }
-
     /** The defaults of the installation by name. */
     public Map<String, String> installDefaults() {
         try {

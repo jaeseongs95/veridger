@@ -130,8 +130,8 @@ public class SecretStore {
 
     /**
      * The floor (for example /etc/veridger) belongs to the installation; only what is below it is created here. A path
-     * between the floor and the directory that exists has to be a directory (a file where the secret directory belongs is
-     * refused with UNEXPECTED_FILE_TYPE here, before anything is asked, not as a failure to make the folder after the input).
+     * between the floor and the directory that exists has to be a directory. A file where the secret directory belongs is
+     * refused with UNEXPECTED_FILE_TYPE here, before anything is asked, not as a failure to make the folder after the input.
      */
     private void requireParent() throws IOException {
         if (floor == null) {

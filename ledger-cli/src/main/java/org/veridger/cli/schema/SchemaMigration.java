@@ -195,8 +195,8 @@ public class SchemaMigration {
 
     /**
      * The milestones that have no place in the order of their project yet (zero or below, left by the upgrade that gave
-     * milestones an order) are numbered 1..n per project in the order they were made, each project in a transaction of its
-     * own, and each numbered project is printed. A run that stopped part way is completed by the next one; a schema that has
+     * milestones an order) are numbered from 1 per project, in the order they were made. Each project is numbered in a
+     * transaction of its own and then printed. A run that stopped part way is completed by the next one; a schema that has
      * been through it changes nothing. Failures end the command as in {@link #repairMilestoneNames()}.
      */
     private void numberMilestones() {

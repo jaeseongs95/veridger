@@ -209,9 +209,20 @@ class RenderDeployCommandTest {
     @Test
     @DisplayName("INS-042 a foreign file and a backup of that name both there: DEPLOY_WRITE_FAILED (exit 1), nothing of either is overwritten")
     void ins042_aBackupIsNeverOverwritten(Cli cli) throws IOException {
-        Path[] files = writeUnitAndBackup();
-        Path unit = files[0];
-        Path backup = files[1];
+        runAgainstAnotherBackup(cli);
+    }
+
+    /** What a run left that was refused because of a foreign unit beside a backup of other bytes. */
+    private record RefusedRun(Outcome result, Path unit, Path backup) {
+    }
+
+    /** Runs the command on a foreign unit beside a backup of other bytes: it is refused and changes neither file. */
+    private RefusedRun runAgainstAnotherBackup(Cli cli) throws IOException {
+        Path unit = tmp.resolve("root").resolve("etc/systemd/system/veridger.service");
+        Files.createDirectories(unit.getParent());
+        Files.writeString(unit, FOREIGN_UNIT + "# second\n", StandardCharsets.UTF_8);
+        Path backup = unit.resolveSibling("veridger.service.backup");
+        Files.writeString(backup, FOREIGN_UNIT, StandardCharsets.UTF_8);
 
         Outcome result = run(cli, new RecordingOutput(), tmp.resolve("root"), LINUX);
 
@@ -219,15 +230,7 @@ class RenderDeployCommandTest {
         assertThat(result.code()).contains(ErrorCode.DEPLOY_WRITE_FAILED);
         assertThat(Files.readString(unit, StandardCharsets.UTF_8)).isEqualTo(FOREIGN_UNIT + "# second\n");
         assertThat(Files.readString(backup, StandardCharsets.UTF_8)).isEqualTo(FOREIGN_UNIT);
-    }
-
-    private Path[] writeUnitAndBackup() throws IOException {
-        Path unit = tmp.resolve("root").resolve("etc/systemd/system/veridger.service");
-        Files.createDirectories(unit.getParent());
-        Files.writeString(unit, FOREIGN_UNIT + "# second\n", StandardCharsets.UTF_8);
-        Path backup = unit.resolveSibling("veridger.service.backup");
-        Files.writeString(backup, FOREIGN_UNIT, StandardCharsets.UTF_8);
-        return new Path[] { unit, backup };
+        return new RefusedRun(result, unit, backup);
     }
 
     @Test
@@ -256,18 +259,11 @@ class RenderDeployCommandTest {
     @Test
     @DisplayName("a foreign file and a backup of other bytes: DEPLOY_WRITE_FAILED (exit 1, the code is unchanged) naming both files; nothing of either is changed")
     void reh2Ins04_aBackupOfOtherBytesNamesBothFiles(Cli cli) throws IOException {
-        Path[] files = writeUnitAndBackup();
-        Path unit = files[0];
-        Path backup = files[1];
+        RefusedRun refused = runAgainstAnotherBackup(cli);
 
-        Outcome result = run(cli, new RecordingOutput(), tmp.resolve("root"), LINUX);
-
-        assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
-        assertThat(result.code()).contains(ErrorCode.DEPLOY_WRITE_FAILED);
-        assertThat(result.refusal().orElseThrow().arguments().getFirst()).contains(unit.toString()).contains(backup.toString());
-        assertThat(String.join(" ", result.refusal().orElseThrow().arguments())).doesNotContain("FileAlreadyExistsException");
-        assertThat(Files.readString(unit, StandardCharsets.UTF_8)).isEqualTo(FOREIGN_UNIT + "# second\n");
-        assertThat(Files.readString(backup, StandardCharsets.UTF_8)).isEqualTo(FOREIGN_UNIT);
+        List<String> arguments = refused.result().refusal().orElseThrow().arguments();
+        assertThat(arguments.getFirst()).contains(refused.unit().toString()).contains(refused.backup().toString());
+        assertThat(String.join(" ", arguments)).doesNotContain("FileAlreadyExistsException");
     }
 
     private static final String JAVA = "--java=/usr/bin/java";
@@ -283,7 +279,7 @@ class RenderDeployCommandTest {
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--mcp-port=80" }, ErrorCode.INVALID_DEPLOY_VALUE, ExitStatus.USAGE),
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--force" }, ErrorCode.UNKNOWN_OPTION, ExitStatus.USAGE),
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--schema" }, ErrorCode.MISSING_OPTION_VALUE, ExitStatus.USAGE),
-                // PCS-002: the options of the site and of the certificate do not exist any more
+                // PCS-002: the options of the site and of the certificate no longer exist
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--tls-key=/etc/ssl/k.pem" }, ErrorCode.UNKNOWN_OPTION, ExitStatus.USAGE),
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--nginx-conf=/etc/nginx/x.conf" }, ErrorCode.UNKNOWN_OPTION, ExitStatus.USAGE),
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--tls-acme" }, ErrorCode.UNKNOWN_OPTION, ExitStatus.USAGE),

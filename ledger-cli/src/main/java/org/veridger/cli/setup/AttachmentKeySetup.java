@@ -110,7 +110,7 @@ public class AttachmentKeySetup {
             throw new IOException("Refused local settings path without parent directory");
         }
         try {
-            // the folders as given, before .. is dropped: a link followed by .. is seen (PathGuards)
+            // the folders as given, before a parent reference is dropped: a link followed by one is seen (PathGuards)
             PathGuards.requirePlainDirectories(given.getParent(), true);
         } catch (IOException refused) {
             throw new IOException("Refused missing or unsafe local settings directory or ancestor: " + refused.getMessage(),

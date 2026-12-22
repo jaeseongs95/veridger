@@ -110,14 +110,15 @@ public class AttachmentsDownloadCommand implements Command {
     private DownloadPlan readPlan(Path path) {
         RawDownloadPlan plan;
         try {
-            plan = json.readValue(CliPaths.readText(path, MAX_PLAN_BYTES), RawDownloadPlan.class);
+            // the JSON text null is read as no object at all
+            plan = json.readerFor(RawDownloadPlan.class).readValue(CliPaths.readText(path, MAX_PLAN_BYTES));
         } catch (CharacterCodingException badEncoding) {
             throw invalid(path, "file is not valid UTF-8", badEncoding);
         } catch (IOException | JacksonException invalid) {
             throw invalid(path, "expected the artifact_read data object", invalid);
         }
         if (plan == null || plan.size() == null || plan.size() < 0 || plan.sha256() == null
-                || !SHA256.matcher(plan.sha256()).matches() || !TransferHttp.validTicket(plan.downloadTicket())) {
+                || !SHA256.matcher(plan.sha256()).matches() || TransferHttp.invalidTicket(plan.downloadTicket())) {
             throw invalid(path, "expected a valid artifact_read plan");
         }
         return new DownloadPlan(Objects.requireNonNull(plan.downloadTicket()), plan.size(), plan.sha256(),
@@ -152,7 +153,7 @@ public class AttachmentsDownloadCommand implements Command {
         return invalid(target, "downloaded size or SHA-256 does not match");
     }
 
-    /** How long the whole download of {@code size} bytes may take: a body that trickles never holds the command for ever. */
+    /** How long the whole download of {@code size} bytes may take: a body that trickles never holds the command forever. */
     static Duration wholeDownload(long size) {
         return TransferHttp.CALL_TIMEOUT.plusSeconds(size / SLOWEST_BYTES_PER_SECOND);
     }
@@ -161,7 +162,8 @@ public class AttachmentsDownloadCommand implements Command {
     private void receive(DownloadPlan plan, URI base, Path target, Sha256Hex.ChunkSink digest, OutputStream sink)
             throws IOException {
         HttpRequest request = TransferHttp.request(TransferHttp.at(base, TransferHttp.DOWNLOAD_PATH))
-                .timeout(TransferHttp.CALL_TIMEOUT).header(TransferHttp.DOWNLOAD_HEADER, plan.downloadTicket()).GET().build();
+                .timeout(TransferHttp.CALL_TIMEOUT).header(TransferHeader.DOWNLOAD.wireName(), plan.downloadTicket()).GET()
+                .build();
         try (HttpClient client = TransferHttp.client();
                 InputStream body = transfer.send(client, request, base, wholeDownload(plan.size()));
                 IdleInput input = new IdleInput(body, idleTimeout)) {

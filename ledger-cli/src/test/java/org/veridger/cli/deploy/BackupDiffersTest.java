@@ -44,7 +44,7 @@ class BackupDiffersTest {
         Files.writeString(unit, FOREIGN + "# changed since\n", StandardCharsets.UTF_8);
         Files.writeString(backup, FOREIGN, StandardCharsets.UTF_8);
 
-        assertThatThrownBy(() -> files.writeIntoHost(linux, tmp, List.of(new RenderedFile(UNIT, RENDERED)), (path, how) -> { }))
+        assertThatThrownBy(() -> files.writeIntoHost(linux, tmp, List.of(new RenderedFile(UNIT, RENDERED)), (_, _) -> { }))
                 .isInstanceOfSatisfying(DeployFiles.BackupDiffersException.class, refused -> {
                     assertThat(refused.getFile()).isEqualTo(unit.toString());
                     assertThat(refused.getOtherFile()).isEqualTo(backup.toString());

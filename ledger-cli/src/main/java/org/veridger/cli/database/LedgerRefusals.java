@@ -21,7 +21,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * The one place where a refusal of the ledger becomes the refusal of the CLI. The kind of refusal is an exhaustive switch
- * over the sealed {@link LedgerException} (a new kind does not compile until it is dealt with here), and what the owner asked
+ * over the sealed {@link LedgerException} (a new kind does not compile until it is dealt with here). What the owner asked
  * for ({@link Context}) decides which CLI code a refusal of the host keys becomes. No value the owner typed is part of a
  * message.
  */

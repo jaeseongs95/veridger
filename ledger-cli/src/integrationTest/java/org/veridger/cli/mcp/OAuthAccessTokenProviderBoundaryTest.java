@@ -333,6 +333,24 @@ class OAuthAccessTokenProviderBoundaryTest {
     }
 
     @Test
+    @DisplayName("an answer that is the JSON text null is no document: the metadata or the registration fails the sign in")
+    void anAnswerThatIsNullFailsTheSignIn() throws IOException {
+        try (StubServer resource = new StubServer(); StubServer authorization = new StubServer();
+                StubServer registration = new StubServer()) {
+            resource.override("/.well-known/oauth-protected-resource/mcp", 200, "null");
+            authorization.override("/.well-known/oauth-authorization-server", 200, "null");
+            registration.override("/register", 201, "null");
+
+            assertMetadataFailure(provider("null-resource", Clock.systemUTC(),
+                    OAuthAccessTokenProviderBoundaryTest::completeCallback), resource.endpoint("/mcp"));
+            assertMetadataFailure(provider("null-authorization", Clock.systemUTC(),
+                    OAuthAccessTokenProviderBoundaryTest::completeCallback), authorization.endpoint("/mcp"));
+            assertOAuthFailure(provider("null-registration", Clock.systemUTC(),
+                    OAuthAccessTokenProviderBoundaryTest::completeCallback), registration.endpoint("/mcp"));
+        }
+    }
+
+    @Test
     @DisplayName("an answer whose body never ends fails the sign in when the time of a request is over, at every step of it")
     void anAnswerThatNeverEndsFailsTheSignIn() throws IOException {
         try (StubServer metadata = new StubServer(); StubServer registration = new StubServer();

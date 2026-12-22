@@ -46,7 +46,7 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>A signed ticket is the only credential of a chunk or a download, sent in one header to one fixed path of the server. No
  * bearer token and no browser sign-in is involved, and redirects are never followed, so a ticket is never passed on to another
  * host (for example a sign-in page of a proxy in front of the server). Every request names the version of this program
- * ({@link #CLIENT_VERSION_HEADER}, {@link #request}); a server of another major version refuses it, and the refusal is told as
+ * ({@link TransferHeader#CLIENT_VERSION}, {@link #request}); a server of another major version refuses it, and the refusal is told as
  * {@link ErrorCode#CLIENT_VERSION_UNSUPPORTED} with the major version of the server (docs/compatibility.md).
  *
  * <p>What the server answers, and so what this class has to read: a refusal of a business rule is the status of its category
@@ -63,9 +63,6 @@ final class TransferHttp {
     static final String DOWNLOAD_PATH = "/attachments/download";
     static final String UPLOAD_PATH = "/attachments/upload-chunk";
     static final String TEST_INGEST_PATH = "/tests/ingest-chunk";
-    static final String DOWNLOAD_HEADER = "X-Veridger-Download";
-    static final String UPLOAD_HEADER = "X-Veridger-Upload";
-    static final String CLIENT_VERSION_HEADER = "X-Veridger-Client-Version";
     /** The code of the refusal of a server of another major version. */
     static final String CLIENT_VERSION_UNSUPPORTED = "CLIENT_VERSION_UNSUPPORTED";
 
@@ -144,7 +141,7 @@ final class TransferHttp {
     /** Any other answer: a refusal, with the code the server named ({@link #UNKNOWN} when it named none) and server major when reported. */
     private record Refused(int status, String code, String serverMajor) implements Exchange {
 
-        /** The busy refusal of the append of a chunk ({@code 409 ARTIFACT_BUSY}), which is asked again. */
+        /** Whether the server is busy with the same file ({@code 409 ARTIFACT_BUSY}), the refusal that is asked again. */
         boolean busy() {
             return status == 409 && BUSY.equals(code);
         }
@@ -170,11 +167,12 @@ final class TransferHttp {
 
     /** A request to {@code uri} that names the version of this program. */
     static HttpRequest.Builder request(URI uri) {
-        return HttpRequest.newBuilder(uri).header(CLIENT_VERSION_HEADER, ProductVersion.current().text());
+        return HttpRequest.newBuilder(uri).header(TransferHeader.CLIENT_VERSION.wireName(), ProductVersion.current().text());
     }
 
-    static boolean validTicket(@Nullable String ticket) {
-        return ticket != null && ticket.length() <= MAX_TICKET_LENGTH && TICKET.matcher(ticket).matches();
+    /** Whether the text is no signed ticket: missing, too long or of another form. */
+    static boolean invalidTicket(@Nullable String ticket) {
+        return ticket == null || ticket.length() > MAX_TICKET_LENGTH || !TICKET.matcher(ticket).matches();
     }
 
     static URI at(URI base, String path) {
@@ -276,7 +274,7 @@ final class TransferHttp {
     /** {@code GET} of where the transfer of the staged file of {@code ticket} stands, at {@code path?idField=id}. */
     <T> T progress(HttpClient client, URI base, String path, String idField, String id, String ticket, Class<T> type) {
         URI uri = at(base, path + "?" + idField + "=" + URLEncoder.encode(id, StandardCharsets.UTF_8));
-        HttpRequest request = request(uri).timeout(CALL_TIMEOUT).header(UPLOAD_HEADER, ticket).GET().build();
+        HttpRequest request = request(uri).timeout(CALL_TIMEOUT).header(TransferHeader.UPLOAD.wireName(), ticket).GET().build();
         return answer(base, send(client, request, base), type);
     }
 
@@ -310,7 +308,7 @@ final class TransferHttp {
     /** The multipart request of one chunk: its id, number and digest as fields, its bytes as the file part. */
     private static HttpRequest chunkRequest(URI base, String path, String ticket, Chunk chunk) {
         // the id comes from the server or from a saved answer of it; one this protocol would not send ends the transfer
-        if (chunk.id() == null || !FIELD_VALUE.matcher(chunk.id()).matches()) {
+        if (!FIELD_VALUE.matcher(chunk.id()).matches()) {
             throw failed(base, "InvalidStagedFileId");
         }
         String boundary = UUID.randomUUID().toString();
@@ -323,7 +321,8 @@ final class TransferHttp {
         form.writeBytes(chunk.data());
         form.writeBytes(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
         return request(at(base, path)).timeout(CALL_TIMEOUT)
-                .header("Content-Type", "multipart/form-data; boundary=" + boundary).header(UPLOAD_HEADER, ticket)
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .header(TransferHeader.UPLOAD.wireName(), ticket)
                 .POST(HttpRequest.BodyPublishers.ofByteArray(form.toByteArray())).build();
     }
 
@@ -334,10 +333,10 @@ final class TransferHttp {
      * @throws IllegalArgumentException when the name or the value is not one this protocol sends
      */
     static void field(ByteArrayOutputStream form, String boundary, String name, String value) {
-        if (name == null || !FIELD_NAME.matcher(name).matches()) {
+        if (!FIELD_NAME.matcher(name).matches()) {
             throw new IllegalArgumentException("not a field name of a chunk: " + name);
         }
-        if (value == null || !FIELD_VALUE.matcher(value).matches()) {
+        if (!FIELD_VALUE.matcher(value).matches()) {
             throw new IllegalArgumentException("not a field value of a chunk for " + name);
         }
         form.writeBytes(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n" + value
@@ -357,7 +356,8 @@ final class TransferHttp {
     <T> T answer(URI base, InputStream body, Class<T> type) {
         byte[] bytes = bounded(base, body);
         try {
-            T value = json.readValue(bytes, type);
+            // the JSON text null is a well-formed answer without a value
+            T value = json.readerFor(type).readValue(bytes);
             if (value == null) {
                 throw failed(base, "EmptyAnswer");
             }

@@ -37,7 +37,7 @@ import org.veridger.seed.SeedCode;
 import org.springframework.core.io.ClassPathResource;
 
 /**
- * SET-010 .. SET-014, SET-016, SET-019, SET-020: {@code setup}, the first setup of the ledger database, over the test
+ * SET-010 to SET-014, SET-016, SET-019, SET-020: {@code setup}, the first setup of the ledger database, over the test
  * PostgreSQL (a schema of its own, migrated by the command itself). The connection of the run is the owner account of the test
  * database (the DDL account); the application account of the tests ({@code ledger.test.app-user}) is the account whose right to
  * use the schema the command checks over a connection of its own. The seed is the bundle that the build made.

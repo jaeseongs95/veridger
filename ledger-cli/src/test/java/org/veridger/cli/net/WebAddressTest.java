@@ -28,8 +28,8 @@ class WebAddressTest {
     @ParameterizedTest
     @ValueSource(strings = {"http://example.test", "http://example.test:80/mcp", "http://10.0.0.5", "http://192.168.1.2:8765",
             "http://0.0.0.0", "http://[2001:db8::1]", "http://[::ffff:10.0.0.5]", "http://localhost.example.test",
-            "http://127.0.0.1.example.test", "http://256.1.1.1", "ftp://127.0.0.1", "file:///C:/Windows/System32/calc.exe",
-            "smb://server/share", "javascript:alert(1)", "mailto:someone@example.test", "https:///no-host", "http:///no-host",
+            "http://127.0.0.1.example.test", "https://256.1.1.1", "ftp://127.0.0.1", "file:///C:/Windows/System32/calc.exe",
+            "smb://server/share", "javascript:alert(1)", "mailto:someone@example.test", "https:///no-host", "http:/no-host",
             "/relative/path", "//example.test/path"})
     void notAllowed(String address) {
         assertThat(WebAddress.isAllowed(URI.create(address))).as(address).isFalse();

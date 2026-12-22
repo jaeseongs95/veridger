@@ -41,7 +41,7 @@ public class CodeSetCommand implements Command {
     static final String INACTIVE = "inactive";
     static final String DIRECTION = "direction";
 
-    /** The options of the attribute columns: {@code --atrb01} .. {@code --atrb10}. */
+    /** The options of the attribute columns: {@code --atrb01} to {@code --atrb10}. */
     static final List<String> ATTRIBUTES = java.util.stream.IntStream.rangeClosed(1, CodeAttributeSlot.SLOTS)
             .mapToObj(CodeAttributeSlot::column).toList();
 
@@ -83,7 +83,7 @@ public class CodeSetCommand implements Command {
         Integer sort = CliOptions.integerOrNull(arguments, SORT);
         CodeState state = CliOptions.flag(arguments, INACTIVE) ? CodeState.INACTIVE : CodeState.ACTIVE;
         // the direction of a RELATION_KIND code (GIVEN or CANONICAL); absent, a new code is CANONICAL and an existing code
-        // keeps its direction; a value that is neither, or a direction on another group, is refused by the service
+        // keeps its direction; the service refuses any other value, and a direction on another group
         String direction = CliOptions.valueOrNull(arguments, DIRECTION);
         CliLedger target = DatabaseBeans.require(ledger);
         CodeCommand command = new CodeCommand(operands.get(0), operands.get(1), operands.get(2), nameEn, descriptionKo,

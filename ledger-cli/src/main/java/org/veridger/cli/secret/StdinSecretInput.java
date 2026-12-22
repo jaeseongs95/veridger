@@ -24,8 +24,8 @@ import org.veridger.cli.FailureException;
  * history or log files" (<a href="https://docs.docker.com/reference/cli/docker/login/#password-stdin">docker login --password-stdin</a>). A secret is never taken from an
  * argument or from the environment.
  *
- * <p>One line is read, byte by byte and no further, so the next line stays in the stream for the next command (the installer
- * gives the password of the application account and then the one of the DDL account on one standard input). The line end
+ * <p>One line is read, byte by byte and no further, so the next line stays in the stream for the next command. The installer
+ * gives the password of the application account and then the one of the DDL account on one standard input. The line end
  * (LF or CRLF) is not part of the secret. A line of more than {@value #MAX_BYTES} bytes is refused, text that is not UTF-8
  * is refused, and no refusal holds a byte of the secret. The bytes are wiped after they are decoded.
  */

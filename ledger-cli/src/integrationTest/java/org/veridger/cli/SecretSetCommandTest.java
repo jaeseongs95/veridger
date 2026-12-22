@@ -49,7 +49,7 @@ class SecretSetCommandTest {
     private static final String[] COMMAND_NAMES = Arrays.stream(CliCommand.values()).map(CliCommand::cliName).toArray(String[]::new);
 
     /** One command line and what the standard path must make of it. */
-    record Refusal(String label, String[] line, ExitStatus status, ErrorCode code) {
+    record Refusal(String label, String[] line, ErrorCode code) {
 
         @Override
         public String toString() {
@@ -59,17 +59,17 @@ class SecretSetCommandTest {
 
     static Stream<Refusal> usageErrors() {
         return Stream.of(
-                new Refusal("no argument", new String[0], ExitStatus.USAGE, ErrorCode.MISSING_COMMAND),
-                new Refusal("secret-get", new String[] { "secret-get", NAME }, ExitStatus.USAGE, ErrorCode.UNKNOWN_COMMAND),
-                new Refusal("secret-show", new String[] { "secret-show", NAME }, ExitStatus.USAGE, ErrorCode.UNKNOWN_COMMAND),
-                new Refusal("secret-list", new String[] { "secret-list", NAME }, ExitStatus.USAGE, ErrorCode.UNKNOWN_COMMAND),
-                new Refusal("category-add", new String[] { "category-add", NAME }, ExitStatus.USAGE, ErrorCode.UNKNOWN_COMMAND),
-                new Refusal("SECRET-SET", new String[] { "SECRET-SET", NAME }, ExitStatus.USAGE, ErrorCode.UNKNOWN_COMMAND),
-                new Refusal("secret-set without a name", new String[] { "secret-set" }, ExitStatus.USAGE, ErrorCode.MISSING_ARGUMENT),
+                new Refusal("no argument", new String[0], ErrorCode.MISSING_COMMAND),
+                new Refusal("secret-get", new String[] { "secret-get", NAME }, ErrorCode.UNKNOWN_COMMAND),
+                new Refusal("secret-show", new String[] { "secret-show", NAME }, ErrorCode.UNKNOWN_COMMAND),
+                new Refusal("secret-list", new String[] { "secret-list", NAME }, ErrorCode.UNKNOWN_COMMAND),
+                new Refusal("category-add", new String[] { "category-add", NAME }, ErrorCode.UNKNOWN_COMMAND),
+                new Refusal("SECRET-SET", new String[] { "SECRET-SET", NAME }, ErrorCode.UNKNOWN_COMMAND),
+                new Refusal("secret-set without a name", new String[] { "secret-set" }, ErrorCode.MISSING_ARGUMENT),
                 new Refusal("secret-set with a surplus argument", new String[] { "secret-set", NAME, "extra" },
-                        ExitStatus.USAGE, ErrorCode.TOO_MANY_ARGUMENTS),
+                        ErrorCode.TOO_MANY_ARGUMENTS),
                 new Refusal("secret-set with an unknown option (CLI-029)", new String[] { "secret-set", NAME, "--force" },
-                        ExitStatus.USAGE, ErrorCode.UNKNOWN_OPTION));
+                        ErrorCode.UNKNOWN_OPTION));
     }
 
     @TempDir
@@ -217,6 +217,12 @@ class SecretSetCommandTest {
     @DisplayName("SEC-016 on a file system with ACLs and without POSIX permissions secret-set stores the secret under an owner-only ACL (changed by install: it was refused before)")
     void sec016_aclFileSystemStoresTheSecret(Cli cli, CapturedOutput captured) throws IOException {
         assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("acl"), "the default file system has no ACLs");
+
+        assertTheSecretIsAskedForOnceAndStored(cli, captured);
+    }
+
+    /** {@code secret-set} succeeds: it asks for the secret once, stores it in the folder of its use and shows it nowhere. */
+    private void assertTheSecretIsAskedForOnceAndStored(Cli cli, CapturedOutput captured) throws IOException {
         ScriptedSecretInput input = new ScriptedSecretInput(VALUE.toCharArray());
 
         Outcome result = cli.run(directory(), input, new RecordingOutput(), "secret-set", NAME);
@@ -234,16 +240,10 @@ class SecretSetCommandTest {
     void sec006_looseDirectoryIsUsed(Cli cli, CapturedOutput captured) throws IOException {
         Files.createDirectory(directory());
         Files.setPosixFilePermissions(directory(), PosixFilePermissions.fromString("rwxr-xr-x"));
-        ScriptedSecretInput input = new ScriptedSecretInput(VALUE.toCharArray());
 
-        Outcome result = cli.run(directory(), input, new RecordingOutput(), "secret-set", NAME);
+        assertTheSecretIsAskedForOnceAndStored(cli, captured);
 
-        assertThat(result.exitCode()).isZero();
-        assertThat(result.failure()).isNull();
-        assertThat(input.reads()).isEqualTo(1);
-        assertThat(Files.readString(folder().resolve(NAME))).isEqualTo(VALUE);
         assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(directory()))).isEqualTo("rwxr-xr-x");
-        assertThat(captured.getAll()).doesNotContain(VALUE);
     }
 
     @ParameterizedTest(name = "[{index}] {0}")
@@ -255,7 +255,7 @@ class SecretSetCommandTest {
 
         Outcome result = cli.run(directory(), input, output, refusal.line());
 
-        assertThat(result.exitCode()).isEqualTo(refusal.status().code());
+        assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(result.code()).contains(refusal.code());
         assertThat(input.reads()).isZero();
         assertThat(output.info()).isEmpty();

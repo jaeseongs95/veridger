@@ -19,8 +19,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * Every action of every workflow of the repository is pinned to a full commit, as the signing workflow always
- * did, so that a moved or stolen tag of an action cannot change what the checks and the release verification run. The rule is
+ * Every action of every workflow of the repository is pinned to a full commit, as the signing workflow always did. So a
+ * moved or stolen tag of an action cannot change what the checks and the release verification run. The rule is
  * read from the text of the files; the same helpers run on small samples, so that the rule is shown to catch what it says.
  */
 class WorkflowActionPinsTest {

@@ -21,7 +21,7 @@ import org.veridger.files.PosixAccess;
 /**
  * What {@link HostFiles} asks {@link PosixAccess} to do with a folder of a Linux host. Giving an owner and a group to a folder is
  * the privilege of root, and a Windows host has no POSIX owner at all, so {@code PosixAccess} is played and what it is asked is
- * checked; its own behaviour is tested in {@code ledger-files}.
+ * checked; what it does then is tested in {@code ledger-files}.
  */
 class HostFilesPosixTest {
 

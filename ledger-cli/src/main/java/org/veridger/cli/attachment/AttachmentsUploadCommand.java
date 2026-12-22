@@ -61,13 +61,7 @@ public class AttachmentsUploadCommand implements Command {
 
     @Override
     public void run(List<String> operands, ApplicationArguments arguments) {
-        if (operands.isEmpty()) {
-            throw new UsageException(ErrorCode.MISSING_ARGUMENT);
-        }
-        if (operands.size() > 1) {
-            throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
-        }
-        String mode = operands.getFirst();
+        String mode = CliOptions.onlyOperand(operands);
         if ("plan".equals(mode)) {
             plan(arguments);
         } else if ("send".equals(mode)) {
@@ -121,7 +115,8 @@ public class AttachmentsUploadCommand implements Command {
     private Staging readStaging(Path file, int expected) {
         RawStaging staging;
         try {
-            staging = json.readValue(CliPaths.readText(file, MAX_STAGING_BYTES), RawStaging.class);
+            // the JSON text null is read as no object at all
+            staging = json.readerFor(RawStaging.class).readValue(CliPaths.readText(file, MAX_STAGING_BYTES));
         } catch (IOException | JacksonException failure) {
             throw new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, failure, file.toString(),
                     "expected the artifact_begin data object");
@@ -135,7 +130,7 @@ public class AttachmentsUploadCommand implements Command {
         for (int index = 0; index < expected; index++) {
             RawStagedFile entry = staging.files().get(index);
             if (entry == null || entry.seq() == null || entry.seq() != index || invalidId(entry.uploadId())
-                    || !TransferHttp.validTicket(entry.uploadTicket()) || !ids.add(entry.uploadId())) {
+                    || TransferHttp.invalidTicket(entry.uploadTicket()) || !ids.add(entry.uploadId())) {
                 throw invalid(file, "staging entries must have unique upload IDs in file sequence order");
             }
             validated.add(new StagedFile(entry.seq(), entry.uploadId(), entry.uploadTicket()));

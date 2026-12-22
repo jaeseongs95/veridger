@@ -67,7 +67,7 @@ class DeployScriptsBoundaryTest {
         }
     }
 
-    /** One thing that is wrong with a release: a change of SHA256SUMS before it is signed, or of the folder afterwards. */
+    /** One thing that is wrong with a release: a change of SHA256SUMS before it is signed, or of the folder afterward. */
     enum Fault {
         CHANGED_JAR(text -> text) {
             @Override

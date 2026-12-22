@@ -19,8 +19,8 @@ import org.junit.jupiter.api.Test;
  *
  * <p>The check looks for the concept, not for a few fixed sentences. A version that a project owns, that a record is
  * linked to, or that groups the work of a project is reported in any wording; a version of the schema, of a row, of a release
- * or of a runtime is not. A line that explains how the schema upgrade folds the former release versions of a 12.x database into
- * milestones, or how the release notes are named, tells that history and is not read as a description of the current model.
+ * or of a runtime is not. Some lines tell the history: how the schema upgrade folds the former release versions of a 12.x
+ * database into milestones, or how the release notes are named. They are not read as a description of the current model.
  */
 class MilestoneTermsDocsTest {
 
@@ -48,7 +48,7 @@ class MilestoneTermsDocsTest {
     private static final Pattern HISTORY_LINE = Pattern.compile("`V32`|12\\.x|Semantic Versioning");
 
     /** An image of the admin console in a README: its alternative text and its file. */
-    private static final Pattern SCREENSHOT = Pattern.compile("!\\[([^\\]]*)]\\((docs/screenshots/[^)]+)\\)");
+    private static final Pattern SCREENSHOT = Pattern.compile("!\\[([^]]*)]\\((docs/screenshots/[^)]+)\\)");
 
     private static List<String> documents() {
         List<String> documents = new ArrayList<>(List.of("README.md", "README.ko.md"));

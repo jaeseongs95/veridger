@@ -209,7 +209,7 @@ public final class SystemHostUpdateServiceControl implements HostUpdateServiceCo
     }
 
     private static void requireServiceName(String name) {
-        if (name == null || !SERVICE_NAME_PATTERN.matcher(name).matches()) {
+        if (!SERVICE_NAME_PATTERN.matcher(name).matches()) {
             throw new IllegalArgumentException("invalid service name");
         }
     }

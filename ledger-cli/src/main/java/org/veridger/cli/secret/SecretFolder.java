@@ -14,11 +14,11 @@ import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 
 /**
- * The folders of the secret directory, one per use, and the one place that says which secret belongs in which (least
- * privilege: a process puts only the folders it needs into its Spring {@code Environment}, so the MCP server never holds the
- * secrets of the admin web and the other way round). Spring Boot makes the names of the folders and files under a
- * configuration tree the name of the property (<a href="https://docs.spring.io/spring-boot/reference/features/external-config.html">Spring Boot external config</a>,
- * "Configuration Trees"), so each folder is imported as a tree of its own ({@code optional:configtree:<secrets>/<folder>/}) and
+ * The folders of the secret directory, one per use, and the one place that says which secret belongs in which. A process puts
+ * only the folders it needs into its Spring {@code Environment}, so the MCP server never holds the secrets of the admin web and
+ * the other way round. Spring Boot makes the names of the folders and files under a configuration tree the name of the property
+ * (<a href="https://docs.spring.io/spring-boot/reference/features/external-config.html">Spring Boot external config</a>,
+ * "Configuration Trees"). So each folder is imported as a tree of its own ({@code optional:configtree:<secrets>/<folder>/}), and
  * the secret directory itself is never imported.
  *
  * <p>The secrets are named by their property:

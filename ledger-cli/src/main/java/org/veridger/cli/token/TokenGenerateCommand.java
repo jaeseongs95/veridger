@@ -60,14 +60,9 @@ public class TokenGenerateCommand implements Command {
 
     @Override
     public void run(List<String> operands, ApplicationArguments arguments) {
-        if (operands.isEmpty()) {
-            throw new UsageException(ErrorCode.MISSING_ARGUMENT);
-        }
-        if (operands.size() > 1) {
-            throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
-        }
+        String wanted = CliOptions.onlyOperand(operands);
         boolean print = CliOptions.flag(arguments, PRINT);
-        SecretName name = new SecretName(operands.getFirst());
+        SecretName name = new SecretName(wanted);
         Optional<SecretName> copy = CliOptions.value(arguments, COPY_TO).map(SecretName::new);
         if (copy.filter(name::equals).isPresent()) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);

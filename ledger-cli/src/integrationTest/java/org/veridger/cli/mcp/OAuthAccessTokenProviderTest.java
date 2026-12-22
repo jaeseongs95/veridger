@@ -1002,7 +1002,7 @@ class OAuthAccessTokenProviderTest {
         return cache;
     }
 
-    private static OAuthTokenCache.Entry cached(StubOAuthServer server, @Nullable String tokenEndpoint, @Nullable String refreshToken,
+    private static OAuthTokenCache.Entry cached(StubOAuthServer server, String tokenEndpoint, @Nullable String refreshToken,
             long expiresAt) {
         String resource = server.origin();
         return new OAuthTokenCache.Entry(server.origin() + "/mcp", resource, resource, "client-cached",
@@ -1107,14 +1107,13 @@ class OAuthAccessTokenProviderTest {
     @Test
     void aCredentialOfAnotherTokenEndpointOrWithoutARefreshTokenStartsAFreshSignIn() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
-            for (int i = 0; i < 4; i++) {
+            for (int i = 0; i < 3; i++) {
                 server.tokenResponse(200, token("access-" + i, "refresh-" + i, 3600));
             }
             long later = System.currentTimeMillis() + 3_600_000L;
             List<OAuthTokenCache.Entry> unusable = List.of(
                     cached(server, server.origin() + "/elsewhere", "refresh-old", later),
                     cached(server, "not a valid endpoint", "refresh-old", later),
-                    cached(server, null, "refresh-old", later),
                     cached(server, server.origin() + "/token", null, 1L));
             AtomicInteger browserCalls = new AtomicInteger();
 
@@ -1128,7 +1127,7 @@ class OAuthAccessTokenProviderTest {
 
                 assertThat(access).isEqualTo("access-" + i);
             }
-            assertThat(browserCalls).hasValue(4);
+            assertThat(browserCalls).hasValue(unusable.size());
             assertThat(server.refreshRequests()).isEmpty();
         }
     }

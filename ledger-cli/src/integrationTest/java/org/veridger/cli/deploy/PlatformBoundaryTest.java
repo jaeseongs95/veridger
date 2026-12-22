@@ -23,10 +23,10 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.stereotype.Component;
 
 /**
- * DPL-02 .. DPL-09: what differs between the operating system families is in the platform adapters ({@link ServicePlatform})
- * and nowhere else. The syntax of a path as a platform writes it into its files (a Linux path, a drive path), the form of the
- * path of the Java runtime, and the steps that only some platforms have are the adapter's; the
- * code that is common to the platforms holds none of it.
+ * DPL-02 to DPL-09: what differs between the operating system families is in the platform adapters ({@link ServicePlatform})
+ * and nowhere else. An adapter holds the syntax of a path as its platform writes it into its files (a Linux path, a drive
+ * path), the form of the path of the Java runtime, and the steps that only some platforms have. The code that is common to the
+ * platforms holds none of it.
  */
 class PlatformBoundaryTest {
 
@@ -134,7 +134,6 @@ class PlatformBoundaryTest {
         }
         assertThat(JvmPreset.OPTIONS).isEqualTo("-Duser.timezone=UTC");
         assertThat(JvmPreset.SERVICE_OPTIONS).isEqualTo("-Duser.timezone=UTC -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1");
-        assertThat(JvmPreset.jar("/opt/x/y.jar")).isEqualTo("-Duser.timezone=UTC -jar /opt/x/y.jar");
         assertThat(JvmPreset.serviceJar("/opt/x/y.jar"))
                 .isEqualTo("-Duser.timezone=UTC -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1 -jar /opt/x/y.jar");
         assertThat(Service.mcp(linux).arguments(linux))

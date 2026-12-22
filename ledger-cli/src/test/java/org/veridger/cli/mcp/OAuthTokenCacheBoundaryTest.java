@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -150,12 +151,12 @@ class OAuthTokenCacheBoundaryTest {
     }
 
     @Test
-    @DisplayName("write rejects blank redirect uri, null token endpoint, and blank access token")
-    void writeRejectsBlankAndNullEndpointOrTokenFields() throws IOException {
+    @DisplayName("write rejects blank redirect uri, empty token endpoint, and blank access token")
+    void writeRejectsBlankAndEmptyEndpointOrTokenFields() throws IOException {
         OAuthTokenCache cache = plainCache();
         List<OAuthTokenCache.Entry> invalid = List.of(
                 new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, "c", "   ", "t", "a", "x", 1L),
-                new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, "c", "r", null, "a", "x", 1L),
+                new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, "c", "r", "", "a", "x", 1L),
                 new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, "c", "r", "t", "   ", "x", 1L));
 
         try (OAuthTokenCache.Locked locked = cache.lock(RESOURCE, RESOURCE, ISSUER)) {
@@ -284,33 +285,15 @@ class OAuthTokenCacheBoundaryTest {
             Files.delete(file);
         }
 
-        UnaryOperator<FileProtection> unsettledLock = _ -> mock(FileProtection.Unprotected.class, invocation -> {
-            if ("settle".equals(invocation.getMethod().getName())) {
-                Path target = invocation.getArgument(0);
-                if (target.getFileName().toString().startsWith("lock-")) {
-                    return Optional.of(exposure);
-                }
-            }
-            return invocation.getMethod().invoke(plain, invocation.getArguments());
-        });
-        OAuthTokenCache unsettledCache = cache(JsonMapper.builder().build(), unsettledLock);
+        OAuthTokenCache unsettledCache = cache(JsonMapper.builder().build(),
+                exposing(plain, "settle", path -> path.getFileName().toString().startsWith("lock-"), exposure));
         assertThatThrownBy(() -> lockExpectingFailure(unsettledCache))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("lock is not private");
 
         AtomicInteger lockChecks = new AtomicInteger();
-        UnaryOperator<FileProtection> exposedOnSecondCheck = _ -> mock(FileProtection.Unprotected.class,
-                invocation -> {
-                    if ("openExposure".equals(invocation.getMethod().getName())) {
-                        Path target = invocation.getArgument(0);
-                        if (target.getFileName().toString().startsWith("lock-")
-                                && lockChecks.incrementAndGet() == 2) {
-                            return Optional.of(exposure);
-                        }
-                    }
-                    return invocation.getMethod().invoke(plain, invocation.getArguments());
-                });
-        OAuthTokenCache exposedCache = cache(JsonMapper.builder().build(), exposedOnSecondCheck);
+        OAuthTokenCache exposedCache = cache(JsonMapper.builder().build(), exposing(plain, "openExposure",
+                path -> path.getFileName().toString().startsWith("lock-") && lockChecks.incrementAndGet() == 2, exposure));
         assertThatThrownBy(() -> lockExpectingFailure(exposedCache))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("outside the current account");
@@ -322,15 +305,8 @@ class OAuthTokenCacheBoundaryTest {
         FileProtection plain = new FileProtection.Unprotected();
         FileProtection.Exposure exposure = new FileProtection.Exposure.PosixMode("rw-r-----");
 
-        UnaryOperator<FileProtection> unsettledTemp = _ -> mock(FileProtection.Unprotected.class, invocation -> {
-            if ("settle".equals(invocation.getMethod().getName())) {
-                Path target = invocation.getArgument(0);
-                if (target.getFileName().toString().startsWith("..pinned-")) {
-                    return Optional.of(exposure);
-                }
-            }
-            return invocation.getMethod().invoke(plain, invocation.getArguments());
-        });
+        UnaryOperator<FileProtection> unsettledTemp = exposing(plain, "settle",
+                path -> path.getFileName().toString().startsWith("..pinned-"), exposure);
         try (OAuthTokenCache.Locked locked = cache(JsonMapper.builder().build(), unsettledTemp)
                 .lock(RESOURCE, RESOURCE, ISSUER)) {
             assertThatThrownBy(() -> locked.write(entry("client-1", "access-1")))
@@ -354,16 +330,8 @@ class OAuthTokenCacheBoundaryTest {
         }
 
         AtomicBoolean failAfterMove = new AtomicBoolean(false);
-        UnaryOperator<FileProtection> exposedAfterMove = _ -> mock(FileProtection.Unprotected.class,
-                invocation -> {
-                    if ("openExposure".equals(invocation.getMethod().getName())) {
-                        Path target = invocation.getArgument(0);
-                        if (failAfterMove.get() && target.getFileName().toString().startsWith("token-")) {
-                            return Optional.of(exposure);
-                        }
-                    }
-                    return invocation.getMethod().invoke(plain, invocation.getArguments());
-                });
+        UnaryOperator<FileProtection> exposedAfterMove = exposing(plain, "openExposure",
+                path -> failAfterMove.get() && path.getFileName().toString().startsWith("token-"), exposure);
         try (OAuthTokenCache.Locked locked = cache(JsonMapper.builder().build(), exposedAfterMove)
                 .lock(RESOURCE, RESOURCE, ISSUER)) {
             failAfterMove.set(true);
@@ -395,17 +363,10 @@ class OAuthTokenCacheBoundaryTest {
         UserPrincipal actualOwner = Files.getOwner(home);
         AclAccess.set(home, ServicePrincipalAcl.ownerOnly(actualOwner, true));
 
-        FileProtection.Acl realAcl = new FileProtection.Acl(actualOwner);
-        UnaryOperator<FileProtection> unsettledParent = _ -> mock(FileProtection.Acl.class, invocation -> {
-            if ("settle".equals(invocation.getMethod().getName())) {
-                Path target = invocation.getArgument(0);
-                if (".veridger".equals(target.getFileName().toString())) {
-                    return Optional.of(new FileProtection.Exposure.AclPrincipal("PC\\other"));
-                }
-            }
-            return invocation.getMethod().invoke(realAcl, invocation.getArguments());
-        });
-        OAuthTokenCache unsettledParentCache = cache(JsonMapper.builder().build(), unsettledParent);
+        OAuthTokenCache unsettledParentCache = cache(JsonMapper.builder().build(),
+                exposing(new FileProtection.Acl(actualOwner), "settle",
+                        path -> ".veridger".equals(path.getFileName().toString()),
+                        new FileProtection.Exposure.AclPrincipal("PC\\other")));
         assertThatThrownBy(() -> lockExpectingFailure(unsettledParentCache))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("directory is not private");
@@ -441,6 +402,20 @@ class OAuthTokenCacheBoundaryTest {
         assertThatThrownBy(() -> lockExpectingFailure(writableHomeCache))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("lets another account change it");
+    }
+
+    /**
+     * A protection that answers as {@code real} does, except that its {@code check} finds {@code exposure} on every path that
+     * {@code where} accepts.
+     */
+    private static UnaryOperator<FileProtection> exposing(FileProtection real, String check, Predicate<Path> where,
+            FileProtection.Exposure exposure) {
+        return _ -> mock(real.getClass(), invocation -> {
+            if (check.equals(invocation.getMethod().getName()) && where.test(invocation.getArgument(0))) {
+                return Optional.of(exposure);
+            }
+            return invocation.getMethod().invoke(real, invocation.getArguments());
+        });
     }
 
     /** Locks where the cache must refuse; a lock that it gives after all is released again. */

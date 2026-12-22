@@ -11,7 +11,7 @@ import org.veridger.cli.UsageException;
 import org.veridger.domain.model.ProjectAttrInput;
 
 /**
- * The values of project attributes on the command line: {@code <name>=<value>[,<value>...]}. The first value of an attribute
+ * The attributes of a project on the command line: {@code <name>=<value>[,<value>...]}. The first value of an attribute
  * that keeps one main value is its main value; {@code <name>=} with nothing after it clears the attribute, so its default is in
  * effect again. The ledger checks the names and the values; a text without {@code =} is refused here.
  */

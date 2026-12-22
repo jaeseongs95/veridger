@@ -41,7 +41,7 @@ class LinuxPlatformUnitTest {
         }
     };
 
-    private final LinuxPlatform linux = new LinuxPlatform(UNUSED_ACCOUNTS, new HostFiles(new DeployFiles()),
+    private final ServicePlatform linux = new LinuxPlatform(UNUSED_ACCOUNTS, new HostFiles(new DeployFiles()),
             new DeployFiles());
 
     @Test
@@ -69,7 +69,7 @@ class LinuxPlatformUnitTest {
         assertThat(units.get(1).path()).endsWith("veridger-admin.service");
 
         DeployParameters badJava = new DeployParameters(layout, "relative/java",
-                "jdbc:postgresql://127.0.0.1:5432/ledger", "ledger_app", null, 8864, 8865, null, null);
+                "jdbc:postgresql://127.0.0.1:5432/ledger", "ledger_app", "ledger", 8864, 8865, null, null);
         assertThat(linux.refusedOptions(badJava)).containsExactly(DeployOptions.JAVA);
     }
 }

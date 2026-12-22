@@ -139,13 +139,13 @@ public final class DeployFiles {
     }
 
     /**
-     * A file of that name that this command did not render (a hand-written one, the unit of an earlier installation) is moved to
+     * A file of that name that this command did not render (a handwritten one, the unit of an earlier installation) is moved to
      * {@code <file>.backup} before it is replaced, so the earlier installation can be put back (the rollback of the installation).
-     * When the backup is already there it is never overwritten: with the same bytes as the file (the rollback of the README
-     * copies the backup back and leaves it) it is the backup of this very file, so it stays as it is and the file is replaced;
-     * with other bytes it is the backup of another file, the write is refused with {@link BackupDiffersException} and nothing of
-     * either file is changed. A file this command rendered (it says so, {@link Text#MARKER}) is replaced as it is: every run
-     * after the first finds its own file.
+     * A backup that is already there is never overwritten. With the same bytes as the file it is the backup of this very file
+     * (the rollback of the README copies the backup back and leaves it), so it stays as it is and the file is replaced. With
+     * other bytes it is the backup of another file: the command refuses with {@link BackupDiffersException} and changes neither
+     * file. A file this command rendered (it says so, {@link Text#MARKER}) is replaced as it is: every run after the first finds
+     * its own file.
      */
     private void keepForeign(PinnedDirectory folder, Path target, BiConsumer<Path, Backup> backups) throws IOException {
         String name = target.getFileName().toString();

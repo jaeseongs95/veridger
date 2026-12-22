@@ -90,13 +90,10 @@ public final class CliHelp {
         return true;
     }
 
-    /**
-     * The usage text of these commands: the header of the program they belong to (the general header when there is none), then
-     * the line of each command in the given order.
-     */
+    /** The usage text of these commands: the header, then the line of each command in the given order. */
     public static String usageText(UnaryOperator<String> messages, List<? extends CommandName> shown) {
         List<String> lines = new ArrayList<>();
-        lines.add(messages.apply(shown.isEmpty() ? "usage.header" : shown.getFirst().usageHeaderKey()));
+        lines.add(messages.apply("usage.header"));
         for (CommandName command : shown) {
             lines.add(messages.apply(command.usageKey()));
         }

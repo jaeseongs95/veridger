@@ -36,8 +36,8 @@ import org.springframework.core.io.ByteArrayResource;
 
 /**
  * ATA-037: {@code setup} makes the first key of the attachments once. The installation of the test is a folder with the settings
- * folder {@code etc} (its {@code local.yaml} is where the owner's settings live), the folder of the keys and the attachment folder
- * as {@code prepare-host} leaves them (the key folder is made by the run when it is missing). Every run is a new application context
+ * folder {@code etc}, the folder of the keys and the attachment folder as {@code prepare-host} leaves them. The owner's settings
+ * live in {@code local.yaml} of {@code etc}, and a missing key folder is made by the run. Every run is a new application context
  * that reads {@code local.yaml} back, as every process of the product does.
  */
 @ExtendWith({ CliExtension.class, EnglishMessages.class })

@@ -21,7 +21,7 @@ import org.veridger.cli.support.RequiresPosixPermissions;
 /**
  * SPL-002: the secrets go into the folder their name belongs in, with the protection of the secret directory
  * (owner-only), and the folders are made when their first secret is stored. The store of one folder is {@code SecretStore}
- * (SEC-001 .. SEC-028, unchanged).
+ * (SEC-001 to SEC-028, unchanged).
  */
 class SecretVaultTest {
 

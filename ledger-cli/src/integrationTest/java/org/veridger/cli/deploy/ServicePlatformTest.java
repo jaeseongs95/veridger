@@ -21,7 +21,12 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 class ServicePlatformTest {
 
     /** A platform that does nothing: what a context has when somebody adds a second component for a platform. */
-    private record Extra(Platform platform) implements ServicePlatform {
+    private static final class SecondLinux implements ServicePlatform {
+
+        @Override
+        public Platform platform() {
+            return Platform.LINUX;
+        }
 
         @Override
         public Path hostPath(@Nullable Path root, String path) {
@@ -86,7 +91,7 @@ class ServicePlatformTest {
     @DisplayName("CLI-PRN-05 two components for one platform stop the start and name the platform")
     void aDoublePlatformStopsTheStart() {
         runner().withUserConfiguration(LinuxPlatform.class, WindowsPlatform.class)
-                .withBean("secondLinux", ServicePlatform.class, () -> new Extra(Platform.LINUX)).run(context -> {
+                .withBean("secondLinux", ServicePlatform.class, SecondLinux::new).run(context -> {
                     assertThat(context).hasFailed();
                     assertThat(context.getStartupFailure()).rootCause().isInstanceOf(IllegalStateException.class)
                             .hasMessage("More than one ServicePlatform for LINUX");

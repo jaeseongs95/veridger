@@ -72,7 +72,7 @@ class BackupOfForeignFileTest {
         Files.writeString(unit, FOREIGN, StandardCharsets.UTF_8);
         List<DeployFiles.Backup> how = new ArrayList<>();
 
-        files.write(linux, tmp, List.of(new RenderedFile(UNIT, RENDERED)), (path, made) -> how.add(made));
+        files.write(linux, tmp, List.of(new RenderedFile(UNIT, RENDERED)), (_, made) -> how.add(made));
 
         assertThat(how).containsExactly(DeployFiles.Backup.MOVED);
         assertThat(Files.readString(backup, StandardCharsets.UTF_8)).isEqualTo(FOREIGN);

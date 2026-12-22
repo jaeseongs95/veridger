@@ -23,7 +23,7 @@ public interface HostUpdateServiceControl {
      *
      * @param phase normalized phase determining whether health polling continues or aborts immediately
      * @param activeState raw active state label for diagnostics
-     * @param subState raw sub-state label for diagnostics
+     * @param subState raw substate label for diagnostics
      * @param restartCount cumulative restart count since the service started (used to detect crash loops)
      */
     record ServiceState(Phase phase, String activeState, String subState, long restartCount) {

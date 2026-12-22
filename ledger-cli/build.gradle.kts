@@ -127,7 +127,7 @@ tasks.withType<Test>().configureEach {
     jvmArgs("--enable-native-access=ALL-UNNAMED")
 }
 
-// The tests that read the repository get its root passed in, never guessed, and the files each suite reads are its inputs, so a
+// The tests that read the repository get its root passed in, never guessed. The files each suite reads are its inputs, so a
 // change of one of them runs that suite again and a change of any other file does not. The repository scan reads the documents,
 // the workflows, the scripts and the sources of every module by design; the integration and process tests read a few named files.
 // The host update test and the web-less check (CLI-002) read the built command line jar.
@@ -163,7 +163,7 @@ tasks.named<Test>("integrationTest") {
 
 // The process tests spend their time waiting for the installers, updaters and child JVMs they start, and a few classes take minutes
 // while most take seconds. Gradle hands the classes to its test JVMs in turn when the task starts, so with several JVMs the long
-// classes can pile up in one of them while the others are idle. Instead the classes run at the same time inside one test JVM, taken
+// classes can pile up in one of them while the others are idle. Instead, the classes run at the same time inside one test JVM, taken
 // from one queue by four threads; the methods of a class run one after the other. Each test works in a temporary folder of its own
 // and the classes share no state that changes.
 tasks.named<Test>("processTest") {

@@ -17,7 +17,7 @@ import org.veridger.files.ServicePrincipalAcl;
 /**
  * INS-045 (changed by PCS-034): the access of a Windows installation, in Java and not with {@code icacls} ({@link WindowsAccess}): the
  * entries it builds, with principals of the test, on any file system. There is no hand-over of the secrets and no
- * {@code seal-host} any more, so the entries of a hand-over, of taking back, of a grant to a whole tree and the privileges are gone;
+ * {@code seal-host} anymore, so the entries of a hand-over, of taking back, of a grant to a whole tree and the privileges are gone;
  * the real ACLs are {@code WindowsSecretsTest}.
  */
 class WindowsAccessTest {

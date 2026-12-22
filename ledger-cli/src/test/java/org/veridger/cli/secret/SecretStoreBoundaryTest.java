@@ -159,7 +159,7 @@ class SecretStoreBoundaryTest {
         assumeTrue(FileKind.of(tmp) == FileKind.ACL,
                 "ACL file system invokes ProcessUser during protection selection");
         Path directory = tmp.resolve("secrets");
-        ProcessUser failingUser = fileSystem -> {
+        ProcessUser failingUser = _ -> {
             throw new IOException("user lookup failed");
         };
         SecretStore store = new SecretStore(directory, tmp, failingUser);

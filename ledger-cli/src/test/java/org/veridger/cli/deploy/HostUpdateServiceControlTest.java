@@ -22,15 +22,8 @@ class HostUpdateServiceControlTest {
         Files.writeString(lib.resolve("veridger-admin.exe"), "stub");
 
         List<List<String>> calls = new ArrayList<>();
-        HostCommands commands = spec -> {
-            calls.add(spec.arguments());
-            if ("status".equals(spec.arguments().get(1))) {
-                String state = spec.arguments().getFirst().endsWith("veridger-admin.exe") ? "Stopped\n" : "Started\n";
-                return new HostCommands.CommandResult(0, state, "", false);
-            }
-            return new HostCommands.CommandResult(0, "", "", false);
-        };
-        SystemHostUpdateServiceControl control = new SystemHostUpdateServiceControl(commands, lib, List.of());
+        SystemHostUpdateServiceControl control = new SystemHostUpdateServiceControl(
+                winswWithAStoppedAdmin(calls), lib, List.of());
 
         control.stopServices("veridger", "veridger-admin");
         control.startServices("veridger", "veridger-admin");
@@ -44,6 +37,18 @@ class HostUpdateServiceControlTest {
                 List.of(lib.resolve("veridger.exe").toString(), "start"),
                 List.of(lib.resolve("veridger-admin.exe").toString(), "start"),
                 List.of(lib.resolve("veridger.exe").toString(), "status"));
+    }
+
+    /** Wrappers that record their calls: the admin web is stopped, the MCP server runs, and every other call succeeds. */
+    private static HostCommands winswWithAStoppedAdmin(List<List<String>> calls) {
+        return spec -> {
+            calls.add(spec.arguments());
+            if ("status".equals(spec.arguments().get(1))) {
+                String state = spec.arguments().getFirst().endsWith("veridger-admin.exe") ? "Stopped\n" : "Started\n";
+                return new HostCommands.CommandResult(0, state, "", false);
+            }
+            return new HostCommands.CommandResult(0, "", "", false);
+        };
     }
 
     @Test

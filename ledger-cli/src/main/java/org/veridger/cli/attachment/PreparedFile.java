@@ -49,8 +49,8 @@ public record PreparedFile(String fileName, long size, String sha256, String med
 
     /**
      * Streams {@code file} once to compute its byte length and SHA-256, failing if it changes during the read. Every folder
-     * above it must be a plain folder and the file itself a regular file, opened without following a link, so a file swapped
-     * for a link between the check and the read never gives the bytes of another file.
+     * above it must be a plain folder, and the file itself must be a regular file. It is opened without following a link, so a
+     * file swapped for a link between the check and the read never gives the bytes of another file.
      */
     public static Measure measure(Path file) {
         PlainFile before = inspect(file);

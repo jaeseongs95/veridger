@@ -171,7 +171,7 @@ class AttachmentsDownloadCommandTest {
         assertThat(cli.run(directory.resolve("secrets"), null, new RecordingOutput(), "attachments-download",
                 "--plan=" + plan, "--out=" + target, "--oauth").code()).contains(ErrorCode.UNKNOWN_OPTION);
         for (String url : new String[] {"ftp://example.test", "http://user:secret@example.test", "http://example.test?a=b",
-                "http://example.test#fragment", "example.test", "not a url", "http:///missing-host"}) {
+                "http://example.test#fragment", "example.test", "not a url", "https:///missing-host", "http:/missing-host"}) {
             assertThat(run(cli, new RecordingOutput(), plan, target, url).code())
                     .contains(ErrorCode.INVALID_OPTION_VALUE);
         }

@@ -62,11 +62,6 @@ public final class TestLedgerDatabase implements AutoCloseable {
         return copy != null ? Objects.requireNonNull(copy.schema()) : Objects.requireNonNull(schema).name();
     }
 
-    /** The JDBC URL of the database that holds the schema (a command that opens its own connection is given it). */
-    public String url() {
-        return copy != null ? copy.url() : TestDatabase.shared().settings().url();
-    }
-
     /** The application account of the tests ({@code ledger.test.app-user}): the account the CLI grants rights to. */
     public String appAccount() {
         return TestDatabases.shared().settings().appUser();

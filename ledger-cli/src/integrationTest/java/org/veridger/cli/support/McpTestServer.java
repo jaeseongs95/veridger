@@ -118,11 +118,6 @@ public final class McpTestServer implements AutoCloseable {
         return "http://127.0.0.1:" + tomcat.getConnector().getLocalPort() + ENDPOINT;
     }
 
-    /** The port of this server (to find a port that is free afterwards, close the server first). */
-    public int port() {
-        return tomcat.getConnector().getLocalPort();
-    }
-
     @Override
     public void close() {
         server.close();

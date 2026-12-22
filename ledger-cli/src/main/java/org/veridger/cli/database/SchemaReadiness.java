@@ -33,11 +33,6 @@ public final class SchemaReadiness {
         this.properties = properties;
     }
 
-    /** The schema of the ledger ({@code ledger.schema.name}). */
-    public String schemaName() {
-        return properties.name();
-    }
-
     /** Checks once per process; a failed check is repeated by the next call. */
     public synchronized void require() {
         if (verified) {

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -20,7 +21,7 @@ class SecretNameTest {
     @DisplayName("SEC-005 names that are not ^[a-z][a-z0-9._-]{0,63}$ are refused")
     @ValueSource(strings = {"../x", "a/b", "a\\b", "", "Upper", "A", ".hidden", "-lead", "9lead", "a b", "a\n", "nameé"})
     @NullSource
-    void sec005_refusesInvalidNames(String name) {
+    void sec005_refusesInvalidNames(@Nullable String name) {
         assertThatThrownBy(() -> new SecretName(name))
                 .isInstanceOfSatisfying(FailureException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_SECRET_NAME));
     }

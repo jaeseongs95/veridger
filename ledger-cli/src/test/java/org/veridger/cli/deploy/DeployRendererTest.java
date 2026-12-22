@@ -38,7 +38,7 @@ import org.w3c.dom.Document;
 import org.xml.sax.SAXException;
 
 /**
- * INS-015 .. INS-019, INS-030 and INS-032 (Windows): the files of the deployment are rendered from parameters as text, with
+ * INS-015 to INS-019, INS-030 and INS-032 (Windows): the files of the deployment are rendered from parameters as text, with
  * no root, no Linux, no Windows and no file access. The three targets (a personal PC, a Windows server, a Linux server) are
  * three sets of parameters.
  */

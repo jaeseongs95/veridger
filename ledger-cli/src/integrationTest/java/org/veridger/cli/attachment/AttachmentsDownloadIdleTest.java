@@ -53,7 +53,7 @@ class AttachmentsDownloadIdleTest {
                 new TransferEndpoint(new InstallDefaults(new PackagedSeed())), new TransferHttp(mapper), mapper,
                 new RecordingOutput(), Duration.ofMillis(200));
 
-        try (TransferTestServer server = TransferTestServer.start(request -> Reply.stalled(ORIGINAL))) {
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.stalled(ORIGINAL))) {
             DefaultApplicationArguments arguments = new DefaultApplicationArguments("--plan=" + plan, "--out=" + target,
                     "--url=" + server.url());
             assertTimeoutPreemptively(Duration.ofSeconds(60), () -> assertThatThrownBy(() -> command.run(List.of(), arguments))

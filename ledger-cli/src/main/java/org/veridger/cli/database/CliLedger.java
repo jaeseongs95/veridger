@@ -146,11 +146,6 @@ public final class CliLedger {
         return workRulePublish;
     }
 
-    /** The schema of the ledger ({@code ledger.schema.name}). */
-    public String schemaName() {
-        return readiness.schemaName();
-    }
-
     /** The audit actor {@code cli:<process user>}. */
     public OwnerIdentity actor() {
         return actor.current();

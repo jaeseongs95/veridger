@@ -4,6 +4,7 @@ package org.veridger.cli.tests;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -18,6 +19,7 @@ import org.veridger.cli.CliMessages;
 import org.veridger.cli.CliOutput;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
+import org.veridger.cli.attachment.CiUploadClient;
 import org.veridger.cli.tests.ScannedTestCase.SourceScanLanguage;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.context.support.StaticMessageSource;
@@ -36,37 +38,40 @@ class SourceTestScannersBoundaryTest {
         assertThat(JavaSourceTestScanner.scan("", "Empty.java")).isEmpty();
 
         String source = "\uFEFF"
-                + "import org.testng.annotations.Test;\n"
-                + "@interface CustomMark {}\n"
-                + "class ForwardDeclOnly;\n"
-                + "@Disabled\n"
-                + "@Tags({@Tag(\"outer\"), @Tag(\"   \")})\n"
-                + "class OuterDefaultPkg {\n"
-                + "    @Test(enabled = true, timeout = 100)\n"
-                + "    @VeridgerCase(testRef = \"\", title = \"   \", tags = {\"t1\", \"\"})\n"
-                + "    @DisplayName(\"   \")\n"
-                + "    void enabledButOuterDisabled(final String args[], String... more) throws Exception {\n"
-                + "        char a = 'x'; char b = '\\'';\n"
-                + "        String tb = \"\"\"\r\nhello\\n\\r\\t\\\\\\\"\\'\\u0041\\uZZZZ\\q\"\"\";\n"
-                + "        if (a == b) { return; }\n"
-                + "    }\n"
-                + "    @Test(enabled = false)\n"
-                + "    @DisplayName(\"explicit display\")\n"
-                + "    void disabledExplicit(int) {}\n"
-                + "    @Test\n"
-                + "    @VeridgerCase(title = \"custom\" + \" name\")\n"
-                + "    void textBlockAndConcat(java.util.List<String> items) {\n"
-                + "        String s = \"line\\u0042\\u12\";\n"
-                + "    }\n"
-                + "    @Nested\n"
-                + "    class Inner {\n"
-                + "        @Test\n"
-                + "        void inheritedFromOuter() {}\n"
-                + "    }\n"
-                + "}\n"
-                + "class Unclosed {\n"
-                + "    @Test\n"
-                + "    void neverClosed(String s) {\n";
+                + """
+                import org.testng.annotations.Test;
+                @interface CustomMark {}
+                class ForwardDeclOnly;
+                @Disabled
+                @Tags({@Tag("outer"), @Tag("   ")})
+                class OuterDefaultPkg {
+                    @Test(enabled = true, timeout = 100)
+                    @VeridgerCase(testRef = "", title = "   ", tags = {"t1", ""})
+                    @DisplayName("   ")
+                    void enabledButOuterDisabled(final String args[], String... more) throws Exception {
+                        char a = 'x'; char b = '\\'';
+                        String tb = \"""\r
+                hello\\n\\r\\t\\\\\\"\\'\\u0041\\uZZZZ\\q\""";
+                        if (a == b) { return; }
+                    }
+                    @Test(enabled = false)
+                    @DisplayName("explicit display")
+                    void disabledExplicit(int) {}
+                    @Test
+                    @VeridgerCase(title = "custom" + " name")
+                    void textBlockAndConcat(java.util.List<String> items) {
+                        String s = "line\\u0042\\u12";
+                    }
+                    @Nested
+                    class Inner {
+                        @Test
+                        void inheritedFromOuter() {}
+                    }
+                }
+                class Unclosed {
+                    @Test
+                    void neverClosed(String s) {
+                """;
 
         List<ScannedTestCase> cases = JavaSourceTestScanner.scan(source, "OuterDefaultPkg.java");
         assertThat(cases).extracting(ScannedTestCase::rawTestRef).containsExactly(
@@ -199,7 +204,8 @@ class SourceTestScannersBoundaryTest {
         assertThat(decodeEscape("u+041")).isEqualTo("u+041");
         assertThat(decodeEscape("u-041")).isEqualTo("u-041");
         assertThat(decodeEscape("u004")).isEqualTo("u004");
-        assertThat(decodeEscape("u\uFF10\uFF10\uFF14\uFF11")).isEqualTo("u\uFF10\uFF10\uFF14\uFF11");
+        // the full-width digits are digits of Unicode, but none of a Java escape
+        assertThat(decodeEscape("u００４１")).isEqualTo("u００４１");
         assertThat(JavaSourceTestScanner.scan("class C { @Test @DisplayName(\"a\\u+041b\") void m() {} }", "C.java"))
                 .extracting(ScannedTestCase::title).containsExactly("au+041b");
     }
@@ -240,7 +246,7 @@ class SourceTestScannersBoundaryTest {
         // Control-only display title/purpose falls back to test_ref; the kind is the declared one, else the kind map's
         TestKindMap noRules = TestKindMap.parse("");
         TestKindMap e2e = TestKindMap.parse("*.java = E2E\n");
-        ScannedTestCase ctrlName = new ScannedTestCase(SourceScanLanguage.JAVA, null, "pkg.T.m()", "junit",
+        ScannedTestCase ctrlName = new ScannedTestCase(null, "pkg.T.m()", "junit",
                 "\u0001\u0002", "\u0007", null, null, null, null, "a.java", List.of("tag1"), false);
         CaseLine line = ctrlName.toCaseLine(null, noRules, 2L);
         assertThat(line.caseKind()).isEqualTo("UNIT");
@@ -248,7 +254,7 @@ class SourceTestScannersBoundaryTest {
         assertThat(line.purpose()).isEqualTo("pkg.T.m()");
         assertThat(line.tags()).containsExactly("tag1");
         assertThat(ctrlName.toCaseLine(null, e2e, 2L).caseKind()).isEqualTo("E2E");
-        ScannedTestCase explicitKindCase = new ScannedTestCase(SourceScanLanguage.JAVA, "SEC", "pkg.T.m()", "junit",
+        ScannedTestCase explicitKindCase = new ScannedTestCase("SEC", "pkg.T.m()", "junit",
                 "Title", "Purpose", null, null, null, "P1", "a.java", List.of(), false);
         assertThat(explicitKindCase.toCaseLine(null, e2e, 2L).caseKind()).isEqualTo("SEC");
 
@@ -277,7 +283,7 @@ class SourceTestScannersBoundaryTest {
 
         CliOutput out = _ -> {};
         TestsScanCommand cmd = new TestsScanCommand(
-                null, JsonMapper.builder().build(), out, new CliMessages(new StaticMessageSource()));
+                mock(CiUploadClient.class), JsonMapper.builder().build(), out, new CliMessages(new StaticMessageSource()));
         Path manifest = tmp.resolve("walked-all.ndjson");
         cmd.run(List.of(tree.toString()), new DefaultApplicationArguments(
                 "--root=" + tree, "--out=" + manifest));
@@ -317,7 +323,7 @@ class SourceTestScannersBoundaryTest {
         StaticMessageSource msgSrc = new StaticMessageSource();
         msgSrc.addMessage("tests.problem.TOO_MANY_CASES", java.util.Locale.getDefault(), "too many cases");
         TestsScanCommand tinyFiles = new TestsScanCommand(
-                null, JsonMapper.builder().build(), out, new CliMessages(msgSrc), 1, 100);
+                mock(CiUploadClient.class), JsonMapper.builder().build(), out, new CliMessages(msgSrc), 1, 100);
         assertThatThrownBy(() -> tinyFiles.run(List.of(tree.toString()), new DefaultApplicationArguments("--root=" + tree)))
                 .isInstanceOf(UsageException.class)
                 .extracting(e -> ((UsageException) e).code()).isEqualTo(ErrorCode.TESTS_TOO_MANY_FILES);
@@ -334,7 +340,7 @@ class SourceTestScannersBoundaryTest {
                 .extracting(e -> ((UsageException) e).code()).isEqualTo(ErrorCode.TESTS_TOO_MANY_FILES);
 
         TestsScanCommand tinyCases = new TestsScanCommand(
-                null, JsonMapper.builder().build(), out, new CliMessages(msgSrc), 100, 1);
+                mock(CiUploadClient.class), JsonMapper.builder().build(), out, new CliMessages(msgSrc), 100, 1);
         assertThatThrownBy(() -> tinyCases.run(List.of(tree.toString()), new DefaultApplicationArguments("--root=" + tree)))
                 .isInstanceOf(org.veridger.cli.FailureException.class)
                 .extracting(e -> ((org.veridger.cli.FailureException) e).code()).isEqualTo(ErrorCode.TESTS_FILE_INVALID);

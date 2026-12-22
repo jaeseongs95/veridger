@@ -42,9 +42,13 @@ class CliDatabaseConditionTest {
     static class UnderTheCondition {
 
         @Bean
-        String databaseBean() {
-            return "made";
+        DatabaseBean databaseBean() {
+            return new DatabaseBean();
         }
+    }
+
+    /** A bean that is there or not: what it is does not matter. */
+    static final class DatabaseBean {
     }
 
     /** The data source of the product behind the condition, as the configuration of the tool's data source has it. */

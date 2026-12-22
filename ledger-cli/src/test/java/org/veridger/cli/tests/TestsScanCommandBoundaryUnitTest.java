@@ -22,6 +22,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -141,14 +142,14 @@ class TestsScanCommandBoundaryUnitTest {
         cmd.run(List.of(repo.toString()), ciArgs);
         assertThat(out.info()).contains("\"status\":\"ok\"");
 
-        // maxFiles cap refuses when more files than allowed exist
+        // the command refuses more files than its limit
         TestsScanCommand fileCapCmd = new TestsScanCommand(ciClient, mapper, out, msgs, 1, 10);
         DefaultApplicationArguments rootArgs = new DefaultApplicationArguments("--root=" + repo);
         assertThatThrownBy(() -> fileCapCmd.run(List.of(repo.toString()), rootArgs))
                 .isInstanceOfSatisfying(UsageException.class,
                         e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_TOO_MANY_FILES));
 
-        // maxCases cap refuses when more cases than allowed exist
+        // the command refuses more cases than its limit
         Files.writeString(f2, """
                 package demo;
                 import org.junit.jupiter.api.Test;
@@ -177,12 +178,13 @@ class TestsScanCommandBoundaryUnitTest {
         AtomicInteger mostOpen = new AtomicInteger();
         TestsScanCommand.DirectoryLister counting = dir -> {
             mostOpen.accumulateAndGet(open.incrementAndGet(), Math::max);
-            return Files.list(dir).onClose(open::decrementAndGet);
+            Stream<Path> listing = Files.list(dir);
+            return listing.onClose(open::decrementAndGet);
         };
         CliMessages msgs = mock(CliMessages.class);
         when(msgs.get(anyString())).thenAnswer(inv -> inv.getArgument(0));
         RecordingOutput out = new RecordingOutput();
-        TestsScanCommand cmd = new TestsScanCommand(null, JsonMapper.builder().build(), out, msgs, 100, 100,
+        TestsScanCommand cmd = new TestsScanCommand(mock(CiUploadClient.class), JsonMapper.builder().build(), out, msgs, 100, 100,
                 new LanguageDiscovery(Duration.ofMinutes(1)), counting);
 
         cmd.run(List.of(repo.toString()), new DefaultApplicationArguments("--root=" + repo));

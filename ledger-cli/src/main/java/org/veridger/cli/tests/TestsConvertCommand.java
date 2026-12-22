@@ -33,7 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * {@code tests-convert <file-or-glob>... [--out=<file>]}: reads JUnit XML files (Maven Surefire, Gradle, jest-junit, the
- * junit reporter of Vitest, pytest {@code --junitxml}), plain or gzip, and writes them as one file of the Veridger test
+ * JUnit reporter of Vitest, pytest {@code --junitxml}), plain or gzip, and writes them as one file of the Veridger test
  * manifest v2: a header and one result line for each {@code test_ref}. It writes no case: a JUnit XML file names neither
  * the source file nor the parameters of a test, so the catalog comes from {@code tests-scan} and the adapters, which see
  * them. A retry that the reporter records becomes PASS with {@code flaky} and the attempts. It works on

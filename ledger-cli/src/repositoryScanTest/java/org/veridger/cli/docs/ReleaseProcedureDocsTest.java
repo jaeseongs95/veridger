@@ -12,9 +12,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * The release procedure of the contributor rules and the development guide checks milestone readiness before publishing and ends
- * with the record of the published release in the ledger of the project, so that rejected work is settled before release and a
- * milestone whose release is public does not keep reading as planned.
+ * The release procedure of the contributor rules and the development guide checks milestone readiness before publishing, so
+ * that rejected work is settled before the release. It ends with the record of the published release in the ledger of the
+ * project, so that a milestone whose release is public does not keep reading as planned.
  */
 class ReleaseProcedureDocsTest {
 

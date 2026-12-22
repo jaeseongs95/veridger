@@ -41,21 +41,21 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * {@code mcp-check [--url=<url>]}: connects to a running ledger MCP server with the MCP Java SDK client (the SDK the server
  * runs on) over Streamable HTTP, lists its tools and checks that every tool of {@link ToolContract} is there; it prints
- * how many tools the server lists. The URL defaults to the local server (loopback and the MCP port of the install defaults); it is
+ * how many tools the server lists. The URL defaults to the local server (loopback and the MCP port of {@link InstallDefaults}); it is
  * {@code scheme://host[:port][/path]} without user information, query or fragment, so that nothing secret can be part of
  * it; the scheme is {@code https}, or {@code http} for a loopback host only, so that the token never goes to a remote host in
  * the clear ({@link WebAddress}). The bearer token is the setting {@code ledger.mcp.token} ({@link McpCheckProperties}: the secret store, stored with
  * {@code secret-set ledger.mcp.token}; the runner refuses a token given as an option). The command needs no database.
  *
- * <p>Every failure is exit code 1 with a message that never contains the token or the text of an exception of the client
- * (those can hold request headers): the token is missing, the URL cannot be reached, the server refused the request (a
+ * <p>Every failure is exit code 1 with a message that never contains the token or the text of what the client throws
+ * (that can hold request headers): the token is missing, the URL cannot be reached, the server refused the request (a
  * wrong bearer token, or a host name that is not on its allow list: 401 or 403), the answer is not an MCP answer, or
  * tools are missing (their names are shown).
  *
  * <p>The client reports every failure of the transport as an unchecked exception whose type depends on the layer that
  * failed (the SDK, Reactor, the JDK HTTP client), so the command catches {@link RuntimeException} here and nowhere else in
  * the CLI, sorts the cause chain by type, and rethrows every case as a {@link FailureException}. The cause is not attached
- * and the messages of the chain are left out of the output, the log and the failure: an exception of the client can carry the
+ * and the messages of the chain are left out of the output, the log and the failure: what the client throws can carry the
  * request, whose headers hold the bearer token, so a message or a stack trace could leak it. The diagnosis is kept without
  * the messages: the exception class names of the whole chain are logged at WARN, and the message of an unclassified failure
  * names them too, so nothing is swallowed.
@@ -89,7 +89,7 @@ public class McpCheckCommand implements Command {
         this.tokens = tokens;
     }
 
-    /** The address the MCP server binds to by default (the server listens on {@code 127.0.0.1} only, see {@code LoopbackOnly} of the MCP server): loopback, the MCP port of the install defaults. */
+    /** The address the MCP server binds to by default (the server listens on {@code 127.0.0.1} only, see {@code LoopbackOnly} of the MCP server): loopback, the MCP port of {@link InstallDefaults}. */
     private String defaultUrl() {
         return "http://127.0.0.1:" + defaults.mcpPort() + DEFAULT_PATH;
     }
@@ -114,16 +114,16 @@ public class McpCheckCommand implements Command {
         String shown = uri.getScheme() + "://" + uri.getRawAuthority() + path(uri);
         McpToolNamespace namespace;
         try (McpSyncClient client = openClient(uri, token, TIMEOUT)) {
-            requireSameMajor(versionOf(client.getServerInfo()), shown);
+            requireSameMajor(versionOf(client.getServerInfo()).orElse(""), shown);
             namespace = requireTools(client, shown, ToolContract.all());
         }
         output.info(messages.get("mcp-check.ok", shown, String.valueOf(namespace.listed().size()),
                 String.valueOf(ToolContract.all().size())));
     }
 
-    /** The version that the server named when the connection started, or {@code null} when it named none. */
-    static @Nullable String versionOf(@Nullable Implementation serverInfo) {
-        return serverInfo == null ? null : serverInfo.version();
+    /** The version that the server named when the connection started, if it named one. */
+    static Optional<String> versionOf(@Nullable Implementation serverInfo) {
+        return Optional.ofNullable(serverInfo).map(Implementation::version);
     }
 
     /**
@@ -131,7 +131,7 @@ public class McpCheckCommand implements Command {
      * (docs/compatibility.md): the version the server names when the connection starts ({@code serverInfo}) is compared before
      * anything else is checked, so a server of another major version is told as such instead of as missing tools.
      *
-     * @param serverVersion the version in the {@code serverInfo} of the server, or {@code null} when it named none
+     * @param serverVersion the version in the {@code serverInfo} of the server, empty or {@code null} when it named none
      * @throws FailureException {@link ErrorCode#CLIENT_VERSION_UNSUPPORTED} with the major version of the server, or a dash
      *         when it named no version
      */
@@ -170,7 +170,7 @@ public class McpCheckCommand implements Command {
 
     /** Lists tools once and resolves the direct or portal-prefixed namespace containing every required name. */
     public McpToolNamespace requireTools(McpSyncClient client, String shown, List<String> required) {
-        List<String> names = callTool(client, shown, () -> {
+        List<String> names = callTool(shown, () -> {
             ListToolsResult page = client.listTools();
             List<String> listed = new ArrayList<>(page.tools().stream().map(Tool::name).toList());
             while (page.nextCursor() != null) {
@@ -231,7 +231,7 @@ public class McpCheckCommand implements Command {
     }
 
     /** Executes an MCP client call and translates any SDK/transport failure to a safe {@link FailureException}. */
-    public <T> T callTool(McpSyncClient client, String shown, Supplier<T> action) {
+    public <T> T callTool(String shown, Supplier<T> action) {
         try {
             return action.get();
         } catch (RuntimeException failure) {

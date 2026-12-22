@@ -35,11 +35,6 @@ public final class JvmPreset {
     private JvmPreset() {
     }
 
-    /** The arguments of a Java command line that runs a CLI jar: the preset and {@code -jar <jar>}. */
-    static String jar(String jar) {
-        return OPTIONS + " -jar " + jar;
-    }
-
     /** The arguments of a Java command line that runs a managed server service jar. */
     static String serviceJar(String jar) {
         return SERVICE_OPTIONS + " -jar " + jar;

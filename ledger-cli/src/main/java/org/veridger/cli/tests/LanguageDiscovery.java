@@ -164,7 +164,7 @@ final class LanguageDiscovery {
     }
 
     /** The first command of {@code tool} that runs and is recent enough, or a refusal that names the ones tried. */
-    private List<String> runtime(Tool tool, Path work) throws IOException {
+    private List<String> runtime(Tool tool, Path work) {
         List<List<String>> candidates = commands.getOrDefault(tool, tool.commands);
         for (List<String> candidate : candidates) {
             List<String> probe = new ArrayList<>(candidate);

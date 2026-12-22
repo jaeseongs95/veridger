@@ -27,7 +27,7 @@ import org.springframework.core.io.ClassPathResource;
 import org.veridger.cli.docs.Markdown.Table;
 
 /**
- * ODX-07 .. ODX-11: the operator documents of OAuth follow the code: the settings with their defaults, the paths a proxy
+ * ODX-07 to ODX-11: the operator documents of OAuth follow the code: the settings with their defaults, the paths a proxy
  * passes, the redirect URI rule, the guide to connect a remote client and what it says about {@code _hostAttestation}.
  */
 class OAuthOperatorDocsTest {
@@ -191,8 +191,12 @@ class OAuthOperatorDocsTest {
             messages.load(new InputStreamReader(stream, StandardCharsets.UTF_8));
         }
         String usage = messages.getProperty("usage.oauth-client-add");
-        assertThat(usage).contains("https://").contains("http://127.0.0.1").contains("http://[::1]")
-                .contains("http://localhost").containsAnyOf("fragment", "프래그먼트").contains("10")
+        // the whole rule in one sentence: how many, https, http on each of the three loopback hosts, and no fragment
+        assertThat(usage).contains(language == Language.KO
+                ? "리다이렉트 URI는 1~10개이며 각각 https:// 주소 또는 루프백 호스트 127.0.0.1, [::1], localhost의 http 주소이고 "
+                        + "프래그먼트가 없어야 합니다"
+                : "1 to 10 redirect URIs, each an https:// address or an http address of the loopback hosts 127.0.0.1, [::1] "
+                        + "or localhost, without a fragment")
                 .doesNotContainIgnoringCase("custom").doesNotContain("커스텀").doesNotContain("사설");
 
         List<String> documents = new ArrayList<>(language.guideFiles());
@@ -217,7 +221,7 @@ class OAuthOperatorDocsTest {
         assertThat(guide.text().lines().filter(line -> !line.isBlank()).skip(1).findFirst().orElseThrow())
                 .contains("(" + other + ")").contains("(guide" + suffix(language) + ")");
         assertThat(language.guide().links()).contains("remote-mcp-clients" + suffix(language));
-        assertThat(guide.headings(2)).filteredOn(heading -> heading.matches("\\d\\. .*")).hasSize(8);
+        assertThat(guide.headings()).filteredOn(heading -> heading.matches("\\d\\. .*")).hasSize(8);
         String check = language == Language.KO ? "**확인:**" : "**Check:**";
         assertThat(guide.text().split(Pattern.quote(check), -1)).hasSizeGreaterThanOrEqualTo(6);
         Table troubleshooting = guide.tables().getLast();

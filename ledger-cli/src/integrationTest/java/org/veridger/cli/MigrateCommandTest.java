@@ -92,13 +92,12 @@ class MigrateCommandTest {
     }
 
     private String dataDigest() throws NoSuchAlgorithmException {
-        StringBuilder all = new StringBuilder();
-        all.append("common_code").append(database.jdbc().sql("SELECT * FROM common_code").query().listOfRows());
-        all.append("code_revision").append(database.jdbc().sql("SELECT * FROM code_revision").query().listOfRows());
-        all.append("id_counter").append(database.jdbc().sql("SELECT * FROM id_counter").query().listOfRows());
-        all.append("project").append(database.jdbc().sql("SELECT * FROM project").query().listOfRows());
-        all.append("owner_audit").append(database.jdbc().sql("SELECT * FROM owner_audit").query().listOfRows());
-        return HexFormat.of().formatHex(sha256(all.toString().getBytes(StandardCharsets.UTF_8)));
+        String all = "common_code" + database.jdbc().sql("SELECT * FROM common_code").query().listOfRows()
+                + "code_revision" + database.jdbc().sql("SELECT * FROM code_revision").query().listOfRows()
+                + "id_counter" + database.jdbc().sql("SELECT * FROM id_counter").query().listOfRows()
+                + "project" + database.jdbc().sql("SELECT * FROM project").query().listOfRows()
+                + "owner_audit" + database.jdbc().sql("SELECT * FROM owner_audit").query().listOfRows();
+        return HexFormat.of().formatHex(sha256(all.getBytes(StandardCharsets.UTF_8)));
     }
 
     @Test

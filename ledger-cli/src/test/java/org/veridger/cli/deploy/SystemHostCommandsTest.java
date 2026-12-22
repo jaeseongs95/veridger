@@ -255,9 +255,9 @@ class SystemHostCommandsTest {
     void bothDrainFailuresAreReported() {
         IOException stdout = new IOException("stdout failure");
         IOException stderr = new IOException("stderr failure");
-        assertThatThrownBy(() -> SystemHostCommands.throwDrainFailure(stdout, stderr)).isSameAs(stdout);
+        assertThat(SystemHostCommands.drainFailure(stdout, stderr)).isSameAs(stdout);
         assertThat(stdout.getSuppressed()).containsExactly(stderr);
-        assertThatThrownBy(() -> SystemHostCommands.throwDrainFailure(null, stderr)).isSameAs(stderr);
+        assertThat(SystemHostCommands.drainFailure(null, stderr)).isSameAs(stderr);
     }
 
     /** The child, except that its standard input fails to close. */
@@ -365,8 +365,8 @@ class SystemHostCommandsTest {
                         }
                     }
                     String input = buffer.toString();
-                    System.out.println(input);
-                    System.err.println("stderr-stdin");
+                    System.out.print(input);
+                    System.err.print("stderr-stdin");
                 },
                 "spawn-and-hang", args -> {
                     Path pidFile = Path.of(args[1]);

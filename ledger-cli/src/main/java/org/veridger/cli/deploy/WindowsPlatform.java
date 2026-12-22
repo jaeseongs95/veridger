@@ -56,7 +56,7 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
      * The Java runtime of Windows lives in a directory with a space and a parenthesis ({@code Program Files (x86)}); it is only
      * ever an XML element ({@link WinswServices}), where a space is as plain as a letter.
      */
-    private static final String JAVA = "[A-Za-z]:(?:/(?!\\.{1,2}(?:/|$))[ " + DeployForms.NAME_CHARACTERS + "]+)+";
+    private static final String JAVA = "[A-Za-z]:(?:/(?!\\.{1,2}(?:/|$))[ " + DeployForms.NAME_CHARACTER + "]+)+";
 
     private final HostAccounts accounts;
     private final ProcessUser processUser;
@@ -133,13 +133,7 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
         Path update = hostPath(root, layout.updateDirectory());
         Path data = hostPath(root, layout.data());
         Path attachments = hostPath(root, layout.attachmentDirectory());
-        // the secret directory and one folder per use (SecretFolder), then the key folder of the attachments, which is beside them
-        // and in no folder that a process imports as a configuration tree
-        List<Path> secretFolders = new ArrayList<>(List.of(hostPath(root, layout.secretDirectory())));
-        for (SecretFolder folder : SecretFolder.all()) {
-            secretFolders.add(hostPath(root, layout.secretFolder(folder)));
-        }
-        secretFolders.add(hostPath(root, layout.attachmentKeyDirectory()));
+        List<Path> secretFolders = secretFolders(layout, root);
         // every folder that the run protects is on a volume with ACLs, checked before an account is looked up or anything changed
         List<Path> protectedFolders = new ArrayList<>(List.of(home, lib, etc, drivers, driverState, update, logs, data, attachments));
         protectedFolders.addAll(secretFolders);

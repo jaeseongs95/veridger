@@ -25,7 +25,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /**
- * CLI-005 .. CLI-009 and CLI-037: the owner commands {@code project-add}, {@code code-set}, {@code codes}, {@code grant},
+ * CLI-005 to CLI-009 and CLI-037: the owner commands {@code project-add}, {@code code-set}, {@code codes}, {@code grant},
  * {@code revoke} and {@code grants} on the real wiring: the real application context (the real services, repositories and
  * transaction manager; no mock) over a schema of its own in the PostgreSQL of the test PC that the real migrator built. The
  * tests read the tables the commands wrote ({@code TIMESTAMP} columns come back as {@link java.sql.Timestamp}, whose text form
@@ -76,6 +76,16 @@ class OwnerCommandsTest {
         return result.refusal().orElseThrow().arguments().getFirst();
     }
 
+    /** The one row of the owner's audit trail, which the user of this process wrote. */
+    private Map<String, @Nullable Object> onlyAuditRow(String operation, String subject) {
+        List<Map<String, @Nullable Object>> audit = database.jdbc().sql(AUDIT).query().listOfRows();
+        assertThat(audit).hasSize(1);
+        assertThat(audit.getFirst().get("actor")).isEqualTo("cli:" + USER);
+        assertThat(audit.getFirst().get("operation")).isEqualTo(operation);
+        assertThat(audit.getFirst().get("subject")).isEqualTo(subject);
+        return audit.getFirst();
+    }
+
     // CLI-005 ------------------------------------------------------------------------------------------------
 
     @Test
@@ -98,12 +108,7 @@ class OwnerCommandsTest {
         assertThat(((Number) Objects.requireNonNull(project.get("next_spec_no"))).longValue()).isZero();
         assertThat(((Number) Objects.requireNonNull(project.get("next_task_no"))).longValue()).isZero();
         assertThat(project.get("created_by")).isEqualTo(OWNER);
-        List<Map<String, @Nullable Object>> audit = database.jdbc().sql(AUDIT).query().listOfRows();
-        assertThat(audit).hasSize(1);
-        assertThat(audit.getFirst().get("actor")).isEqualTo("cli:" + USER);
-        assertThat(audit.getFirst().get("operation")).isEqualTo("PROJECT_ADDED");
-        assertThat(audit.getFirst().get("subject")).isEqualTo("e2e");
-        assertThat(audit.getFirst().get("detail")).isEqualTo("code=E2E");
+        assertThat(onlyAuditRow("PROJECT_ADDED", "e2e").get("detail")).isEqualTo("code=E2E");
     }
 
     @Test
@@ -161,11 +166,7 @@ class OwnerCommandsTest {
         assertThat(((Number) Objects.requireNonNull(code.get("sort_order"))).intValue()).isEqualTo(6);
         assertThat(code.get("state")).isEqualTo("INACTIVE");
         assertThat(code.get("created_by")).isEqualTo(OWNER);
-        List<Map<String, @Nullable Object>> audit = database.jdbc().sql(AUDIT).query().listOfRows();
-        assertThat(audit).hasSize(1);
-        assertThat(audit.getFirst().get("actor")).isEqualTo("cli:" + USER);
-        assertThat(audit.getFirst().get("operation")).isEqualTo("CODE_SET");
-        assertThat(audit.getFirst().get("subject")).isEqualTo("ISSUE_CATEGORY/BUG");
+        assertThat(onlyAuditRow("CODE_SET", "ISSUE_CATEGORY/BUG")).isNotEmpty();
 
         Outcome same = run(cli, "code-set", "ISSUE_CATEGORY", "BUG", "ko-name", "ko-desc", "--name-en=English name",
                 "--description-en=English description", "--sort=6", "--inactive");

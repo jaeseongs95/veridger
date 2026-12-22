@@ -27,7 +27,7 @@ class ReleaseNotesFormTest {
     private static final Pattern SCHEMA_MARKER = Pattern.compile("(?i)schema[- ]version\\s*[:=]\\s*V?(\\d+)");
     private static final Pattern SCHEMA_LINE = Pattern.compile("Schema-Version: V\\d+");
     private static final Pattern PLACEHOLDER = Pattern.compile(
-            "(?:There (?:is nothing|are no) .*|Nothing (?:is|was) .*|.{0,40}(?:은|는) 없습니다\\.)");
+            "There (?:is nothing|are no) .*|Nothing (?:is|was) .*|.{0,40}[은는] 없습니다\\.");
 
     /** How a former concurrency defect came about: an order of locks, a deadlock or a race, in English and in Korean. */
     private static final Pattern CONCURRENCY_MECHANISM = Pattern.compile("(?i)\\bdead ?locks?\\b|\\block(?:s|ing)? (?:order|ordering)\\b"
@@ -79,7 +79,7 @@ class ReleaseNotesFormTest {
 
         assertThat(ReleaseNotes.sectionPositions(note.part(Language.KO.partHeading()), Language.KO))
                 .isEqualTo(ReleaseNotes.sectionPositions(note.part(Language.EN.partHeading()), Language.EN));
-        assertThat(note.headings(2)).containsExactly(Language.EN.partHeading(), Language.KO.partHeading());
+        assertThat(note.headings()).containsExactly(Language.EN.partHeading(), Language.KO.partHeading());
     }
 
     @ParameterizedTest

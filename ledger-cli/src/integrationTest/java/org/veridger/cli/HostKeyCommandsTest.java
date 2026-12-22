@@ -29,10 +29,10 @@ import org.veridger.cli.support.RecordingOutput;
 import org.veridger.cli.support.TestLedgerDatabase;
 
 /**
- * CLI-HK-01 .. CLI-HK-12: {@code host-key-register}, {@code host-key-revoke} and {@code host-key-list} on the real wiring. The
+ * CLI-HK-01 to CLI-HK-12: {@code host-key-register}, {@code host-key-revoke} and {@code host-key-list} on the real wiring. The
  * application context is the real one (the real {@code HostKeyService}, repositories and transaction manager; no mock) over a
  * schema of its own in the PostgreSQL of the test PC that the real migrator built; the test reads {@code host_key} and
- * {@code owner_audit} afterwards.
+ * {@code owner_audit} afterward.
  */
 @ExtendWith({ OutputCaptureExtension.class, CliExtension.class, EnglishMessages.class })
 class HostKeyCommandsTest {

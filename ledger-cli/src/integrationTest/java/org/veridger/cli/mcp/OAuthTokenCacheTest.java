@@ -149,11 +149,11 @@ class OAuthTokenCacheTest {
                 new OAuthTokenCache.Entry(other, RESOURCE, ISSUER, "c", "r", "t", "a", "x", 1L),
                 new OAuthTokenCache.Entry(RESOURCE, other, ISSUER, "c", "r", "t", "a", "x", 1L),
                 new OAuthTokenCache.Entry(RESOURCE, RESOURCE, other, "c", "r", "t", "a", "x", 1L),
-                new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, null, "r", "t", "a", "x", 1L),
+                new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, "", "r", "t", "a", "x", 1L),
                 new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, " ", "r", "t", "a", "x", 1L),
-                new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, "c", null, "t", "a", "x", 1L),
+                new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, "c", "", "t", "a", "x", 1L),
                 new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, "c", "r", " ", "a", "x", 1L),
-                new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, "c", "r", "t", null, "x", 1L));
+                new OAuthTokenCache.Entry(RESOURCE, RESOURCE, ISSUER, "c", "r", "t", "", "x", 1L));
 
         try (OAuthTokenCache.Locked locked = cache.lock(RESOURCE, RESOURCE, ISSUER)) {
             for (OAuthTokenCache.Entry entry : refused) {
@@ -181,6 +181,8 @@ class OAuthTokenCacheTest {
             assertThat(locked.read()).as("a damaged index").isEmpty();
             Files.writeString(index, "{\"client_id\":\"\"}");
             assertThat(locked.read()).as("an index without a registration").isEmpty();
+            Files.writeString(index, "{}");
+            assertThat(locked.read()).as("an index that names no registration").isEmpty();
             Files.writeString(index, "{\"client_id\":\"client-other\"}");
             assertThat(locked.read()).as("an index that names a record that is not there").isEmpty();
             Files.writeString(index, "null");
@@ -372,8 +374,8 @@ class OAuthTokenCacheTest {
 
     /**
      * A protection that answers as {@code real} does, and that creates the next missing folder of the cache (with the attributes
-     * of {@code real}) when the cache asks for the attributes of a folder: another process that creates the folder after this one
-     * has found it missing and before it creates it.
+     * of {@code real}) when the cache asks for the attributes of a folder. That is another process that creates the folder
+     * between the moment this one finds it missing and the moment this one creates it.
      */
     private UnaryOperator<FileProtection> racing(FileProtection real) {
         return _ -> mock(real.getClass(), invocation -> {

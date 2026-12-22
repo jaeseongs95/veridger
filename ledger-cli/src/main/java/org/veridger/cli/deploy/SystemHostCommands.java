@@ -127,23 +127,24 @@ public final class SystemHostCommands implements HostCommands {
         }
         finishDrainers(stdout, stderr, DEFAULT_GRACE, null);
         if (finished) {
-            throwDrainFailure(ioFailure(stdout.output()), ioFailure(stderr.output()));
+            IOException failure = drainFailure(ioFailure(stdout.output()), ioFailure(stderr.output()));
+            if (failure != null) {
+                throw failure;
+            }
         }
         int exitCode = finished ? running.exitValue() : -1;
         return new CommandResult(exitCode, decodeDone(stdout.output()), decodeDone(stderr.output()), !finished);
     }
 
-    /** Throws the failure of reading a stream of the child, the one of the other stream added to it when both failed. */
-    static void throwDrainFailure(@Nullable IOException stdout, @Nullable IOException stderr) throws IOException {
-        if (stdout != null) {
-            if (stderr != null) {
-                stdout.addSuppressed(stderr);
-            }
-            throw stdout;
+    /** The failure of reading a stream of the child, the one of the other stream added to it when both failed, or null. */
+    static @Nullable IOException drainFailure(@Nullable IOException stdout, @Nullable IOException stderr) {
+        if (stdout == null) {
+            return stderr;
         }
         if (stderr != null) {
-            throw stderr;
+            stdout.addSuppressed(stderr);
         }
+        return stdout;
     }
 
     static DrainTask startDrainer(String name, InputStream source, long maxOutputBytes) {

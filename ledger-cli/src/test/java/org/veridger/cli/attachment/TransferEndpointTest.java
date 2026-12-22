@@ -34,8 +34,8 @@ class TransferEndpointTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"http://example.test", "http://example.test:8765/mcp", "http://10.0.0.5", "http://192.168.1.2:8765",
-            "http://[2001:db8::1]", "http://[::ffff:10.0.0.5]", "http://[...]", "http://[1.2.3.4]", "http://localhost.example.test", "http://127.0.0.1.example.test", "http://0.0.0.0",
-            "http://256.1.1.1", "ftp://127.0.0.1", "127.0.0.1:8765", "http:///nohost", "http://user:secret@127.0.0.1",
+            "http://[2001:db8::1]", "http://[::ffff:10.0.0.5]", "https://[...]", "https://[1.2.3.4]", "http://localhost.example.test", "http://127.0.0.1.example.test", "http://0.0.0.0",
+            "https://256.1.1.1", "ftp://127.0.0.1", "127.0.0.1:8765", "https:///nohost", "http:/nohost", "http://user:secret@127.0.0.1",
             "http://127.0.0.1?x=1", "http://127.0.0.1#fragment"})
     void everyOtherPlainHttpAddressAndEveryUnusableOneIsRefused(String url) {
         assertThatThrownBy(() -> endpoint.resolve(url)).isInstanceOfSatisfying(UsageException.class,

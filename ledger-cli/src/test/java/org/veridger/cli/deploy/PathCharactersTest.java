@@ -28,7 +28,7 @@ import org.w3c.dom.Document;
  * definition, a command line or a unit file would read as syntax. The allowed characters are listed (letters, marks and digits
  * of Unicode, {@code . _ + - ( )}, and a space in the Java path of Windows); every other character is refused before anything is
  * written, so no character needs an escape to be safe: {@code " ' % & | ^ $ ! ; < > `} and the white space other than a space
- * stay refused. The WinSW file is XML in UTF-8 and escapes what it writes, as a second line of defence.
+ * stay refused. The WinSW file is XML in UTF-8 and escapes what it writes, as a second line of defense.
  */
 class PathCharactersTest {
 

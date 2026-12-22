@@ -33,7 +33,7 @@ import org.veridger.testing.OwnerOnlyFiles;
 import org.veridger.testing.database.TestDatabaseSettings;
 
 /**
- * .. 04: {@code driver-register} on a run of the installer that was interrupted (the registration file is there, the
+ * {@code driver-register} on a run of the installer that was interrupted (the registration file is there, the
  * ledger schema is not migrated or was dropped). The command used to fail with DATABASE_FAILED because it wrote its audit row
  * through the ledger schema ({@code relation "id_counter" does not exist}). Now the registration file is replaced, the command
  * says that the audit row is still to come, and {@code migrate} and {@code setup} record it.

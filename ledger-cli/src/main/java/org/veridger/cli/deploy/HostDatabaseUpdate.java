@@ -84,7 +84,7 @@ public final class HostDatabaseUpdate {
     private record Database(String url, String appAccount, String schema) {
         private Database {
             endpoint(url);
-            if (!GrantApplier.isAccountName(appAccount) || schema == null || !schema.matches(SchemaProperties.NAME_PATTERN)) {
+            if (!GrantApplier.isAccountName(appAccount) || !schema.matches(SchemaProperties.NAME_PATTERN)) {
                 throw new IllegalArgumentException("Invalid database application account or schema");
             }
         }
@@ -217,7 +217,8 @@ public final class HostDatabaseUpdate {
     }
 
     private static Configuration load(Path lib) throws IOException {
-        // the folders are checked as given, before .. is dropped, so that a link followed by .. is seen (PathGuards)
+        // the folders are checked as given, before a parent reference is dropped, so that a link followed by one is seen
+        // (PathGuards)
         try {
             PathGuards.requireNoLinkAncestors(lib);
         } catch (IOException refused) {
@@ -273,13 +274,7 @@ public final class HostDatabaseUpdate {
         }
         // POSIX: created rwx------ and refused when group or other reach it; ACLs: SYSTEM, the Administrators and this process
         // account alone (the accounts are looked up only on such a file system)
-        if (PrivateFolder.ensure(normalized, fileSystem -> {
-            var accounts = new SystemHostAccounts();
-            var system = accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM);
-            var admins = accounts.wellKnown(fileSystem, WellKnownAccount.ADMINISTRATORS);
-            var process = new SystemProcessUser().current(fileSystem);
-            return WindowsAccess.closedWith(system, admins, process, WindowsAccess.FULL);
-        }).isPresent()) {
+        if (PrivateFolder.ensure(normalized, WindowsAccess::closedToThisProcess).isPresent()) {
             throw new IOException("Private update directory must have mode 0700");
         }
         return normalized;

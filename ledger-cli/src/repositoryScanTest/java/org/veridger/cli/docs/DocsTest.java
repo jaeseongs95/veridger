@@ -40,7 +40,7 @@ import org.veridger.domain.rule.ToolContract;
 import org.springframework.core.io.ClassPathResource;
 
 /**
- * DOC-001 .. DOC-029 (and the documentation part of ARC-031): the READMEs, the release note format and the release notes
+ * DOC-001 to DOC-029 (and the documentation part of ARC-031): the READMEs, the release note format and the release notes
  * are read as text and checked against the code. Every list that must mirror the code (MCP tools, ledger-cli commands and
  * their syntax, modules, client directories, configuration keys) is derived from the code here and never copied. One case
  * is one invocation of a parameterized test.
@@ -82,6 +82,8 @@ class DocsTest {
             .compile("@ConfigurationProperties\\(\\s*(?:(?:prefix|value)\\s*=\\s*)?\"([a-z.-]+)\"");
     private static final Pattern MCP_TOOL = Pattern.compile("@McpTool\\(\\s*name\\s*=\\s*\"([a-z_-]+)\"");
     private static final Pattern MODULE = Pattern.compile("\"(ledger-[a-z0-9-]+)\"");
+    /** The start of a link that leaves the repository: a web page or a mail address. */
+    private static final Pattern EXTERNAL_LINK = Pattern.compile("https?://|mailto:");
     private static final Pattern VENDOR = Pattern.compile(
             "(?i)\\b(PostgreSQL|Postgres|MySQL|MariaDB|Oracle|SQL Server|H2|DB2|SQLite|Derby|HSQLDB)\\b");
     private static final Pattern SUPPORT_WORD = Pattern.compile("(?i)support|compatib|certif|지원|호환");
@@ -542,8 +544,8 @@ class DocsTest {
     @Test
     @DisplayName("DOC-017 README.md and README.ko.md have the same number of sections")
     void readmesHaveTheSameSections() {
-        assertThat(Language.KO.readme().headings(2)).hasSameSizeAs(Language.EN.readme().headings(2));
-        assertThat(Language.KO.guide().headings(2)).hasSameSizeAs(Language.EN.guide().headings(2));
+        assertThat(Language.KO.readme().headings()).hasSameSizeAs(Language.EN.readme().headings());
+        assertThat(Language.KO.guide().headings()).hasSameSizeAs(Language.EN.guide().headings());
     }
 
     @Test
@@ -1016,7 +1018,7 @@ class DocsTest {
         for (Path source : markdownFiles) {
             Markdown md = Markdown.of(Repository.read(source));
             for (String link : md.linksOutsideCodeSpans()) {
-                if (link.startsWith("http://") || link.startsWith("https://") || link.startsWith("mailto:")) {
+                if (EXTERNAL_LINK.matcher(link).lookingAt()) {
                     continue;
                 }
                 int hash = link.indexOf('#');

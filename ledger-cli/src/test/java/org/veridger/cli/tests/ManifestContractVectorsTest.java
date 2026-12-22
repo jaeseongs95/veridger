@@ -22,7 +22,6 @@ import org.veridger.application.tests.ingest.IngestFormatException;
 import org.veridger.application.tests.ingest.IngestProblem;
 import org.veridger.application.tests.ingest.TestNdjsonReader;
 import org.veridger.application.tests.ingest.TestRecord.CaseLine;
-import org.veridger.cli.tests.ScannedTestCase.SourceScanLanguage;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.value.TestCaseText;
@@ -184,7 +183,7 @@ class ManifestContractVectorsTest {
     /** The line that the scan writes for a case with these values. */
     private static CaseLine scanned(@Nullable String title, @Nullable String purpose, String path, @Nullable String priority,
             @Nullable List<@Nullable String> tags) {
-        return new ScannedTestCase(SourceScanLanguage.JAVA, null, SCANNED_REF, "junit", title, purpose, null, null, null,
+        return new ScannedTestCase(null, SCANNED_REF, "junit", title, purpose, null, null, null,
                 priority, path, tags, false).toCaseLine(null, TestKindMap.parse(""), 2L);
     }
 

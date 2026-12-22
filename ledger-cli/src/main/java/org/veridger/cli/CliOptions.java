@@ -8,7 +8,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.boot.ApplicationArguments;
 
 /**
- * Reads the options of a command in the form Spring Boot's own parser understands, {@code --name=value}
+ * Reads the operands and the options of a command, the options in the form Spring Boot's own parser understands, {@code --name=value}
  * (<a href="https://docs.spring.io/spring-boot/reference/features/external-config.html">Spring Boot external config</a>;
  * the values come from {@code getOptionValues} of
  * <a href="https://docs.spring.io/spring-boot/api/java/org/springframework/boot/ApplicationArguments.html">ApplicationArguments</a>).
@@ -19,6 +19,21 @@ import org.springframework.boot.ApplicationArguments;
 public final class CliOptions {
 
     private CliOptions() {
+    }
+
+    /**
+     * The operand of a command that takes exactly one.
+     *
+     * @throws UsageException MISSING_ARGUMENT for none, TOO_MANY_ARGUMENTS for more than one
+     */
+    public static String onlyOperand(List<String> operands) {
+        if (operands.isEmpty()) {
+            throw new UsageException(ErrorCode.MISSING_ARGUMENT);
+        }
+        if (operands.size() > 1) {
+            throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
+        }
+        return operands.getFirst();
     }
 
     /**

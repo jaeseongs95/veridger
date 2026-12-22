@@ -3,6 +3,7 @@
 package org.veridger.cli.install;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -13,6 +14,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -20,6 +22,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.springframework.core.env.PropertyResolver;
+import org.springframework.core.io.ClassPathResource;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.deploy.HostCommands;
@@ -62,6 +65,9 @@ final class SystemInstallPlatform implements InstallPlatform {
     private static final List<Path> LINUX_SYSTEM_DIRS = List.of(
             Path.of("/bin"), Path.of("/usr/bin"), Path.of("/sbin"), Path.of("/usr/sbin"));
     private static final byte[] UTF16LE_BOM = { (byte) 0xFF, (byte) 0xFE };
+    /** The scheduled task of the updater without its XML declaration; a {@code {name}} in it is a value of the installation. */
+    private static final String WINDOWS_TASK_TEMPLATE = "updater-task.template";
+    private static final Pattern TEMPLATE_VALUE = Pattern.compile("\\{([a-zA-Z]+)}");
     private static final String WINDOWS_TASK_EXECUTION_LIMIT = "PT7H";
     private static final String WINDOWS_TASK_INTERVAL = "PT1M";
 
@@ -119,13 +125,8 @@ final class SystemInstallPlatform implements InstallPlatform {
                 "the environment variable " + SYSTEM_ROOT + " is not an absolute path: " + systemRoot);
     }
 
-    @Override
-    public Kind kind() {
-        return kind;
-    }
-
-    @Override
-    public boolean requiresServiceUser() {
+    /** Whether this platform creates a dedicated OS service user and runs secret/DB steps under it. */
+    boolean requiresServiceUser() {
         return kind == Kind.LINUX;
     }
 
@@ -423,44 +424,25 @@ final class SystemInstallPlatform implements InstallPlatform {
                 + " --admin-port=" + plan.adminPort()
                 + " --repo=" + plan.repo();
         String workingDirectory = plan.lib().toString().replace('/', '\\');
-        return "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n"
-                + "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\n"
-                + "  <RegistrationInfo>\n"
-                + "    <Description>" + xmlEscape(description) + "</Description>\n"
-                + "  </RegistrationInfo>\n"
-                + "  <Triggers>\n"
-                + "    <TimeTrigger>\n"
-                + "      <Repetition>\n"
-                + "        <Interval>" + WINDOWS_TASK_INTERVAL + "</Interval>\n"
-                + "        <StopAtDurationEnd>false</StopAtDurationEnd>\n"
-                + "      </Repetition>\n"
-                + "      <StartBoundary>2000-01-01T00:00:00</StartBoundary>\n"
-                + "      <Enabled>true</Enabled>\n"
-                + "    </TimeTrigger>\n"
-                + "  </Triggers>\n"
-                + "  <Principals>\n"
-                + "    <Principal id=\"Author\">\n"
-                + "      <UserId>S-1-5-18</UserId>\n"
-                + "      <RunLevel>HighestAvailable</RunLevel>\n"
-                + "    </Principal>\n"
-                + "  </Principals>\n"
-                + "  <Settings>\n"
-                + "    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\n"
-                + "    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\n"
-                + "    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\n"
-                + "    <AllowHardTerminate>true</AllowHardTerminate>\n"
-                + "    <StartWhenAvailable>true</StartWhenAvailable>\n"
-                + "    <Enabled>true</Enabled>\n"
-                + "    <ExecutionTimeLimit>" + WINDOWS_TASK_EXECUTION_LIMIT + "</ExecutionTimeLimit>\n"
-                + "  </Settings>\n"
-                + "  <Actions Context=\"Author\">\n"
-                + "    <Exec>\n"
-                + "      <Command>" + xmlEscape(command) + "</Command>\n"
-                + "      <Arguments>" + xmlEscape(arguments) + "</Arguments>\n"
-                + "      <WorkingDirectory>" + xmlEscape(workingDirectory) + "</WorkingDirectory>\n"
-                + "    </Exec>\n"
-                + "  </Actions>\n"
-                + "</Task>\n";
+        Map<String, String> values = Map.of(
+                "description", description,
+                "interval", WINDOWS_TASK_INTERVAL,
+                "executionTimeLimit", WINDOWS_TASK_EXECUTION_LIMIT,
+                "command", command,
+                "arguments", arguments,
+                "workingDirectory", workingDirectory);
+        // one pass over the template, so a brace in a path is never taken for a value of the template
+        return "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n" + TEMPLATE_VALUE.matcher(windowsTaskTemplate())
+                .replaceAll(name -> Matcher.quoteReplacement(xmlEscape(values.get(name.group(1)))));
+    }
+
+    private static String windowsTaskTemplate() {
+        try {
+            return new ClassPathResource(WINDOWS_TASK_TEMPLATE, SystemInstallPlatform.class)
+                    .getContentAsString(StandardCharsets.UTF_8);
+        } catch (IOException unreadable) {
+            throw new UncheckedIOException("the template " + WINDOWS_TASK_TEMPLATE + " cannot be read", unreadable);
+        }
     }
 
     private static byte[] encodeUtf16LeWithBom(String xml) {

@@ -64,13 +64,7 @@ public class OAuthGrantRevokeCommand implements Command {
         if (arguments.containsOption(REASON)) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
-        if (operands.isEmpty()) {
-            throw new UsageException(ErrorCode.MISSING_ARGUMENT);
-        }
-        if (operands.size() > 1) {
-            throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
-        }
-        String familyId = operands.getFirst();
+        String familyId = CliOptions.onlyOperand(operands);
         CliLedger target = DatabaseBeans.require(ledger);
         target.call(LedgerRefusals.Context.OAUTH_GRANT_REVOKE,
                 () -> target.oauth().revokeTokenFamily(familyId, target.actor()));

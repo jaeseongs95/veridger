@@ -338,16 +338,46 @@ public final class OAuthTokenCache {
     }
 
     /** A credential record; its text form names no value, so no secret ends up in a log or a failure. */
-    record Entry(@JsonProperty("requested_resource") String requestedResource, @JsonProperty("resource") String resource,
-            @JsonProperty("issuer") String issuer,
-            @JsonProperty("client_id") String clientId, @JsonProperty("redirect_uri") String redirectUri,
-            @JsonProperty("token_endpoint") String tokenEndpoint, @JsonProperty("access_token") String accessToken,
-            @JsonProperty("refresh_token") @Nullable String refreshToken,
-            @JsonProperty("expires_at_epoch_millis") @Nullable Long expiresAtEpochMillis) {
+    record Entry(String requestedResource, String resource, String issuer, String clientId, String redirectUri,
+            String tokenEndpoint, String accessToken, @Nullable String refreshToken, @Nullable Long expiresAtEpochMillis) {
 
         @Override
         public String toString() {
             return "OAuthTokenCache.Entry[redacted]";
+        }
+    }
+
+    /** A credential record as its file holds it: a damaged file can miss any field. Its text form names no value either. */
+    private record StoredEntry(@JsonProperty("requested_resource") @Nullable String requestedResource,
+            @JsonProperty("resource") @Nullable String resource, @JsonProperty("issuer") @Nullable String issuer,
+            @JsonProperty("client_id") @Nullable String clientId, @JsonProperty("redirect_uri") @Nullable String redirectUri,
+            @JsonProperty("token_endpoint") @Nullable String tokenEndpoint,
+            @JsonProperty("access_token") @Nullable String accessToken,
+            @JsonProperty("refresh_token") @Nullable String refreshToken,
+            @JsonProperty("expires_at_epoch_millis") @Nullable Long expiresAtEpochMillis) {
+
+        static StoredEntry of(Entry entry) {
+            return new StoredEntry(entry.requestedResource(), entry.resource(), entry.issuer(), entry.clientId(),
+                    entry.redirectUri(), entry.tokenEndpoint(), entry.accessToken(), entry.refreshToken(),
+                    entry.expiresAtEpochMillis());
+        }
+
+        /** The credential, or nothing when the file is of another identity or registration, or misses a value. */
+        Optional<Entry> entryOf(Identity identity, String registeredClientId) {
+            if (!Objects.equals(identity.requestedResource(), requestedResource)
+                    || !Objects.equals(identity.resource(), resource) || !Objects.equals(identity.issuer(), issuer)
+                    || !Objects.equals(registeredClientId, clientId)
+                    || redirectUri == null || redirectUri.isBlank() || tokenEndpoint == null || tokenEndpoint.isBlank()
+                    || accessToken == null || accessToken.isBlank()) {
+                return Optional.empty();
+            }
+            return Optional.of(new Entry(identity.requestedResource(), identity.resource(), identity.issuer(),
+                    registeredClientId, redirectUri, tokenEndpoint, accessToken, refreshToken, expiresAtEpochMillis));
+        }
+
+        @Override
+        public String toString() {
+            return "OAuthTokenCache.StoredEntry[redacted]";
         }
     }
 
@@ -383,29 +413,23 @@ public final class OAuthTokenCache {
             if (attributesIfPresent(entryPath).isEmpty()) {
                 return Optional.empty();
             }
-            Entry entry = readEntry(entryPath);
-            if (entry == null || !Objects.equals(identity.requestedResource(), entry.requestedResource())
-                    || !Objects.equals(identity.resource(), entry.resource())
-                    || !Objects.equals(identity.issuer(), entry.issuer()) || !Objects.equals(clientId, entry.clientId())
-                    || blank(entry.redirectUri()) || blank(entry.tokenEndpoint()) || blank(entry.accessToken())) {
-                return Optional.empty();
-            }
-            return Optional.of(entry);
+            StoredEntry stored = readEntry(entryPath);
+            return stored == null ? Optional.empty() : stored.entryOf(identity, clientId);
         }
 
         void write(Entry entry) throws IOException {
             if (!Objects.equals(identity.requestedResource(), entry.requestedResource())
                     || !Objects.equals(identity.resource(), entry.resource())
                     || !Objects.equals(identity.issuer(), entry.issuer())
-                    || blank(entry.clientId()) || blank(entry.redirectUri()) || blank(entry.tokenEndpoint())
-                    || blank(entry.accessToken())) {
+                    || entry.clientId().isBlank() || entry.redirectUri().isBlank() || entry.tokenEndpoint().isBlank()
+                    || entry.accessToken().isBlank()) {
                 throw new IOException("OAuth cache record does not match its identity");
             }
             Path indexPath = indexPath(identity);
             String previousClientId = attributesIfPresent(indexPath).isPresent() ? readIndex(indexPath) : null;
             byte[] contents;
             try {
-                contents = json.writeValueAsBytes(entry);
+                contents = json.writeValueAsBytes(StoredEntry.of(entry));
             } catch (JacksonException invalid) {
                 throw new IOException("OAuth cache record could not be serialized", invalid);
             }
@@ -456,7 +480,8 @@ public final class OAuthTokenCache {
         private @Nullable String readIndex(Path path) throws IOException {
             byte[] bytes = readPrivateFile(path, protection, owner);
             try {
-                Index index = json.readValue(bytes, Index.class);
+                // the JSON text null is read as no index at all
+                Index index = json.readerFor(Index.class).readValue(bytes);
                 return index == null ? null : index.clientId();
             } catch (JacksonException malformed) {
                 return null;
@@ -465,10 +490,10 @@ public final class OAuthTokenCache {
             }
         }
 
-        private @Nullable Entry readEntry(Path path) throws IOException {
+        private @Nullable StoredEntry readEntry(Path path) throws IOException {
             byte[] bytes = readPrivateFile(path, protection, owner);
             try {
-                return json.readValue(bytes, Entry.class);
+                return json.readerFor(StoredEntry.class).readValue(bytes);
             } catch (JacksonException malformed) {
                 return null;
             } finally {
@@ -494,9 +519,5 @@ public final class OAuthTokenCache {
             closed = true;
             fileLock.close();
         }
-    }
-
-    private static boolean blank(@Nullable String value) {
-        return value == null || value.isBlank();
     }
 }

@@ -23,7 +23,7 @@ import org.veridger.cli.seed.PackagedSeed;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 /**
- * SET-008: the install defaults moved into the seed bundle, the rendered files did not change. The digests are those of the
+ * SET-008: the defaults of an installation moved into the seed bundle, the rendered files did not change. The digests are those of the
  * files the renderer produced for these inputs before the unit SETUP (taken from the code of that commit, with the defaults as
  * constants of the code): every file of the three targets, byte for byte, path and content.
  */
@@ -78,7 +78,7 @@ class DeployGoldenTest {
 
     /**
      * RUN-006: the setting of the long text type (and the option of the installer that wrote it) is gone, the long text type is declared
-     * by the dialect of SqlBuilder. The one target that gave the option, "linux with site" (it passed {@code TEXT}), rendered one line of the
+     * by the dialect of SqlBuilder. The one target that gave the option, Linux with a site (it passed {@code TEXT}), rendered one line of the
      * setting below the schema name; the digests below are those with that line. So the line is put back here, at the place it had,
      * before the content is hashed: the digests keep their values exactly when the files differ from the old ones by that one line and
      * by nothing else (the way PSK-INS-01 proved its block by cutting it, in the other direction).
@@ -173,13 +173,13 @@ class DeployGoldenTest {
         }
     }
 
-    // FUP-NGX-03 changed the digest of "linux with site" on purpose (it renders the operator's certificate site, whose 443 blocks now
-    // have `server_tokens off;`); the other three targets are unchanged. PSK-INS-01 then changed "linux with site" and "windows server"
-    // on purpose (the two targets with --admin-host: admin.yaml now carries ledger.admin.passkey.rp-id and origins, the passkey: block of
+    // FUP-NGX-03 changed the digest of the Linux target with a site on purpose (it renders the operator's certificate site, whose 443
+    // blocks now have `server_tokens off;`); the other three targets are unchanged. PSK-INS-01 then changed that target and the Windows
+    // server on purpose (the two targets with --admin-host: admin.yaml now carries ledger.admin.passkey.rp-id and origins, the passkey: block of
     // four lines); checked by rendering both again without that block, which gave the digests above (f18fa93f..., 4e1ec84d...). The two
     // targets without a public admin name are unchanged.
-    // PCS removed the target "linux with site": the nginx site and the certificate options do not exist any more. The other three
-    // targets keep their digests (the one host name of "windows server" renders as the list of one name did).
+    // PCS removed the Linux target with a site: the nginx site and the certificate options no longer exist. The other three
+    // targets keep their digests (the one host name of the Windows server renders as the list of one name did).
     private static final Map<String, String> BEFORE_SETUP = Map.of(
             "linux plain", "a7cc4e0a5d1ff750a4044e9f07bd99bad4bd6b897f8c9fa4779d1bd5ddfbb8e9",
             "personal pc", "09d2be30498adb057b386356b338b0c6be703833cabd16f4f80e0bf5bb595ef1",
@@ -250,7 +250,7 @@ class DeployGoldenTest {
         }
     }
 
-    /** The options of the defaults, written out from the install defaults. */
+    /** The options of the defaults, written out from {@link InstallDefaults}. */
     private static final class InstallDefaultsHolder {
 
         private static void fill(Map<String, String> values) {

@@ -251,7 +251,7 @@ class SecretStoreTest {
         }
     }
 
-    // ---- SEC-016 .. SEC-020: a file system with ACLs and without POSIX permissions (the Windows file systems) ----
+    // ---- SEC-016 to SEC-020: a file system with ACLs and without POSIX permissions (the Windows file systems) ----
 
     /** The test needs the default file system to have ACLs and no POSIX permissions: the capability, never the name of the system. */
     private static void assumeAclFileSystem() {
@@ -447,7 +447,7 @@ class SecretStoreTest {
 
     // SEC-020 (an owner that is not the current user is refused, FOREIGN_OWNER) was removed with the rule: the owner of an existing
     // file is no longer looked at (SFR-010). A stub account cannot test the new rule on a file system with ACLs, because the store
-    // takes ownership of what it creates for the account it is given (SEC-016), so the rule is shown by the absence of the check.
+    // takes ownership of what it creates for the account it is given (SEC-016). So the absence of the check shows the rule.
 
     @Test
     @DisplayName("SEC-022 exists reports whether a secret is stored, and refuses like check when the store or the file cannot be used")

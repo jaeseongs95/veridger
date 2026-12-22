@@ -30,7 +30,7 @@ class TransferEndpointAdvertisedTest {
         assertThat(endpoint.resolve(null, "https://ledger.example.org")).isEqualTo(URI.create("https://ledger.example.org"));
         assertThat(endpoint.resolve(null, "https://ledger.example.org:8443/mcp")).isEqualTo(URI.create("https://ledger.example.org:8443"));
         assertThat(endpoint.resolve("https://own.example.org", "https://ledger.example.org")).isEqualTo(URI.create("https://own.example.org"));
-        assertThat(endpoint.resolve("https://own.example.org", "http://remote.example.org")).isEqualTo(URI.create("https://own.example.org"));
+        assertThat(endpoint.resolve("https://own.example.org", "http://remote.example.test")).isEqualTo(URI.create("https://own.example.org"));
         assertThat(endpoint.resolve(null, null)).isEqualTo(endpoint.resolve(null));
         assertThat(endpoint.resolve(null, "")).isEqualTo(endpoint.resolve(null));
         assertThat(endpoint.resolve(null, "  ")).isEqualTo(endpoint.resolve(null));
@@ -47,7 +47,7 @@ class TransferEndpointAdvertisedTest {
     @ParameterizedTest
     @ValueSource(strings = {"http://example.test", "http://10.0.0.5:8765", "http://192.168.1.2", "http://localhost.example.test",
             "ftp://example.test", "example.test", "http://user:secret@127.0.0.1", "https://user:secret@example.test",
-            "https://example.test?a=b", "https://example.test#fragment", "http:///nohost", "not a url"})
+            "https://example.test?a=b", "https://example.test#fragment", "https:///nohost", "http:/nohost", "not a url"})
     @DisplayName("an address of the data object that --url would refuse is ATTACHMENTS_TRANSFER_URL_INVALID, and says nothing of its value")
     void everyOtherAddressIsRefused(String advertised) {
         assertThatThrownBy(() -> endpoint.resolve(null, advertised)).isInstanceOfSatisfying(UsageException.class, refused -> {

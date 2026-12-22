@@ -59,12 +59,6 @@ public interface InstallPlatform {
         }
     }
 
-    /** Platform family implemented by this adapter. */
-    Kind kind();
-
-    /** Whether this platform creates a dedicated OS service user and runs secret/DB steps under it. */
-    boolean requiresServiceUser();
-
     /** Whether the initial attachment encryption key must be created while holding installer/root privileges. */
     boolean initializesAttachmentKeyAsInstaller();
 
@@ -98,7 +92,7 @@ public interface InstallPlatform {
     void restoreServices(InstallPlan plan, java.util.Set<String> previouslyRunning)
             throws IOException, InterruptedException;
 
-    /** Best-effort removal of newly created updater registration/units during rollback of a failed fresh install. */
+    /** Best-effort removal of newly created updater registration/units during rollback of a failed first installation. */
     void removeUpdaterRegistration(InstallPlan plan) throws IOException, InterruptedException;
 
     /** Validates that platform-specific system commands required for this plan are available before mutation. */

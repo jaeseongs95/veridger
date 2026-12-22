@@ -30,7 +30,7 @@ class ReleasePublishWorkflowTest {
     /** The text of one job: from its name at the indent of two to the next job or the end. */
     private static String job(String text, String name) {
         int from = index(text, "\n  " + name + ":\n");
-        Pattern next = Pattern.compile("\n  [a-z-]+:\n");
+        Pattern next = Pattern.compile("\n {2}[a-z-]+:\n");
         var matcher = next.matcher(text);
         int to = text.length();
         while (matcher.find()) {
@@ -73,7 +73,7 @@ class ReleasePublishWorkflowTest {
         assertThat(sign).doesNotContain("gradlew", "setup-java", "./deploy", "bash ", "sha256sum -c");
         assertThat(Pattern.compile("(?m)^\\s*(sh|bash)\\s").matcher(sign).find()).as("no script is started by the sign job").isFalse();
         assertThat(Pattern.compile("secrets\\.").matcher(text).results().count()).isEqualTo(1);
-        assertThat(Pattern.compile("(?m)^\\s*RELEASE_SIGNING_SSH_KEY: \\$\\{\\{ secrets\\.RELEASE_SIGNING_SSH_KEY \\}\\}$")
+        assertThat(Pattern.compile("(?m)^\\s*RELEASE_SIGNING_SSH_KEY: \\$\\{\\{ secrets\\.RELEASE_SIGNING_SSH_KEY }}$")
                 .matcher(sign).results().count()).isEqualTo(1);
         assertThat(text).doesNotContain("echo \"$RELEASE_SIGNING_SSH_KEY\"", "echo $RELEASE_SIGNING_SSH_KEY", "set -x",
                 "cat \"$key\"", "ssh-add");

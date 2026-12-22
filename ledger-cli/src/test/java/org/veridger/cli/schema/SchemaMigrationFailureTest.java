@@ -159,7 +159,7 @@ class SchemaMigrationFailureTest {
                 .contains("Renumbered 4 pre-v17 test case(s) of project DEMO (DEMO)");
         assertThat(output.warnings()).isEmpty();
 
-        // Mid-run failure after project 1 commits still leaves project 1 reported in output.
+        // A failure in the middle of the run leaves the first project, which is committed, reported in the output.
         TestCaseV17Backfill failingBackfill = mock(TestCaseV17Backfill.class);
         DataAccessResourceFailureException boom = new DataAccessResourceFailureException("project 2 failed");
         when(failingBackfill.backfill(any())).thenAnswer(inv -> {

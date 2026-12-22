@@ -34,7 +34,7 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>The answers are read by {@link TransferHttp}, as on the other transfer paths (one limit of an answer, one reading of a
  * refusal). What differs is only what the server differs in: the calls of the CI API are JSON with a bearer token instead of a
- * multipart chunk with a ticket, and each is sent once, because the CI API stages, publishes and syncs without the append of a
+ * multipart chunk with a ticket, and each is sent once, because the CI API stages, publishes and syncs without appending a
  * chunk, the one step whose busy refusal is sent again ({@link TransferHttp#sendChunk}). The chunks of a staged file go through
  * {@link TestUploadClient}.
  */

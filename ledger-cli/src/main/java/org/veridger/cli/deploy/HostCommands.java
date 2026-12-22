@@ -68,8 +68,8 @@ public interface HostCommands {
                 throw new IllegalArgumentException("arguments must not be empty");
             }
             for (String argument : arguments) {
-                if (argument == null || argument.indexOf('\0') >= 0) {
-                    throw new IllegalArgumentException("command argument must not be null or contain NUL");
+                if (argument.indexOf('\0') >= 0) {
+                    throw new IllegalArgumentException("command argument must not contain NUL");
                 }
             }
             if (arguments.getFirst().isBlank()) {
@@ -81,11 +81,11 @@ public interface HostCommands {
 
             Objects.requireNonNull(environmentOverrides, "environmentOverrides");
             environmentOverrides.forEach((key, value) -> {
-                if (key == null || key.isBlank() || key.indexOf('=') >= 0 || key.indexOf('\0') >= 0) {
+                if (key.isBlank() || key.indexOf('=') >= 0 || key.indexOf('\0') >= 0) {
                     throw new IllegalArgumentException("environment variable name is invalid");
                 }
-                if (value == null || value.indexOf('\0') >= 0) {
-                    throw new IllegalArgumentException("environment variable value must not be null or contain NUL");
+                if (value.indexOf('\0') >= 0) {
+                    throw new IllegalArgumentException("environment variable value must not contain NUL");
                 }
             });
             environmentOverrides = Map.copyOf(environmentOverrides);
@@ -100,7 +100,7 @@ public interface HostCommands {
             Objects.requireNonNull(strippedEnvPrefixes, "strippedEnvPrefixes");
             Set<String> normalized = new LinkedHashSet<>();
             for (String prefix : strippedEnvPrefixes) {
-                if (prefix == null || prefix.isBlank() || prefix.indexOf('\0') >= 0) {
+                if (prefix.isBlank() || prefix.indexOf('\0') >= 0) {
                     throw new IllegalArgumentException("stripped environment prefix must not be blank or contain NUL");
                 }
                 normalized.add(prefix.toUpperCase(Locale.ROOT));

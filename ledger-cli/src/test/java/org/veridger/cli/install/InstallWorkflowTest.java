@@ -149,29 +149,9 @@ class InstallWorkflowTest {
         createFile(plan.jdbcPasswordSecretFile(), "secret-keep-me");
 
         List<String> events = new ArrayList<>();
-        RecordingOutput output = new RecordingOutput();
         Set<String> running = new LinkedHashSet<>(List.of("veridger", "veridger-admin"));
-        RecordingPlatform platform = new RecordingPlatform(InstallPlatform.Kind.WINDOWS, running, events);
-        RecordingSteps steps = new RecordingSteps(events) {
-            @Override
-            public void prepareHost(InstallPlan p) throws IOException {
-                events.add("prepareHost");
-                InstallFiles.writeAtomic(p.installedCliJar(), "new-cli".getBytes(StandardCharsets.UTF_8));
-                InstallFiles.writeAtomic(p.etc().resolve("application.yaml"),
-                        "new-app-yaml".getBytes(StandardCharsets.UTF_8));
-                InstallFiles.writeAtomic(p.lib().resolve(".installed-version"),
-                        "17.0.2\n".getBytes(StandardCharsets.UTF_8));
-                InstallFiles.writeAtomic(p.etc().resolve("mcp.yaml"),
-                        "new-mcp-yaml".getBytes(StandardCharsets.UTF_8));
-            }
-
-            @Override
-            public void setup(InstallPlan p, boolean useProvisionedOwnerPassword) throws IOException {
-                events.add("setup:" + useProvisionedOwnerPassword);
-                throw new IOException("schema setup failed");
-            }
-        };
-        InstallWorkflow workflow = new InstallWorkflow(platform, steps, output, InstallBackup::capture, _ -> "17.0.2");
+        InstallWorkflow workflow = workflow(new RecordingPlatform(InstallPlatform.Kind.WINDOWS, running, events),
+                stepsWhoseSetupFails(events));
 
         assertThatThrownBy(() -> workflow.execute(plan))
                 .isInstanceOf(FailureException.class)
@@ -192,6 +172,34 @@ class InstallWorkflowTest {
         assertThat(events).doesNotContain("removeUpdaterRegistration");
     }
 
+    /** The workflow under test, for release JARs of 17.0.2. */
+    private static InstallWorkflow workflow(InstallPlatform platform, InstallStepRunner steps) {
+        return new InstallWorkflow(platform, steps, new RecordingOutput(), InstallBackup::capture, _ -> "17.0.2");
+    }
+
+    /** Steps that replace files of the installation and then fail in the setup of the schema. */
+    private static RecordingSteps stepsWhoseSetupFails(List<String> events) {
+        return new RecordingSteps(events) {
+            @Override
+            public void prepareHost(InstallPlan p) throws IOException {
+                events.add("prepareHost");
+                InstallFiles.writeAtomic(p.installedCliJar(), "new-cli".getBytes(StandardCharsets.UTF_8));
+                InstallFiles.writeAtomic(p.etc().resolve("application.yaml"),
+                        "new-app-yaml".getBytes(StandardCharsets.UTF_8));
+                InstallFiles.writeAtomic(p.lib().resolve(".installed-version"),
+                        "17.0.2\n".getBytes(StandardCharsets.UTF_8));
+                InstallFiles.writeAtomic(p.etc().resolve("mcp.yaml"),
+                        "new-mcp-yaml".getBytes(StandardCharsets.UTF_8));
+            }
+
+            @Override
+            public void setup(InstallPlan p, boolean useProvisionedOwnerPassword) throws IOException {
+                events.add("setup:" + useProvisionedOwnerPassword);
+                throw new IOException("schema setup failed");
+            }
+        };
+    }
+
     @Test
     @DisplayName("failure at writeUpdaterMetadata removes newly registered updater and restores prior files")
     void failureAtUpdaterMetadataRemovesUpdaterAndRestores() throws IOException {
@@ -206,16 +214,7 @@ class InstallWorkflowTest {
         InstallPlan plan = InstallOptions.buildPlan(options);
 
         List<String> events = new ArrayList<>();
-        RecordingOutput output = new RecordingOutput();
-        RecordingPlatform platform = new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events) {
-            @Override
-            public void writeUpdaterMetadata(InstallPlan p, String installedVersion) throws IOException {
-                events.add("writeUpdaterMetadata:" + installedVersion);
-                throw new IOException("failed to write updater metadata (.updater-java / .installed-version)");
-            }
-        };
-        RecordingSteps steps = new RecordingSteps(events);
-        InstallWorkflow workflow = new InstallWorkflow(platform, steps, output, InstallBackup::capture, _ -> "17.0.2");
+        InstallWorkflow workflow = workflow(platformWhoseMetadataFails(events), new RecordingSteps(events));
 
         assertThatThrownBy(() -> workflow.execute(plan))
                 .isInstanceOf(FailureException.class)
@@ -226,6 +225,16 @@ class InstallWorkflowTest {
                 });
 
         assertThat(events).contains("removeUpdaterRegistration", "restoreServices:[veridger]");
+    }
+
+    private static RecordingPlatform platformWhoseMetadataFails(List<String> events) {
+        return new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events) {
+            @Override
+            public void writeUpdaterMetadata(InstallPlan p, String installedVersion) throws IOException {
+                events.add("writeUpdaterMetadata:" + installedVersion);
+                throw new IOException("failed to write updater metadata (.updater-java / .installed-version)");
+            }
+        };
     }
 
     @Test
@@ -245,35 +254,7 @@ class InstallWorkflowTest {
             createFile(plan.installedCliJar(), "previous-cli");
 
             List<String> events = new ArrayList<>();
-            RecordingPlatform platform = new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events) {
-                @Override
-                public void registerAndStartServices(InstallPlan p) throws IOException {
-                    events.add("registerAndStartServices");
-                    if ("start".equals(stage)) {
-                        throw new IOException("start boom");
-                    }
-                }
-            };
-            RecordingSteps steps = new RecordingSteps(events) {
-                @Override
-                public void prepareHost(InstallPlan p) throws IOException {
-                    events.add("prepareHost");
-                    InstallFiles.writeAtomic(p.installedCliJar(), "updated-cli".getBytes(StandardCharsets.UTF_8));
-                    if ("prepareHost".equals(stage)) {
-                        throw new IOException("prepareHost boom");
-                    }
-                }
-
-                @Override
-                public void verifyHealth(InstallPlan p) throws IOException {
-                    events.add("verifyHealth");
-                    if ("health".equals(stage)) {
-                        throw new IOException("health boom");
-                    }
-                }
-            };
-            InstallWorkflow workflow = new InstallWorkflow(
-                    platform, steps, new RecordingOutput(), InstallBackup::capture, _ -> "17.0.2");
+            InstallWorkflow workflow = workflow(platformFailingAt(stage, events), stepsFailingAt(stage, events));
 
             assertThatThrownBy(() -> workflow.execute(plan))
                     .isInstanceOf(FailureException.class)
@@ -290,6 +271,39 @@ class InstallWorkflowTest {
         }
     }
 
+    private static RecordingPlatform platformFailingAt(String stage, List<String> events) {
+        return new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events) {
+            @Override
+            public void registerAndStartServices(InstallPlan p) throws IOException {
+                events.add("registerAndStartServices");
+                if ("start".equals(stage)) {
+                    throw new IOException("start boom");
+                }
+            }
+        };
+    }
+
+    private static RecordingSteps stepsFailingAt(String stage, List<String> events) {
+        return new RecordingSteps(events) {
+            @Override
+            public void prepareHost(InstallPlan p) throws IOException {
+                events.add("prepareHost");
+                InstallFiles.writeAtomic(p.installedCliJar(), "updated-cli".getBytes(StandardCharsets.UTF_8));
+                if ("prepareHost".equals(stage)) {
+                    throw new IOException("prepareHost boom");
+                }
+            }
+
+            @Override
+            public void verifyHealth(InstallPlan p) throws IOException {
+                events.add("verifyHealth");
+                if ("health".equals(stage)) {
+                    throw new IOException("health boom");
+                }
+            }
+        };
+    }
+
     @Test
     @DisplayName("a failure of the stop replaces no file, restores the services that ran, and keeps the failure when the restore fails too")
     void aFailedStopReplacesNothing() throws IOException {
@@ -298,7 +312,21 @@ class InstallWorkflowTest {
         List<String> events = new ArrayList<>();
         IOException stopFailure = new IOException("systemctl stop veridger failed (exit 1)");
         IOException restoreFailure = new IOException("restore boom");
-        RecordingPlatform platform = new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events) {
+        InstallWorkflow workflow = workflow(platformThatCannotStop(stopFailure, restoreFailure, events),
+                new RecordingSteps(events));
+
+        assertThatThrownBy(() -> workflow.execute(plan))
+                .isInstanceOf(FailureException.class).hasCause(stopFailure);
+
+        assertThat(stopFailure.getSuppressed()).containsExactly(restoreFailure);
+        assertThat(events).containsExactly("verifyToolsAvailable", "renderDeployCheck", "queryRunningServices",
+                "restoreServices:[veridger]");
+        assertThat(Files.readString(plan.installedCliJar())).isEqualTo("previous-cli");
+    }
+
+    private static RecordingPlatform platformThatCannotStop(IOException stopFailure, IOException restoreFailure,
+            List<String> events) {
+        return new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events) {
             @Override
             public void stopServices(InstallPlan p) throws IOException {
                 throw stopFailure;
@@ -310,16 +338,6 @@ class InstallWorkflowTest {
                 throw restoreFailure;
             }
         };
-        InstallWorkflow workflow = new InstallWorkflow(
-                platform, new RecordingSteps(events), new RecordingOutput(), InstallBackup::capture, _ -> "17.0.2");
-
-        assertThatThrownBy(() -> workflow.execute(plan))
-                .isInstanceOf(FailureException.class).hasCause(stopFailure);
-
-        assertThat(stopFailure.getSuppressed()).containsExactly(restoreFailure);
-        assertThat(events).containsExactly("verifyToolsAvailable", "renderDeployCheck", "queryRunningServices",
-                "restoreServices:[veridger]");
-        assertThat(Files.readString(plan.installedCliJar())).isEqualTo("previous-cli");
     }
 
     @Test
@@ -399,7 +417,6 @@ class InstallWorkflowTest {
         InstallPlan plan = InstallOptions.buildPlan(options);
 
         List<String> events = new ArrayList<>();
-        RecordingPlatform platform = new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events);
         RecordingSteps steps = new RecordingSteps(events) {
             @Override
             public void setup(InstallPlan p, boolean useProvisionedOwnerPassword) throws InterruptedException {
@@ -407,8 +424,8 @@ class InstallWorkflowTest {
                 throw new InterruptedException("cancelled");
             }
         };
-        InstallWorkflow workflow = new InstallWorkflow(
-                platform, steps, new RecordingOutput(), InstallBackup::capture, _ -> "17.0.2");
+        InstallWorkflow workflow = workflow(
+                new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events), steps);
 
         try {
             assertThatThrownBy(() -> workflow.execute(plan))
@@ -586,16 +603,6 @@ class InstallWorkflowTest {
             this.kind = kind;
             this.running = running;
             this.events = events;
-        }
-
-        @Override
-        public Kind kind() {
-            return kind;
-        }
-
-        @Override
-        public boolean requiresServiceUser() {
-            return kind == Kind.LINUX;
         }
 
         @Override

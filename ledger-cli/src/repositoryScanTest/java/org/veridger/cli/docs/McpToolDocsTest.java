@@ -13,9 +13,9 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.domain.rule.ToolContract;
 
 /**
- * the attachment steps of {@code docs/mcp.md} and {@code docs/mcp.ko.md} name the tool that returns the
- * file content (not {@code artifact_read}, which answers the plan and the ticket only), and the documents tell the version marker of
- * the tool descriptions, which follows the build, and the SHA-256 fingerprint, the one review gate of the descriptions. The text is
+ * The attachment steps of {@code docs/mcp.md} and {@code docs/mcp.ko.md} name the tool that returns the file content (not
+ * {@code artifact_read}, which answers the plan and the ticket only). The documents also tell the version marker of the tool
+ * descriptions, which follows the build, and the SHA-256 fingerprint, the one review gate of the descriptions. The text is
  * read as it is written (a wrapped line is one sentence).
  */
 class McpToolDocsTest {

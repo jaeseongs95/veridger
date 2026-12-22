@@ -72,7 +72,7 @@ class AttachmentsTransferUrlTest {
             assertThat(server.requests()).hasSize(1).allSatisfy(request -> assertThat(request.headers())
                     .containsEntry("x-veridger-download", DOWNLOAD_TICKET));
 
-            // --url wins: the plan names an https host that is never asked (it would fail to connect)
+            // --url wins: the plan names a host that is never asked (it would fail to connect)
             Path chosen = tmp.resolve("by-option.txt");
             assertThat(run(cli, new RecordingOutput(), "attachments-download", "--plan=" + plan(UNREACHABLE), "--out=" + chosen,
                     "--url=" + server.url()).exitCode()).isZero();

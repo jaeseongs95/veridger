@@ -15,7 +15,7 @@ import java.util.concurrent.TimeoutException;
 
 /**
  * An input stream that gives up when it delivers nothing for the idle time. The request timeout of the HTTP client only covers
- * the arrival of the answer headers, so a body that stops flowing would block a read for ever; here the read runs on a thread of
+ * the arrival of the answer headers, so a body that stops flowing would block a read forever; here the read runs on a thread of
  * its own, and when it is idle for too long the stream is closed, which ends the read, and the caller gets a
  * {@link SocketTimeoutException}.
  */

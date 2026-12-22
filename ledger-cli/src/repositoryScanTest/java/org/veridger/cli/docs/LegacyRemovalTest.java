@@ -20,8 +20,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * FUP-1X-01 .. FUP-1X-03, FUP-DOC-01 and FUP-DOC-02: the 1.x implementation (shell and Node programs, web files, DBHub
- * settings, SQL files) is not in the tree any more, no mention of one of its files leaves out that it is a file of 1.x, and the
+ * FUP-1X-01 to FUP-1X-03, FUP-DOC-01 and FUP-DOC-02: the 1.x implementation (shell and Node programs, web files, DBHub
+ * settings, SQL files) is no longer in the tree, no mention of one of its files leaves out that it is a file of 1.x, and the
  * READMEs and the release note say where the 1.x source is (the tag v1.1.0). The repository root is the one DocsTest reads.
  */
 class LegacyRemovalTest {

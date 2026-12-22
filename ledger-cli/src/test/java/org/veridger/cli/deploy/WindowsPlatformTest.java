@@ -85,7 +85,7 @@ class WindowsPlatformTest {
         folders = SecretFolder.all().stream().map(folder -> secrets.resolve(folder.directory())).toList();
         keys = home.resolve("etc/attachment-keys");
         Files.writeString(tmp.resolve("WinSW.exe"), "winsw");
-        // what a read of a path finds: a record the test can recognise
+        // what a read of a path finds: a record the test can recognize
         when(access.save(any())).thenAnswer(call -> new WindowsAccess.Saved(call.getArgument(0), List.of()));
     }
 
@@ -211,7 +211,7 @@ class WindowsPlatformTest {
         IOException full = new IOException("disk full");
         doThrow(full).when(host).copyProduct(any(), any(), any(), any());
         IOException stuck = new IOException("cannot restore");
-        doThrow(stuck).when(access).restore(argThat(saved -> saved != null && Objects.equals(saved.path(), home.resolve("etc"))));
+        doThrow(stuck).when(access).restore(argThat(saved -> Objects.equals(saved.path(), home.resolve("etc"))));
 
         assertThatThrownBy(this::prepare).isSameAs(full).hasSuppressedException(stuck);
 

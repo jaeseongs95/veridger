@@ -384,8 +384,8 @@ class InstallPlatformAndMetadataTest {
                 .requireWindowsTool("sc.exe")).isEqualTo(sc);
 
         MockEnvironment missing = new MockEnvironment();
-        assertThat(SystemInstallPlatform.ofHost(InstallPlatform.Kind.LINUX, _ -> ok(""), missing).kind())
-                .isEqualTo(InstallPlatform.Kind.LINUX);
+        assertThat(SystemInstallPlatform.ofHost(InstallPlatform.Kind.LINUX, _ -> ok(""), missing).requiresServiceUser())
+                .isTrue();
         for (String refused : List.of("", " ", "Windows", "..\\Windows")) {
             assertSystemRootRefused(new MockEnvironment().withProperty("SystemRoot", refused));
         }
@@ -615,33 +615,7 @@ class InstallPlatformAndMetadataTest {
     @Test
     @DisplayName("InstallCommand declares standalone metadata, options, and rejects extra operands and secrets")
     void installCommandRejectsExtraOperandsAndSecrets() {
-        RecordingOutput output = new RecordingOutput();
-        InstallOptions.DefaultsSource defaults = new InstallOptions.DefaultsSource() {
-            @Override
-            public String instanceName() {
-                return "veridger";
-            }
-
-            @Override
-            public int mcpPort() {
-                return 8765;
-            }
-
-            @Override
-            public int adminPort() {
-                return 8865;
-            }
-        };
-        InstallCommand command = new InstallCommand(
-                defaults,
-                new InstallPrompts(output, () -> new java.io.ByteArrayInputStream(new byte[0]), () -> false),
-                kind -> new InstallWorkflow(
-                        new SystemInstallPlatform(kind, _ -> new CommandResult(0, "", "", false)),
-                        new SystemInstallStepRunner(
-                                _ -> new CommandResult(0, "", "", false),
-                                new SystemInstallPlatform(kind, _ -> new CommandResult(0, "", "", false)),
-                                () -> new java.io.ByteArrayInputStream(new byte[0])),
-                        output));
+        InstallCommand command = installCommand();
 
         assertThat(command.name().cliName()).isEqualTo("install");
         assertThat(command.name().usageKey()).isEqualTo("usage.install");
@@ -662,6 +636,36 @@ class InstallPlatformAndMetadataTest {
                 .extracting(ex -> ((UsageException) ex).code())
                 .isEqualTo(ErrorCode.SECRET_ON_COMMAND_LINE);
     }
+
+    /** The command on a host whose tools all succeed and whose standard input is empty. */
+    private static InstallCommand installCommand() {
+        RecordingOutput output = new RecordingOutput();
+        return new InstallCommand(
+                PACKAGED_DEFAULTS,
+                new InstallPrompts(output, () -> new ByteArrayInputStream(new byte[0]), () -> false),
+                kind -> new InstallWorkflow(
+                        new SystemInstallPlatform(kind, _ -> ok("")),
+                        new SystemInstallStepRunner(_ -> ok(""), new SystemInstallPlatform(kind, _ -> ok("")),
+                                () -> new ByteArrayInputStream(new byte[0])),
+                        output));
+    }
+
+    private static final InstallOptions.DefaultsSource PACKAGED_DEFAULTS = new InstallOptions.DefaultsSource() {
+        @Override
+        public String instanceName() {
+            return "veridger";
+        }
+
+        @Override
+        public int mcpPort() {
+            return 8765;
+        }
+
+        @Override
+        public int adminPort() {
+            return 8865;
+        }
+    };
 
     private static Path createFile(Path target, String content) throws IOException {
         InstallFiles.writeAtomic(target, content.getBytes(StandardCharsets.UTF_8));
@@ -685,10 +689,11 @@ class InstallPlatformAndMetadataTest {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setNamespaceAware(true);
         factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
-        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
         factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
         factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
-        return factory.newDocumentBuilder().parse(new ByteArrayInputStream(xmlBytes));
+        Document document = factory.newDocumentBuilder().parse(new ByteArrayInputStream(xmlBytes));
+        assertThat(document.getDoctype()).as("the task has no document type").isNull();
+        return document;
     }
 
     private static String elementText(Document doc, String localName) {

@@ -40,14 +40,14 @@ class DeployParametersTest {
     @Test
     @DisplayName("CLI-PRN-06 a wrong value that holds a secret-looking marker is refused naming the option, and neither the arguments, the message nor the cause chain of the refusal holds the marker")
     void aValueIsNeverEchoed() {
-        Map<String, String> wrong = new HashMap<>();
-        wrong.put(DeployOptions.NAME, "Name-" + MARKER);
-        wrong.put(DeployOptions.JAVA, "/usr/" + MARKER + " x/java");
-        wrong.put(DeployOptions.JDBC_URL, "jdbc:postgresql://h/db?x=" + MARKER + "&password=1");
-        wrong.put(DeployOptions.APP_ACCOUNT, "acc ount-" + MARKER);
-        wrong.put(DeployOptions.SCHEMA, MARKER);
-        wrong.put(DeployOptions.MCP_HOST, MARKER + ".example.org");
-        wrong.put(DeployOptions.ADMIN_HOST, MARKER + ".example.org");
+        Map<String, String> wrong = Map.of(
+                DeployOptions.NAME, "Name-" + MARKER,
+                DeployOptions.JAVA, "/usr/" + MARKER + " x/java",
+                DeployOptions.JDBC_URL, "jdbc:postgresql://h/db?x=" + MARKER + "&password=1",
+                DeployOptions.APP_ACCOUNT, "acc ount-" + MARKER,
+                DeployOptions.SCHEMA, MARKER,
+                DeployOptions.MCP_HOST, MARKER + ".example.org",
+                DeployOptions.ADMIN_HOST, MARKER + ".example.org");
 
         for (Map.Entry<String, String> entry : wrong.entrySet()) {
             Map<String, String> values = good();

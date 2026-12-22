@@ -44,14 +44,12 @@ import java.util.zip.ZipFile;
 import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.Sha256Hex;
 import org.veridger.cli.CliOutput;
-import org.veridger.cli.secret.SystemProcessUser;
 import org.veridger.files.FileModes;
 import org.veridger.files.PathGuards;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.PrivateFolder;
 import org.veridger.files.PrivateTemp;
-import org.veridger.files.WellKnownAccount;
 import org.veridger.release.ChecksumVerifier;
 import org.veridger.release.ReleaseDownloader;
 import org.veridger.release.SemVer;
@@ -64,9 +62,9 @@ import org.veridger.release.SemVer;
  * {@code RECOVERY_REQUIRED} handling.
  *
  * <p>Never trusts a {@code SHA256SUMS} file inside the service-writable update directory, enforces a monotonic version
- * floor against {@code <lib>/.installed-version} (or installed JAR manifests), verifies the Ed25519 SSH signature and
- * release binding line before reading any digest, and copies staged JARs into a private work directory before checking
- * digests or touching the installation directory.
+ * floor against {@code <lib>/.installed-version} (or installed JAR manifests), and verifies the Ed25519 SSH signature and
+ * release binding line before reading any digest. Staged JARs are copied into a private work directory before their digests
+ * are checked or the installation directory is touched.
  */
 public final class HostUpdateApplyService {
 
@@ -164,7 +162,7 @@ public final class HostUpdateApplyService {
         Path lib;
         Path etc;
         try {
-            // Walk paths as supplied before normalizing so a link followed by ".." cannot bypass ancestor checks.
+            // Walk paths as supplied before normalizing, so a link followed by a parent reference is still checked.
             PathGuards.requirePlainDirectories(options.lib(), true);
             PathGuards.requirePlainDirectories(options.etc(), true);
             Path javaPath = options.javaExecutable();
@@ -318,9 +316,6 @@ public final class HostUpdateApplyService {
                 plan = databaseOperations.plan(lib, workDir, etc);
             } catch (IOException | IllegalArgumentException failure) {
                 return failAndCleanup(updPin, targetVersion, formatPreflightFailure(failure));
-            }
-            if (plan == null) {
-                return failAndCleanup(updPin, targetVersion, "Invalid schema update plan");
             }
 
             Path backupDir = lib.resolve("backup-" + BACKUP_STAMP.format(clock.instant()) + "." + shortId());
@@ -964,13 +959,7 @@ public final class HostUpdateApplyService {
     }
 
     private static void createPrivateDirectory(Path directory) throws IOException {
-        if (PrivateFolder.ensure(directory, fileSystem -> {
-            var accounts = new SystemHostAccounts();
-            var system = accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM);
-            var admins = accounts.wellKnown(fileSystem, WellKnownAccount.ADMINISTRATORS);
-            var process = new SystemProcessUser().current(fileSystem);
-            return WindowsAccess.closedWith(system, admins, process, WindowsAccess.FULL);
-        }).isPresent()) {
+        if (PrivateFolder.ensure(directory, WindowsAccess::closedToThisProcess).isPresent()) {
             throw new IOException("Backup directory is exposed to another account");
         }
     }

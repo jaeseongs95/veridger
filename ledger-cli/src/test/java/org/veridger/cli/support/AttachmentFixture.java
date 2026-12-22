@@ -26,7 +26,7 @@ import org.springframework.util.unit.DataSize;
 
 /**
  * The attachment folder and the key folder of a CLI test, made with the real storage classes of the application (the ones the
- * commands use), so that a test can put files and keys where a server would have put them and look at what a command did to
+ * commands use). A test can put files and keys where a server would have put them and look at what a command did to
  * them. The folders are {@code <root>/data} and {@code <root>/keys}; the first key is created at construction and is the key of
  * the files this fixture writes.
  */

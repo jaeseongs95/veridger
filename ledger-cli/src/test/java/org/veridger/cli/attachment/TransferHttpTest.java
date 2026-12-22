@@ -53,6 +53,7 @@ class TransferHttpTest {
         try (HttpClient client = mock(HttpClient.class)) {
             when(client.send(any(HttpRequest.class), any())).thenThrow(new InterruptedException("stop"));
             HttpRequest request = TransferHttp.request(TransferHttp.at(BASE, TransferHttp.DOWNLOAD_PATH)).build();
+            boolean interrupted;
             try {
                 FailureException failed = catchThrowableOfType(FailureException.class,
                         () -> TRANSFER.send(client, request, BASE));
@@ -60,11 +61,12 @@ class TransferHttpTest {
                 assertThat(failed.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
                 assertThat(failed.arguments()).containsExactly(BASE.toString(), "interrupted");
                 assertThat(failed.getCause()).isInstanceOf(InterruptedException.class);
-                assertThat(Thread.currentThread().isInterrupted()).isTrue();
             } finally {
-                Thread.interrupted();
+                // read and cleared here, so that the interrupt of this test never reaches another one
+                interrupted = Thread.interrupted();
             }
-            assertThat(request.headers().firstValue(TransferHttp.CLIENT_VERSION_HEADER))
+            assertThat(interrupted).isTrue();
+            assertThat(request.headers().firstValue(TransferHeader.CLIENT_VERSION.wireName()))
                     .contains(ProductVersion.current().text());
         }
     }
@@ -198,7 +200,7 @@ class TransferHttpTest {
                 .isEqualTo("--b\r\nContent-Disposition: form-data; name=\"sequence\"\r\n\r\n12\r\n");
 
         for (String[] field : new String[][] { { "name\"x", "1" }, { "seq\r\nX-Injected: 1", "1" }, { "sequence", "1\r\n--b" },
-                { "sequence", "" }, { "sequence", null } }) {
+                { "sequence", "" } }) {
             assertThatThrownBy(() -> TransferHttp.field(new ByteArrayOutputStream(), "b", field[0], field[1]))
                     .as(field[0]).isInstanceOf(IllegalArgumentException.class);
         }

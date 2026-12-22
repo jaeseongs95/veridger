@@ -24,7 +24,7 @@ import org.veridger.cli.support.CliExtension.Outcome;
 import org.veridger.cli.support.RecordingOutput;
 
 /**
- * SET-007, SET-009 and SET-018 (the part of the install defaults): {@code install-default <name>} prints one default of the
+ * SET-007, SET-009 and SET-018 (the part of the defaults of an installation): {@code install-default <name>} prints one default of the
  * seed bundle and nothing else, needs no database and no driver; the classes that used to hold the defaults as constants ask for
  * them now.
  */

@@ -3,6 +3,7 @@
 package org.veridger.cli.deploy;
 
 import java.io.IOException;
+import java.nio.file.FileSystem;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -17,8 +18,10 @@ import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import org.veridger.cli.secret.SystemProcessUser;
 import org.veridger.files.AclAccess;
 import org.veridger.files.PathGuards;
+import org.veridger.files.WellKnownAccount;
 import org.springframework.stereotype.Component;
 
 /**
@@ -31,7 +34,7 @@ import org.springframework.stereotype.Component;
  * {@link org.veridger.files.ServicePrincipalAcl}: the installing user with everything, LocalService with
  * read), and nothing is handed over to the service account (the installing user stays the owner), and no privilege is used. An ACL is written whole ({@code setAcl}) and is not
  * propagated to the children by the file system: this class sets it on each path itself, and a folder's entries are inherited
- * by what is made in it afterwards.
+ * by what is made in it afterward.
  *
  * <p>A component, because {@link #set} changes the file system; the entries and the sets of rights are values and are built by
  * static functions ({@link #allow}, {@link #closed}, {@link #closedWith} ...) that touch nothing.
@@ -77,6 +80,17 @@ final class WindowsAccess {
         List<AclEntry> acl = new ArrayList<>(closed(system, administrators));
         acl.add(allow(service, rights, true));
         return List.copyOf(acl);
+    }
+
+    /**
+     * A private folder of a host update: {@link #closed} and the account of this process with everything. The accounts are
+     * looked up on {@code fileSystem}, so this is asked for only where the file system has ACLs.
+     */
+    static List<AclEntry> closedToThisProcess(FileSystem fileSystem) throws IOException {
+        HostAccounts accounts = new SystemHostAccounts();
+        UserPrincipal system = accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM);
+        UserPrincipal administrators = accounts.wellKnown(fileSystem, WellKnownAccount.ADMINISTRATORS);
+        return closedWith(system, administrators, new SystemProcessUser().current(fileSystem), FULL);
     }
 
     /**

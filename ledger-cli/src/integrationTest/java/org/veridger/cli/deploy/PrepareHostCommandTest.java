@@ -47,8 +47,8 @@ import org.veridger.files.WellKnownAccounts;
  * INS-044: {@code prepare-host} does in Java what {@code install -d}, {@code install -m}, {@code mkdir}, {@code icacls} and
  * {@code copy} did in the installers: the directories with their owner and mode (Linux) or their ACLs (Windows), the copies of
  * the jars and the driver, the rendered files. Everything is put below a {@code --root}. Only an administrator can give a file to
- * another account, so the Linux tests play the service user with the account that runs the test (the names that are asked for
- * are checked) and the Windows test of the real ACLs runs only in an elevated prompt.
+ * another account. So the Linux tests play the service user with the account that runs the test (the names that are asked for
+ * are checked), and the Windows test of the real ACLs runs only in an elevated prompt.
  */
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class PrepareHostCommandTest {
@@ -181,7 +181,7 @@ class PrepareHostCommandTest {
         Path etc = tmp.resolve("root/etc/veridger");
         Files.createDirectories(etc);
         Files.setPosixFilePermissions(etc, PosixFilePermissions.fromString("rwxrwxrwx"));
-        // a file stands where the folder of the driver jars has to be: the run fails there, after lib and etc were changed
+        // a file stands where the folder of the driver jars has to be: the run fails there, after the two folders above were changed
         Files.writeString(etc.resolve("drivers"), "not a folder");
 
         Outcome result = run(cli.withHostAccounts(testUser()), new RecordingOutput());

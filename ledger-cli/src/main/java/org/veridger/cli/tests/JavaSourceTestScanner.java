@@ -11,7 +11,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
-import org.veridger.cli.tests.ScannedTestCase.SourceScanLanguage;
 import java.util.HashSet;
 
 /**
@@ -270,7 +269,7 @@ final class JavaSourceTestScanner {
         String purpose = customPurpose != null && !customPurpose.isBlank() ? customPurpose
                 : (javadoc != null && !javadoc.isBlank() ? javadoc
                         : (displayName != null && !displayName.isBlank() ? displayName : title));
-        return new ScannedTestCase(SourceScanLanguage.JAVA, customKind, testRef, framework, title, purpose,
+        return new ScannedTestCase(customKind, testRef, framework, title, purpose,
                 preconditions, steps, expectedResult, priority, relativePath, tags, disabled);
     }
 

@@ -40,7 +40,7 @@ enum Language {
      * @param partHeading       the level-2 heading of this language in a file that holds both languages
      * @param writtenInHangul   whether the text of this language contains Hangul
      * @param removedMarker     lower-case word that marks a removed item in a line
-     * @param requiredPhrases   statements the README must make (the DBMS wording and the install command)
+     * @param requiredPhrases   statements the README must make (the DBMS wording and the command that installs the product)
      * @param sections          the sections of a release note, in order, named in this language
      */
     Language(String readmeFile, String toolHeader, String commandHeader, String sectionHeader, String partHeading,

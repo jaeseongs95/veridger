@@ -36,7 +36,7 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.util.StreamUtils;
 
 /**
- * SET-001 .. SET-004, SET-006, SET-015, SET-053: the text source of the seed, the seed the build packed from it, and what the
+ * SET-001 to SET-004, SET-006, SET-015, SET-053: the text source of the seed, the seed the build packed from it, and what the
  * seed and the product SQL must not hold. The sources are read from the repository (the root is passed in by the build).
  */
 class SeedTest {

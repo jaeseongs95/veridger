@@ -21,7 +21,7 @@ public record HostUpdateApplyResult(
 
     /** Final outcome classification of one updater invocation. */
     public enum Outcome {
-        /** No pending {@code request.properties} was found (clean no-op exit). */
+        /** The update directory holds no {@code request.properties} (clean no-op exit). */
         NO_REQUEST,
         /** Another updater run holds {@code .host-update.lock} (clean no-op exit). */
         ALREADY_LOCKED,

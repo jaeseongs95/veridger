@@ -12,8 +12,10 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -511,7 +513,7 @@ class TestsScanCommandTest {
                 "--ci", "--project=P1", "--oidc-token-file=tok.jwt").exitCode())
                 .isEqualTo(ExitStatus.USAGE.code());
         assertThat(run(cli, new RecordingOutput(), "tests-scan", repo.toString(),
-                "--ci", "--project=P1", "--url=http://example.com").exitCode())
+                "--ci", "--project=P1", "--url=http://example.test").exitCode())
                 .isEqualTo(ExitStatus.USAGE.code());
     }
 
@@ -528,15 +530,9 @@ class TestsScanCommandTest {
 
         String token = "ci-secret-token-for-scan-test";
         String ticket = "signed-upload-ticket.sig";
-        String ingestId = UUID.randomUUID().toString();
-        ByteArrayOutputStream uploadedBytes = new ByteArrayOutputStream();
-        List<String> seenPaths = new ArrayList<>();
-        long[] declaredSize = { 0L };
-        String[] declaredSha = { "" };
-        String[] declaredFormat = { "" };
+        CiSyncServer sync = new CiSyncServer(mapper, token, ticket);
 
-        try (TransferTestServer server = TransferTestServer.start(req -> handleCiSync(
-                req, mapper, token, ticket, ingestId, declaredSize, declaredSha, declaredFormat, uploadedBytes, seenPaths))) {
+        try (TransferTestServer server = TransferTestServer.start(sync::answer)) {
             String prev = System.getProperty(CiUploadClient.CI_TOKEN_PROP);
             System.setProperty(CiUploadClient.CI_TOKEN_PROP, token);
             try {
@@ -547,15 +543,15 @@ class TestsScanCommandTest {
 
                 assertThat(outcome.exitCode()).isZero();
                 assertThat(output.info()).contains("\"synced\":true").doesNotContain(token).doesNotContain(ticket);
-                assertThat(declaredFormat[0]).isEqualTo("MANIFEST_NDJSON");
-                assertThat(seenPaths).containsExactly(
+                assertThat(sync.declaredFormat).isEqualTo("MANIFEST_NDJSON");
+                assertThat(sync.seenPaths).containsExactly(
                         "POST /api/ci/tests/ingest",
                         "GET /tests/ingest-chunk",
                         "POST /tests/ingest-chunk",
                         "POST /api/ci/tests/sync");
 
                 List<TestRecord> parsed = new ArrayList<>();
-                TestNdjsonReader.read(new ByteArrayInputStream(uploadedBytes.toByteArray()), parsed::add);
+                TestNdjsonReader.read(new ByteArrayInputStream(sync.uploadedBytes.toByteArray()), parsed::add);
                 List<CaseLine> cases = parsed.stream()
                         .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
                 assertThat(cases).extracting(c -> c.testRef().value())
@@ -570,46 +566,63 @@ class TestsScanCommandTest {
         }
     }
 
-    private static Reply handleCiSync(Request req, JsonMapper mapper, String expectedToken, String ticket,
-            String ingestId, long[] declaredSize, String[] declaredSha, String[] declaredFormat,
-            ByteArrayOutputStream uploadedBytes, List<String> seenPaths) {
-        seenPaths.add(req.method() + " " + req.path());
-        java.util.Map<String, java.util.function.Supplier<Reply>> routes = java.util.Map.of(
-                "/api/ci/tests/ingest", () -> {
-                    if (!Objects.equals("Bearer " + expectedToken, req.headers().get("authorization"))) {
-                        return Reply.of(401, new byte[0]);
-                    }
-                    var body = mapper.readTree(req.body());
-                    declaredSize[0] = body.path("size").asLong();
-                    declaredSha[0] = body.path("sha256").asString();
-                    declaredFormat[0] = body.path("format").asString();
-                    return Reply.json(200, "{\"ingest_id\":\"" + ingestId
-                            + "\",\"state\":\"STAGED\",\"size\":" + declaredSize[0] + ",\"sha256\":\"" + declaredSha[0]
-                            + "\",\"upload_ticket\":\"" + ticket + "\"}");
-                },
-                "/tests/ingest-chunk", () -> {
-                    if (!Objects.equals(ticket, req.headers().get("x-veridger-upload"))) {
-                        return Reply.of(403, new byte[0]);
-                    }
-                    if ("GET".equals(req.method())) {
-                        return Reply.json(200, "{\"ingestId\":\"" + ingestId + "\",\"state\":\"STAGED\",\"size\":"
-                                + declaredSize[0] + ",\"sha256\":\"" + declaredSha[0]
-                                + "\",\"received\":" + uploadedBytes.size() + ",\"sequence\":0}");
-                    }
-                    byte[] chunk = req.file();
-                    uploadedBytes.writeBytes(chunk);
-                    return Reply.json(200, "{\"ingestId\":\"" + ingestId + "\",\"state\":\"STAGED\",\"size\":"
-                            + declaredSize[0] + ",\"sha256\":\"" + declaredSha[0]
-                            + "\",\"received\":" + uploadedBytes.size() + ",\"sequence\":1}");
-                },
-                "/api/ci/tests/sync", () -> {
-                    if (!Objects.equals("Bearer " + expectedToken, req.headers().get("authorization"))) {
-                        return Reply.of(401, new byte[0]);
-                    }
-                    return Reply.json(200, "{\"synced\":true,\"ingest_id\":\"" + ingestId + "\",\"cases\":2}");
-                });
-        java.util.function.Supplier<Reply> route = routes.get(req.path());
-        return route == null ? Reply.of(404, new byte[0]) : route.get();
+    /** The answers of a server that takes one file of a CI run and syncs it, and what the program declared and sent. */
+    private static final class CiSyncServer {
+
+        private final JsonMapper mapper;
+        private final String token;
+        private final String ticket;
+        private final String ingestId = UUID.randomUUID().toString();
+        private final ByteArrayOutputStream uploadedBytes = new ByteArrayOutputStream();
+        private final List<String> seenPaths = new ArrayList<>();
+        private long declaredSize;
+        private String declaredSha = "";
+        private String declaredFormat = "";
+
+        CiSyncServer(JsonMapper mapper, String token, String ticket) {
+            this.mapper = mapper;
+            this.token = token;
+            this.ticket = ticket;
+        }
+
+        Reply answer(Request req) {
+            seenPaths.add(req.method() + " " + req.path());
+            Map<String, Supplier<Reply>> routes = Map.of(
+                    "/api/ci/tests/ingest", () -> authorized(req) ? ingest(req) : Reply.of(401, new byte[0]),
+                    "/tests/ingest-chunk", () -> Objects.equals(ticket, req.headers().get("x-veridger-upload"))
+                            ? chunk(req) : Reply.of(403, new byte[0]),
+                    "/api/ci/tests/sync", () -> authorized(req)
+                            ? Reply.json(200, "{\"synced\":true,\"ingest_id\":\"" + ingestId + "\",\"cases\":2}")
+                            : Reply.of(401, new byte[0]));
+            return routes.getOrDefault(req.path(), () -> Reply.of(404, new byte[0])).get();
+        }
+
+        private boolean authorized(Request req) {
+            return Objects.equals("Bearer " + token, req.headers().get("authorization"));
+        }
+
+        private Reply ingest(Request req) {
+            var body = mapper.readTree(req.body());
+            declaredSize = body.path("size").asLong();
+            declaredSha = body.path("sha256").asString();
+            declaredFormat = body.path("format").asString();
+            return Reply.json(200, "{\"ingest_id\":\"" + ingestId + "\",\"state\":\"STAGED\",\"size\":" + declaredSize
+                    + ",\"sha256\":\"" + declaredSha + "\",\"upload_ticket\":\"" + ticket + "\"}");
+        }
+
+        private Reply chunk(Request req) {
+            if ("GET".equals(req.method())) {
+                return progress(0);
+            }
+            uploadedBytes.writeBytes(req.file());
+            return progress(1);
+        }
+
+        private Reply progress(int sequence) {
+            return Reply.json(200, "{\"ingestId\":\"" + ingestId + "\",\"state\":\"STAGED\",\"size\":" + declaredSize
+                    + ",\"sha256\":\"" + declaredSha + "\",\"received\":" + uploadedBytes.size() + ",\"sequence\":"
+                    + sequence + "}");
+        }
     }
 
     @Test
@@ -832,7 +845,7 @@ class TestsScanCommandTest {
         assertThat(ScannedTestCase.sanitizePath("././tests\\sample.java")).isEqualTo("tests/sample.java");
         assertThat(ScannedTestCase.sanitizePath("a".repeat(1005))).isNull();
 
-        ScannedTestCase fallbackName = new ScannedTestCase(ScannedTestCase.SourceScanLanguage.JAVA, null, "k::fallback",
+        ScannedTestCase fallbackName = new ScannedTestCase(null, "k::fallback",
                 "junit", "\u0000", null, null, null, null, null, "./src/A.java", List.of("smoke"), false);
         CaseLine line = fallbackName.toCaseLine("custom-fw", TestKindMap.parse(""), 2L);
         assertThat(line.framework()).isEqualTo("custom-fw");
@@ -843,7 +856,7 @@ class TestsScanCommandTest {
         assertThat(line.tags()).containsExactly("smoke");
 
         // A ledger id in a title stays, so the case can be traced back to its requirement
-        CaseLine traced = new ScannedTestCase(ScannedTestCase.SourceScanLanguage.JAVA, null, "k::traced", "junit",
+        CaseLine traced = new ScannedTestCase(null, "k::traced", "junit",
                 "Covers ACME-S-0010\nnext", "Line 1\r\nLine 2\u200B", null, null, null, null, "A.java", null, false)
                 .toCaseLine(null, TestKindMap.parse(""), 2L);
         assertThat(traced.title()).isEqualTo("Covers ACME-S-0010 next");
@@ -1132,15 +1145,8 @@ class TestsScanCommandTest {
         Path ciSrc = write("ci-out-src/test_combo.py", "def test_combo_case():\n    assert True\n");
         Path ciOutFile = tmp.resolve("ci-persisted.ndjson");
         String token = "ci-combo-token";
-        String ticket = "ci-combo-ticket.sig";
-        String ingestId = UUID.randomUUID().toString();
-        ByteArrayOutputStream uploadedBytes = new ByteArrayOutputStream();
-        List<String> seenPaths = new ArrayList<>();
-        long[] declaredSize = { 0L };
-        String[] declaredSha = { "" };
-        String[] declaredFormat = { "" };
-        try (TransferTestServer server = TransferTestServer.start(req -> handleCiSync(
-                req, mapper, token, ticket, ingestId, declaredSize, declaredSha, declaredFormat, uploadedBytes, seenPaths))) {
+        CiSyncServer sync = new CiSyncServer(mapper, token, "ci-combo-ticket.sig");
+        try (TransferTestServer server = TransferTestServer.start(sync::answer)) {
             String prev = System.getProperty(CiUploadClient.CI_TOKEN_PROP);
             System.setProperty(CiUploadClient.CI_TOKEN_PROP, token);
             try {
@@ -1150,9 +1156,9 @@ class TestsScanCommandTest {
                         "--out=" + ciOutFile,
                         "--ci", "--project=DEMO", "--milestone=1.0.0", "--url=" + server.url(), "--operation-key=scan-run-1");
                 assertThat(outcome.exitCode()).isZero();
-                assertThat(declaredFormat[0]).isEqualTo("MANIFEST_NDJSON");
+                assertThat(sync.declaredFormat).isEqualTo("MANIFEST_NDJSON");
                 assertThat(ciOutFile).isRegularFile();
-                assertThat(uploadedBytes.toByteArray()).isEqualTo(Files.readAllBytes(ciOutFile));
+                assertThat(sync.uploadedBytes.toByteArray()).isEqualTo(Files.readAllBytes(ciOutFile));
             } finally {
                 if (prev == null) {
                     System.clearProperty(CiUploadClient.CI_TOKEN_PROP);

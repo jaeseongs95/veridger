@@ -27,7 +27,7 @@ final class DeployTestBeans {
                 new WindowsPlatform(accounts, _ -> () -> "tester", new WindowsAccess(), host, files)));
     }
 
-    /** The install defaults of the seed bundle that the build made (the class path of the tests has it). */
+    /** The defaults of an installation from the seed bundle that the build made (the class path of the tests has it). */
     static InstallDefaults defaults() {
         return new InstallDefaults(new PackagedSeed());
     }

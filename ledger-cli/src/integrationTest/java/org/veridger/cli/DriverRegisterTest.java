@@ -43,7 +43,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /**
- * CLI-014 (the CLI part of DRV-001 .. DRV-005, DRV-017, DRV-020, DRV-023) and CLI-043: {@code driver-register}. The checks are
+ * CLI-014 (the CLI part of DRV-001 to DRV-005, DRV-017, DRV-020, DRV-023) and CLI-043: {@code driver-register}. The checks are
  * those of the admin web driver page (the shared {@code DriverRegistrar}); the test driver is the PostgreSQL JDBC driver jar of
  * the test database ({@link PostgresDriverJar}), copied into the allowed directory of the test. The registration only asks the
  * driver whether it accepts the URL; it does not connect. Without a registered driver (the state of a new installation) the

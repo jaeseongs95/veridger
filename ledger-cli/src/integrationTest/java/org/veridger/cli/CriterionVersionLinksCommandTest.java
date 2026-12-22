@@ -29,7 +29,7 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
 /**
- * CVL-20 .. CVL-27: {@code criterion-version-links list|restore|discard} end to end through the real application against the
+ * CVL-20 to CVL-27: {@code criterion-version-links list|restore|discard} end to end through the real application against the
  * ledger history source on the PostgreSQL of the test PC (the ledger is a schema of the latest version).
  */
 @ExtendWith({ CliExtension.class, EnglishMessages.class })

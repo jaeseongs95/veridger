@@ -89,7 +89,7 @@ class RenderDeployRowsTest {
         assertThat(files(named).stream().map(path -> named.relativize(path).toString().replace('\\', '/'))).containsExactly(
                 "etc/systemd/system/veridger-admin.service", "etc/systemd/system/veridger.service",
                 "etc/veridger/admin.yaml", "etc/veridger/application.yaml", "etc/veridger/mcp.yaml");
-        // the option of an own certificate and a site is no option of the command any more
+        // the option of an own certificate and a site is no longer an option of the command
         Outcome site = render(cli, tmp.resolve("site"), "--mcp-host=mcp.example.org", "--nginx-conf=/etc/nginx/conf.d/veridger.conf");
         assertThat(site.exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(site.code()).contains(ErrorCode.UNKNOWN_OPTION);

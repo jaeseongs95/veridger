@@ -260,7 +260,7 @@ public record InstallOptions(
         Path pgDump = null;
         if (rawPgDump != null) {
             pgDump = CliPaths.given(rawPgDump, ErrorCode.INVALID_OPTION_VALUE);
-            if (!isPlatformAbsolute(platformKind, toForwardSlashes(rawPgDump))) {
+            if (isNotPlatformAbsolute(platformKind, toForwardSlashes(rawPgDump))) {
                 throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
             }
             if (!DEFAULT_DRIVER_CLASS.equals(driverClass)) {
@@ -388,37 +388,38 @@ public record InstallOptions(
         }
         CliPaths.given(candidate, ErrorCode.INVALID_OPTION_VALUE);
         String normalized = toForwardSlashes(candidate);
-        if (!isPlatformAbsolute(platformKind, normalized)) {
+        if (isNotPlatformAbsolute(platformKind, normalized)) {
             throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, JAVA);
         }
         return normalized;
     }
 
-    private static boolean isPlatformAbsolute(InstallPlatform.Kind platformKind, String normalizedPath) {
+    /** Whether the path, written with {@code /}, is no absolute path of the platform made of the segments it allows. */
+    private static boolean isNotPlatformAbsolute(InstallPlatform.Kind platformKind, String normalizedPath) {
         if (platformKind == InstallPlatform.Kind.WINDOWS) {
-            return normalizedPath.length() > 3
-                    && isAsciiLetter(normalizedPath.charAt(0))
-                    && normalizedPath.charAt(1) == ':'
-                    && normalizedPath.charAt(2) == '/'
-                    && hasValidPathSegments(normalizedPath.substring(3), WINDOWS_PATH_SEGMENT);
+            return normalizedPath.length() <= 3
+                    || !isAsciiLetter(normalizedPath.charAt(0))
+                    || normalizedPath.charAt(1) != ':'
+                    || normalizedPath.charAt(2) != '/'
+                    || hasInvalidPathSegment(normalizedPath.substring(3), WINDOWS_PATH_SEGMENT);
         }
-        return normalizedPath.length() > 1
-                && normalizedPath.charAt(0) == '/'
-                && hasValidPathSegments(normalizedPath.substring(1), LINUX_PATH_SEGMENT);
+        return normalizedPath.length() <= 1
+                || normalizedPath.charAt(0) != '/'
+                || hasInvalidPathSegment(normalizedPath.substring(1), LINUX_PATH_SEGMENT);
     }
 
     private static boolean isAsciiLetter(char c) {
         return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
     }
 
-    private static boolean hasValidPathSegments(String rest, Pattern segmentPattern) {
+    private static boolean hasInvalidPathSegment(String rest, Pattern segmentPattern) {
         for (String segment : rest.split("/", -1)) {
             if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment)
                     || !segmentPattern.matcher(segment).matches()) {
-                return false;
+                return true;
             }
         }
-        return true;
+        return false;
     }
 
     private static Path requireSafePath(@Nullable String raw, String option) {

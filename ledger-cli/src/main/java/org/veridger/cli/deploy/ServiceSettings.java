@@ -5,8 +5,8 @@ package org.veridger.cli.deploy;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The settings files, Spring Boot properties in YAML, the same on every platform: {@code application.yaml} (what the two
- * services and the owner commands share: the JDBC URL, the account of the application, the schema), and one file per
+ * The settings of an installation, Spring Boot properties in YAML that are the same on every platform: {@code application.yaml}
+ * (what the two services and the owner commands share: the JDBC URL, the account of the application, the schema), and one file per
  * service ({@code mcp.yaml}, {@code admin.yaml}: its port, its allowed hosts, for the admin web where the driver
  * registration is). The paths of the admin web's driver registration follow {@link DeployLayout}. No file holds a secret:
  * the passwords and tokens arrive from the secret store ({@code optional:configtree:} in {@code spring.config.import}).
@@ -75,7 +75,7 @@ final class ServiceSettings {
     }
 
     /**
-     * The relying party of the owner's passkeys for the host name of the admin web, so that a remote installation needs no hand
+     * The passkey settings for the host name of the admin web, so that a remote installation needs no hand
      * edit: the {@code rp-id} is the name (a passkey belongs to one host name) and the one origin is {@code https://<name>}, the
      * address of the operator's reverse proxy. Nothing is written without a name: the admin web then derives {@code localhost}
      * and {@code http://localhost:<port>}.
