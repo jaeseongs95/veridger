@@ -37,6 +37,7 @@ import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestRunRepository;
+import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.TransitionCode;
@@ -381,14 +382,43 @@ class ConsoleTestServiceTest {
                         org.assertj.core.groups.Tuple.tuple("k::unstable", TestStanding.UNSTABLE));
 
         // Scope standings matches full standings for the subset
-        String task = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
-                Fields.of(s.taskFields("scoped")), Scenario.REASON, MILESTONE)).id();
-        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
-                List.of(TestRuns.rule(s, "task", task, "INCLUDE", "TAG", "k")));
+        scopedTask(s);
         List<String> allIds = s.bean(TestCaseRepository.class)
                 .casePage(s.projectId(), TestCaseRepository.CaseFilter.ALL, 0L, 20).stream()
                 .map(TestCaseRepository.Case::id).toList();
         Map<String, TestStanding> scoped = standings.ofScope(s.projectId(), milestoneId, allIds, null);
         assertThat(scoped).isEqualTo(standings.of(s.projectId(), milestoneId));
+    }
+
+    /** A task of the milestone whose test scope is the cases of the tag {@code k}. */
+    private static String scopedTask(Scenario s) {
+        String task = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
+                Fields.of(s.taskFields("scoped")), Scenario.REASON, MILESTONE)).id();
+        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
+                List.of(TestRuns.rule(s, "task", task, "INCLUDE", "TAG", "k")));
+        return task;
+    }
+
+    @Test
+    @DisplayName("a milestone that is reopened has the scopes that its rules select now: a case that was retired or lost its tag meanwhile is out, and the summary counts without the retired one")
+    void aReopenedMilestoneSelectsItsScopesAgain(Scenario s) {
+        String milestoneId = enableWithMilestone(s);
+        TestRuns.sync(s, MILESTONE, "k::retired", "k::untagged", "k::kept");
+        TestScopeRepository scopes = s.bean(TestScopeRepository.class);
+        TestScopeRepository.Owner owner = new TestScopeRepository.Owner("TASK", scopedTask(s));
+        assertThat(scopes.members(owner)).hasSize(3);
+        MilestoneService milestones = s.bean(MilestoneService.class);
+        milestones.changeStatus(s.projectId(), milestoneId, MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+
+        changeState(s, TestRuns.caseId(s, "k::retired"), TestCaseState.RETIRED);
+        TestCaseRepository.Case untagged = s.bean(TestCaseRepository.class)
+                .findCase(s.projectId(), TestRuns.caseId(s, "k::untagged")).orElseThrow();
+        s.bean(ConsoleTestService.class).editCase(TestOwners.OWNER, new EditCaseCommand(s.projectId(), untagged.id(),
+                untagged.version(), untagged.title(), untagged.purpose(), null, null, null, null, null, null, null, "",
+                TestCaseState.ACTIVE.name(), OWNER_REASON, Scenario.uuid()));
+        milestones.changeStatus(s.projectId(), milestoneId, MilestoneStatus.ACTIVE, true, TestOwners.OWNER);
+
+        assertThat(scopes.members(owner)).containsExactly(TestRuns.caseId(s, "k::kept"));
+        assertThat(s.bean(TestRunRepository.class).summary(s.projectId(), milestoneId).orElseThrow().members()).isEqualTo(2);
     }
 }

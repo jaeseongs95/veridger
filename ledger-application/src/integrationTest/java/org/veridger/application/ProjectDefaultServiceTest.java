@@ -45,6 +45,7 @@ import org.veridger.application.support.Scenario;
 import org.veridger.application.workrule.WorkRuleEnforcementPolicy;
 import org.veridger.application.workrule.WorkRuleSetService;
 import org.veridger.application.write.ConsoleMilestoneHistory;
+import org.veridger.application.write.ReopenedMilestones;
 import org.veridger.application.write.SaveService;
 import org.veridger.database.repository.DefaultProjectRepository;
 import org.veridger.database.repository.EntityLookupRepository;
@@ -264,7 +265,7 @@ class ProjectDefaultServiceTest {
                 new MilestoneRepository.Entry("p3", "m3", "v3.0", null, MilestoneStatus.ARCHIVED, 1L)));
         MilestoneService msService = new MilestoneService(mock(ProjectPinner.class), milestoneRepo,
                 mock(EntityLookupRepository.class), mock(SaveService.class), audit, mock(ConsoleMilestoneHistory.class),
-                mock(org.veridger.database.repository.TestRunRepository.class));
+                mock(org.veridger.database.repository.TestRunRepository.class), mock(ReopenedMilestones.class));
         ChoiceLists batchChoices = new ChoiceLists(mock(CatalogService.class), msService);
 
         Map<String, String> resolved = batchChoices.milestoneNamesById(List.of("p1", "p2", "p3", "p1"));

@@ -23,6 +23,7 @@ import org.veridger.application.admin.MilestoneService.Change;
 import org.veridger.application.admin.MilestoneService.Outcome;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.write.ConsoleMilestoneHistory;
+import org.veridger.application.write.ReopenedMilestones;
 import org.veridger.application.write.SaveService;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.MilestoneRepository;
@@ -44,7 +45,8 @@ class MilestoneSummaryRowTest {
         milestones = mock(MilestoneRepository.class);
         testRuns = mock(TestRunRepository.class);
         service = new MilestoneService(mock(ProjectPinner.class), milestones, mock(EntityLookupRepository.class),
-                mock(SaveService.class), mock(OwnerAuditWriter.class), mock(ConsoleMilestoneHistory.class), testRuns);
+                mock(SaveService.class), mock(OwnerAuditWriter.class), mock(ConsoleMilestoneHistory.class), testRuns,
+                mock(ReopenedMilestones.class));
     }
 
     @Test

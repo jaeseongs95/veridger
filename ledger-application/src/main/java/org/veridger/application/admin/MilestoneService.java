@@ -22,6 +22,7 @@ import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.write.ConsoleMilestoneHistory;
 import org.veridger.application.write.FieldsInput;
+import org.veridger.application.write.ReopenedMilestones;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.database.repository.EntityLookupRepository;
@@ -196,11 +197,12 @@ public class MilestoneService {
     private final OwnerAuditWriter audit;
     private final ConsoleMilestoneHistory linkHistory;
     private final TestRunRepository testRuns;
+    private final ReopenedMilestones reopened;
 
     @Autowired
     public MilestoneService(ProjectPinner projectPinner, MilestoneRepository milestones,
             EntityLookupRepository lookup, SaveService saves, OwnerAuditWriter audit, ConsoleMilestoneHistory linkHistory,
-            TestRunRepository testRuns) {
+            TestRunRepository testRuns, ReopenedMilestones reopened) {
         this.projectPinner = projectPinner;
         this.milestones = milestones;
         this.lookup = lookup;
@@ -208,6 +210,7 @@ public class MilestoneService {
         this.audit = audit;
         this.linkHistory = linkHistory;
         this.testRuns = testRuns;
+        this.reopened = reopened;
     }
 
     @Transactional(readOnly = true)
@@ -415,6 +418,9 @@ public class MilestoneService {
         for (var milestone : toChange) {
             if (milestones.updateStatus(project.value(), milestone.id(), target)) {
                 changedNames.add(milestone.name());
+                if (target == MilestoneStatus.ACTIVE) {
+                    reopened.refresh(project.value(), milestone.id());
+                }
             }
         }
         if (!changedNames.isEmpty()) {
