@@ -58,7 +58,6 @@ import org.veridger.mcp.tool.AttachmentOutputs;
 import org.veridger.mcp.tool.BatchOp;
 import org.veridger.mcp.tool.Choice;
 import org.veridger.mcp.tool.ReadOutputs;
-import org.veridger.mcp.tool.TestCaseInput;
 
 /**
  * what the descriptions say is what the server does. The tests read the message bundles (the English one is the text
@@ -635,10 +634,14 @@ class ToolDescriptionsTest {
                     .contains(Integer.toString(org.veridger.domain.value.TestCaseText.MAX_STEPS));
             assertThat(bundle.getString("param.tc_expected_result"))
                     .contains(Integer.toString(org.veridger.domain.value.TestCaseText.MAX_EXPECTED_RESULT));
-            assertThat(bundle.getString("param.tc_test_ref"))
-                    .contains(Integer.toString(org.veridger.domain.value.TestCaseKey.MAX_BYTES), "UTF-8");
-            assertThat(bundle.getString("param.test_cases"))
-                    .contains(Integer.toString(org.veridger.domain.value.TestCaseKey.MAX_BYTES), "UTF-8");
+            assertThat(bundle.getString("param.tc_inputs"))
+                    .contains(Integer.toString(org.veridger.domain.value.TestCaseText.MAX_INPUTS));
+            assertThat(bundle.getString("param.tc_postconditions"))
+                    .contains(Integer.toString(org.veridger.domain.value.TestCaseText.MAX_POSTCONDITIONS));
+            assertThat(bundle.getString("param.tc_environment"))
+                    .contains(Integer.toString(org.veridger.domain.value.TestCaseText.MAX_ENVIRONMENT));
+            assertThat(bundle.getString("param.sync_tests"))
+                    .contains(Integer.toString(org.veridger.application.tests.ingest.TestNames.MAX_BYTES), "UTF-8");
             assertThat(bundle.getString("param.tc_milestone_ids"))
                     .contains(Integer.toString(org.veridger.application.write.TestCaseSaveCommand.MAX_MILESTONES));
             assertThat(bundle.getString("param.sync_milestone_ids"))
@@ -649,25 +652,30 @@ class ToolDescriptionsTest {
 
     @Test
     @DisplayName("MCC-029: the limits that the test case texts quote are the constants of the code in both languages: "
-            + "framework, path, tags, the number of cases, the milestones of a sync, and the view chosen without one")
+            + "framework, path, tags, the number of tests, of their case numbers and of the parts of a result, the name of a "
+            + "suite, the milestones of a sync, and the view chosen without one")
     void testCaseLimitsAreTheConstantsOfTheCode() {
         int framework = org.veridger.domain.value.TestCaseText.MAX_FRAMEWORK;
         int path = org.veridger.domain.value.TestCaseText.MAX_PATH;
         int tags = org.veridger.domain.value.TestCaseText.MAX_TAGS;
         int tagCount = org.veridger.domain.value.TestCaseText.MAX_TAG_COUNT;
-        int cases = org.veridger.application.write.TestSyncOperation.MAX_CASES;
+        int tests = org.veridger.application.write.TestSyncOperation.MAX_TESTS;
+        int caseIds = org.veridger.application.tests.ingest.TestNdjsonReader.MAX_CASE_IDS;
+        int parts = org.veridger.domain.rule.TestCaseResult.MAX_PARTS;
+        int partMessage = org.veridger.application.tests.ingest.ResultMessage.MAX_PART_CHARS;
+        int suite = org.veridger.application.tests.ingest.TestNames.MAX_LABEL;
         int milestones = org.veridger.application.write.TestCaseSaveCommand.MAX_MILESTONES;
 
-        assertThat(en("param.tc_framework")).contains("(<=" + framework + " chars");
-        assertThat(ko("param.tc_framework")).contains("(" + framework + "자 이하");
-        assertThat(en("param.tc_source_path")).contains("(<=" + path + " chars");
-        assertThat(ko("param.tc_source_path")).contains("(" + path + "자 이하");
         assertThat(en("param.tc_tags")).contains("0.." + tagCount + " tags", "<=" + tags + " chars joined");
         assertThat(ko("param.tc_tags")).contains("0.." + tagCount + "개", tags + "자 이하");
-        assertThat(en("param.test_cases")).contains("1.." + cases + " cases", "framework (<=" + framework + ")",
-                "path (<=" + path + ")", "tags (0.." + tagCount + ", no commas, <=" + tags + " chars joined)");
-        assertThat(ko("param.test_cases")).contains("케이스 1.." + cases + "개", "framework(" + framework + "자 이하)",
-                "path(" + path + "자 이하)", "tags(0.." + tagCount + "개", "이은 길이 " + tags + "자 이하");
+        assertThat(en("param.sync_tests")).contains("1.." + tests, "checks, 0.." + caseIds,
+                "framework (<=" + framework + " chars)", "path (its source file, <=" + path + " chars)");
+        assertThat(ko("param.sync_tests")).contains("1.." + tests + "개", "번호 0.." + caseIds + "개",
+                "framework(" + framework + "자 이하)", "path(소스 파일, " + path + "자 이하)");
+        assertThat(en("param.test_results")).contains("parts (0.." + parts + ")", "first " + partMessage + " chars");
+        assertThat(ko("param.test_results")).contains("parts(0.." + parts + "개)", "앞 " + partMessage + "자");
+        assertThat(en("param.sync_suite")).contains("1.." + suite + " letters");
+        assertThat(ko("param.sync_suite")).contains("1.." + suite + "자");
         for (String key : List.of("param.tc_milestones", "param.sync_milestone_id", "param.sync_milestone",
                 "param.sync_milestones")) {
             assertThat(en(key)).as(key).contains("0.." + milestones);
@@ -705,7 +713,8 @@ class ToolDescriptionsTest {
             assertThat(kind).contains(org.veridger.domain.rule.Scope.ISSUE_UPDATE.token() + "(issue_task",
                     org.veridger.domain.rule.Scope.SPEC_UPDATE.token() + "(issue_spec/spec_task)",
                     org.veridger.domain.rule.Scope.ISSUE_UPDATE.token() + "(issue_rule,",
-                    org.veridger.domain.rule.Scope.TEST_SYNC.token() + "(test_case_milestone,");
+                    org.veridger.domain.rule.Scope.TEST_SYNC.token() + "(test_case_milestone,",
+                    org.veridger.domain.rule.Scope.SPEC_UPDATE.token() + "(test_case_spec,");
         }
     }
 
@@ -832,25 +841,19 @@ class ToolDescriptionsTest {
     }
 
     @Test
-    @DisplayName("an empty priority is described where it is accepted: it clears the priority on an edit and changes nothing in a sync")
+    @DisplayName("an empty priority is described where it is accepted: it clears the priority on an edit")
     void theEmptyPriorityIsDescribedAndAccepted() {
         assertThat(en("param.tc_priority")).contains("P1, P2, or P3", "\"\" clears on edit");
         assertThat(ko("param.tc_priority")).contains("P1, P2, P3", "수정 시 \"\" 비움");
-        assertThat(en("param.test_cases")).contains("priority (P1/P2/P3; \"\" as omitted: unchanged)");
-        assertThat(ko("param.test_cases")).contains("priority(P1/P2/P3; \"\"는 생략과 같이 유지)");
 
         List<AnnotatedElement> declared = List.of(
                 Arrays.stream(toolMethods().get("ledger_test_case_save").getParameters())
                         .filter(parameter -> "priority".equals(parameter.getName())).findFirst().orElseThrow(),
-                component(BatchOp.TestCaseSave.class), component(TestCaseInput.class));
+                Arrays.stream(BatchOp.TestCaseSave.class.getRecordComponents())
+                        .filter(component -> "priority".equals(component.getName())).findFirst().orElseThrow());
         for (AnnotatedElement priority : declared) {
             assertThat(priority.getAnnotation(Choice.class).fixed()).as("%s", priority).containsExactly("");
         }
-    }
-
-    private static RecordComponent component(Class<?> record) {
-        return Arrays.stream(record.getRecordComponents()).filter(component -> "priority".equals(component.getName()))
-                .findFirst().orElseThrow();
     }
 
     @Test
@@ -865,10 +868,10 @@ class ToolDescriptionsTest {
         assertThat(ko("param.adr_status")).contains("바로 ACCEPTED 또는 REJECTED로 만들 수 있음");
 
         assertThat(en("param.ops")).contains("defaults to the one its selectors read, else the item's only one",
-                "the item must be in that milestone", "case_id or test_ref of an active linked case",
+                "the item must be in that milestone", "case_id of an active linked case",
                 "a reviewer decides with ledger_review");
         assertThat(ko("param.ops")).contains("선택자가 읽는 마일스톤, 선택자가 없으면 항목의 유일한 마일스톤",
-                "항목이 그 마일스톤에 있어야 함", "활성 연결 케이스의 case_id 또는 test_ref", "검토자가 ledger_review로 결정");
+                "항목이 그 마일스톤에 있어야 함", "활성 연결 케이스의 case_id", "검토자가 ledger_review로 결정");
 
         for (ResourceBundle bundle : List.of(EN, KO)) {
             assertThat(bundle.getString("param.test_view_id")).contains("<PROJECT_CODE>-TC-<KIND>-<NNNN>",

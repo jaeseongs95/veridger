@@ -355,35 +355,31 @@ public final class Calls {
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     public record TestCaseSave(@Nullable String projectId, @Nullable String id, @Nullable Long expectedVersion,
             @Nullable String kind, @Nullable String title, @Nullable String purpose, @Nullable String preconditions,
-            @Nullable String steps, @Nullable String expectedResult, @Nullable String priority,
-            @Nullable String testRef, @Nullable String framework, @Nullable String sourcePath,
+            @Nullable String inputs, @Nullable String steps, @Nullable String expectedResult,
+            @Nullable String postconditions, @Nullable String environment, @Nullable String priority,
             @Nullable List<String> tags, @Nullable String state, @Nullable List<String> milestoneIds,
-            @Nullable List<String> milestones, @Nullable String reason,
+            @Nullable List<String> milestones, @Nullable List<String> specIds, @Nullable String reason,
             @JsonProperty("operationKey") @Nullable String operationKey,
             @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
         public static TestCaseSave create(String projectId, String kind, String title, String purpose,
                 @Nullable String author) {
             return new TestCaseSave(projectId, null, null, kind, title, purpose, null, null, null, null, null, null,
-                    null, null, null, null, null, Scenario.REASON, freshKey(), author);
+                    null, null, null, null, null, null, Scenario.REASON, freshKey(), author);
         }
     }
 
-    /** Automated test cases synced into a project catalog ({@code ledger_test_sync}). */
+    /** The tests of a suite, each with the number of the case it checks ({@code ledger_test_sync}). */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record TestSync(String projectId, String milestone, List<java.util.Map<String, Object>> cases,
+    public record TestSync(String projectId, String milestone, String suite, List<java.util.Map<String, Object>> tests,
             String reason, @JsonProperty("operationKey") String operationKey,
             @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
-        public static TestSync of(String projectId, String milestone, List<String> refs, @Nullable String author) {
-            return new TestSync(projectId, milestone,
-                    refs.stream().map(ref -> java.util.Map.<String, Object>of(
-                            "kind", "UNIT",
-                            "test_ref", ref,
-                            "title", "Test " + ref,
-                            "purpose", "Verify " + ref,
-                            "framework", "junit")).toList(),
+        /** One unit test for each of {@code caseIds}. */
+        public static TestSync of(String projectId, String milestone, List<String> caseIds, @Nullable String author) {
+            return new TestSync(projectId, milestone, "backend",
+                    caseIds.stream().map(id -> TestCaseCalls.test("demo.CaseTest.checks(" + id + ")", "UNIT", id)).toList(),
                     Scenario.REASON, freshKey(), author);
         }
     }
@@ -395,9 +391,9 @@ public final class Calls {
             String reason, @JsonProperty("operationKey") String operationKey,
             @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
-        public static TestResults pass(String projectId, String milestone, String testRef, @Nullable String author) {
+        public static TestResults pass(String projectId, String milestone, String caseId, @Nullable String author) {
             return new TestResults(projectId, milestone,
-                    List.of(java.util.Map.of("test_ref", testRef, "outcome", "PASS")), Scenario.REASON,
+                    List.of(java.util.Map.of("case_id", caseId, "outcome", "PASS")), Scenario.REASON,
                     freshKey(), author);
         }
     }

@@ -25,17 +25,26 @@ public final class TestOutputs {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Test(@JsonProperty("name") String name, @JsonProperty("suite") String suite,
+            @JsonProperty("framework") @Nullable String framework, @JsonProperty("path") @Nullable String path,
+            @JsonProperty("disabled") boolean disabled) {
+    }
+
+    /** A test case; {@code test} is the test that checks it, left out when no synced suite has one. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Case(@JsonProperty("id") String id, @JsonProperty("kind") String kind,
             @JsonProperty("title") String title, @JsonProperty("purpose") String purpose,
-            @JsonProperty("preconditions") @Nullable String preconditions, @JsonProperty("steps") @Nullable String steps,
+            @JsonProperty("preconditions") @Nullable String preconditions,
+            @JsonProperty("inputs") @Nullable String inputs, @JsonProperty("steps") @Nullable String steps,
             @JsonProperty("expected_result") @Nullable String expectedResult,
+            @JsonProperty("postconditions") @Nullable String postconditions,
+            @JsonProperty("environment") @Nullable String environment,
             @JsonProperty("priority") @Nullable String priority,
-            @JsonProperty("test_ref") @Nullable String testRef, @JsonProperty("framework") @Nullable String framework,
-            @JsonProperty("source_path") @Nullable String sourcePath,
             @JsonProperty("tags") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> tags,
             @JsonProperty("prior_id") @Nullable String priorId, @JsonProperty("state") String state,
-            @JsonProperty("version") long version,
+            @JsonProperty("version") long version, @JsonProperty("test") @Nullable Test test,
             @JsonProperty("milestone_ids") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> milestoneIds,
+            @JsonProperty("spec_ids") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> specIds,
             @JsonProperty("created_by") String createdBy, @JsonProperty("created_at") Instant createdAt,
             @JsonProperty("updated_by") String updatedBy, @JsonProperty("updated_at") Instant updatedAt) {
     }
@@ -51,16 +60,28 @@ public final class TestOutputs {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Part(@JsonProperty("variant") @Nullable String variant, @JsonProperty("name") @Nullable String name,
+            @JsonProperty("outcome") String outcome, @JsonProperty("flaky") boolean flaky,
+            @JsonProperty("duration_ms") @Nullable Long durationMs, @JsonProperty("message") @Nullable String message) {
+    }
+
+    /**
+     * One result of a run. {@code part_count} counts all parts of the result; {@code unmet_parts} are the gravest that did not
+     * pass, and {@code more_unmet_parts} counts those that are not listed.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Result(@JsonProperty("case_id") String caseId, @JsonProperty("kind") @Nullable String kind,
-            @JsonProperty("title") @Nullable String title, @JsonProperty("test_ref") @Nullable String testRef,
+            @JsonProperty("title") @Nullable String title,
             @JsonProperty("outcome") String outcome, @JsonProperty("flaky") boolean flaky,
             @JsonProperty("attempts") int attempts, @JsonProperty("duration_ms") @Nullable Long durationMs,
-            @JsonProperty("message") @Nullable String message) {
+            @JsonProperty("message") @Nullable String message, @JsonProperty("part_count") int partCount,
+            @JsonProperty("unmet_parts") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Part> unmetParts,
+            @JsonProperty("more_unmet_parts") int moreUnmetParts) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Gap(@JsonProperty("case_id") String caseId, @JsonProperty("kind") @Nullable String kind,
-            @JsonProperty("title") @Nullable String title, @JsonProperty("test_ref") @Nullable String testRef,
+            @JsonProperty("title") @Nullable String title, @JsonProperty("without_test") boolean withoutTest,
             @JsonProperty("standing") String standing, @JsonProperty("waiver_id") @Nullable String waiverId,
             @JsonProperty("waiver_state") @Nullable String waiverState) {
     }
@@ -78,7 +99,7 @@ public final class TestOutputs {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Waiver(@JsonProperty("id") String id, @JsonProperty("case_id") String caseId,
-            @JsonProperty("title") @Nullable String title, @JsonProperty("test_ref") @Nullable String testRef,
+            @JsonProperty("title") @Nullable String title,
             @JsonProperty("kind") String kind, @JsonProperty("state") String state,
             @JsonProperty("reason") String reason, @JsonProperty("requested_by") String requestedBy,
             @JsonProperty("requested_at") Instant requestedAt, @JsonProperty("decided_by") @Nullable String decidedBy,
@@ -103,15 +124,14 @@ public final class TestOutputs {
                 v.testCase() == null ? null : item(v.testCase()), v.run() == null ? null : run(v.run()),
                 v.cases() == null ? null : v.cases().stream().map(TestOutputs::item).toList(),
                 v.runs() == null ? null : v.runs().stream().map(TestOutputs::run).toList(),
-                v.results() == null ? null : v.results().stream().map(r -> new Result(r.caseId(), r.kind(), r.title(),
-                        r.testRef(), r.outcome(), r.flaky(), r.attempts(), r.durationMs(), r.message())).toList(),
+                v.results() == null ? null : v.results().stream().map(TestOutputs::result).toList(),
                 v.gaps() == null ? null : v.gaps().stream().map(g -> new Gap(g.caseId(), g.kind(), g.title(),
-                        g.testRef(), g.standing(), g.waiverId(), g.waiverState())).toList(),
+                        g.withoutTest(), g.standing(), g.waiverId(), g.waiverState())).toList(),
                 v.scope() == null ? null : new Scope(v.scope().entity(), v.scope().id(), v.scope().milestoneId(),
                         v.scope().selectors().stream().map(s -> new Selector(s.selectorNo(), s.mode(), s.kind(),
                                 s.pattern(), s.createdBy(), s.createdAt())).toList()),
                 v.waivers() == null ? null : v.waivers().stream().map(w -> new Waiver(w.id(), w.caseId(), w.title(),
-                        w.testRef(), w.kind(), w.state(), w.reason(), w.requestedBy(), w.requestedAt(),
+                        w.kind(), w.state(), w.reason(), w.requestedBy(), w.requestedAt(),
                         w.decidedBy(), w.decidedAt(), w.decideReason(), w.version())).toList(),
                 v.truncated(), v.nextCursor());
     }
@@ -122,9 +142,17 @@ public final class TestOutputs {
     }
 
     private static Case item(TestReadService.CaseRow c) {
-        return new Case(c.id(), c.kind(), c.title(), c.purpose(), c.preconditions(), c.steps(), c.expectedResult(),
-                c.priority(), c.testRef(), c.framework(), c.sourcePath(), c.tags(), c.priorId(), c.state(),
-                c.version(), c.milestoneIds(), c.createdBy(), c.createdAt(), c.updatedBy(), c.updatedAt());
+        TestReadService.TestRow t = c.test();
+        return new Case(c.id(), c.kind(), c.title(), c.purpose(), c.preconditions(), c.inputs(), c.steps(),
+                c.expectedResult(), c.postconditions(), c.environment(), c.priority(), c.tags(), c.priorId(), c.state(),
+                c.version(), t == null ? null : new Test(t.name(), t.suite(), t.framework(), t.path(), t.disabled()),
+                c.milestoneIds(), c.specIds(), c.createdBy(), c.createdAt(), c.updatedBy(), c.updatedAt());
+    }
+
+    private static Result result(TestReadService.ResultRow r) {
+        return new Result(r.caseId(), r.kind(), r.title(), r.outcome(), r.flaky(), r.attempts(), r.durationMs(),
+                r.message(), r.partCount(), r.unmetParts().stream().map(p -> new Part(p.variant(), p.name(), p.outcome(),
+                        p.flaky(), p.durationMs(), p.message())).toList(), r.moreUnmetParts());
     }
 
     private static Run run(TestReadService.RunRow r) {

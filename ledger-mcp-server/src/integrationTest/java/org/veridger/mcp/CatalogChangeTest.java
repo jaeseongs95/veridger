@@ -127,7 +127,7 @@ class CatalogChangeTest {
 
     @Test
     @DisplayName("MCC-013: a test case kind added by another process shows in every place that takes one (ledger_test_case_save, "
-            + "the cases of ledger_test_sync, the filter of ledger_tests, the test_case_save operation of ledger_batch) and "
+            + "the tests of ledger_test_sync, the filter of ledger_tests, the test_case_save operation of ledger_batch) and "
             + "leaves them all when set INACTIVE; the kind of a link operation of the batch never takes it")
     void aTestCaseKindReachesEveryPlaceOfAKind(McpSession session, ApplicationContext context) {
         String group = org.veridger.domain.rule.CodeGroup.TEST_CASE_KIND.name();
@@ -156,17 +156,17 @@ class CatalogChangeTest {
         return SchemaView.of(session.mapper(), session.tool("ledger_batch").inputSchema());
     }
 
-    /** The kind of ledger_test_case_save, of a case of ledger_test_sync, of the filter of ledger_tests and of a batch test_case_save. */
+    /** The kind of ledger_test_case_save, of a test of ledger_test_sync, of the filter of ledger_tests and of a batch test_case_save. */
     private static List<SchemaView> testCaseKinds(McpSession session) {
         SchemaView sync = SchemaView.of(session.mapper(), session.tool("ledger_test_sync").inputSchema());
-        SchemaView syncCase = Objects.requireNonNull(sync.properties().get("cases").items());
-        if (syncCase.ref() != null) {
-            syncCase = sync.defs().get(syncCase.ref().substring("#/$defs/".length()));
+        SchemaView syncTest = Objects.requireNonNull(sync.properties().get("tests").items());
+        if (syncTest.ref() != null) {
+            syncTest = sync.defs().get(syncTest.ref().substring("#/$defs/".length()));
         }
         return List.of(
                 SchemaView.of(session.mapper(), session.tool("ledger_test_case_save").inputSchema()).at("kind")
                         .orElseThrow(),
-                syncCase.properties().get("kind"),
+                syncTest.properties().get("case_kind"),
                 SchemaView.of(session.mapper(), session.tool("ledger_tests").inputSchema()).at("kind").orElseThrow(),
                 WriteSchemaTest.opProperty(batch(session), "test_case_save", "kind"));
     }

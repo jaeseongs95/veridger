@@ -28,7 +28,7 @@ import org.veridger.mcp.tool.ReadOutputs.CodeRow;
 class WriteSchemaTest {
 
     private static final List<String> FIXED_LINK_KINDS = List.of("issue_task", "issue_spec", "spec_task",
-            "criterion_task", "criterion_issue", "criterion_spec", "issue_rule", "test_case_milestone");
+            "criterion_task", "criterion_issue", "criterion_spec", "issue_rule", "test_case_milestone", "test_case_spec");
 
     private static SchemaView input(McpSession session, String tool) {
         return SchemaView.of(session.mapper(), session.tool(tool).inputSchema());

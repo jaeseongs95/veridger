@@ -21,6 +21,7 @@ import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.Scenario;
+import org.veridger.mcp.support.TestCaseCalls;
 import org.veridger.mcp.support.TransferHttp;
 import org.veridger.mcp.support.TransferHttp.Chunk;
 import org.veridger.mcp.tool.TestOutputs;
@@ -38,14 +39,18 @@ class TestIngestTransferTest {
 
     private static final String MILESTONE = "M1";
 
-    /** A manifest of two unit test cases. */
-    private static final byte[] MANIFEST = """
-            {"format_version":2,"kind":"header","tool":"acme-discovery"}
-            {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"acme::one","title":"Acme one","purpose":"Verify one","framework":"junit"}
-            {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"acme::two","title":"Acme two","purpose":"Verify two","framework":"junit"}
-            """.getBytes(StandardCharsets.UTF_8);
-    private static final Map<String, Object> MANIFEST_UPLOAD = Map.of("size", MANIFEST.length, "sha256",
-            AttachmentCalls.sha256(MANIFEST));
+    /** A manifest of the suite acme with a unit test for each of two cases. */
+    private static byte[] manifest(String one, String two) {
+        return """
+                {"format_version":3,"kind":"header","tool":"acme-discovery","suite":"acme"}
+                {"format_version":3,"kind":"test","name":"acme.one()","case_kind":"UNIT","case_ids":["%s"],"framework":"junit"}
+                {"format_version":3,"kind":"test","name":"acme.two()","case_kind":"UNIT","case_ids":["%s"],"framework":"junit"}
+                """.formatted(one, two).getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static Map<String, Object> uploadOf(byte[] manifest) {
+        return Map.of("size", manifest.length, "sha256", AttachmentCalls.sha256(manifest));
+    }
 
     /** Turns the test cases of the project on and adds the milestones to it. */
     private static void prepare(Scenario scenario, String... milestones) {
@@ -57,15 +62,16 @@ class TestIngestTransferTest {
     }
 
     private static byte[] file(String... results) {
-        StringBuilder text = new StringBuilder("{\"format_version\":2,\"kind\":\"header\",\"tool\":\"acme-runner\"}\n");
+        StringBuilder text = new StringBuilder(
+                "{\"format_version\":3,\"kind\":\"header\",\"tool\":\"acme-runner\",\"suite\":\"acme\"}\n");
         for (String result : results) {
             text.append(result).append('\n');
         }
         return text.toString().getBytes(StandardCharsets.UTF_8);
     }
 
-    private static String result(String testRef, String outcome) {
-        return "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"" + testRef + "\",\"outcome\":\"" + outcome + "\"}";
+    private static String result(String caseId, String outcome) {
+        return "{\"format_version\":3,\"kind\":\"result\",\"case_id\":\"" + caseId + "\",\"outcome\":\"" + outcome + "\"}";
     }
 
     private static WriteOutputs.TestResultsRecorded stage(McpSession session, String author, String project,
@@ -89,13 +95,9 @@ class TestIngestTransferTest {
         String project = scenario.projectId();
         prepare(scenario, MILESTONE);
         String author = scenario.actorWith("ingest", "test_sync", "test_upload");
-        session.ok("ledger_test_sync", Calls.write(author, "project_id", project, "milestone", MILESTONE, "cases",
-                List.of(Map.of("kind", "UNIT", "test_ref", "acme::one", "title", "Acme one", "purpose", "Verify one",
-                                "framework", "junit"),
-                        Map.of("kind", "UNIT", "test_ref", "acme::two", "title", "Acme two", "purpose", "Verify two",
-                                "framework", "junit"))),
-                WriteOutputs.TestSynced.class);
-        byte[] bytes = file(result("acme::one", "PASS"), result("acme::two", "FAIL"));
+        String one = TestCaseCalls.create(session, project, "UNIT", "Acme one", "milestones", List.of(MILESTONE));
+        String two = TestCaseCalls.create(session, project, "UNIT", "Acme two", "milestones", List.of(MILESTONE));
+        byte[] bytes = file(result(one, "PASS"), result(two, "FAIL"));
 
         WriteOutputs.TestResultsRecorded staged = stage(session, author, project, bytes);
         assertThat(staged.state()).isEqualTo("OPEN");
@@ -134,9 +136,7 @@ class TestIngestTransferTest {
         String other = second.projectId();
         second.grant(author, "test_sync", "test_upload");
         prepare(second, MILESTONE);
-        session.ok("ledger_test_sync", Calls.write(author, "project_id", other, "milestone", MILESTONE, "cases",
-                List.of(Map.of("kind", "UNIT", "test_ref", "acme::one", "title", "Acme one", "purpose", "Verify one",
-                        "framework", "junit"))), WriteOutputs.TestSynced.class);
+        TestCaseCalls.create(session, other, "UNIT", "Acme one", "milestones", List.of(MILESTONE));
         String foreign = Objects.requireNonNull(stage(session, author, other, bytes).upload()).ingestId();
         assertThat(http.post(ticket, Chunk.ofTestFile(foreign, 0, bytes)).statusCode()).isEqualTo(403);
 
@@ -158,27 +158,31 @@ class TestIngestTransferTest {
         String project = scenario.projectId();
         prepare(scenario, MILESTONE);
         String author = scenario.actorWith("ingest", "test_sync", "test_upload");
+        byte[] manifest = manifest(TestCaseCalls.create(session, project, "UNIT", "Acme one"),
+                TestCaseCalls.create(session, project, "UNIT", "Acme two"));
 
         WriteOutputs.TestSynced staged = session.ok("ledger_test_sync", Calls.write(author, "project_id", project,
-                "milestone", MILESTONE, "upload", MANIFEST_UPLOAD), WriteOutputs.TestSynced.class);
+                "milestone", MILESTONE, "upload", uploadOf(manifest)), WriteOutputs.TestSynced.class);
         WriteOutputs.TestUpload upload = Objects.requireNonNull(staged.upload());
         assertThat(upload.state()).isEqualTo("STAGED");
         assertThat(upload.ticket()).isNotBlank();
         assertThat(upload.chunkBytes()).isPositive();
         assertThat(upload.toString()).doesNotContain(upload.ticket());
-        // nothing is synced yet: the catalog waits for the file
+        // nothing is synced yet: the server waits for the file, whose header will name the suite
         assertThat(staged.historyId()).isNull();
-        assertThat(staged.totalCases()).isZero();
+        assertThat(staged.suite()).isNull();
+        assertThat(staged.tests()).isZero();
 
-        Chunk chunk = Chunk.ofTestFile(upload.ingestId(), 0, MANIFEST);
+        Chunk chunk = Chunk.ofTestFile(upload.ingestId(), 0, manifest);
         assertThat(http.post(null, chunk).statusCode()).isEqualTo(403);
         assertThat(http.post(upload.ticket(), chunk).statusCode()).isEqualTo(200);
 
         WriteOutputs.TestSynced synced = publishManifest(session, author, project, upload);
         assertThat(synced.historyId()).isNotNull();
-        assertThat(synced.totalCases()).isEqualTo(2);
-        assertThat(synced.newCases()).isEqualTo(2);
-        assertThat(synced.linked()).isEqualTo(2);
+        assertThat(synced.suite()).isEqualTo("acme");
+        assertThat(synced.tests()).isEqualTo(2);
+        assertThat(synced.linkedCases()).isEqualTo(2);
+        assertThat(synced.milestoneLinked()).isEqualTo(2);
         assertThat(synced.milestoneIds()).hasSize(1);
         WriteOutputs.TestUpload syncedUpload = Objects.requireNonNull(synced.upload());
         assertThat(syncedUpload.state()).isEqualTo("PARSED");
@@ -195,20 +199,22 @@ class TestIngestTransferTest {
         scenario.bean(MilestoneService.class).list(project, true)
                 .forEach(milestone -> ids.put(milestone.name(), milestone.id()));
         String author = scenario.actorWith("ingest", "test_sync", "test_upload");
+        byte[] manifest = manifest(TestCaseCalls.create(session, project, "UNIT", "Acme one"),
+                TestCaseCalls.create(session, project, "UNIT", "Acme two"));
 
         // M1 is named twice, by its name and by its id
         WriteOutputs.TestSynced staged = session.ok("ledger_test_sync", Calls.write(author, "project_id", project,
                 "milestone", MILESTONE, "milestone_ids", List.of(ids.get("M2"), ids.get(MILESTONE)), "milestones",
-                List.of("M3"), "upload", MANIFEST_UPLOAD), WriteOutputs.TestSynced.class);
+                List.of("M3"), "upload", uploadOf(manifest)), WriteOutputs.TestSynced.class);
         WriteOutputs.TestUpload upload = Objects.requireNonNull(staged.upload());
-        assertThat(http.post(upload.ticket(), Chunk.ofTestFile(upload.ingestId(), 0, MANIFEST)).statusCode())
+        assertThat(http.post(upload.ticket(), Chunk.ofTestFile(upload.ingestId(), 0, manifest)).statusCode())
                 .isEqualTo(200);
 
         WriteOutputs.TestSynced synced = publishManifest(session, author, project, upload);
 
         assertThat(synced.milestoneIds()).containsExactlyInAnyOrder(ids.get(MILESTONE), ids.get("M2"), ids.get("M3"));
-        assertThat(synced.newCases()).isEqualTo(2);
-        assertThat(synced.linked()).as("two cases in each of three milestones").isEqualTo(6);
+        assertThat(synced.linkedCases()).isEqualTo(2);
+        assertThat(synced.milestoneLinked()).as("two cases in each of three milestones").isEqualTo(6);
         for (String name : List.of(MILESTONE, "M2", "M3")) {
             assertThat(casesOf(session, project, name)).as(name).containsExactlyInAnyOrder("Acme one", "Acme two");
         }

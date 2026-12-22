@@ -16,7 +16,7 @@ import org.veridger.testing.TestOwners;
 /**
  * Seeded baseline entities for parameterized read and write contract tests: an OPEN issue, a PLANNED spec, a PLANNED
  * task, an UNKNOWN criterion, a RESOLVED issue (version 2), a VERIFIED issue (with its verification history row), a
- * PROPOSED architecture decision record, a PASS verification record on the seeded spec, two automated test cases linked to
+ * PROPOSED architecture decision record, a PASS verification record on the seeded spec, two test cases with their tests, linked to
  * milestone M1 (test cases enabled, the test gate off: the seeded issues and tasks have no test scope, and the tests complete
  * them to see other things), a pending work-rule proposal by {@link Scenario#RULE_PROPOSER}, and an owner
  * staged work-rule draft on the project set (unpublished so head stays at rev 0).
@@ -30,9 +30,14 @@ public record Seed(String project, String setCode, String issue, long issueHisto
     /** The milestone of the seeded test cases. */
     public static final String TEST_MILESTONE = "M1";
 
-    /** The test_refs of the seeded test cases. */
-    public static final java.util.List<String> TEST_CASES = java.util.List.of("seed.CaseTest#first",
-            "seed.CaseTest#second");
+    /** The numbers of the seeded test cases. */
+    public java.util.List<String> testCases() {
+        return testCases(setCode);
+    }
+
+    private static java.util.List<String> testCases(String code) {
+        return java.util.List.of(code + "-TC-UNIT-0001", code + "-TC-UNIT-0002");
+    }
 
     public static Seed create(McpSession session, Scenario scenario) {
         String project = scenario.projectId();
@@ -68,7 +73,11 @@ public record Seed(String project, String setCode, String issue, long issueHisto
                 java.util.List.of(new ProjectAttrInput("test_cases", java.util.List.of("Y"), null),
                         new ProjectAttrInput("test_gate", java.util.List.of("N"), null)), null,
                 TestOwners.OWNER);
-        session.ok("ledger_test_sync", Calls.TestSync.of(project, TEST_MILESTONE, TEST_CASES, Scenario.AUTHOR),
+        for (String title : java.util.List.of("first seeded case", "second seeded case")) {
+            session.ok("ledger_test_case_save", Calls.TestCaseSave.create(project, "UNIT", title, "purpose of the " + title,
+                    Scenario.AUTHOR), WriteOutputs.TestCaseSaved.class);
+        }
+        session.ok("ledger_test_sync", Calls.TestSync.of(project, TEST_MILESTONE, testCases(setCode), Scenario.AUTHOR),
                 WriteOutputs.TestSynced.class);
         WorkRuleOutputs.RuleProposed proposal = session.ok("ledger_rule_propose",
                 Calls.RulePropose.add(project, setCode, "seed proposed rule", Scenario.RULE_PROPOSER),

@@ -49,7 +49,8 @@ class WriteAndReadOutputsBoundaryTest {
         assertThat(caseSaved.withRulesNotice(notices).rulesNotice()).isEqualTo(notices);
 
         WriteResult.TestSyncResult syncRes = new WriteResult.TestSyncResult(
-                WriteStatus.COMMITTED, "P1", List.of("m-1"), 10, 2, 1, 2, 0, 0, 0, 101L, "claude:s1", "author", null);
+                WriteStatus.COMMITTED, "P1", "backend", List.of("m-1"), 10, 9, 1, List.of(), 0, List.of(), 2, 0, 101L,
+                "claude:s1", "author", null);
         WriteOutputs.TestSynced synced = WriteOutputs.testSynced(syncRes);
         assertThat(synced.upload()).isNull();
         assertThat(synced.withRulesNotice(notices).rulesNotice()).isEqualTo(notices);
@@ -112,7 +113,8 @@ class WriteAndReadOutputsBoundaryTest {
         assertThat(caseBatch.results()).singleElement().isInstanceOf(WriteOutputs.TestCaseSaved.class);
 
         WriteResult.TestSyncResult syncRes = new WriteResult.TestSyncResult(
-                WriteStatus.COMMITTED, "P1", List.of("m-1"), 5, 5, 0, 5, 0, 0, 0, 201L, "claude:sync", "author", null);
+                WriteStatus.COMMITTED, "P1", "backend", List.of("m-1"), 5, 5, 0, List.of(), 0, List.of(), 5, 0, 201L,
+                "claude:sync", "author", null);
         WriteOutputs.Batched syncBatch = WriteOutputs.of(new BatchResult(WriteStatus.COMMITTED, 1, List.of(syncRes)));
         assertThat(syncBatch.author()).isEqualTo("claude:sync");
         assertThat(syncBatch.login()).isEqualTo("author");
@@ -229,18 +231,24 @@ class WriteAndReadOutputsBoundaryTest {
 
         // Field-level round-trip mapping for WriteOutputs.TestSynced and WriteOutputs.ofBatchItem(TestCaseSaved)
         var syncResult = new WriteResult.TestSyncResult(WriteStatus.COMMITTED, "P1",
-                List.of("M1", "M2"), 11, 22, 33, 44, 55, 66, 77, 88L, "claude:s", "author", null);
+                "backend", List.of("M1", "M2"), 11, 22, 33,
+                List.of(new WriteResult.TestSyncResult.UnnumberedTest("demo.A.listed()", "INT")), 44,
+                List.of(new WriteResult.TestSyncResult.CaseWithoutTest("P1-TC-UNIT-0001", "demo.A.gone()")), 55, 66, 88L,
+                "claude:s", "author", null);
         WriteOutputs.TestSynced syncedOut = WriteOutputs.testSynced(syncResult, null);
         assertThat(syncedOut.status()).isEqualTo(WriteStatus.COMMITTED);
         assertThat(syncedOut.projectId()).isEqualTo("P1");
+        assertThat(syncedOut.suite()).isEqualTo("backend");
         assertThat(syncedOut.milestoneIds()).containsExactly("M1", "M2");
-        assertThat(syncedOut.totalCases()).isEqualTo(11);
-        assertThat(syncedOut.newCases()).isEqualTo(22);
-        assertThat(syncedOut.updatedCases()).isEqualTo(33);
-        assertThat(syncedOut.linked()).isEqualTo(44);
-        assertThat(syncedOut.unlinked()).isEqualTo(55);
-        assertThat(syncedOut.renamed()).isEqualTo(66);
-        assertThat(syncedOut.disabled()).isEqualTo(77);
+        assertThat(syncedOut.tests()).isEqualTo(11);
+        assertThat(syncedOut.linkedCases()).isEqualTo(22);
+        assertThat(syncedOut.unnumbered()).isEqualTo(33);
+        assertThat(syncedOut.unnumberedTests()).containsExactly(new WriteOutputs.UnnumberedTest("demo.A.listed()", "INT"));
+        assertThat(syncedOut.unlinkedCases()).isEqualTo(44);
+        assertThat(syncedOut.casesWithoutTest())
+                .containsExactly(new WriteOutputs.CaseWithoutTest("P1-TC-UNIT-0001", "demo.A.gone()"));
+        assertThat(syncedOut.milestoneLinked()).isEqualTo(55);
+        assertThat(syncedOut.milestoneDisabled()).isEqualTo(66);
         assertThat(syncedOut.historyId()).isEqualTo(88L);
 
         var savedCase = new WriteResult.TestCaseSaveResult(WriteStatus.COMMITTED, "P1",

@@ -34,6 +34,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.TestIngestKind;
 import org.veridger.domain.rule.TestIngestState;
 import org.veridger.domain.value.OperationKey;
+import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.mcp.upload.TestIngestTickets;
 
 /**
@@ -55,7 +56,6 @@ public class CiTestsController {
             @JsonProperty("milestone") @Nullable String milestone,
             @JsonProperty("milestone_ids") @Nullable List<String> milestoneIds,
             @JsonProperty("milestones") @Nullable List<String> milestones,
-            @JsonProperty("unlink_missing") @Nullable Boolean unlinkMissing,
             @JsonProperty("kind") @Nullable String kind,
             @JsonProperty("run_key") @Nullable String runKey,
             @JsonProperty("environment") @Nullable String environment,
@@ -85,10 +85,20 @@ public class CiTestsController {
 
     public record ResultItem(
             @JsonProperty("case_id") @Nullable String caseId,
-            @JsonProperty("test_ref") @Nullable String testRef,
             @JsonProperty("outcome") @Nullable String outcome,
             @JsonProperty("flaky") @Nullable Boolean flaky,
             @JsonProperty("attempts") @Nullable Integer attempts,
+            @JsonProperty("duration_ms") @Nullable Long durationMs,
+            @JsonProperty("message") @Nullable String message,
+            @JsonProperty("parts") @Nullable List<@Nullable PartItem> parts) {
+    }
+
+    /** The result of one set of parameter values ({@code name}) in one environment ({@code variant}), either of them or both. */
+    public record PartItem(
+            @JsonProperty("variant") @Nullable String variant,
+            @JsonProperty("name") @Nullable String name,
+            @JsonProperty("outcome") @Nullable String outcome,
+            @JsonProperty("flaky") @Nullable Boolean flaky,
             @JsonProperty("duration_ms") @Nullable Long durationMs,
             @JsonProperty("message") @Nullable String message) {
     }
@@ -120,24 +130,14 @@ public class CiTestsController {
             @JsonProperty("author") String author) {
     }
 
-    public record CaseItem(
-            @JsonProperty("kind") @Nullable String kind,
-            @JsonProperty("test_ref") @Nullable String testRef,
-            @JsonProperty("title") @Nullable String title,
-            @JsonProperty("purpose") @Nullable String purpose,
-            @JsonProperty("preconditions") @Nullable String preconditions,
-            @JsonProperty("steps") @Nullable String steps,
-            @JsonProperty("expected_result") @Nullable String expectedResult,
-            @JsonProperty("priority") @Nullable String priority,
+    /** One test of the suite: its name, the kind its class declares and the numbers of the cases it checks. */
+    public record TestItem(
+            @JsonProperty("name") @Nullable String name,
+            @JsonProperty("case_kind") @Nullable String caseKind,
+            @JsonProperty("case_ids") @Nullable List<@Nullable String> caseIds,
             @JsonProperty("framework") @Nullable String framework,
             @JsonProperty("path") @Nullable String path,
-            @JsonProperty("tags") @Nullable List<String> tags,
             @JsonProperty("disabled") @Nullable Boolean disabled) {
-    }
-
-    public record RenameItem(
-            @JsonProperty("from") @Nullable String from,
-            @JsonProperty("to") @Nullable String to) {
     }
 
     public record SyncRequest(
@@ -146,25 +146,26 @@ public class CiTestsController {
             @JsonProperty("milestone") @Nullable String milestone,
             @JsonProperty("milestone_ids") @Nullable List<String> milestoneIds,
             @JsonProperty("milestones") @Nullable List<String> milestones,
-            @JsonProperty("unlink_missing") @Nullable Boolean unlinkMissing,
+            @JsonProperty("suite") @Nullable String suite,
+            @JsonProperty("tests") @Nullable List<@Nullable TestItem> tests,
             @JsonProperty("ingest_id") @Nullable String ingestId,
             @JsonProperty("source_ref") @Nullable String sourceRef,
-            @JsonProperty("cases") @Nullable List<@Nullable CaseItem> cases,
-            @JsonProperty("renames") @Nullable List<@Nullable RenameItem> renames,
             @JsonProperty("operation_key") @Nullable String operationKey,
             @JsonProperty("reason") @Nullable String reason) {
     }
 
     public record SyncResponse(
             @JsonProperty("project_id") String projectId,
+            @JsonProperty("suite") @Nullable String suite,
             @JsonProperty("milestone_ids") List<String> milestoneIds,
-            @JsonProperty("total_cases") int totalCases,
-            @JsonProperty("new_cases") int newCases,
-            @JsonProperty("updated_cases") int updatedCases,
-            @JsonProperty("linked") int linked,
-            @JsonProperty("unlinked") int unlinked,
-            @JsonProperty("renamed") int renamed,
-            @JsonProperty("disabled") int disabled,
+            @JsonProperty("tests") int tests,
+            @JsonProperty("linked_cases") int linkedCases,
+            @JsonProperty("unnumbered") int unnumbered,
+            @JsonProperty("unnumbered_tests") List<WriteOutputs.UnnumberedTest> unnumberedTests,
+            @JsonProperty("unlinked_cases") int unlinkedCases,
+            @JsonProperty("cases_without_test") List<WriteOutputs.CaseWithoutTest> casesWithoutTest,
+            @JsonProperty("milestone_linked") int milestoneLinked,
+            @JsonProperty("milestone_disabled") int milestoneDisabled,
             @JsonProperty("author") String author) {
     }
 
@@ -206,10 +207,9 @@ public class CiTestsController {
                 req.format());
         return switch (kind) {
             case MANIFEST -> {
-                // a manifest file is synced like the inline cases of /sync: to the union of the four milestone keys
+                // a manifest file is synced like the inline tests of /sync: to the union of the four milestone keys
                 TestSyncCommand cmd = new TestSyncCommand(opKey, projectId, req.milestoneId(), req.milestone(),
-                        req.milestoneIds(), req.milestones(), req.unlinkMissing(), null, null, upload, null, null,
-                        reason);
+                        req.milestoneIds(), req.milestones(), null, null, upload, null, null, reason);
                 WriteResult.TestSyncResult staged = syncService.syncAsCi(caller, cmd);
                 String msId = staged.milestoneIds().isEmpty() ? null : staged.milestoneIds().getFirst();
                 yield ResponseEntity.ok()
@@ -223,7 +223,6 @@ public class CiTestsController {
                 List<String> reqMilestones = req.milestones();
                 refuseForResults("milestone_ids", reqMilestoneIds != null && !reqMilestoneIds.isEmpty());
                 refuseForResults("milestones", reqMilestones != null && !reqMilestones.isEmpty());
-                refuseForResults("unlink_missing", req.unlinkMissing() != null);
                 TestResultsCommand cmd = new TestResultsCommand(opKey, projectId, req.milestoneId(), req.milestone(),
                         req.runKey(), req.environment(), null, upload, null, reason);
                 WriteResult.TestResultsResult staged = syncService.resultsAsCi(caller, cmd);
@@ -287,10 +286,8 @@ public class CiTestsController {
         String projectId = effectiveProject(caller, req.projectId());
         String opKey = requireOperationKey(req.operationKey());
         String reason = defaultReason(req.reason());
-        List<TestSyncCommand.CaseInput> cases = mapCases(req.cases());
-        List<TestSyncCommand.RenameInput> renames = mapRenames(req.renames());
         TestSyncCommand cmd = new TestSyncCommand(opKey, projectId, req.milestoneId(), req.milestone(),
-                req.milestoneIds(), req.milestones(), req.unlinkMissing(), cases, renames, null, req.ingestId(),
+                req.milestoneIds(), req.milestones(), req.suite(), mapTests(req.tests()), null, req.ingestId(),
                 req.sourceRef(), reason);
         WriteResult.TestSyncResult res;
         if (req.ingestId() != null && !req.ingestId().isBlank()) {
@@ -304,8 +301,10 @@ public class CiTestsController {
         }
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
-                .body(new SyncResponse(res.projectId(), res.milestoneIds(), res.totalCases(), res.newCases(),
-                        res.updatedCases(), res.linked(), res.unlinked(), res.renamed(), res.disabled(), res.author()));
+                .body(new SyncResponse(res.projectId(), res.suite(), res.milestoneIds(), res.tests(), res.linkedCases(),
+                        res.unnumbered(), WriteOutputs.UnnumberedTest.of(res), res.unlinkedCases(),
+                        WriteOutputs.CaseWithoutTest.of(res), res.milestoneLinked(), res.milestoneDisabled(),
+                        res.author()));
     }
 
     private CiCaller requireCaller(@Nullable String authorization) {
@@ -350,39 +349,41 @@ public class CiTestsController {
             if (r == null) {
                 throw ValidationException.invalid("results[" + i + "]", ValidationReason.REQUIRED);
             }
-            out.add(new TestResultsCommand.ResultInput(r.caseId(), r.testRef(), r.outcome(), r.flaky(), r.attempts(),
-                    r.durationMs(), r.message()));
+            out.add(new TestResultsCommand.ResultInput(r.caseId(), r.outcome(), r.flaky(), r.attempts(), r.durationMs(),
+                    r.message(), mapParts("results[" + i + "].parts", r.parts())));
         }
         return List.copyOf(out);
     }
 
-    private static @Nullable List<TestSyncCommand.CaseInput> mapCases(@Nullable List<@Nullable CaseItem> raw) {
+    private static @Nullable List<TestResultsCommand.PartInput> mapParts(String path,
+            @Nullable List<@Nullable PartItem> raw) {
         if (raw == null) {
             return null;
         }
-        List<TestSyncCommand.CaseInput> out = new ArrayList<>(raw.size());
+        List<TestResultsCommand.PartInput> out = new ArrayList<>(raw.size());
         for (int i = 0; i < raw.size(); i++) {
-            CaseItem c = raw.get(i);
-            if (c == null) {
-                throw ValidationException.invalid("cases[" + i + "]", ValidationReason.REQUIRED);
+            PartItem p = raw.get(i);
+            if (p == null) {
+                throw ValidationException.invalid(path + "[" + i + "]", ValidationReason.REQUIRED);
             }
-            out.add(new TestSyncCommand.CaseInput(c.kind(), c.testRef(), c.title(), c.purpose(), c.preconditions(),
-                    c.steps(), c.expectedResult(), c.priority(), c.framework(), c.path(), c.tags(), c.disabled()));
+            out.add(new TestResultsCommand.PartInput(p.variant(), p.name(), p.outcome(), p.flaky(), p.durationMs(),
+                    p.message()));
         }
         return List.copyOf(out);
     }
 
-    private static @Nullable List<TestSyncCommand.RenameInput> mapRenames(@Nullable List<@Nullable RenameItem> raw) {
+    private static @Nullable List<TestSyncCommand.TestInput> mapTests(@Nullable List<@Nullable TestItem> raw) {
         if (raw == null) {
             return null;
         }
-        List<TestSyncCommand.RenameInput> out = new ArrayList<>(raw.size());
+        List<TestSyncCommand.TestInput> out = new ArrayList<>(raw.size());
         for (int i = 0; i < raw.size(); i++) {
-            RenameItem r = raw.get(i);
-            if (r == null) {
-                throw ValidationException.invalid("renames[" + i + "]", ValidationReason.REQUIRED);
+            TestItem t = raw.get(i);
+            if (t == null) {
+                throw ValidationException.invalid("tests[" + i + "]", ValidationReason.REQUIRED);
             }
-            out.add(new TestSyncCommand.RenameInput(r.from(), r.to()));
+            out.add(new TestSyncCommand.TestInput(t.name(), t.caseKind(), t.caseIds(), t.framework(), t.path(),
+                    t.disabled()));
         }
         return List.copyOf(out);
     }

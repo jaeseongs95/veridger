@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -14,14 +15,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.veridger.application.attachment.AttachmentTransferProperties;
 import org.veridger.application.write.TestResultsCommand;
-import org.veridger.application.write.TestSyncCommand;
 import org.veridger.application.write.WriteResult;
 import org.veridger.application.write.WriteStatus;
 import org.veridger.domain.rule.TestIngestState;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.value.Sha256;
-import org.veridger.mcp.tool.TestCaseInput;
-import org.veridger.mcp.tool.TestRenameInput;
+import org.veridger.mcp.tool.SuiteTestInput;
 import org.veridger.mcp.tool.TestResultInput;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -75,23 +74,18 @@ class TestMcpUploadBoundaryTest {
 
         // Sync result with non-STAGED upload and null upload.
         WriteResult.TestSyncResult noUploadSync = new WriteResult.TestSyncResult(WriteStatus.COMMITTED, "P1",
-                List.of("M1"), 1, 1, 0, 1, 0, 0, 0, 1L, "codex:a", "a", null);
+                "backend", List.of("M1"), 1, 1, 0, List.of(), 0, List.of(), 1, 0, 1L, "codex:a", "a", null);
         assertThat(answers.answer(noUploadSync).upload()).isNull();
 
-        // Wire input adapters preserve null list and null entries inside lists and map v2 fields.
-        assertThat(TestRenameInput.inputs(null)).isNull();
-        assertThat(TestRenameInput.inputs(List.of(new TestRenameInput("old", "new"))))
-                .containsExactly(new TestSyncCommand.RenameInput("old", "new"));
-        assertThat(TestRenameInput.inputs(Collections.singletonList(null))).singleElement().isNull();
+        // Wire input adapters preserve null list and null entries inside lists and map every field.
         assertThat(TestResultInput.inputs(Collections.singletonList(null))).singleElement().isNull();
-        assertThat(TestResultInput.inputs(List.of(new TestResultInput("ACME-TC-UNIT-0001", "a.T#one", "PASS", false, 1,
-                12L, "ok")))).containsExactly(new TestResultsCommand.ResultInput("ACME-TC-UNIT-0001", "a.T#one", "PASS",
-                        false, 1, 12L, "ok"));
-        assertThat(TestCaseInput.inputs(Collections.singletonList(null))).singleElement().isNull();
-        assertThat(TestCaseInput.inputs(List.of(new TestCaseInput("UNIT", "a.T#one", "Title", "Purpose",
-                "Precondition-1", "Steps-1", "Expected-1", "P1", "junit", "src/T.java", List.of("fast", "smoke"),
-                Boolean.TRUE)))).containsExactly(new TestSyncCommand.CaseInput("UNIT", "a.T#one", "Title", "Purpose",
-                        "Precondition-1", "Steps-1", "Expected-1", "P1", "junit", "src/T.java", List.of("fast", "smoke"),
-                        true));
+        assertThat(TestResultInput.inputs(List.of(new TestResultInput("ACME-TC-UNIT-0001", "PASS", false, 1, 12L, "ok",
+                Arrays.asList(new TestResultInput.Part("linux", "[1] a", "PASS", true, 7L, "slow"), null)))))
+                .containsExactly(new TestResultsCommand.ResultInput("ACME-TC-UNIT-0001", "PASS", false, 1, 12L, "ok",
+                        Arrays.asList(new TestResultsCommand.PartInput("linux", "[1] a", "PASS", true, 7L, "slow"), null)));
+        assertThat(TestResultInput.inputs(List.of(new TestResultInput("ACME-TC-UNIT-0001", "PASS", null, null, null, null,
+                null)))).containsExactly(new TestResultsCommand.ResultInput("ACME-TC-UNIT-0001", "PASS", null, null, null,
+                        null, null));
+        assertThat(SuiteTestInput.inputs(Collections.singletonList(null))).singleElement().isNull();
     }
 }

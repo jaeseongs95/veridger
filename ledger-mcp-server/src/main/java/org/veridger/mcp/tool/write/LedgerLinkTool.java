@@ -32,7 +32,7 @@ public class LedgerLinkTool implements ToolAdapter {
             @McpToolParam(description = "param.kind")
             @CommonCode(group = CodeGroup.RELATION_KIND,
                     fixed = {"issue_task", "issue_spec", "spec_task", "criterion_task", "criterion_issue",
-                        "criterion_spec", "issue_rule", "test_case_milestone"}) String kind,
+                        "criterion_spec", "issue_rule", "test_case_milestone", "test_case_spec"}) String kind,
             @McpToolParam(description = "param.link_a") String a,
             @McpToolParam(description = "param.link_b") String b,
             @McpToolParam(description = "param.reason") String reason,

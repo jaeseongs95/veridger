@@ -3,6 +3,7 @@
 package org.veridger.mcp.tool.write;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -38,16 +39,17 @@ public class LedgerTestResultsTool implements ToolAdapter {
     @McpTool(name = "ledger_test_results", description = "tool.ledger_test_results", generateOutputSchema = true)
     public WriteOutputs.TestResultsRecorded results(
             @McpToolParam(description = "param.test_project_id") String project_id,
-            @McpToolParam(description = "param.test_milestone_id", required = false) String milestone_id,
-            @McpToolParam(description = "param.test_milestone", required = false) String milestone,
-            @McpToolParam(description = "param.test_run_key", required = false) String run_key,
-            @McpToolParam(description = "param.test_environment", required = false) String environment,
-            @McpToolParam(description = "param.test_results", required = false) List<TestResultInput> results,
-            @McpToolParam(description = "param.test_upload", required = false) TestUploadInput upload,
-            @McpToolParam(description = "param.test_ingest_id", required = false) String ingest_id,
+            @McpToolParam(description = "param.test_milestone_id", required = false) @Nullable String milestone_id,
+            @McpToolParam(description = "param.test_milestone", required = false) @Nullable String milestone,
+            @McpToolParam(description = "param.test_run_key", required = false) @Nullable String run_key,
+            @McpToolParam(description = "param.test_environment", required = false) @Nullable String environment,
+            @McpToolParam(description = "param.test_results", required = false)
+            @Nullable List<@Nullable TestResultInput> results,
+            @McpToolParam(description = "param.test_upload", required = false) @Nullable TestUploadInput upload,
+            @McpToolParam(description = "param.test_ingest_id", required = false) @Nullable String ingest_id,
             @McpToolParam(description = "param.reason") String reason,
             @McpToolParam(description = "param.operation_key") String operationKey,
-            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
+            @McpToolParam(description = "param.host_attestation", required = false) @Nullable String _hostAttestation) {
         return answers.answer(tests.record(_hostAttestation, new TestResultsCommand(operationKey, project_id,
                 milestone_id, milestone, run_key, environment, TestResultInput.inputs(results), TestUploadInput.input(upload),
                 ingest_id, reason)));

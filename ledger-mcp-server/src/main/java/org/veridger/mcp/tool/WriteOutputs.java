@@ -80,17 +80,28 @@ public final class WriteOutputs {
     }
 
     /**
-     * Automated test cases synced into a project catalog (and optionally linked to active milestones). A manifest sent as
-     * a file names that file in {@code upload}: the call that stages it answers zero counts and the file with its ticket.
+     * The tests of a suite replaced by a sync, and the cases they check linked to milestones. {@code tests},
+     * {@code linked_cases} and {@code unnumbered} tell what the suite holds; {@code unlinked_cases}, {@code milestone_linked} and
+     * {@code milestone_disabled} count what this sync changed. A manifest sent as a file names that file in {@code upload}: the
+     * call that stages it answers zero counts, no suite and the file with its ticket.
+     *
+     * @param unnumberedTests  the first tests without a case number
+     * @param casesWithoutTest the first cases that this sync left without a test, each with the test it had
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record TestSynced(@JsonProperty("status") @Nullable WriteStatus status,
-            @JsonProperty("project_id") String projectId,
+            @JsonProperty("project_id") String projectId, @JsonProperty("suite") @Nullable String suite,
             @JsonProperty("milestone_ids") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> milestoneIds,
-            @JsonProperty("total_cases") int totalCases, @JsonProperty("new_cases") int newCases,
-            @JsonProperty("updated_cases") int updatedCases, @JsonProperty("linked") int linked,
-            @JsonProperty("unlinked") int unlinked, @JsonProperty("renamed") int renamed,
-            @JsonProperty("disabled") int disabled, @JsonProperty("history_id") @Nullable Long historyId,
+            @JsonProperty("tests") int tests, @JsonProperty("linked_cases") int linkedCases,
+            @JsonProperty("unnumbered") int unnumbered,
+            @JsonProperty("unnumbered_tests") @JsonInclude(JsonInclude.Include.NON_EMPTY)
+            List<UnnumberedTest> unnumberedTests,
+            @JsonProperty("unlinked_cases") int unlinkedCases,
+            @JsonProperty("cases_without_test") @JsonInclude(JsonInclude.Include.NON_EMPTY)
+            List<CaseWithoutTest> casesWithoutTest,
+            @JsonProperty("milestone_linked") int milestoneLinked,
+            @JsonProperty("milestone_disabled") int milestoneDisabled,
+            @JsonProperty("history_id") @Nullable Long historyId,
             @JsonProperty("author") @Nullable String author, @JsonProperty("login") @Nullable String login,
             @JsonProperty("upload") @Nullable TestUpload upload,
             @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
@@ -99,12 +110,31 @@ public final class WriteOutputs {
 
         public TestSynced {
             milestoneIds = OmittedLists.orEmpty(milestoneIds);
+            unnumberedTests = OmittedLists.orEmpty(unnumberedTests);
+            casesWithoutTest = OmittedLists.orEmpty(casesWithoutTest);
         }
 
         @Override
         public TestSynced withRulesNotice(List<WorkRuleOutputs.RuleNotice> notices) {
-            return new TestSynced(status, projectId, milestoneIds, totalCases, newCases, updatedCases, linked,
-                    unlinked, renamed, disabled, historyId, author, login, upload, notices);
+            return new TestSynced(status, projectId, suite, milestoneIds, tests, linkedCases, unnumbered, unnumberedTests,
+                    unlinkedCases, casesWithoutTest, milestoneLinked, milestoneDisabled, historyId, author, login, upload,
+                    notices);
+        }
+    }
+
+    /** A test that carries no case number, with the kind its class declares: the kind of the case to create for it. */
+    public record UnnumberedTest(@JsonProperty("name") String name, @JsonProperty("kind") String kind) {
+
+        public static List<UnnumberedTest> of(WriteResult.TestSyncResult synced) {
+            return synced.unnumberedTests().stream().map(t -> new UnnumberedTest(t.name(), t.kind())).toList();
+        }
+    }
+
+    /** A case that a sync left without a test, with the name of the test it had. */
+    public record CaseWithoutTest(@JsonProperty("case_id") String caseId, @JsonProperty("test_name") String testName) {
+
+        public static List<CaseWithoutTest> of(WriteResult.TestSyncResult synced) {
+            return synced.casesWithoutTest().stream().map(c -> new CaseWithoutTest(c.caseId(), c.testName())).toList();
         }
     }
 
@@ -373,9 +403,16 @@ public final class WriteOutputs {
 
     /** The answer with the file of the manifest as {@code upload} gives it (its ticket while it is staged), or none. */
     public static TestSynced testSynced(WriteResult.TestSyncResult r, @Nullable TestUpload upload) {
-        return new TestSynced(r.status(), r.projectId(), r.milestoneIds(), r.totalCases(), r.newCases(),
-                r.updatedCases(), r.linked(), r.unlinked(), r.renamed(), r.disabled(), r.historyId(), r.author(),
-                r.login(), upload, null);
+        return testSynced(r, r.status(), new Attribution(r.author(), r.login()), upload);
+    }
+
+    /** The sync with its status and who made it, both left out ({@code null}) inside a batch, which names them once. */
+    private static TestSynced testSynced(WriteResult.TestSyncResult r, @Nullable WriteStatus status,
+            @Nullable Attribution by, @Nullable TestUpload upload) {
+        return new TestSynced(status, r.projectId(), r.suite(), r.milestoneIds(), r.tests(), r.linkedCases(),
+                r.unnumbered(), UnnumberedTest.of(r), r.unlinkedCases(), CaseWithoutTest.of(r), r.milestoneLinked(),
+                r.milestoneDisabled(), r.historyId(), by == null ? null : by.author(), by == null ? null : by.login(),
+                upload, null);
     }
 
     public static TestResultsRecorded testResultsRecorded(WriteResult.TestResultsResult r) {
@@ -417,9 +454,7 @@ public final class WriteOutputs {
                     r.targets(), r.historyId(), null, null, null);
             case WriteResult.TestCaseSaveResult r -> new TestCaseSaved(null, r.projectId(), r.id(), r.kind(), r.title(),
                     r.state(), r.version(), r.milestoneIds(), r.historyId(), null, null, null);
-            case WriteResult.TestSyncResult r -> new TestSynced(null, r.projectId(), r.milestoneIds(), r.totalCases(),
-                    r.newCases(), r.updatedCases(), r.linked(), r.unlinked(), r.renamed(), r.disabled(), r.historyId(),
-                    null, null, null, null);
+            case WriteResult.TestSyncResult r -> testSynced(r, null, null, null);
             case WriteResult.TestResultsResult r -> new TestResultsRecorded(null, r.projectId(), r.milestoneId(),
                     r.runId(), r.runKey(), r.replayed(), r.pass(), r.fail(), r.error(), r.skip(), r.flaky(),
                     r.members(), r.met(), r.unmet(), r.historyId(), null, null, r.state(), null, null);

@@ -133,15 +133,15 @@ public sealed interface BatchOp {
     record TestWaiver(@JsonProperty("project_id") String projectId,
             @JsonProperty("action") String action,
             @JsonProperty("milestone_id") @Nullable String milestoneId, @JsonProperty("milestone") @Nullable String milestone,
-            @JsonProperty("case_id") @Nullable String caseId, @JsonProperty("test_ref") @Nullable String testRef,
+            @JsonProperty("case_id") @Nullable String caseId,
             @JsonProperty("kind") String kind,
             @JsonProperty("waiver_id") @Nullable String waiverId, @JsonProperty("expected_version") @Nullable Long expectedVersion,
             @JsonProperty("reason") @Nullable String reason) implements BatchOp {
 
         @Override
         public BatchOpInput toInput(@Nullable String defaultReason) {
-            return new BatchOpInput.TestWaiver(projectId, action, milestoneId, milestone, caseId, testRef, kind,
-                    waiverId, expectedVersion, reasonOr(defaultReason));
+            return new BatchOpInput.TestWaiver(projectId, action, milestoneId, milestone, caseId, kind, waiverId,
+                    expectedVersion, reasonOr(defaultReason));
         }
     }
 
@@ -150,21 +150,23 @@ public sealed interface BatchOp {
             @JsonProperty("id") @Nullable String id, @JsonProperty("expected_version") @Nullable Long expectedVersion,
             @JsonProperty("kind") @CommonCode(group = org.veridger.domain.rule.CodeGroup.TEST_CASE_KIND) String kind, @JsonProperty("title") String title,
             @JsonProperty("purpose") String purpose, @JsonProperty("preconditions") @Nullable String preconditions,
-            @JsonProperty("steps") @Nullable String steps, @JsonProperty("expected_result") @Nullable String expectedResult,
+            @JsonProperty("inputs") @Nullable String inputs, @JsonProperty("steps") @Nullable String steps,
+            @JsonProperty("expected_result") @Nullable String expectedResult,
+            @JsonProperty("postconditions") @Nullable String postconditions,
+            @JsonProperty("environment") @Nullable String environment,
             @JsonProperty("priority") @Choice(fixed = "", from = org.veridger.domain.rule.TestCasePriority.class) String priority,
-            @JsonProperty("test_ref") @Nullable String testRef,
-            @JsonProperty("framework") @Nullable String framework, @JsonProperty("source_path") @Nullable String sourcePath,
             @JsonProperty("tags") @Nullable List<String> tags,
             @JsonProperty("state") @Choice(from = org.veridger.domain.rule.TestCaseState.class) @Nullable String state,
             @JsonProperty("milestone_ids") @Nullable List<String> milestoneIds,
             @JsonProperty("milestones") @Nullable List<String> milestones,
+            @JsonProperty("spec_ids") @Nullable List<String> specIds,
             @JsonProperty("reason") @Nullable String reason) implements BatchOp {
 
         @Override
         public BatchOpInput toInput(@Nullable String defaultReason) {
             return new BatchOpInput.TestCaseSave(projectId, id, expectedVersion, kind, title, purpose, preconditions,
-                    steps, expectedResult, priority, testRef, framework, sourcePath, tags, state, milestoneIds,
-                    milestones, reasonOr(defaultReason));
+                    inputs, steps, expectedResult, postconditions, environment, priority, tags, state, milestoneIds,
+                    milestones, specIds, reasonOr(defaultReason));
         }
     }
 

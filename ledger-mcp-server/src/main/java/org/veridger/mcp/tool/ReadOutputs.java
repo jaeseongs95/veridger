@@ -154,7 +154,22 @@ public final class ReadOutputs {
             @JsonProperty("issues") List<String> issues, @JsonProperty("criteria") List<String> criteria,
             @JsonProperty("recent_changes") List<ChangeSummary> recentChanges,
             @JsonProperty("milestones") List<MilestoneRef> milestones,
+            @JsonProperty("test_cases") List<SpecCase> testCases,
             @JsonProperty("verification") VerificationOutputs.@Nullable State verification) {
+    }
+
+    /**
+     * A test case that checks a specification. {@code standings} has one entry for each milestone in which the case is active and
+     * enabled; {@code without_test} tells that no test of a synced suite carries its number.
+     */
+    public record SpecCase(@JsonProperty("case_id") String caseId, @JsonProperty("kind") String kind,
+            @JsonProperty("title") String title, @JsonProperty("state") String state,
+            @JsonProperty("without_test") boolean withoutTest, @JsonProperty("standings") List<CaseStanding> standings) {
+    }
+
+    /** Where a test case stands in one milestone: MET, WAIVED, or why it does not count yet. */
+    public record CaseStanding(@JsonProperty("milestone_id") String milestoneId, @JsonProperty("milestone") String milestone,
+            @JsonProperty("standing") String standing) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -428,7 +443,10 @@ public final class ReadOutputs {
                 s.priority(), s.status(), s.ownerActorId(), s.originRef(), s.originQuote(), s.version(),
                 s.createdAt(), s.updatedAt(), s.createdBy(), s.completedBy(), lastChange(s.lastChange()),
                 deliverables(s.deliverables()), s.childSpecs(), s.tasks(), s.issues(), s.criteria(),
-                changes(s.recentChanges()), milestoneRefs(s.milestones()), verification);
+                changes(s.recentChanges()), milestoneRefs(s.milestones()),
+                s.testCases().stream().map(c -> new SpecCase(c.caseId(), c.kind(), c.title(), c.state(), c.withoutTest(),
+                        c.standings().stream().map(t -> new CaseStanding(t.milestoneId(), t.milestone(), t.standing()))
+                                .toList())).toList(), verification);
     }
 
     public static Task task(DetailService.TaskDetail t) {

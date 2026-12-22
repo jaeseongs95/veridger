@@ -199,7 +199,7 @@ class LedgerFailureStatusTest {
             assertAnswer(mvc, ci("/api/ci/tests/results", "{" + field + "\"project_id\":\"DEMO\",\"milestone_id\":\"ms_1\","
                     + "\"results\":[{\"case_id\":\"c1\",\"outcome\":\"PASS\"}]}"), refused);
             assertAnswer(mvc, ci("/api/ci/tests/sync", "{" + field + "\"project_id\":\"DEMO\",\"milestone_id\":\"ms_1\","
-                    + "\"cases\":[{\"kind\":\"UNIT\",\"test_ref\":\"k1\",\"title\":\"t\",\"purpose\":\"p\"}]}"), refused);
+                    + "\"suite\":\"s\",\"tests\":[{\"name\":\"k1\",\"case_kind\":\"UNIT\"}]}"), refused);
             assertAnswer(mvc, ci("/api/ci/tests/results", "{" + field + "\"project_id\":\"DEMO\",\"milestone_id\":\"ms_1\","
                     + "\"ingest_id\":\"" + INGEST + "\"}"), refused);
         }
