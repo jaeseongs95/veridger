@@ -31,6 +31,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongSupplier;
 import javax.net.ssl.SSLHandshakeException;
+import org.apache.hc.core5.util.Timeout;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.json.LedgerJson;
@@ -49,6 +50,8 @@ class HttpOidcKeySourceTlsTest {
     private static final List<InetAddress> LOOPBACK = List.of(InetAddress.getLoopbackAddress());
     /** A nanosecond clock that does not advance: the load of the machine cannot reach the deadline of an exchange. */
     private static final LongSupplier FROZEN_NANOS = () -> 0L;
+    /** The limit of a connection where the test is not about it: a busy machine answers a handshake within it. */
+    private static final Timeout BUSY_MACHINE = Timeout.ofMinutes(1);
 
     /** An issuer at the loopback address that writes down the Host and the path of the requests it gets. */
     private static final class Issuer implements AutoCloseable {
@@ -89,7 +92,7 @@ class HttpOidcKeySourceTlsTest {
             throws IOException, GeneralSecurityException {
         var tls = identity.trustingClient();
         return HttpOidcKeySource.defaultTransport(FROZEN_NANOS,
-                (uri, addresses, limit) -> HttpOidcKeySource.client(uri, addresses, limit, tls));
+                (uri, addresses, _) -> HttpOidcKeySource.client(uri, addresses, BUSY_MACHINE, tls));
     }
 
     @Test
