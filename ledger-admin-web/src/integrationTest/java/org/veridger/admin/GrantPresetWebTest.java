@@ -12,7 +12,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -37,6 +39,8 @@ import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
 import org.veridger.domain.model.GrantPreset;
+import org.veridger.domain.rule.ProvidedPreset;
+import org.veridger.domain.rule.Scope;
 import org.veridger.testing.TestOwners;
 
 /**
@@ -194,30 +198,128 @@ class GrantPresetWebTest {
                     .andExpect(status().isForbidden());
 
             // OAuth consent renders saved custom preset button with sensitive styling
-            DcrOutcome registered = oauthAdmin.registerDynamicClient(new DcrRequest("Preset Consent Client",
-                    List.of("http://127.0.0.1:54322/callback"),
-                    List.of("authorization_code", "refresh_token"), List.of("code"), "none"), Integer.MAX_VALUE);
-            String clientId = ((DcrOutcome.Registered) registered).client().client().clientId();
-            byte[] digest = MessageDigest.getInstance("SHA-256")
-                    .digest("preset-consent-verifier-0123456789abcdefghijklmnopqrstuvwxyz"
-                            .getBytes(StandardCharsets.US_ASCII));
-            String challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
-            String consentUrl = UriComponentsBuilder.fromPath("/oauth/authorize/consent")
-                    .queryParam("client_id", clientId)
-                    .queryParam("redirect_uri", "http://127.0.0.1:54322/callback")
-                    .queryParam("response_type", "code")
-                    .queryParam("state", "st-preset")
-                    .queryParam("code_challenge", challenge)
-                    .queryParam("code_challenge_method", "S256")
-                    .queryParam("resource", "http://127.0.0.1:8765/mcp")
-                    .queryParam("scope", "mcp:tools")
-                    .build().toUriString();
-
+            String consentUrl = consentUrl();
             String html = owner.perform(owner.get(consentUrl)).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
             assertThat(html).contains(presetName, project.project()).containsPattern(SENSITIVE_PRESET_BUTTON);
         } finally {
             presetService.delete(new DeleteCommand(preset.id(), preset.version()), TestOwners.OWNER);
         }
+    }
+
+    @Test
+    @DisplayName("the consent page offers the provided presets, says in both languages that approval keeps the permissions the"
+            + " session has and takes none away, and links to the page where they are taken away")
+    void theConsentPageTellsWhatApprovalKeeps() throws Exception {
+        seeds.project();
+        Browser owner = Browser.signedIn(mvc);
+        String consentUrl = consentUrl();
+
+        String en = owner.perform(owner.get(consentUrl).header(HttpHeaders.ACCEPT_LANGUAGE, "en")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        for (ProvidedPreset preset : ProvidedPreset.values()) {
+            assertThat(en).contains("data-scope-preset=\"" + preset.token() + "\" data-scope-preset-scopes=\""
+                    + preset.scopeTokensCsv() + "\"");
+        }
+        assertThat(en).contains("Approval only adds the chosen ones that it does not have, and takes none away.",
+                "<a href=\"/grants\" target=\"_blank\" rel=\"noopener\">");
+        assertThat(owner.perform(owner.get(consentUrl).header(HttpHeaders.ACCEPT_LANGUAGE, "ko")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).contains("회수되는 권한은 없습니다", "세션 권한 화면에서 회수하기 (새 탭)");
+    }
+
+    @Test
+    @DisplayName("the permissions chosen for a project of the consent page are saved as a preset: the page comes back with what was"
+            + " typed and chosen, nothing is approved, and the same consent can still be approved")
+    void theChoiceOfTheConsentPageIsSavedAsAPreset() throws Exception {
+        Seeded project = seeds.project();
+        Seeded other = seeds.project();
+        Browser owner = Browser.signedIn(mvc);
+        String consentUrl = consentUrl();
+        String author = "oauth:preset-" + UUID.randomUUID().toString().substring(0, 8);
+        String name = "From consent " + UUID.randomUUID().toString().substring(0, 6);
+        MultiValueMap<String, String> form = consentForm(consentUrl, consentIdOf(owner.perform(owner.get(consentUrl))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()));
+        form.add("author", author);
+        form.add("note", "typed note");
+        form.add("projectScopes", project.project() + ":read");
+        form.add("projectScopes", project.project() + ":test_upload");
+        form.add("projectScopes", other.project() + ":verify");
+        form.add("decision", "preset");
+        form.add("presetProject", project.project());
+        form.add("presetName", name);
+        String csrf = owner.csrfOf("/grants");
+        try {
+            owner.perform(post("/oauth/authorize/consent").params(form)).andExpect(status().isForbidden());
+            assertThat(presetService.list()).noneMatch(preset -> name.equals(preset.name()));
+
+            String saved = owner.perform(owner.form("/oauth/authorize/consent", form, csrf)).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+
+            assertThat(presetService.list()).filteredOn(preset -> name.equals(preset.name())).singleElement()
+                    .satisfies(preset -> assertThat(preset.scopes()).containsExactly(Scope.READ, Scope.TEST_UPLOAD));
+            assertThat(saved).contains("Permission preset saved.", "data-custom-preset-name=\"" + name + "\"", "value=\"typed note\"",
+                    "value=\"" + author + "\"")
+                    .containsPattern("value=\"" + project.project() + ":read\" checked")
+                    .containsPattern("value=\"" + other.project() + ":verify\" checked");
+            assertThat(consentIdOf(saved)).isEqualTo(form.getFirst("consentId"));
+            assertThat(grantService.live(author)).isEmpty();
+
+            // the same name again: the dialog opens with the name marked, and the choices are still there
+            String refused = owner.perform(owner.form("/oauth/authorize/consent", form, csrf)).andExpect(status().isConflict())
+                    .andReturn().getResponse().getContentAsString();
+            assertThat(refused).containsPattern("id=\"modal-consent-preset\"[^>]*data-open-on-load=\"true\"")
+                    .contains("id=\"consent-preset-name-error\"", "value=\"" + name + "\"", "value=\"typed note\"")
+                    .containsPattern("value=\"" + other.project() + ":verify\" checked");
+
+            // a project without a chosen permission makes no preset
+            form.set("presetName", name + " empty");
+            form.set("presetProject", "no-such-project");
+            owner.perform(owner.form("/oauth/authorize/consent", form, csrf)).andExpect(status().isBadRequest());
+            assertThat(presetService.list()).noneMatch(preset -> preset.name().endsWith(" empty"));
+
+            form.set("decision", "approve");
+            owner.perform(owner.form("/oauth/authorize/consent", form, csrf)).andExpect(status().isSeeOther());
+        } finally {
+            presetService.list().stream().filter(preset -> name.equals(preset.name()))
+                    .forEach(preset -> presetService.delete(new DeleteCommand(preset.id(), preset.version()), TestOwners.OWNER));
+        }
+    }
+
+    /** The hidden inputs of the consent page of the request, bound to {@code consentId}. */
+    private static MultiValueMap<String, String> consentForm(String consentUrl, String consentId) {
+        MultiValueMap<String, String> query = UriComponentsBuilder.fromUriString(consentUrl).build().getQueryParams();
+        MultiValueMap<String, String> form = Form.of("consentId", consentId);
+        Map.of("client_id", "clientId", "redirect_uri", "redirectUri", "response_type", "responseType", "state", "state",
+                "code_challenge", "codeChallenge", "code_challenge_method", "codeChallengeMethod", "resource", "resource",
+                "scope", "scope").forEach((parameter, input) -> form.add(input, query.getFirst(parameter)));
+        return form;
+    }
+
+    private static String consentIdOf(String html) {
+        Matcher matcher = Pattern.compile("name=\"consentId\" value=\"([^\"]*)\"").matcher(html);
+        assertThat(matcher.find()).as("the input consentId").isTrue();
+        return matcher.group(1);
+    }
+
+    /** The address of the consent page for the request of a new client. */
+    private String consentUrl() throws Exception {
+        DcrOutcome registered = oauthAdmin.registerDynamicClient(new DcrRequest("Preset Consent Client",
+                List.of("http://127.0.0.1:54322/callback"),
+                List.of("authorization_code", "refresh_token"), List.of("code"), "none"), Integer.MAX_VALUE);
+        String clientId = ((DcrOutcome.Registered) registered).client().client().clientId();
+        byte[] digest = MessageDigest.getInstance("SHA-256")
+                .digest("preset-consent-verifier-0123456789abcdefghijklmnopqrstuvwxyz"
+                        .getBytes(StandardCharsets.US_ASCII));
+        String challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
+        return UriComponentsBuilder.fromPath("/oauth/authorize/consent")
+                .queryParam("client_id", clientId)
+                .queryParam("redirect_uri", "http://127.0.0.1:54322/callback")
+                .queryParam("response_type", "code")
+                .queryParam("state", "st-preset")
+                .queryParam("code_challenge", challenge)
+                .queryParam("code_challenge_method", "S256")
+                .queryParam("resource", "http://127.0.0.1:8765/mcp")
+                .queryParam("scope", "mcp:tools")
+                .build().toUriString();
     }
 }

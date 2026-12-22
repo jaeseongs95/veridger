@@ -34,7 +34,8 @@
               data-milestone-single-form
               th:attr="data-target-status='CLOSED',data-milestone-id=${milestone.id()},data-milestone-name=${milestone.name()},
                        data-readiness-state=${readiness != null ? readiness.readinessState().name() : 'EMPTY'},
-                       data-hides-criteria=${readiness != null and (readiness.criteriaNotMet() > 0 or readiness.criteriaAwaitingVerification() > 0)}">
+                       data-hides-criteria=${readiness != null and (readiness.criteriaNotMet() > 0 or readiness.criteriaAwaitingVerification() > 0)},
+                       data-closed-unverified=${readiness != null ? readiness.closedUnverified() : 0}">
           <input type="hidden" name="milestoneId" th:value="${milestone.id()}">
           <input type="hidden" name="project" th:value="${project}"><input type="hidden" name="kind" th:value="${kind}">
           <input type="hidden" name="status" value="CLOSED">
@@ -45,7 +46,8 @@
               data-milestone-single-form
               th:attr="data-target-status='ARCHIVED',data-milestone-id=${milestone.id()},data-milestone-name=${milestone.name()},
                        data-readiness-state=${readiness != null ? readiness.readinessState().name() : 'EMPTY'},
-                       data-hides-criteria=${readiness != null and (readiness.criteriaNotMet() > 0 or readiness.criteriaAwaitingVerification() > 0)}">
+                       data-hides-criteria=${readiness != null and (readiness.criteriaNotMet() > 0 or readiness.criteriaAwaitingVerification() > 0)},
+                       data-closed-unverified=${readiness != null ? readiness.closedUnverified() : 0}">
           <input type="hidden" name="milestoneId" th:value="${milestone.id()}">
           <input type="hidden" name="project" th:value="${project}"><input type="hidden" name="kind" th:value="${kind}">
           <input type="hidden" name="status" value="ARCHIVED">
@@ -82,7 +84,9 @@
       <span th:if="${readiness.criteriaAwaitingVerification() > 0}" class="badge badge-COMPLETED" th:text="#{criteria.rollup.awaiting(${readiness.criteriaAwaitingVerification()})}">0 awaiting</span>
       <span th:if="${readiness.criteriaRemaining() > 0}" class="badge badge-PENDING" th:text="#{criteria.rollup.remaining(${readiness.criteriaRemaining()})}">0 remaining</span>
       <span th:if="${readiness.testsUnmet() > 0}" class="badge badge-FAIL" th:text="#{milestones.tests.unmetBadge(${readiness.testsUnmet()})}">0 unmet tests</span>
+      <span th:if="${readiness.closedUnverified() > 0}" class="badge badge-neutral" th:text="#{milestones.closedUnverified(${readiness.closedUnverified()})}">0 closed without verification</span>
     </div>
+    <p th:if="${readiness.closedUnverified() > 0}" class="hint" th:text="#{milestones.closedUnverified.help}">Issues closed as not an issue or merged, and cancelled specs or tasks.</p>
   </section>
 
   <section th:if="${milestoneTests != null and milestoneTests.enabled()}" id="milestone-tests" class="card" aria-labelledby="milestone-tests-heading">

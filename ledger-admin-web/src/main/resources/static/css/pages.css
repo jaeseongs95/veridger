@@ -1517,6 +1517,12 @@
     vertical-align: middle;
   }
 
+  .grant-matrix .matrix-preset {
+    display: block;
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
   .grant-matrix .matrix-note {
     display: block;
     font-size: var(--text-xs);
@@ -2034,6 +2040,11 @@
   main.narrow.oauth-consent-page {
     max-width: 47.5rem;
     container-type: inline-size;
+  }
+
+  /* a link inside a sentence is told by its line, not by its color alone */
+  .oauth-consent-page [data-consent-keeps] a {
+    text-decoration: underline;
   }
 
   .oauth-project-list {

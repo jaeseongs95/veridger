@@ -34,11 +34,13 @@ function openLifecycleModal(msModal, targetStatus, items, mode, triggerEl) {
   const groups = { READY_TO_CLOSE: [], EMPTY: [], BLOCKED: [] };
   let hasNonReady = false;
   let hidesCriteria = false;
+  let closedUnverified = 0;
   items.forEach((item) => {
     const bucket = groups[item.state] ? item.state : "BLOCKED";
     groups[bucket].push(item);
     if (bucket !== "READY_TO_CLOSE") { hasNonReady = true; }
     if (item.hidesCriteria) { hidesCriteria = true; }
+    closedUnverified += item.closedUnverified;
   });
 
   const groupLabels = {
@@ -66,6 +68,12 @@ function openLifecycleModal(msModal, targetStatus, items, mode, triggerEl) {
   const needsForce = targetStatus !== "ACTIVE" && hasNonReady;
   if (forceNotice) { forceNotice.hidden = !needsForce; }
   if (archiveWarn) { archiveWarn.hidden = !(targetStatus === "ARCHIVED" && hidesCriteria); }
+
+  const unverifiedNotice = msModal.querySelector("[data-ms-closed-unverified]");
+  if (unverifiedNotice) {
+    unverifiedNotice.hidden = targetStatus === "ACTIVE" || closedUnverified === 0;
+    unverifiedNotice.textContent = (msModal.dataset.closedUnverified || "{0}").replace("{0}", String(closedUnverified));
+  }
 
   form.setAttribute("action", mode === "single" ? msModal.dataset.singleAction : msModal.dataset.bulkAction);
   statusInput.value = targetStatus;
@@ -143,7 +151,8 @@ function connectBulkSelection(msModal, msBulkRoot) {
         id: box.value,
         name: box.dataset.milestoneName || box.value,
         state: box.dataset.readinessState || "BLOCKED",
-        hidesCriteria: box.dataset.hidesCriteria === "true"
+        hidesCriteria: box.dataset.hidesCriteria === "true",
+        closedUnverified: Number(box.dataset.closedUnverified) || 0
       }));
       openLifecycleModal(msModal, bulkBtn.dataset.milestoneBulkAction, selected, "bulk", bulkBtn);
     }
@@ -161,19 +170,21 @@ export function connectMilestoneLifecycle(signal) {
   // the confirmation is sent once: while it is sent the dialog stays open and cannot be canceled
   const lifecycleForm = msModal.querySelector("#milestone-lifecycle-modal-form");
   if (lifecycleForm) { sendOnce(lifecycleForm, signal); }
-  // Closing or archiving one milestone that is not ready asks first, in the dialog.
+  // Closing or archiving one milestone that is not ready, or that has items nobody verified, asks first, in the dialog.
   document.addEventListener("submit", (event) => {
     const form = event.target;
     if (!form || !form.matches("form[data-milestone-single-form]")) { return; }
     const state = form.dataset.readinessState || "BLOCKED";
     const targetStatus = form.dataset.targetStatus || "CLOSED";
-    if (targetStatus === "ACTIVE" || state === "READY_TO_CLOSE") { return; }
+    const closedUnverified = Number(form.dataset.closedUnverified) || 0;
+    if (targetStatus === "ACTIVE" || (state === "READY_TO_CLOSE" && closedUnverified === 0)) { return; }
     event.preventDefault();
     openLifecycleModal(msModal, targetStatus, [{
       id: form.dataset.milestoneId || "",
       name: form.dataset.milestoneName || "",
       state,
-      hidesCriteria: form.dataset.hidesCriteria === "true"
+      hidesCriteria: form.dataset.hidesCriteria === "true",
+      closedUnverified
     }], "single", event.submitter || form);
   }, { capture: true, signal });
 }

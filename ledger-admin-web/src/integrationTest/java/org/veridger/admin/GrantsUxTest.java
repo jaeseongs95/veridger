@@ -19,6 +19,7 @@ import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
 import org.veridger.domain.model.SessionGrant;
+import org.veridger.domain.rule.ProvidedPreset;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -97,15 +98,66 @@ class GrantsUxTest {
                 .getContentAsString();
         assertThat(enHtml).containsSubsequence(">Project</th>", ">Read</th>", ">Milestones</th>", ">Decisions</th>", ">Verify</th>")
                 .containsSubsequence("Read: </span>", "Milestones: </span>", "Decisions: </span>", ">1 of 2<")
-                .contains("data-scope-preset=\"readonly\"", "Read-only")
+                .contains("data-scope-preset=\"view\" data-scope-preset-scopes=\"read\" data-scope-preset-name=\"View\"")
                 .contains("data-scope-group=\"adr\"", "All decision record permissions");
 
         String koHtml = browser.perform(browser.get("/grants").param("q", session).param("session", session)
                 .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")).andExpect(status().isOk()).andReturn().getResponse()
                 .getContentAsString();
         assertThat(koHtml).containsSubsequence(">프로젝트</th>", ">조회</th>", ">마일스톤</th>", ">결정 기록</th>")
-                .contains("data-scope-preset=\"readonly\"", "읽기 전용")
+                .contains("data-scope-preset=\"view\" data-scope-preset-scopes=\"read\" data-scope-preset-name=\"조회\"")
                 .contains("data-scope-group=\"adr\"");
+    }
+
+    @Test
+    @DisplayName("the detail of a session shows the test and work rule permissions, and names the choice of each project: the"
+            + " provided preset when it is exactly that, or else the number of permissions, in English and Korean")
+    void theDetailNamesThePresetAndShowsTestsAndRules() throws Exception {
+        Seeded reviewed = seeds.project();
+        Seeded own = seeds.project();
+        String session = author("preset-name");
+        Browser browser = Browser.signedIn(mvc);
+        MultiValueMap<String, String> review = Form.of("alias", "Test session", "author", session, "project", reviewed.project());
+        ProvidedPreset.REVIEW.scopes().forEach(scope -> review.add("scopes", scope.token()));
+        browser.perform(browser.form("/grants/author", review, browser.csrfOf("/grants")))
+                .andExpect(status().is3xxRedirection());
+        browser.perform(browser.form("/grants/author", Form.of("author", session, "project", own.project(), "scopes", "read",
+                "scopes", "test_upload", "scopes", "rule_propose"), browser.csrfOf("/grants")))
+                .andExpect(status().is3xxRedirection());
+
+        String en = detail(browser, session, "en");
+        assertThat(en).containsSubsequence(">Verification records</th>", ">Tests</th>", ">Work rules</th>", ">Verify</th>")
+                .contains("<span class=\"matrix-preset\">Review</span>", "<span class=\"matrix-preset\">Custom · 3</span>")
+                .containsSubsequence("Tests: </span>", ">1 of 4<", "Work rules: </span>", ">1 of 2<");
+        assertThat(detail(browser, session, "ko")).containsSubsequence(">검증 기록</th>", ">테스트</th>", ">작업 규칙</th>")
+                .contains("<span class=\"matrix-preset\">검수</span>", "<span class=\"matrix-preset\">사용자 지정 · 3개</span>");
+    }
+
+    @Test
+    @DisplayName("a refused change of the permissions comes back with what was chosen and typed, against what the session still"
+            + " holds, so the page can say what is not saved yet")
+    void aRefusedSyncKeepsTheChoiceAndTheStoredGrants() throws Exception {
+        Seeded project = seeds.project();
+        String session = author("refused");
+        Browser browser = Browser.signedIn(mvc);
+        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "author", session, "project",
+                project.project(), "scopes", "read", "note", "stored note"), browser.csrfOf("/grants")))
+                .andExpect(status().is3xxRedirection());
+
+        String html = browser.perform(browser.form("/grants/sync", Form.of("author", session, "project", project.project(),
+                "scopes", "read", "scopes", "verify", "expiresAt", "tomorrow", "note", "typed note", "returnTo",
+                "/grants?q=" + session + "&session=" + session), browser.csrfOf("/grants")))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+
+        assertThat(html).contains("data-initial-scopes=\"read\"", "data-initial-note=\"stored note\"", "value=\"tomorrow\"",
+                "value=\"typed note\"")
+                .containsPattern("<input type=\"checkbox\" name=\"scopes\" value=\"verify\" checked=\"checked\">");
+    }
+
+    private String detail(Browser browser, String session, String language) throws Exception {
+        return browser.perform(browser.get("/grants").param("q", session).param("session", session)
+                .header(HttpHeaders.ACCEPT_LANGUAGE, language)).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
     }
 
     @Test

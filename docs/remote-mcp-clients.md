@@ -151,7 +151,10 @@ token until you approve it. The cleanup deletes a dynamically registered client 
 3. Check the **Session author ID**. It is the identity of the connection in the ledger, `oauth:` followed by a name; the page
    suggests one. Use one author per client so that each one keeps its own history and grants.
 4. Optionally choose project permissions. Each project is a closed group; open it to choose what this connection may read (`read`) or change there.
-   Without any project permission the connection can only call `ledger_whoami`.
+   Without any project permission the connection can only call `ledger_whoami`. Start from a preset (**View**, **Author**, **Review** or a
+   saved one) and change single permissions, or save your choice as a preset. If the session author already holds permissions, they stay
+   with their expiry: approval only adds the chosen ones that it does not have, and it takes none away. Take permissions away on
+   **Session grants** (`/grants`).
 5. Press **Approve connection**, or **Deny**. The browser returns to the client.
 
 **Check:** the client calls `ledger_whoami`, and the answer names the session author you chose and its grants. The connection is

@@ -478,7 +478,7 @@ class WorkRulesWebTest {
     }
 
     @Test
-    @DisplayName("Unauthenticated access refused, populated work-rules screens pass all 9 viewports with zero document and table-wrap overflow, Standard preset excludes verify/test_review/rule_publish/rule_propose, and OAuth consent supports scope presets and warnings")
+    @DisplayName("Unauthenticated access refused, populated work-rules screens pass all 9 viewports with zero document and table-wrap overflow, the author preset leaves out verify/test_review/rule_publish/rule_propose, and OAuth consent supports scope presets and warnings")
     void ac9And12_authzNineViewportsAndSensitiveScopeWarnings() throws Exception {
         Seeded p = seeds.project();
 
@@ -534,7 +534,7 @@ class WorkRulesWebTest {
             verifyNineViewportsPopulated(entry.getKey(), html);
         }
 
-        // Grants page: Standard preset excludes verify, test_review, rule_publish, rule_propose; sensitive warnings work
+        // Grants page: the author preset leaves out verify, test_review, rule_publish, rule_propose; sensitive warnings work
         String grantsHtml = owner.perform(owner.get("/grants")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         JsonNode grantsCheck = runInBrowser(grantsHtml, """
@@ -550,11 +550,11 @@ class WorkRulesWebTest {
                 const pubWarn = form.querySelector("[data-rule-publish-warning]");
                 const propWarn = form.querySelector("[data-rule-propose-warning]");
 
-                // 1) Pre-check ALL scopes first, then click Standard preset: verify, test_review, rule_publish,
+                // 1) Pre-check ALL scopes first, then click the author preset: verify, test_review, rule_publish,
                 //    and rule_propose must ALL be unchecked while read and regular write scopes stay checked
                 form.querySelector('[data-scope-preset="all"]').click();
                 const preAllChecked = verifyBox.checked && testReviewBox.checked && pubBox.checked && propBox.checked;
-                form.querySelector('[data-scope-preset="standard"]').click();
+                form.querySelector('[data-scope-preset="author"]').click();
                 const stdRead = readBox.checked;
                 const stdIssue = issueBox.checked;
                 const stdVerify = verifyBox.checked;
@@ -564,8 +564,8 @@ class WorkRulesWebTest {
                 const stdPubWarnHidden = pubWarn.hidden;
                 const stdPropWarnHidden = propWarn.hidden;
 
-                // 1b) Read-only preset checks ONLY read and clears all write/review scopes
-                form.querySelector('[data-scope-preset="readonly"]').click();
+                // 1b) The view preset checks ONLY read and clears all write/review scopes
+                form.querySelector('[data-scope-preset="view"]').click();
                 const roReadOnly = readBox.checked && !issueBox.checked && !verifyBox.checked && !testReviewBox.checked
                   && !pubBox.checked && !propBox.checked
                   && form.querySelectorAll('input[name="scopes"]:checked').length === 1;
@@ -605,7 +605,7 @@ class WorkRulesWebTest {
         assertThat(grantsCheck.get("allPubWarnShown").asBoolean()).isTrue();
         assertThat(grantsCheck.get("allPropWarnShown").asBoolean()).isTrue();
 
-        // OAuth consent screen: sensitive chip classes + scope presets (all, standard, readonly, none) + warnings
+        // OAuth consent screen: sensitive chip classes + scope presets (all, author, view, none) + warnings
         DcrOutcome outcome = oauthAdmin.registerDynamicClient(new DcrRequest("WorkRule OAuth Client",
                 List.of(CALLBACK_URI), List.of("authorization_code", "refresh_token"), List.of("code"), "none"),
                 Integer.MAX_VALUE);
@@ -646,8 +646,8 @@ class WorkRulesWebTest {
                 const allWarningsShown = !pubWarn.hidden && !propWarn.hidden;
                 const chosenAll = chosenEl.textContent.trim();
 
-                // Standard preset unchecks verify, test_review, rule_publish, rule_propose while keeping read & issue_create
-                group.querySelector('[data-scope-preset="standard"]').click();
+                // The author preset unchecks verify, test_review, rule_publish, rule_propose while keeping read & issue_create
+                group.querySelector('[data-scope-preset="author"]').click();
                 const stdTokens = checkedTokens();
                 const stdExcludedClear = !box("verify").checked && !box("test_review").checked
                   && !pubBox.checked && !propBox.checked;
@@ -655,8 +655,8 @@ class WorkRulesWebTest {
                 const stdWarningsHidden = pubWarn.hidden && propWarn.hidden;
                 const chosenStd = chosenEl.textContent.trim();
 
-                // Read-only preset checks ONLY read
-                group.querySelector('[data-scope-preset="readonly"]').click();
+                // The view preset checks ONLY read
+                group.querySelector('[data-scope-preset="view"]').click();
                 const roTokens = checkedTokens();
                 const chosenRo = chosenEl.textContent.trim();
 

@@ -62,6 +62,7 @@ public class AdminProblems {
             "project_code.MUST_MATCH", "form.error.project_code.MUST_MATCH",
             "project_id.MUST_MATCH", "form.error.project_id.MUST_MATCH",
             "redirectUrisText.OAUTH_REDIRECT_URI_INVALID", "form.error.redirectUrisText.OAUTH_REDIRECT_URI_INVALID",
+            "tags.NOT_ACTIVE_CODE", "form.error.tags.NOT_ACTIVE_CODE",
             "ttlValue.OUT_OF_RANGE", "form.error.ttlValue.OUT_OF_RANGE");
 
     private static final Map<String, String> REASON_ERROR_KEYS = Map.of(

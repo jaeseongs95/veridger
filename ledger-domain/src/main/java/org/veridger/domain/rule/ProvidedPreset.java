@@ -2,7 +2,11 @@
 
 package org.veridger.domain.rule;
 
+import java.util.Collection;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Optional;
+import java.util.stream.Collectors;
 import org.veridger.domain.value.Token;
 
 /**
@@ -36,5 +40,20 @@ public enum ProvidedPreset implements Token {
     /** The scopes of the preset, in the order of {@link Scope#assignable()}. */
     public List<Scope> scopes() {
         return scopes;
+    }
+
+    /** The tokens of the scopes, separated by commas. */
+    public String scopeTokensCsv() {
+        return scopes.stream().map(Scope::token).collect(Collectors.joining(","));
+    }
+
+    /** The preset that has exactly {@code chosen}, or none when a scope is missing or added. */
+    public static Optional<ProvidedPreset> matching(Collection<Scope> chosen) {
+        for (ProvidedPreset preset : values()) {
+            if (chosen.size() == preset.scopes.size() && EnumSet.copyOf(preset.scopes).containsAll(chosen)) {
+                return Optional.of(preset);
+            }
+        }
+        return Optional.empty();
     }
 }

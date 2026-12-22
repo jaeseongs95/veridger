@@ -24,6 +24,7 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.OwnerAction;
+import org.veridger.domain.rule.ProvidedPreset;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
@@ -189,7 +190,9 @@ public class Labels {
             "deliverable", "grants.group.deliverable",
             "adr", "grants.group.adr",
             "verification", "grants.group.verification",
-            "milestone", "grants.group.milestone");
+            "milestone", "grants.group.milestone",
+            "test", "grants.group.test",
+            "rule", "grants.group.rule");
 
     private static final Map<String, String> GRANT_MATRIX_COL_KEYS = Map.of(
             "issue", "grants.matrix.col.issue",
@@ -199,7 +202,9 @@ public class Labels {
             "deliverable", "grants.matrix.col.deliverable",
             "milestone", "grants.matrix.col.milestone",
             "adr", "grants.matrix.col.adr",
-            "verification", "grants.matrix.col.verification");
+            "verification", "grants.matrix.col.verification",
+            "test", "grants.matrix.col.test",
+            "rule", "grants.matrix.col.rule");
 
     private static final Map<String, String> GRANT_STATUS_KEYS = Map.of(
             "ANY", "grants.status.ANY",
@@ -696,6 +701,24 @@ public class Labels {
     /** Localized detailed help text for an assignable {@link Scope} token. */
     public String scopeHelp(@Nullable String token) {
         return lookup(SCOPE_HELP_KEYS, token);
+    }
+
+    /** Localized name of a set of permissions that the product offers. */
+    public String providedPreset(ProvidedPreset preset) {
+        return message(switch (preset) {
+            case VIEW -> "grants.preset.view";
+            case AUTHOR -> "grants.preset.author";
+            case REVIEW -> "grants.preset.review";
+        }, preset.token());
+    }
+
+    /** Localized sentence of what a session with a provided set of permissions can do. */
+    public String providedPresetDesc(ProvidedPreset preset) {
+        return message(switch (preset) {
+            case VIEW -> "grants.preset.desc.view";
+            case AUTHOR -> "grants.preset.desc.author";
+            case REVIEW -> "grants.preset.desc.review";
+        }, preset.token());
     }
 
     /** Localized label for a grant editor scope group. */

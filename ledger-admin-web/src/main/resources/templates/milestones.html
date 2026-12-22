@@ -120,7 +120,7 @@
                        th:attr="data-milestone-name=${m.name()},
                                 data-milestone-status=${m.status().name()},
                                 data-readiness-state=${m.readinessState().name()},
-                                data-hides-criteria=${m.criteriaNotMet() > 0 or m.criteriaAwaitingVerification() > 0}">
+                                data-hides-criteria=${m.criteriaNotMet() > 0 or m.criteriaAwaitingVerification() > 0},data-closed-unverified=${m.closedUnverified()}">
                 <strong th:text="${m.name()}">Milestone name</strong>
                 <span class="badge" th:data-state="${m.status().name()}" th:text="${@labels.milestoneStatus(m.status().name())}">Active</span>
                 <span class="badge" th:data-state="${m.readinessState().name()}"
@@ -135,6 +135,7 @@
                 <span th:if="${m.criteriaNotMet() > 0}" class="badge badge-NOT_MET" th:text="#{criteria.rollup.notMet(${m.criteriaNotMet()})}">0 not met</span>
                 <span th:if="${m.criteriaAwaitingVerification() > 0}" class="badge badge-COMPLETED" th:text="#{criteria.rollup.awaiting(${m.criteriaAwaitingVerification()})}">0 awaiting</span>
                 <span th:if="${m.criteriaRemaining() > 0}" class="badge badge-PENDING" th:text="#{criteria.rollup.remaining(${m.criteriaRemaining()})}">0 remaining</span>
+                <span th:if="${m.closedUnverified() > 0}" class="badge badge-neutral" th:text="#{milestones.closedUnverified(${m.closedUnverified()})}">0 closed without verification</span>
               </div>
             </div>
             <div class="form-actions">
@@ -146,7 +147,7 @@
                     data-spa-preserve-scroll data-milestone-single-form
                     th:attr="data-target-status='CLOSED',data-milestone-id=${m.id()},data-milestone-name=${m.name()},
                              data-readiness-state=${m.readinessState().name()},
-                             data-hides-criteria=${m.criteriaNotMet() > 0 or m.criteriaAwaitingVerification() > 0}">
+                             data-hides-criteria=${m.criteriaNotMet() > 0 or m.criteriaAwaitingVerification() > 0},data-closed-unverified=${m.closedUnverified()}">
                 <input type="hidden" name="project" th:value="${choice.selected()}">
                 <input type="hidden" name="milestoneId" th:value="${m.id()}">
                 <input type="hidden" name="status" value="CLOSED">
@@ -159,7 +160,7 @@
                     data-spa-preserve-scroll data-milestone-single-form
                     th:attr="data-target-status='ARCHIVED',data-milestone-id=${m.id()},data-milestone-name=${m.name()},
                              data-readiness-state=${m.readinessState().name()},
-                             data-hides-criteria=${m.criteriaNotMet() > 0 or m.criteriaAwaitingVerification() > 0}">
+                             data-hides-criteria=${m.criteriaNotMet() > 0 or m.criteriaAwaitingVerification() > 0},data-closed-unverified=${m.closedUnverified()}">
                 <input type="hidden" name="project" th:value="${choice.selected()}">
                 <input type="hidden" name="milestoneId" th:value="${m.id()}">
                 <input type="hidden" name="status" value="ARCHIVED">

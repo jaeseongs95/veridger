@@ -16,10 +16,12 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.ModelAndView;
+import org.veridger.admin.web.AdminHttpExceptionAdvice;
 import org.veridger.application.oauth.OAuthConsentService.AuthorizeQuery;
 import org.veridger.application.oauth.OAuthConsentService.CompletedRedirect;
 import org.veridger.application.oauth.OAuthScreens;
 import org.veridger.application.oauth.OAuthScreens.CompleteRequest;
+import org.veridger.application.oauth.OAuthScreens.ConsentPreset;
 import org.veridger.application.oauth.OAuthScreens.ConsentSubmission;
 import org.veridger.domain.value.OwnerIdentity;
 
@@ -32,6 +34,8 @@ import org.veridger.domain.value.OwnerIdentity;
  *       callers via {@code /login} and rejects {@code code:enroll} sessions with {@code 403}).</li>
  *   <li>{@code POST /oauth/authorize/consent} — {@code OWNER_AUTHORITY} + CSRF-protected consent submission returning
  *       {@code 303 See Other} to an internal same-origin completion path (satisfying {@code form-action 'self'}).</li>
+ *   <li>{@code POST /oauth/authorize/consent} with {@code decision=preset} — saves the permissions chosen for a project as a
+ *       preset and answers the consent page again; it decides nothing.</li>
  *   <li>{@code GET /oauth/authorize/ready} — same-origin completion bridge for browser form submissions.</li>
  *   <li>{@code GET /oauth/complete} — {@code OWNER_AUTHORITY}-protected single-use handoff redemption issuing the
  *       authorization code in memory without ever persisting plaintext codes.</li>
@@ -64,6 +68,10 @@ public class OAuthAuthorizeController {
 
     /** The input of the consent form that a refusal marks: the session author. */
     private static final Map<String, String> CONSENT_INPUTS = Map.of("author", "author");
+
+    /** The input of the preset dialog that a refusal marks: the name, also when another preset has it. */
+    private static final Map<String, String> PRESET_INPUTS = Map.of("name", "presetName",
+            AdminHttpExceptionAdvice.TAKEN_VALUE, "presetName");
 
     private final OAuthScreens screens;
     private final OAuthUiProperties oauthProperties;
@@ -108,6 +116,19 @@ public class OAuthAuthorizeController {
         String location = screens.submitConsent(form.toSubmission(oauthProperties.mcpResourceUrl()), actor,
                 pages.failure(request, "oauth-consent", CONSENT_INPUTS));
         return ResponseEntity.status(HttpStatus.SEE_OTHER).header(HttpHeaders.LOCATION, location).build();
+    }
+
+    /** Saves the permissions chosen for a project as a preset and shows the consent page again; the request stays open. */
+    @PostMapping(path = "/oauth/authorize/consent", params = "decision=preset")
+    ModelAndView savePreset(@ModelAttribute ConsentForm form,
+            @RequestParam(name = "presetName", required = false) String presetName,
+            @RequestParam(name = "presetProject", required = false) String presetProject,
+            OwnerIdentity actor, HttpServletRequest request) {
+        ModelAndView page = pages.page("oauth-consent", screens.saveConsentPreset(
+                form.toSubmission(oauthProperties.mcpResourceUrl()), new ConsentPreset(presetName, presetProject), actor,
+                pages.failure(request, "oauth-consent", PRESET_INPUTS)));
+        page.addObject("flashKey", "flash.presetCreated");
+        return page;
     }
 
     @GetMapping("/oauth/authorize/ready")

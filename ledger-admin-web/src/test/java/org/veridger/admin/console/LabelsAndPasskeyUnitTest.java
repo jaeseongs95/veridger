@@ -17,6 +17,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.ResourceBundleMessageSource;
@@ -53,6 +55,8 @@ import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.rule.OwnerAction;
+import org.veridger.domain.rule.ProvidedPreset;
+import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 import org.springframework.http.HttpStatus;
 import org.springframework.util.SimpleIdGenerator;
@@ -67,6 +71,28 @@ class LabelsAndPasskeyUnitTest {
     void cleanContext() {
         LocaleContextHolder.resetLocaleContext();
         RequestContextHolder.resetRequestAttributes();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "ko"})
+    @DisplayName("every provided preset, every permission and every group of the permission table has a name of its own in both languages")
+    void everyPermissionPresetAndGroupIsNamed(String language) {
+        Labels labels = new Labels(adminMessages(), choicesOf(List.of()));
+        LocaleContextHolder.setLocale(Locale.forLanguageTag(language));
+
+        for (ProvidedPreset preset : ProvidedPreset.values()) {
+            assertThat(labels.providedPreset(preset)).isNotBlank().isNotEqualTo(preset.token());
+            assertThat(labels.providedPresetDesc(preset)).isNotBlank().isNotEqualTo(preset.token());
+        }
+        for (Scope scope : Scope.assignable()) {
+            assertThat(labels.scope(scope.token())).isNotBlank().isNotEqualTo(scope.token());
+            assertThat(labels.scopeDesc(scope.token())).isNotBlank().isNotEqualTo(scope.token());
+            assertThat(labels.scopeHelp(scope.token())).isNotBlank().isNotEqualTo(scope.token());
+        }
+        for (String group : SessionAccessView.GROUPS) {
+            assertThat(labels.grantGroup(group)).isNotBlank().isNotEqualTo(group);
+            assertThat(labels.grantMatrixCol(group)).isNotBlank().isNotEqualTo(group);
+        }
     }
 
     @Test

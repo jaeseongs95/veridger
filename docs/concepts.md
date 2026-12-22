@@ -20,7 +20,8 @@
   the owning record's update scope. Independent review requires `verify`. Moves, links and issue merges across projects require
   the matching grant on both projects. A milestone belongs to one project: moving a specification or task to another project
   removes its links to the milestones of the project it leaves and records one `UNLINK` history entry for each of those milestones.
-  Existing bundled grants retain their permissions and can be narrowed in the admin web.
+  The product offers three presets of permissions, for viewing, for doing the work and for reviewing it. A preset only fills in the
+  choice: a grant stores the single permissions, and the admin web names the preset when a session holds exactly those.
 - **Completion and verification are separate across all entities.** Authors record deliverables (`ledger_record_deliverable`) on an
   `issue`, `spec` or `task` and report completion (`RESOLVED` on an `issue`, `COMPLETED` on a `spec`, `task` or criterion). `VERIFIED`,
   `MET` and `NOT_MET` are set only through the reviewer tools `ledger_review` and `ledger_review_correct`, which need the scope
@@ -28,8 +29,11 @@
   seal them with `artifact_finish` before recording. An issue requires at least one deliverable and an independent reviewer. A session that
   only registered the issue can review another session's resolution. A session that contributed to the resolution or its evidence cannot. A
   specification or task is verified only by a session that did not create it, does not own it, never recorded a deliverable on it and
-  never reported it completed; a milestone criterion is set `MET` or `NOT_MET` only by a session that did not register or complete it
-  (otherwise `SAME_SESSION`). Verification and rework follow-ups route to `owner_actor_id` rather than `created_by`. Check metadata
+  never reported it completed; a milestone criterion is set `MET` or `NOT_MET` only by a session that did not register or complete it,
+  did not link an item to it or unlink one from it, and did not take part in the work of the issues, specifications and tasks linked
+  to it (otherwise `SAME_SESSION`). A session that only reviewed them, and the owner in the admin web, can judge it. A deliverable
+  reports completion only with `mark_done=true`, which also needs the update scope of the record; only then does the session that
+  recorded it become the owner of the record. Verification and rework follow-ups route to `owner_actor_id` rather than `created_by`. Check metadata
   (`check_ref`, `check_result`) is optional and vendor-neutral. A `VERIFIED` entity takes no `ledger_record_deliverable` and no edit
   (`VERIFIED_ENTITY`): a reviewer reopens it first with `ledger_review`. A reviewer who returned reported work for rework may undo
   the return with `ledger_review` as long as no one but a reviewer has changed the record since (no edit, transition, correction,

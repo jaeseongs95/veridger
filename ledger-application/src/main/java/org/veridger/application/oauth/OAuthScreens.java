@@ -18,12 +18,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.GrantPresetService;
+import org.veridger.application.admin.GrantPresetService.CreateCommand;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.PageSessions;
 import org.veridger.application.admin.StepUpState;
@@ -51,6 +53,7 @@ import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CiToken;
+import org.veridger.domain.model.GrantPreset;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.model.OAuthClient;
 import org.veridger.domain.model.OAuthKeyRequest;
@@ -62,6 +65,7 @@ import org.veridger.domain.model.OwnerAuditEntry;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.rule.OidcTrustState;
+import org.veridger.domain.rule.ProvidedPreset;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.OwnerIdentity;
@@ -89,6 +93,10 @@ public class OAuthScreens {
                 @Nullable String handoffMode) {
             this(query, author, projectScopes, note, decision, handoffMode, null);
         }
+    }
+
+    /** The name of a new preset, and the project of the consent form whose chosen permissions it takes. */
+    public record ConsentPreset(@Nullable String name, @Nullable String project) {
     }
 
     /** Preserved consent form state rendered on {@code oauth-consent.html}. */
@@ -260,27 +268,7 @@ public class OAuthScreens {
             throw ValidationException.invalid("authorize", ValidationReason.REQUIRED);
         }
         ValidatedAuthorizeRequest checked = consentService.validateAuthorizeRequest(submission.query());
-        ConsentFormState preserved = new ConsentFormState(
-                submission.query().clientId(),
-                submission.query().redirectUri(),
-                submission.query().responseType(),
-                submission.query().state(),
-                submission.query().codeChallenge(),
-                submission.query().codeChallengeMethod(),
-                submission.query().resource(),
-                submission.query().scope(),
-                submission.author() == null ? "" : submission.author(),
-                normalizeSelectedTokens(submission.projectScopes()),
-                submission.note() == null ? "" : submission.note(),
-                submission.consentId() == null ? "" : submission.consentId());
-        failure.show(() -> {
-            String liveId = consentService.ensureLiveConsentId(submission.query(), submission.consentId(), actor);
-            ConsentFormState recovered = new ConsentFormState(preserved.clientId(), preserved.redirectUri(),
-                    preserved.responseType(), preserved.state(), preserved.codeChallenge(),
-                    preserved.codeChallengeMethod(), preserved.resource(), preserved.scope(), preserved.author(),
-                    preserved.selectedProjectScopes(), preserved.note(), liveId);
-            return PageModel.of(consentModel(checked, recovered));
-        });
+        failure.show(() -> PageModel.of(consentModel(checked, keptConsentForm(submission, actor))));
 
         boolean pageMode = "page".equals(submission.handoffMode());
         if ("deny".equals(submission.decision())) {
@@ -301,6 +289,45 @@ public class OAuthScreens {
                 actor);
         String queryPart = "handoff=" + encode(handoff.rawHandoff());
         return (pageMode ? "/oauth/authorize/ready?" : "/oauth/complete?") + queryPart;
+    }
+
+    /**
+     * Saves the permissions chosen for one project of the consent form as a preset of the owner, and shows the consent page
+     * again with everything that was typed and chosen. It neither approves nor denies the request.
+     */
+    public PageModel saveConsentPreset(ConsentSubmission submission, ConsentPreset preset, OwnerIdentity actor,
+            FailurePage<PageModel> failure) {
+        ValidatedAuthorizeRequest checked = consentService.validateAuthorizeRequest(submission.query());
+        failure.show(() -> {
+            Map<String, Object> model = consentModel(checked, keptConsentForm(submission, actor));
+            model.put("consentPreset", preset);
+            return PageModel.of(model);
+        });
+        List<String> scopes = parseProjectScopeSelections(submission.projectScopes()).stream()
+                .filter(selection -> Objects.equals(selection.project(), preset.project()))
+                .flatMap(selection -> Stream.ofNullable(selection.scopes()).flatMap(List::stream))
+                .flatMap(Stream::ofNullable)
+                .toList();
+        grantPresetService.create(new CreateCommand(preset.name(), null, scopes, null), actor);
+        return PageModel.of(consentModel(checked, keptConsentForm(submission, actor)));
+    }
+
+    /** The consent form as it was sent, bound to a consent that can still be approved. */
+    private ConsentFormState keptConsentForm(ConsentSubmission submission, OwnerIdentity actor) {
+        AuthorizeQuery query = submission.query();
+        return new ConsentFormState(
+                query.clientId(),
+                query.redirectUri(),
+                query.responseType(),
+                query.state(),
+                query.codeChallenge(),
+                query.codeChallengeMethod(),
+                query.resource(),
+                query.scope(),
+                submission.author() == null ? "" : submission.author(),
+                normalizeSelectedTokens(submission.projectScopes()),
+                submission.note() == null ? "" : submission.note(),
+                consentService.ensureLiveConsentId(query, submission.consentId(), actor));
     }
 
     /**
@@ -540,7 +567,9 @@ public class OAuthScreens {
         putRequestFacts(model, checked);
         model.put("projects", activeProjects);
         model.put("scopes", Scope.assignable());
+        model.put("providedPresets", List.of(ProvidedPreset.values()));
         model.put("presets", grantPresetService.list());
+        model.put("presetLimit", GrantPreset.MAX_PRESETS);
         model.put("consentForm", form);
         return model;
     }

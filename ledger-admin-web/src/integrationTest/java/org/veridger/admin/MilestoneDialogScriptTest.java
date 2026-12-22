@@ -94,6 +94,7 @@ class MilestoneDialogScriptTest {
               return { open: q("#modal-milestone-lifecycle").open, force: q("[data-ms-modal-force]").value,
                 status: q("[data-ms-modal-status]").value, forceNotice: !q("[data-ms-force-notice]").hidden,
                 archiveWarning: !q("[data-ms-archive-warning]").hidden,
+                unverified: q("[data-ms-closed-unverified]").hidden ? null : q("[data-ms-closed-unverified]").textContent,
                 action: q("#milestone-lifecycle-modal-form").getAttribute("action"),
                 ready: group("READY_TO_CLOSE"), empty: group("EMPTY"), blocked: group("BLOCKED"),
                 inputs: [...document.querySelectorAll("[data-ms-modal-inputs] input")].map((i) => i.name + "=" + i.value) };
@@ -251,6 +252,54 @@ class MilestoneDialogScriptTest {
         JsonNode post = result.get("posts").get(0);
         assertThat(post.get("path").asString()).endsWith("/milestones/status");
         assertThat(texts(post.get("fields"))).contains("milestoneId=" + ready, "status=CLOSED", "force=false");
+    }
+
+    @Test
+    @DisplayName("in the browser, closing a ready milestone with items that were closed without verification asks first and tells"
+            + " their number, without force; a selection tells the sum, and activating a milestone tells nothing")
+    void itemsClosedWithoutVerificationAreToldBeforeClosing() throws Exception {
+        var project = seeds.project();
+        String first = milestoneWithClosedTask(project, "u-first", "CANCELLED");
+        String second = milestoneWithClosedTask(project, "u-second", "CANCELLED");
+        String ready = readyMilestone(project);
+
+        JsonNode result = run(project, List.of(first, second, ready), """
+                const awm = window.awm;
+                const [first, second, ready] = awm.input;
+                const boxes = () => [...document.querySelectorAll("input.milestone-select-box")];
+                const select = (ids) => {
+                  awm.q("[data-milestone-select='CLEAR']").click();
+                  ids.forEach((id) => boxes().find((box) => box.value === id).click());
+                };
+                const r = { badges: [...document.querySelectorAll(".version-list .badge")].map((badge) => badge.textContent.trim())
+                  .filter((text) => text.startsWith("Closed without")) };
+                [...document.querySelectorAll("form[data-milestone-single-form]")]
+                  .find((form) => form.dataset.milestoneId === first && form.dataset.targetStatus === "CLOSED")
+                  .querySelector("button[type='submit']").click();
+                r.single = awm.dialog();
+                r.posts = awm.posts.length;
+                awm.close();
+                select([first, second, ready]);
+                awm.q("[data-milestone-bulk-action='CLOSED']").click();
+                r.several = awm.dialog();
+                awm.close();
+                awm.q("[data-milestone-bulk-action='ACTIVE']").click();
+                r.activate = awm.dialog();
+                awm.close();
+                select([ready]);
+                awm.q("[data-milestone-bulk-action='CLOSED']").click();
+                r.verified = awm.dialog();
+                awm.done(r);
+                """);
+
+        assertThat(texts(result.get("badges"))).containsExactly("Closed without verification: 1", "Closed without verification: 1");
+        assertThat(result.get("posts").asInt()).isZero();
+        assertThat(result.get("single").get("open").asBoolean()).isTrue();
+        assertThat(result.get("single").get("force").asString()).isEqualTo("false");
+        assertThat(result.get("single").get("unverified").asString()).startsWith("Closed without verification: 1.");
+        assertThat(result.get("several").get("unverified").asString()).startsWith("Closed without verification: 2.");
+        assertThat(result.get("activate").get("unverified").isNull()).isTrue();
+        assertThat(result.get("verified").get("unverified").isNull()).isTrue();
     }
 
     @Test
@@ -492,13 +541,16 @@ class MilestoneDialogScriptTest {
         return id;
     }
 
-    /** The milestone r-ready whose one task is canceled: every item is closed, so it is ready to close. */
+    /** The milestone r-ready whose one task is verified: every item is closed, so it is ready to close. */
     private String readyMilestone(Seeds.Seeded project) {
-        String name = "r-ready";
+        return milestoneWithClosedTask(project, "r-ready", "VERIFIED");
+    }
+
+    private String milestoneWithClosedTask(Seeds.Seeded project, String name, String state) {
         String id = milestone(project, name);
         String task = seeds.task(project, "finished work of " + name);
         milestones.changeItemLink(project.project(), id, HistoryEntity.TASK, task, true);
-        jdbc.sql("UPDATE task SET state = 'CANCELLED' WHERE project_id = :project AND id = :id")
+        jdbc.sql("UPDATE task SET state = :state WHERE project_id = :project AND id = :id").param("state", state)
                 .param("project", project.project()).param("id", task).update();
         return id;
     }

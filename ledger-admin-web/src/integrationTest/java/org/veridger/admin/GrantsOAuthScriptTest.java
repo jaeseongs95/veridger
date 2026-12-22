@@ -19,8 +19,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.servlet.FlashMap;
+import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -31,6 +33,9 @@ import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.SessionAliasService;
+import org.veridger.application.oauth.OAuthAdminService;
+import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
+import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -45,6 +50,7 @@ import tools.jackson.databind.json.JsonMapper;
  * gave it, and a form the scripts let through is stopped and recorded.
  */
 @AdminTest
+@TestPropertySource(properties = "ledger.admin.oauth.enabled=true")
 class GrantsOAuthScriptTest {
 
     private static final List<String> SCRIPTS = List.of(StaticAssets.THEME, StaticAssets.MODULES);
@@ -167,6 +173,8 @@ class GrantsOAuthScriptTest {
     private GrantService grants;
     @Autowired
     private SessionAliasService aliases;
+    @Autowired
+    private OAuthAdminService oauthAdmin;
 
     @TempDir
     private Path work;
@@ -585,8 +593,8 @@ class GrantsOAuthScriptTest {
     }
 
     @Test
-    @DisplayName("Grants Standard preset clears pre-checked test_review, verify, rule_publish, and rule_propose while keeping read and regular scopes checked")
-    void grantsStandardPresetUnchecksAllExcludedSensitiveScopes() throws Exception {
+    @DisplayName("The author preset of the grants page clears pre-checked test_review, verify, rule_publish, and rule_propose while keeping read and regular scopes checked")
+    void authorPresetUnchecksTheScopesItDoesNotHave() throws Exception {
         Browser owner = Browser.signedIn(mvc);
         String html = render(owner, "/grants");
         JsonNode result = run(html, 1280, 800, Map.of(), """
@@ -596,7 +604,7 @@ class GrantsOAuthScriptTest {
                 const excluded = ["verify", "test_review", "rule_publish", "rule_propose"];
                 form.querySelector('[data-scope-preset="all"]').click();
                 const preChecked = excluded.every((v) => byValue(v).checked);
-                form.querySelector('[data-scope-preset="standard"]').click();
+                form.querySelector('[data-scope-preset="author"]').click();
                 const excludedAfter = Object.fromEntries(excluded.map((v) => [v, byValue(v).checked]));
                 const readChecked = byValue("read").checked;
                 const issueCreateChecked = byValue("issue_create").checked;
@@ -611,6 +619,115 @@ class GrantsOAuthScriptTest {
         assertThat(result.get("readChecked").asBoolean()).isTrue();
         assertThat(result.get("issueCreateChecked").asBoolean()).isTrue();
         assertThat(result.get("taskUpdateChecked").asBoolean()).isTrue();
+    }
+
+    @Test
+    @DisplayName("the forms name the choice as it is made: the provided preset that is exactly the checked permissions, the"
+            + " number of them after one more is checked, and that nothing is chosen; the consent page does it in each project")
+    void theFormsNameTheChoice() throws Exception {
+        Browser owner = Browser.signedIn(mvc);
+        String scenario = """
+                const awm = window.awm;
+                const form = awm.q(%s);
+                const line = form.querySelector("[data-preset-choice]");
+                const press = (preset) => { form.querySelector('[data-scope-preset="' + preset + '"]').click(); return line.textContent; };
+                const names = { initial: line.textContent, author: press("author"), review: press("review"), view: press("view") };
+                [...form.querySelectorAll('input[type="checkbox"]')].find((box) => box.value.endsWith("test_sync")).click();
+                names.changed = line.textContent;
+                [...form.querySelectorAll('input[type="checkbox"]')].find((box) => box.value.endsWith("test_sync")).click();
+                names.back = line.textContent;
+                names.none = press("none");
+                awm.done({ names, role: line.getAttribute("role") });
+                """;
+        for (var page : List.of(Map.entry(render(owner, "/grants"), "\"#add-project-form\""),
+                Map.entry(render(owner, consentPath("Choice client")), "\"details.oauth-project-scopes\""))) {
+            JsonNode result = run(page.getKey(), 1280, 800, Map.of(), scenario.formatted(page.getValue()));
+            JsonNode names = result.get("names");
+            assertThat(names.get("initial").asString()).isEqualTo("no permission");
+            assertThat(names.get("author").asString()).isEqualTo("Author");
+            assertThat(names.get("review").asString()).isEqualTo("Review");
+            assertThat(names.get("view").asString()).isEqualTo("View");
+            assertThat(names.get("changed").asString()).isEqualTo("Custom · 2");
+            assertThat(names.get("back").asString()).isEqualTo("View");
+            assertThat(names.get("none").asString()).isEqualTo("no permission");
+            assertThat(result.get("role").asString()).isEqualTo("status");
+        }
+    }
+
+    @Test
+    @DisplayName("the permission editor says that a changed expiry or note is not saved yet, also when no permission changed, and"
+            + " that nothing changed once it is typed back")
+    void theEditorTellsOfAChangedExpiryOrNote() throws Exception {
+        Browser owner = Browser.signedIn(mvc);
+        Fixture fixture = sessions(1);
+        String html = render(owner, "/grants?q=" + fixture.named() + "&session=" + fixture.named());
+        JsonNode result = run(html, 1280, 800, Map.of(), """
+                const awm = window.awm;
+                awm.q('[data-modal-open="modal-edit-scopes"]').click();
+                const status = awm.q("[data-matrix-status]");
+                const type = (id, value) => {
+                  const input = awm.q(id);
+                  input.value = value;
+                  input.dispatchEvent(new Event("input", { bubbles: true }));
+                  return status.textContent;
+                };
+                const texts = [status.textContent, type("#edit-scopes-note", "until the release"), type("#edit-scopes-note", ""),
+                  type("#edit-scopes-expires", "2030-01-01T00:00:00Z")];
+                awm.q('#edit-scopes-form [data-expiry-days=""]').click();
+                texts.push(status.textContent);
+                awm.done({ texts, undoHidden: awm.q("[data-scope-reset]").hidden });
+                """);
+        assertThat(texts(result.get("texts"))).containsExactly("No changes", "Pending: expiry or note", "No changes",
+                "Pending: expiry or note", "No changes");
+        assertThat(result.get("undoHidden").asBoolean()).isTrue();
+    }
+
+    @Test
+    @DisplayName("saving the choice of a project of the consent page as a preset sends everything typed and chosen on the page along,"
+            + " and Enter in the name sends that form, not the approval")
+    void savingAConsentPresetSendsTheConsentFormAlong() throws Exception {
+        Browser owner = Browser.signedIn(mvc);
+        seeds.project();
+        JsonNode result = run(render(owner, consentPath("Preset client")), 1280, 800, Map.of(), """
+                const awm = window.awm;
+                awm.q("#oauth-note").value = "typed note";
+                const group = awm.q("details.oauth-project-scopes");
+                group.open = true;
+                group.querySelector('[data-scope-preset="view"]').click();
+                group.querySelector('[data-modal-open="modal-consent-preset"]').click();
+                const form = awm.q("#consent-preset-form");
+                awm.q("#consent-preset-name").value = "From the consent";
+                const fields = [...new FormData(form)].map(([name, value]) => name + "=" + value);
+                awm.done({ fields, open: awm.q("#modal-consent-preset").open, formOfName: awm.q("#consent-preset-name").form.id,
+                  approvesFrom: awm.q("#oauth-approve").form.id,
+                  project: group.querySelector('[name="projectScopes"]').value.split(":")[0] });
+                """);
+        String project = result.get("project").asString();
+        List<String> fields = texts(result.get("fields"));
+        assertThat(fields).contains("decision=preset", "presetName=From the consent", "presetProject=" + project,
+                "projectScopes=" + project + ":read", "note=typed note").doesNotContain("decision=approve");
+        assertThat(fields).filteredOn(field -> field.startsWith("_csrf=")).hasSize(1);
+        assertThat(result.get("open").asBoolean()).isTrue();
+        assertThat(result.get("formOfName").asString()).isEqualTo("consent-preset-form");
+        assertThat(result.get("approvesFrom").asString()).isEqualTo("oauth-consent-form");
+    }
+
+    /** The address of the consent page for a request of a new client. */
+    private String consentPath(String clientName) {
+        String callback = "http://127.0.0.1:54321/callback";
+        DcrOutcome outcome = oauthAdmin.registerDynamicClient(new DcrRequest(clientName, List.of(callback),
+                List.of("authorization_code", "refresh_token"), List.of("code"), "none"), Integer.MAX_VALUE);
+        assertThat(outcome).isInstanceOf(DcrOutcome.Registered.class);
+        return UriComponentsBuilder.fromPath("/oauth/authorize/consent")
+                .queryParam("client_id", ((DcrOutcome.Registered) outcome).client().client().clientId())
+                .queryParam("redirect_uri", callback)
+                .queryParam("response_type", "code")
+                .queryParam("state", "choice")
+                .queryParam("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+                .queryParam("code_challenge_method", "S256")
+                .queryParam("resource", "http://127.0.0.1:8765/mcp")
+                .queryParam("scope", "mcp:tools offline_access")
+                .build().toUriString();
     }
 
     /** Sessions of a new host: {@code count - 1} without a name and one named one with two projects, the last in the list. */

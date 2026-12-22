@@ -22,6 +22,7 @@
 <!--/*@thymesVar id="presetForm" type="org.veridger.admin.console.GrantsController.PresetForm"*/-->
 <!--/*@thymesVar id="presetLimit" type="java.lang.Integer"*/-->
 <!--/*@thymesVar id="presets" type="java.util.List<org.veridger.domain.model.GrantPreset>"*/-->
+<!--/*@thymesVar id="providedPresets" type="java.util.List<org.veridger.domain.rule.ProvidedPreset>"*/-->
 <!--/*@thymesVar id="projectNames" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="resetHref" type="java.lang.String"*/-->
 <!--/*@thymesVar id="returnTo" type="java.lang.String"*/-->
@@ -284,6 +285,7 @@
                   th:attr="data-project=${p.project()}">
                 <th scope="row">
                   <span class="project-pill" th:attr="title=${p.project()}" th:text="${projectName}">UIM4</span>
+                  <span class="matrix-preset" th:text="${p.preset().isPresent()} ? ${@labels.providedPreset(p.preset().orElseThrow())} : #{grants.preset.custom(${p.scopeCount()})}">Author</span>
                   <span th:if="${p.note() != null}" class="matrix-note muted" th:text="${p.note()}">note</span>
                 </th>
                 <td class="matrix-cell" th:classappend="${p.read()} ? 'is-all' : 'is-none'">
@@ -374,35 +376,22 @@
 
       <form id="edit-scopes-form" method="post" th:action="@{/grants/sync}" class="form-wide scope-matrix-form"
             data-scope-matrix
-            th:attr="data-initial-scopes=${syncForm != null and syncForm.scopes() != null ? #strings.listJoin(syncForm.scopes(), ',') : ''},data-msg-unchanged=#{grants.matrix.unchanged},data-msg-changed=#{grants.matrix.changed},data-msg-added=#{grants.matrix.added},data-msg-removed=#{grants.matrix.removed}">
+            th:with="stored=${syncForm != null and sessionDetail != null ? sessionDetail.card().on(syncForm.project()) : null}"
+            th:attr="data-initial-scopes=${stored != null ? stored.initialScopesCsv() : ''},data-initial-expires=${stored != null ? stored.expiresAtIso() : ''},data-initial-note=${stored != null ? stored.note() : ''},data-msg-unchanged=#{grants.matrix.unchanged},data-msg-changed=#{grants.matrix.changed},data-msg-added=#{grants.matrix.added},data-msg-removed=#{grants.matrix.removed},data-msg-terms=#{grants.matrix.terms}">
+        <!--/*@thymesVar id="stored" type="org.veridger.admin.console.SessionAccessView.ProjectGrantRow"*/-->
         <input type="hidden" name="author" id="edit-scopes-author" th:value="${syncForm != null} ? ${syncForm.author()}">
         <input type="hidden" name="project" id="edit-scopes-project" th:value="${syncForm != null} ? ${syncForm.project()}">
         <input type="hidden" name="returnTo" th:value="${returnTo}">
 
+        <div th:replace="~{preset-fragments :: picker('edit-scopes-expires', true)}"></div>
         <div class="preset-row">
           <button type="button" class="ghost btn-sm" data-scope-preset="all" th:text="#{grants.preset.all}">Select all</button>
-          <button type="button" class="ghost btn-sm" data-scope-preset="standard" th:text="#{grants.preset.standard}">Standard (no verify)</button>
-          <button type="button" class="ghost btn-sm" data-scope-preset="readonly" th:text="#{grants.preset.readonly}">Read-only</button>
           <button type="button" class="ghost btn-sm" data-scope-preset="none" th:text="#{grants.preset.none}">Clear all</button>
           <button type="button" class="ghost btn-sm" data-scope-reset hidden th:text="#{grants.matrix.reset}">Undo</button>
           <button type="button" class="secondary btn-sm" data-save-as-preset="edit-scopes-form"
                   th:disabled="${#lists.size(presets) >= presetLimit}"
                   th:text="#{grants.presets.saveCurrent}">Save current selection as preset</button>
         </div>
-
-        <th:block th:if="${!#lists.isEmpty(presets)}">
-          <div class="custom-preset-strip" th:fragment="customPresetStrip(expiryTarget)">
-            <span class="custom-preset-label" th:text="#{grants.presets.customLabel}">Saved presets</span>
-            <button th:each="preset : ${presets}" type="button" class="secondary btn-sm custom-preset-btn"
-                    th:data-sensitive="${preset.hasSensitiveScopes()} ? 'true'"
-                    th:attr="data-custom-preset-scopes=${preset.scopeTokensCsv()},data-custom-preset-name=${preset.name()},data-custom-preset-expiry-days=${preset.defaultExpiryDays() != null ? preset.defaultExpiryDays() : ''},data-custom-preset-expiry-target=${expiryTarget ?: 'edit-scopes-expires'},title=${preset.description()}">
-              <span th:text="${preset.name()}">Preset</span>
-              <span th:if="${preset.defaultExpiryDays() != null}" class="custom-preset-expiry"
-                    th:text="|(#{grants.presets.expiryShort(${preset.defaultExpiryDays()})})|">(+30d)</span>
-              <span th:if="${preset.hasSensitiveScopes()}" class="sr-only" th:text="#{grants.presets.sensitiveBadge}">Sensitive</span>
-            </button>
-          </div>
-        </th:block>
 
         <div class="scope-group-picker" th:fragment="scopeGroupPicker">
           <span class="scope-group-caption" th:text="#{grants.group.caption}">Select by item</span>
@@ -438,7 +427,7 @@
 
         <div class="alert alert-warning" role="alert" data-rule-publish-warning hidden>
           <strong th:text="#{grants.warning.rulePublish.title}">Delegated work-rule publishing (rule_publish)</strong>
-          <p th:text="#{grants.warning.rulePublish.body}">Applies only to this project's own rule set. Self-approval is blocked per session only (not across two sessions of the same person, and owner-authored drafts can be published by a delegated session). Published rules are delivered as instructions to all sessions; grant standalone to a trusted session only.</p>
+          <p th:text="#{grants.warning.rulePublish.body}">Applies only to this project's own rule set. Self-approval is blocked per session only (not across two sessions of the same person, and owner-authored drafts can be published by a delegated session). Published rules are delivered as instructions to all sessions; grant it only to a session you trust, preferably not one that also writes the work.</p>
         </div>
         <div class="alert alert-warning" role="alert" data-rule-propose-warning hidden>
           <strong th:text="#{grants.warning.rulePropose.title}">Work-rule proposals (rule_propose)</strong>
@@ -579,18 +568,14 @@
 
         <fieldset class="scope-fieldset">
           <legend th:text="#{grants.scopes}">Scopes</legend>
+          <div th:replace="~{preset-fragments :: picker('enrolled-expires', false)}"></div>
           <div class="preset-row">
             <button type="button" class="ghost btn-sm" data-scope-preset="all" th:text="#{grants.preset.all}">Select all</button>
-            <button type="button" class="ghost btn-sm" data-scope-preset="standard" th:text="#{grants.preset.standard}">Standard (no verify)</button>
-            <button type="button" class="ghost btn-sm" data-scope-preset="readonly" th:text="#{grants.preset.readonly}">Read-only</button>
             <button type="button" class="ghost btn-sm" data-scope-preset="none" th:text="#{grants.preset.none}">Clear all</button>
             <button type="button" class="secondary btn-sm" data-save-as-preset="add-project-form"
                     th:disabled="${#lists.size(presets) >= presetLimit}"
                     th:text="#{grants.presets.saveCurrent}">Save current selection as preset</button>
           </div>
-          <th:block th:if="${!#lists.isEmpty(presets)}">
-            <div th:replace="~{::customPresetStrip('enrolled-expires')}"></div>
-          </th:block>
           <div th:replace="~{::scopeGroupPicker}"></div>
           <div class="scope-chip-grid">
             <div th:each="sc : ${scopes}" class="scope-chip"
@@ -601,7 +586,7 @@
           </div>
           <div class="alert alert-warning" role="alert" data-rule-publish-warning hidden>
             <strong th:text="#{grants.warning.rulePublish.title}">Delegated work-rule publishing (rule_publish)</strong>
-            <p th:text="#{grants.warning.rulePublish.body}">Applies only to this project's own rule set. Self-approval is blocked per session only (not across two sessions of the same person, and owner-authored drafts can be published by a delegated session). Published rules are delivered as instructions to all sessions; grant standalone to a trusted session only.</p>
+            <p th:text="#{grants.warning.rulePublish.body}">Applies only to this project's own rule set. Self-approval is blocked per session only (not across two sessions of the same person, and owner-authored drafts can be published by a delegated session). Published rules are delivered as instructions to all sessions; grant it only to a session you trust, preferably not one that also writes the work.</p>
           </div>
           <div class="alert alert-warning" role="alert" data-rule-propose-warning hidden>
             <strong th:text="#{grants.warning.rulePropose.title}">Work-rule proposals (rule_propose)</strong>
@@ -898,10 +883,9 @@
 
         <fieldset class="scope-fieldset">
           <legend th:text="#{grants.presets.field.scopes}">Permissions</legend>
+          <div th:replace="~{preset-fragments :: picker(null, false)}"></div>
           <div class="preset-row">
             <button type="button" class="ghost btn-sm" data-scope-preset="all" th:text="#{grants.preset.all}">Select all</button>
-            <button type="button" class="ghost btn-sm" data-scope-preset="standard" th:text="#{grants.preset.standard}">Standard (no verify)</button>
-            <button type="button" class="ghost btn-sm" data-scope-preset="readonly" th:text="#{grants.preset.readonly}">Read-only</button>
             <button type="button" class="ghost btn-sm" data-scope-preset="none" th:text="#{grants.preset.none}">Clear all</button>
           </div>
           <div th:replace="~{::scopeGroupPicker}"></div>
@@ -914,7 +898,7 @@
           </div>
           <div class="alert alert-warning" role="alert" data-rule-publish-warning hidden>
             <strong th:text="#{grants.warning.rulePublish.title}">Delegated work-rule publishing (rule_publish)</strong>
-            <p th:text="#{grants.warning.rulePublish.body}">Applies only to this project's own rule set. Self-approval is blocked per session only (not across two sessions of the same person, and owner-authored drafts can be published by a delegated session). Published rules are delivered as instructions to all sessions; grant standalone to a trusted session only.</p>
+            <p th:text="#{grants.warning.rulePublish.body}">Applies only to this project's own rule set. Self-approval is blocked per session only (not across two sessions of the same person, and owner-authored drafts can be published by a delegated session). Published rules are delivered as instructions to all sessions; grant it only to a session you trust, preferably not one that also writes the work.</p>
           </div>
           <div class="alert alert-warning" role="alert" data-rule-propose-warning hidden>
             <strong th:text="#{grants.warning.rulePropose.title}">Work-rule proposals (rule_propose)</strong>

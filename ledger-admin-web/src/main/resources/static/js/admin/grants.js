@@ -125,6 +125,8 @@ onModalOpen("modal-edit-scopes", (trigger, dialog) => {
   setField("edit-scopes-note", trigger.dataset.note || "");
   if (form) {
     form.dataset.initialScopes = scopesCsv;
+    form.dataset.initialExpires = trigger.dataset.expires || "";
+    form.dataset.initialNote = trigger.dataset.note || "";
     checkScopes(form, scopesCsv);
   }
 });
