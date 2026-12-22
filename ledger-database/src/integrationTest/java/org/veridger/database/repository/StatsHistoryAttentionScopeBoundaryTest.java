@@ -267,14 +267,20 @@ class StatsHistoryAttentionScopeBoundaryTest {
         Map<AttentionKind, BoundedCount> singleAllowedCounts = attention.counts(p1.id(), 10, subset, null, Set.of(p1.id()));
         assertThat(singleAllowedCounts.get(AttentionKind.OPEN_NO_OWNER)).isEqualTo(new BoundedCount(2, false));
 
-        // AttentionSql boolean convenience overloads (both true and false)
+        // AttentionSql names the project only when one project is asked for
         SqlBuilder sqlBuilder = ctx.bean(SqlBuilder.class);
-        assertThat(AttentionSql.branch(AttentionKind.OPEN_NO_OWNER, true, false, false)).contains("project_id = :project");
-        assertThat(AttentionSql.branch(AttentionKind.OPEN_NO_OWNER, false, false, false)).doesNotContain(":project");
-        assertThat(AttentionSql.idsBranch(AttentionKind.OPEN_NO_OWNER, true, false)).contains("project_id = :project");
-        assertThat(AttentionSql.idsBranch(AttentionKind.OPEN_NO_OWNER, false, false)).doesNotContain(":project");
-        assertThat(AttentionSql.countLimited(sqlBuilder, AttentionKind.OPEN_NO_OWNER, true, false)).contains("project_id = :project");
-        assertThat(AttentionSql.countLimited(sqlBuilder, AttentionKind.OPEN_NO_OWNER, false, false)).doesNotContain(":project");
+        assertThat(AttentionSql.branch(AttentionKind.OPEN_NO_OWNER, AttentionSql.ProjectScope.SINGLE, false, false))
+                .contains("project_id = :project");
+        assertThat(AttentionSql.branch(AttentionKind.OPEN_NO_OWNER, AttentionSql.ProjectScope.ALL, false, false))
+                .doesNotContain(":project");
+        assertThat(AttentionSql.idsBranch(AttentionKind.OPEN_NO_OWNER, AttentionSql.ProjectScope.SINGLE, false))
+                .contains("project_id = :project");
+        assertThat(AttentionSql.idsBranch(AttentionKind.OPEN_NO_OWNER, AttentionSql.ProjectScope.ALL, false))
+                .doesNotContain(":project");
+        assertThat(AttentionSql.countLimited(sqlBuilder, AttentionKind.OPEN_NO_OWNER, AttentionSql.ProjectScope.SINGLE, false))
+                .contains("project_id = :project");
+        assertThat(AttentionSql.countLimited(sqlBuilder, AttentionKind.OPEN_NO_OWNER, AttentionSql.ProjectScope.ALL, false))
+                .doesNotContain(":project");
 
         // SearchQueryRepository empty/disallowed scopes + multi-chunk timed and criteria merged.size() > limit
         SearchQueryRepository search = ctx.bean(SearchQueryRepository.class);

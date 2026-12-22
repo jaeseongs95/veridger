@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import java.sql.Types;
 import java.time.Instant;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
@@ -55,24 +56,34 @@ public record DateQuery(@Nullable Column field, @Nullable Instant from, @Nullabl
         return stmt;
     }
 
-    void appendSeek(StringBuilder sql, String id, @Nullable Instant after, boolean nullable) {
+    /**
+     * Binds the range to the four parameters of a fixed statement ({@code createdFrom}, {@code createdUntil}, {@code updatedFrom}
+     * and {@code updatedUntil}); those of the column that is not asked for are null.
+     *
+     * @param item what the list holds, as a refusal names it
+     * @throws IllegalArgumentException when the range is of a time that the items do not have
+     */
+    JdbcClient.StatementSpec bindItemRange(JdbcClient.StatementSpec stmt, String item) {
+        if (field == Column.OCCURRED && (from != null || until != null)) {
+            throw new IllegalArgumentException("unsupported " + item + " date column: " + field);
+        }
+        boolean created = field == Column.CREATED;
+        boolean updated = field == Column.UPDATED;
+        return stmt.param("createdFrom", created ? UtcTime.toDb(from) : null, Types.TIMESTAMP)
+                .param("createdUntil", created ? UtcTime.toDb(until) : null, Types.TIMESTAMP)
+                .param("updatedFrom", updated ? UtcTime.toDb(from) : null, Types.TIMESTAMP)
+                .param("updatedUntil", updated ? UtcTime.toDb(until) : null, Types.TIMESTAMP);
+    }
+
+    /** Narrows the history ({@code h}) to the rows after the one that {@link #bindSeek} binds, in {@link #appendHistoryOrder}. */
+    void appendHistorySeek(StringBuilder sql) {
         String cmp = ascending ? " > " : " < ";
         String column = Objects.requireNonNull(sort, "sort").sql;
-        if (after == null) {
-            sql.append(" AND ").append(column).append(" IS NULL AND ").append(id).append(cmp).append(":dateAfterId");
-            return;
-        }
-        if (!nullable) {
-            // the same bound again as a plain range ("<=" or ">="): the OR form below does not narrow an index range
-            // by itself, so a deep page would read every newer row; the bound makes the index start at the position
-            sql.append(" AND ").append(column).append(ascending ? " >= " : " <= ").append(":dateAfter");
-        }
-        sql.append(" AND (").append(column).append(cmp).append(":dateAfter OR (").append(column)
-                .append(" = :dateAfter AND ").append(id).append(cmp).append(":dateAfterId)");
-        if (nullable) {
-            sql.append(" OR ").append(column).append(" IS NULL");
-        }
-        sql.append(')');
+        // the same bound again as a plain range ("<=" or ">="): the OR form does not narrow an index range by itself, so a deep
+        // page would read every newer row; the bound makes the index start at the position
+        sql.append(" AND ").append(column).append(ascending ? " >= " : " <= ").append(":dateAfter AND (").append(column)
+                .append(cmp).append(":dateAfter OR (").append(column).append(" = :dateAfter AND h.id").append(cmp)
+                .append(":dateAfterId))");
     }
 
     JdbcClient.StatementSpec bindSeek(JdbcClient.StatementSpec stmt, @Nullable Instant after, Object id) {
@@ -82,13 +93,10 @@ public record DateQuery(@Nullable Column field, @Nullable Instant from, @Nullabl
         return stmt.param("dateAfterId", id);
     }
 
-    void appendOrder(StringBuilder sql, String id, boolean nullable) {
+    /** Orders the history ({@code h}) by the time asked for, then by its number. */
+    void appendHistoryOrder(StringBuilder sql) {
         String direction = ascending ? " ASC" : " DESC";
-        String column = Objects.requireNonNull(sort, "sort").sql;
-        sql.append(" ORDER BY ");
-        if (nullable) {
-            sql.append("CASE WHEN ").append(column).append(" IS NULL THEN 1 ELSE 0 END, ");
-        }
-        sql.append(column).append(direction).append(", ").append(id).append(direction);
+        sql.append(" ORDER BY ").append(Objects.requireNonNull(sort, "sort").sql).append(direction).append(", h.id")
+                .append(direction);
     }
 }

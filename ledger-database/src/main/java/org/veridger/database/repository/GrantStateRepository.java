@@ -99,9 +99,9 @@ public class GrantStateRepository {
     /**
      * Revokes the live grants of an author, optionally narrowed to a project and a scope, and returns how many.
      * Grants that were revoked meanwhile by someone else are not counted. The rows are read without a lock, filtered by
-     * exact case in Java, sorted in Java by {@link LockOrder} (the order in which the write gate locks the same rows,
-     * which no collation of the database changes) and updated one by one in that order, so a revocation and a write of
-     * the same author never wait for each other.
+     * exact case in Java and sorted in Java by {@link LockOrder}: the order in which the write gate locks the same rows,
+     * which no collation of the database changes. They are updated one by one in that order, so a revocation and another
+     * transaction of the same author never wait for each other.
      */
     public int revokeLive(AuthorId author, @Nullable ProjectId project, @Nullable Scope scope, Instant now) {
         // a read of the live grants and then a conditional update of each, in the transaction of the calling service method

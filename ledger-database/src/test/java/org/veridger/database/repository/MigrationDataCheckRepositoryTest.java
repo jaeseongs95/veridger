@@ -48,6 +48,22 @@ class MigrationDataCheckRepositoryTest {
     }
 
     @Test
+    @DisplayName("before V61 the selectors and the members it converts are locked, although it has no data check")
+    void theTablesThatV61ConvertsAreLocked() {
+        JdbcClient jdbc = mock(JdbcClient.class);
+        SqlBuilder sqlBuilder = mock(SqlBuilder.class);
+        MigrationDataCheckRepository repository = new MigrationDataCheckRepository(jdbc, sqlBuilder);
+
+        repository.lockTablesOf("V61__test_case_numbers.sql");
+
+        InOrder order = inOrder(sqlBuilder);
+        order.verify(sqlBuilder).lockTable(jdbc, SqlBuilder.LockTable.TEST_SELECTOR);
+        order.verify(sqlBuilder).lockTable(jdbc, SqlBuilder.LockTable.TEST_SCOPE_MEMBER);
+        order.verifyNoMoreInteractions();
+        assertThat(repository.conflictsBefore("V61__test_case_numbers.sql")).isEmpty();
+    }
+
+    @Test
     @DisplayName("a file without data checks locks nothing")
     void nothingIsLockedWithoutChecks() {
         JdbcClient jdbc = mock(JdbcClient.class);

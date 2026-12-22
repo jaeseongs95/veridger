@@ -102,7 +102,7 @@ public class OidcTrustRepository {
     public Optional<PolicyRow> findById(String id) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_oidc_trust WHERE id = :id")
                 .param("id", id)
-                .query(OidcTrustRepository::readRow)
+                .query((rs, _) -> readRow(rs))
                 .optional();
     }
 
@@ -110,7 +110,7 @@ public class OidcTrustRepository {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_oidc_trust WHERE project_id = :projectId "
                 + "ORDER BY created_at DESC, id")
                 .param("projectId", projectId)
-                .query(OidcTrustRepository::readRow)
+                .query((rs, _) -> readRow(rs))
                 .list();
     }
 
@@ -120,7 +120,7 @@ public class OidcTrustRepository {
                 .param("projectId", projectId)
                 .param("issuer", issuer)
                 .param("active", OidcTrustState.ACTIVE.name())
-                .query(OidcTrustRepository::readRow)
+                .query((rs, _) -> readRow(rs))
                 .list();
     }
 
@@ -128,7 +128,7 @@ public class OidcTrustRepository {
         return jdbc.sql(sql.applyLimit("SELECT " + COLUMNS + " FROM test_oidc_trust ORDER BY created_at DESC, id ASC",
                 ":row_count"))
                 .param("row_count", limit)
-                .query(OidcTrustRepository::readRow)
+                .query((rs, _) -> readRow(rs))
                 .list();
     }
 
@@ -149,7 +149,7 @@ public class OidcTrustRepository {
                 .single() > 0;
     }
 
-    private static PolicyRow readRow(ResultSet rs, int rowNum) throws SQLException {
+    private static PolicyRow readRow(ResultSet rs) throws SQLException {
         return new PolicyRow(
                 rs.getString("id"),
                 rs.getString("project_id"),

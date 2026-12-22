@@ -178,12 +178,12 @@ class AnsiRulesTest {
 
     @ParameterizedTest
     @MethodSource("schemaAndTemplateFiles")
-    @DisplayName("ANSI-003/012: schema files hold only tables, indexes, rows (insert, update), table changes and grants")
+    @DisplayName("ANSI-003/012: schema files hold only tables, indexes, rows (insert, update, delete), table changes and grants")
     void onlyWhitelistedStatements(SqlText sql) {
         assertThat(sql.findings(Group.DDL_OBJECT, Group.SESSION_STATEMENT)).as(sql.name()).isEmpty();
         assertThat(Stream.of(sql.stripped().split(";")).map(String::strip).filter(s -> !s.isEmpty())
                 .map(s -> WHITESPACE.split(s)[0].toUpperCase(Locale.ROOT)).collect(java.util.stream.Collectors.toSet()))
-                .isSubsetOf("CREATE", "INSERT", "UPDATE", "ALTER", "DROP", "GRANT");
+                .isSubsetOf("CREATE", "INSERT", "UPDATE", "DELETE", "ALTER", "DROP", "GRANT");
         assertThat(Stream.of(sql.stripped().split(";")).map(String::strip).filter(s -> s.toUpperCase(Locale.ROOT)
                 .startsWith("CREATE")).map(s -> WHITESPACE.split(s)[1].toUpperCase(Locale.ROOT)).toList())
                 .allMatch(kind -> "TABLE".equals(kind) || "INDEX".equals(kind) || "UNIQUE".equals(kind));

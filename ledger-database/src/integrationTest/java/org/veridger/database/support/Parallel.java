@@ -10,6 +10,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.springframework.core.task.SimpleAsyncTaskExecutor;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.testing.database.LockWaits;
 
 /**
  * Runs callables at the same time on platform threads (a Spring {@code SimpleAsyncTaskExecutor}: one new thread per
@@ -51,5 +53,18 @@ public final class Parallel {
         try (SimpleAsyncTaskExecutor executor = new SimpleAsyncTaskExecutor("parallel-")) {
             return executor.submit(task);
         }
+    }
+
+    /**
+     * Starts {@code task} on its own thread and returns when it waits for a lock that the transaction of the calling thread holds.
+     * The task goes on when the caller ends that transaction.
+     *
+     * @param jdbc the client of the transaction
+     */
+    public static <T> Future<T> startBehind(JdbcClient jdbc, Callable<T> task) {
+        int holder = LockWaits.backendPid(jdbc);
+        Future<T> started = start(task);
+        LockWaits.awaitWaitingFor(jdbc, holder);
+        return started;
     }
 }

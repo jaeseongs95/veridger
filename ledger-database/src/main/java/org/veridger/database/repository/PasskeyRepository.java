@@ -102,19 +102,19 @@ public class PasskeyRepository {
     /** The passkey with this exact credential id, live or closed. */
     public Optional<OwnerPasskey> find(String credentialId) {
         return jdbc.sql("SELECT " + COLUMNS + " " + FROM_WITH_COUNTER + "WHERE p.credential_id = :id")
-                .param("id", credentialId).query((rs, n) -> read(rs)).optional();
+                .param("id", credentialId).query((rs, _) -> read(rs)).optional();
     }
 
     /** The live passkey with this exact credential id. */
     public Optional<OwnerPasskey> findLive(String credentialId) {
         return jdbc.sql("SELECT " + COLUMNS + " " + FROM_WITH_COUNTER + "WHERE p.credential_id = :id AND" + LIVE)
-                .param("id", credentialId).query((rs, n) -> read(rs)).optional();
+                .param("id", credentialId).query((rs, _) -> read(rs)).optional();
     }
 
     /** Every live passkey, oldest first. */
     public List<OwnerPasskey> findAllLive() {
         return jdbc.sql("SELECT " + COLUMNS + " " + FROM_WITH_COUNTER + "WHERE" + LIVE
-                + " ORDER BY p.registered_at, p.credential_id").query((rs, n) -> read(rs)).list();
+                + " ORDER BY p.registered_at, p.credential_id").query((rs, _) -> read(rs)).list();
     }
 
     /** How many passkeys are live. */
@@ -138,13 +138,13 @@ public class PasskeyRepository {
     /** The owner as the user entity, if it was made. */
     public Optional<PasskeyUser> findUser() {
         return jdbc.sql("SELECT user_id, user_name, display_name FROM owner_passkey_user ORDER BY user_id")
-                .query((rs, n) -> readUser(rs)).list().stream().findFirst();
+                .query((rs, _) -> readUser(rs)).list().stream().findFirst();
     }
 
     /** The user entity with this exact handle. */
     public Optional<PasskeyUser> findUserById(String userId) {
         return jdbc.sql("SELECT user_id, user_name, display_name FROM owner_passkey_user WHERE user_id = :id")
-                .param("id", userId).query((rs, n) -> readUser(rs)).optional();
+                .param("id", userId).query((rs, _) -> readUser(rs)).optional();
     }
 
     /** Inserts the one owner as the user entity. */
@@ -158,7 +158,7 @@ public class PasskeyRepository {
                 rs.getLong("signature_count"), rs.getInt("uv_initialized"), rs.getInt("backup_eligible"),
                 rs.getInt("backup_state"), rs.getString("transports"), rs.getString("attestation_object"),
                 rs.getString("label"), rs.getString("fingerprint"), rs.getString("registered_by"),
-                UtcTime.read(rs, "registered_at"));
+                UtcTime.readPresent(rs, "registered_at"));
     }
 
     private static PasskeyUser readUser(ResultSet rs) throws SQLException {

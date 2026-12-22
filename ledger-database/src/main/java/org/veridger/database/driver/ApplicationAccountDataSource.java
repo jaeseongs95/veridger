@@ -8,6 +8,7 @@ import java.sql.SQLException;
 import java.util.Objects;
 import java.util.Properties;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 
@@ -23,8 +24,12 @@ final class ApplicationAccountDataSource extends SimpleDriverDataSource {
 
     private final String schema;
 
-    ApplicationAccountDataSource(Driver driver, String url, String username, String password, String schema) {
-        super(driver, url, username, password);
+    /** @param schema the schema of every connection; null is refused, a connection without it would use another schema */
+    ApplicationAccountDataSource(Driver driver, String url, String username, @Nullable String password,
+            @Nullable String schema) {
+        super(driver, url);
+        setUsername(username);
+        setPassword(password);
         this.schema = Objects.requireNonNull(schema, "schema");
     }
 

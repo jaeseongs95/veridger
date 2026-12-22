@@ -29,7 +29,7 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
  *
  * <p>One bean serves the admin web and the command line tool. Where the file is differs by program (each has its own
  * setting), so each program supplies one {@link Location}; the YAML mapper is made here, once, because Spring Boot has no
- * YAML mapper bean (its Jackson auto-configuration makes the JSON one) and both programs read and write the same file.
+ * YAML mapper bean (its Jackson autoconfiguration makes the JSON one) and both programs read and write the same file.
  *
  * <p>Registering a driver is the audit row of the owner's trail and the replacement of this file. A file cannot be rolled
  * back, so {@link #register} orders the two the way principle 4.4 asks (no file I/O inside a transaction, the follow-up

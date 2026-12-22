@@ -58,8 +58,8 @@ class TestScopeRepositoryTest {
             + "a selector is removed by its number once")
     void selectorsOfAnOwner() {
         assertThat(scopes.nextSelectorNo(issue)).isEqualTo(1);
-        Selector second = selector(issue, 2, TestSelectorMode.EXCLUDE, TestPatternKind.GLOB, "org.example.*Slow*");
-        Selector first = selector(issue, 1, TestSelectorMode.INCLUDE, TestPatternKind.PREFIX, "org.example.");
+        Selector second = selector(issue, 2, TestSelectorMode.EXCLUDE, TestPatternKind.CASE, "ACME-TC-UNIT-0007");
+        Selector first = selector(issue, 1, TestSelectorMode.INCLUDE, TestPatternKind.KIND, "UNIT");
         Selector ofTask = selector(task, 1, TestSelectorMode.INCLUDE, TestPatternKind.TAG, "smoke");
         for (Selector each : List.of(second, first, ofTask)) {
             scopes.insertSelector(each);

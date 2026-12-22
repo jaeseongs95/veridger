@@ -20,11 +20,11 @@ import java.util.Objects;
  * {@code DriverManager} is not involved, so the driver of the registered jar is the one that connects.
  *
  * <p>Why the pool is assembled here and not by Spring Boot (principle 4.1, "the {@code DataSource} and the pool come from
- * Boot's auto-configuration"): Boot builds a Hikari pool from {@code spring.datasource.*}, which names a driver class that
+ * Boot's autoconfiguration"): Boot builds a Hikari pool from {@code spring.datasource.*}, which names a driver class that
  * Boot loads from the application class path. The driver of this product is a jar that the user registers at run time and
- * that lives in an isolated class loader ({@link DriverLoader}), so the {@link java.sql.Driver} instance is handed to
- * {@link SimpleDriverDataSource} (Spring's own {@code DataSource} for a given driver) and that one to Hikari, which Boot
- * would have used too. The pool settings are the ones of {@code ledger.jdbc.*}.
+ * that lives in an isolated class loader ({@link DriverLoader}). So the {@link java.sql.Driver} instance is handed to
+ * {@link SimpleDriverDataSource} (Spring's own {@code DataSource} for a given driver). That one is handed to Hikari, which
+ * Boot would have used too. The pool settings are the ones of {@code ledger.jdbc.*}.
  */
 public final class DriverDataSources {
 
@@ -50,8 +50,9 @@ public final class DriverDataSources {
         registered.requireAccepts(properties.url());
         // before the first connection, which the folding of the schema name below opens
         SqlBuilder.requirePostgreSqlUrl(properties.url());
-        SimpleDriverDataSource simple = new SimpleDriverDataSource(registered.driver(), properties.url(),
-                properties.username(), properties.password());
+        SimpleDriverDataSource simple = new SimpleDriverDataSource(registered.driver(), properties.url());
+        simple.setUsername(properties.username());
+        simple.setPassword(properties.password());
         HikariConfig config = new HikariConfig();
         config.setPoolName("ledger");
         config.setDataSource(simple);
@@ -60,8 +61,8 @@ public final class DriverDataSources {
         config.setIdleTimeout(properties.idleTimeoutMs());
         // Always apply keepaliveTime (including 0) because HikariCP 7 defaults keepaliveTime to 120,000 ms.
         config.setKeepaliveTime(properties.keepaliveTimeMs());
-        // The row-lock and conditional-update logic of the services is written for READ_COMMITTED, so it is asked for by the
-        // JDBC standard name instead of left to the default of the server, which a server or a driver setting can change.
+        // The row-lock and conditional-update logic of the services is written for READ_COMMITTED. So it is asked for by the
+        // JDBC standard name and not left to the default of the server, which a server or a driver setting can change.
         // A service that needs another isolation level declares it on its @Transactional method.
         config.setTransactionIsolation("TRANSACTION_READ_COMMITTED");
         config.setSchema(foldedSchema(simple, schema));

@@ -11,6 +11,7 @@ import org.springframework.stereotype.Repository;
 import org.veridger.database.repository.TestCaseRepository.Case;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.TestCasePriority;
+import org.veridger.domain.rule.TestPatternKind;
 
 /**
  * Owner-DDL Stage 2 migration repository used exclusively by {@code ledger-cli migrate} after {@code V56} to renumber
@@ -52,7 +53,7 @@ public class TestCaseV17BackfillRepository {
     public List<Case> unmigratedCases(String projectId) {
         return jdbc.sql("SELECT " + TestCaseRepository.CASE_COLUMNS + " FROM test_case "
                 + "WHERE project_id = :project AND prior_id IS NOT NULL AND id = prior_id ORDER BY case_no")
-                .param("project", projectId).query(TestCaseRepository::caseRow).list();
+                .param("project", projectId).query((rs, _) -> TestCaseRepository.caseRow(rs)).list();
     }
 
     /** Highest {@code kind_seq} already occupied by migrated or newly created rows per kind in a project. */
@@ -68,8 +69,9 @@ public class TestCaseV17BackfillRepository {
 
     /**
      * Atomically replaces one pre-v17 test case primary key with its canonical v17 id inside the caller's project
-     * transaction: frees unique slots on the old row, inserts the new row, repoints all 6 child FK tables, and deletes
-     * the old row.
+     * transaction: frees unique slots on the old row, inserts the new row, repoints the rows that name the old id (the child
+     * tables that a case of an earlier release can have, and the selectors by case number that V61 made of its scopes), and
+     * deletes the old row.
      */
     public void renumberCase(Case oldRow, String newId, String newKindCode, long newKindSeq, String newTitle,
             String newPurpose) {
@@ -89,9 +91,10 @@ public class TestCaseV17BackfillRepository {
         // 2. Insert the canonical v17 row holding the original case_no, test_ref_key, and prior_id = oldId.
         TestCasePriority priority = oldRow.priority();
         jdbc.sql("INSERT INTO test_case (" + TestCaseRepository.CASE_COLUMNS + ") VALUES ("
-                + ":id, :project, :kind, :kindSeq, :caseNo, :title, :purpose, :preconditions, :steps, :expectedResult, "
-                + ":priority, :testRef, :testRefHash, :testRefKey, :framework, :sourcePath, :tags, :priorId, :state, "
-                + ":version, :createdBy, :createdAt, :updatedBy, :updatedAt)")
+                + ":id, :project, :kind, :kindSeq, :caseNo, :title, :purpose, :preconditions, :inputs, :steps, "
+                + ":expectedResult, :postconditions, :environment, :priority, :testRef, :testRefHash, :testRefKey, "
+                + ":framework, :sourcePath, :tags, :priorId, :state, :version, :createdBy, :createdAt, :updatedBy, "
+                + ":updatedAt)")
                 .param("id", newId)
                 .param("project", projectId)
                 .param("kind", newKindCode)
@@ -100,8 +103,11 @@ public class TestCaseV17BackfillRepository {
                 .param("title", newTitle)
                 .param("purpose", newPurpose)
                 .param("preconditions", oldRow.preconditions(), Types.VARCHAR)
+                .param("inputs", oldRow.inputs(), Types.VARCHAR)
                 .param("steps", oldRow.steps(), Types.VARCHAR)
                 .param("expectedResult", oldRow.expectedResult(), Types.VARCHAR)
+                .param("postconditions", oldRow.postconditions(), Types.VARCHAR)
+                .param("environment", oldRow.environment(), Types.VARCHAR)
                 .param("priority", priority == null ? null : priority.token(), Types.VARCHAR)
                 .param("testRef", oldRow.testRef(), Types.VARCHAR)
                 .param("testRefHash", oldRow.testRefHash(), Types.VARCHAR)
@@ -128,6 +134,11 @@ public class TestCaseV17BackfillRepository {
         jdbc.sql("UPDATE test_case_waiver SET case_id = :newId WHERE project_id = :project AND case_id = :oldId")
                 .param("newId", newId).param("project", projectId).param("oldId", oldId).update();
         jdbc.sql("UPDATE test_scope_member SET case_id = :newId WHERE project_id = :project AND case_id = :oldId")
+                .param("newId", newId).param("project", projectId).param("oldId", oldId).update();
+        jdbc.sql("UPDATE test_selector SET pattern = :newId WHERE project_id = :project AND pattern_kind = :byNumber "
+                + "AND pattern = :oldId").param("newId", newId).param("project", projectId)
+                .param("byNumber", TestPatternKind.CASE.name()).param("oldId", oldId).update();
+        jdbc.sql("UPDATE test_case_spec SET case_id = :newId WHERE project_id = :project AND case_id = :oldId")
                 .param("newId", newId).param("project", projectId).param("oldId", oldId).update();
         jdbc.sql("UPDATE test_case_alias SET old_case_id = :newId WHERE project_id = :project AND old_case_id = :oldId")
                 .param("newId", newId).param("project", projectId).param("oldId", oldId).update();

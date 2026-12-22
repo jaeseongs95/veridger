@@ -17,7 +17,7 @@ import org.springframework.core.type.AnnotatedTypeMetadata;
 
 /**
  * True when an application can have its database: a registered JDBC driver that the product's own loader accepts (jar
- * present, digest as registered, class loadable), loaded once for the context. Otherwise none of the database beans exists: the admin web starts in setup mode (login and driver
+ * present, digest as registered, class loadable), loaded once for the context. Otherwise, none of the database beans exists: the admin web starts in setup mode (login and driver
  * registration only), and the command line tool refuses a command that needs the database with DRIVER_NOT_CONFIGURED
  * while {@code secret-set} and {@code driver-register} still run on a machine that has no JDBC driver. The admin web and
  * the command line tool use this one condition; the command line tool adds only the question which commands use the

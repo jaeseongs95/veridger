@@ -3,6 +3,7 @@
 package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.sql.SQLException;
@@ -27,17 +28,18 @@ class LongTextDeclarationTest {
 
     @DisplayName("RUN-001: the long text type of PostgreSQL is TEXT, never blank or a placeholder")
     @Test
-    void run001_theDeclarationOfPostgreSql() throws SQLException {
-        assertThat(reporting("PostgreSQL").longTextType()).isEqualTo("TEXT").doesNotContain("${");
+    void run001_theDeclarationOfPostgreSql() {
+        assertThat(SqlBuilder.LONG_TEXT_TYPE).isEqualTo("TEXT").doesNotContain("${");
         assertThat(SqlBuilder.LONG_TEXT_PLACEHOLDER).isEqualTo("${long_text}");
     }
 
-    @DisplayName("RUN-002: the migrator asks the long text type first, so a connection of another product is refused before anything is made")
+    @DisplayName("RUN-002: the check that the migrator asks for first refuses a connection of another product and accepts PostgreSQL")
     @ParameterizedTest
     @ValueSource(strings = {"Apache Derby", "MySQL", "MariaDB", "Oracle", "Microsoft SQL Server", "DB2/LINUXX8664", "H2"})
-    void run002_anotherProductIsRefused(String product) {
+    void run002_anotherProductIsRefused(String product) throws SQLException {
+        assertThatCode(reporting("PostgreSQL")::requirePostgreSql).doesNotThrowAnyException();
         InfrastructureException refused = catchThrowableOfType(InfrastructureException.class,
-                () -> reporting(product).longTextType());
+                () -> reporting(product).requirePostgreSql());
         assertThat(refused).as(product).isNotNull();
         assertThat(refused.code()).isEqualTo(InfrastructureCode.DATABASE_PRODUCT_UNSUPPORTED);
     }

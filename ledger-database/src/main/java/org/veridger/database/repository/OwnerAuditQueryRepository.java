@@ -46,10 +46,10 @@ public class OwnerAuditQueryRepository {
         if (afterId != null) {
             spec = spec.param("afterId", afterId);
         }
-        return spec.query(OwnerAuditQueryRepository::readRow).list();
+        return spec.query((rs, _) -> readRow(rs)).list();
     }
 
-    private static OwnerAuditEntry readRow(ResultSet rs, int rowNum) throws SQLException {
+    private static OwnerAuditEntry readRow(ResultSet rs) throws SQLException {
         return new OwnerAuditEntry(
                 rs.getLong("id"),
                 Objects.requireNonNull(UtcTime.read(rs, "occurred_at")),

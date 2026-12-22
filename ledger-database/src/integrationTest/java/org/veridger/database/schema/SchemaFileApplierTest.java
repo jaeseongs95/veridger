@@ -69,7 +69,7 @@ class SchemaFileApplierTest {
         when(checks.conflictsBefore(FILE)).thenReturn(List.of(new Conflict("a.check", 2), new Conflict("b.check", 3)));
 
         InfrastructureException refused = catchThrowableOfType(InfrastructureException.class,
-                () -> new SchemaFileApplier(dataSource, history, checks).apply(file, 1, T0, "TEXT"));
+                () -> new SchemaFileApplier(dataSource, history, checks).apply(file, 1, T0));
 
         assertThat(refused).as("the attempt is refused").isNotNull();
         assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_DATA_CONFLICT);
@@ -88,7 +88,7 @@ class SchemaFileApplierTest {
         when(checks.conflictsBefore(FILE)).thenThrow(failure);
 
         Throwable thrown = catchThrowableOfType(DataAccessResourceFailureException.class,
-                () -> new SchemaFileApplier(dataSource, history, checks).apply(file, 1, T0, "TEXT"));
+                () -> new SchemaFileApplier(dataSource, history, checks).apply(file, 1, T0));
 
         assertThat(thrown).isSameAs(failure);
         assertStoppedAtTheChecks(file, dataSource, history, checks);

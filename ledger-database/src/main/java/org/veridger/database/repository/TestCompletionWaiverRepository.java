@@ -60,7 +60,7 @@ public class TestCompletionWaiverRepository {
     public List<Waiver> ofTarget(DeliverableTarget entity, String targetId) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_completion_waiver WHERE target_entity = :entity "
                 + "AND target_id = :target ORDER BY history_id DESC")
-                .param("entity", entity.name()).param("target", targetId).query((rs, n) -> row(rs)).list();
+                .param("entity", entity.name()).param("target", targetId).query((rs, _) -> row(rs)).list();
     }
 
     private static Waiver row(ResultSet rs) throws SQLException {
@@ -69,6 +69,6 @@ public class TestCompletionWaiverRepository {
                 rs.getString("to_state"), rs.getString("milestone_id"),
                 rs.getInt("member_count"), rs.getInt("not_run_count"), rs.getInt("fail_count"), rs.getInt("error_count"),
                 rs.getInt("skip_count"), rs.getInt("unstable_count"), rs.getString("reason"), rs.getString("waived_by"),
-                UtcTime.read(rs, "waived_at"));
+                UtcTime.readPresent(rs, "waived_at"));
     }
 }

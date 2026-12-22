@@ -40,22 +40,22 @@ public class OAuthSigningKeyRepository {
     public Optional<OAuthSigningKey> findByKeyId(String keyId) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_signing_key WHERE key_id = :keyId")
                 .param("keyId", keyId)
-                .query((rs, n) -> readRow(rs))
+                .query((rs, _) -> readRow(rs))
                 .optional();
     }
 
     public List<OAuthSigningKey> findAllOrdered() {
-        return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_signing_key ORDER BY created_at DESC, key_id ASC")
-                .query((rs, n) -> readRow(rs))
+        return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_signing_key ORDER BY created_at DESC, key_id")
+                .query((rs, _) -> readRow(rs))
                 .list();
     }
 
     public List<OAuthSigningKey> findVerifyingOrdered() {
         return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_signing_key "
-                + "WHERE key_state IN (:active, :verifyOnly) ORDER BY created_at DESC, key_id ASC")
+                + "WHERE key_state IN (:active, :verifyOnly) ORDER BY created_at DESC, key_id")
                 .param("active", OAuthKeyState.ACTIVE.name())
                 .param("verifyOnly", OAuthKeyState.VERIFY_ONLY.name())
-                .query((rs, n) -> readRow(rs))
+                .query((rs, _) -> readRow(rs))
                 .list();
     }
 
@@ -65,12 +65,12 @@ public class OAuthSigningKeyRepository {
      */
     public List<OAuthSigningKey> findPublishedOrdered(Instant retiredAfter) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_signing_key WHERE key_state IN (:active, :verifyOnly) "
-                + "OR (key_state = :retired AND retired_at > :after) ORDER BY created_at DESC, key_id ASC")
+                + "OR (key_state = :retired AND retired_at > :after) ORDER BY created_at DESC, key_id")
                 .param("active", OAuthKeyState.ACTIVE.name())
                 .param("verifyOnly", OAuthKeyState.VERIFY_ONLY.name())
                 .param("retired", OAuthKeyState.RETIRED.name())
                 .param("after", UtcTime.toDb(retiredAfter))
-                .query((rs, n) -> readRow(rs))
+                .query((rs, _) -> readRow(rs))
                 .list();
     }
 
@@ -78,7 +78,7 @@ public class OAuthSigningKeyRepository {
     public List<String> findRetiredKeyIds() {
         return jdbc.sql("SELECT key_id FROM oauth_signing_key WHERE key_state = :retired")
                 .param("retired", OAuthKeyState.RETIRED.name())
-                .query((rs, n) -> rs.getString(1))
+                .query((rs, _) -> rs.getString(1))
                 .list();
     }
 

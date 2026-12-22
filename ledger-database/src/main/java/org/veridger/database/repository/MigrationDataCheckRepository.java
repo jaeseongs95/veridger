@@ -20,6 +20,9 @@ import org.springframework.stereotype.Repository;
  *     a purpose that hold a character other than the blanks of {@link #ONLY_BLANKS}. The checks count the aliases that name a
  *     case of another project and the cases whose kind, title or purpose is empty or holds only such blanks, which the new keys
  *     and the new constraint would refuse.
+ * <li>{@code V61__test_case_numbers.sql} turns the selectors by test name or source path into selectors by case number. It can
+ *     refuse no row, so it has no check, but its tables are locked: it copies {@code test_selector} and drops the old table, and a
+ *     selector written in between would be lost.
  * </ul>
  *
  * <p>The checks only hold when nothing writes the tables they read between the check and the statements of the file. So before
@@ -64,12 +67,14 @@ public class MigrationDataCheckRepository {
     }
 
     /**
-     * The tables whose rows the checks of each file read (in one fixed order, so that two runners would lock them in the same
-     * order).
+     * The tables whose rows the checks of each file read or the file itself moves (in one fixed order, so that two runners would
+     * lock them in the same order; the selectors before the members, as the change of a test scope writes them).
      */
     private static final Map<String, List<SqlBuilder.LockTable>> TABLES = Map.of(
             "V59__test_case_alias_project_keys.sql", List.of(SqlBuilder.LockTable.TEST_CASE,
-                    SqlBuilder.LockTable.TEST_CASE_ALIAS));
+                    SqlBuilder.LockTable.TEST_CASE_ALIAS),
+            "V61__test_case_numbers.sql", List.of(SqlBuilder.LockTable.TEST_SELECTOR,
+                    SqlBuilder.LockTable.TEST_SCOPE_MEMBER));
 
     private static final Map<String, List<Check>> CHECKS = Map.of(
             "V59__test_case_alias_project_keys.sql", List.of(
@@ -85,7 +90,7 @@ public class MigrationDataCheckRepository {
     }
 
     /**
-     * Locks the tables that the checks of the schema file of this name read against writes of other transactions, until the
+     * Locks the tables that the schema file of this name or its checks read against writes of other transactions, until the
      * transaction of the caller ends (nothing for most files). Reads of other transactions go on.
      */
     public void lockTablesOf(String fileName) {

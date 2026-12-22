@@ -51,31 +51,8 @@ public class SpecQueryRepository {
             + AttentionSql.condition(AttentionKind.SPEC_COMPLETED_NOT_VERIFIED, HistoryEntity.SPEC);
     private static final String WHERE_ATT = BASE_WHERE + ATT_COMPLETED;
 
-    private static final String PAGE_CREATED_DESC = PAGE_SELECT + BASE_WHERE + QuerySeekSql.ORDER_CREATED_DESC;
-    private static final String PAGE_CREATED_DESC_AFTER =
-            PAGE_SELECT + BASE_WHERE + QuerySeekSql.SEEK_CREATED_DESC + QuerySeekSql.ORDER_CREATED_DESC;
-    private static final String PAGE_CREATED_ASC = PAGE_SELECT + BASE_WHERE + QuerySeekSql.ORDER_CREATED_ASC;
-    private static final String PAGE_CREATED_ASC_AFTER =
-            PAGE_SELECT + BASE_WHERE + QuerySeekSql.SEEK_CREATED_ASC + QuerySeekSql.ORDER_CREATED_ASC;
-    private static final String PAGE_UPDATED_DESC = PAGE_SELECT + BASE_WHERE + QuerySeekSql.ORDER_UPDATED_DESC;
-    private static final String PAGE_UPDATED_DESC_AFTER =
-            PAGE_SELECT + BASE_WHERE + QuerySeekSql.SEEK_UPDATED_DESC + QuerySeekSql.ORDER_UPDATED_DESC;
-    private static final String PAGE_UPDATED_ASC = PAGE_SELECT + BASE_WHERE + QuerySeekSql.ORDER_UPDATED_ASC;
-    private static final String PAGE_UPDATED_ASC_AFTER =
-            PAGE_SELECT + BASE_WHERE + QuerySeekSql.SEEK_UPDATED_ASC + QuerySeekSql.ORDER_UPDATED_ASC;
-
-    private static final String PAGE_ATT_CREATED_DESC = PAGE_SELECT + WHERE_ATT + QuerySeekSql.ORDER_CREATED_DESC;
-    private static final String PAGE_ATT_CREATED_DESC_AFTER =
-            PAGE_SELECT + WHERE_ATT + QuerySeekSql.SEEK_CREATED_DESC + QuerySeekSql.ORDER_CREATED_DESC;
-    private static final String PAGE_ATT_CREATED_ASC = PAGE_SELECT + WHERE_ATT + QuerySeekSql.ORDER_CREATED_ASC;
-    private static final String PAGE_ATT_CREATED_ASC_AFTER =
-            PAGE_SELECT + WHERE_ATT + QuerySeekSql.SEEK_CREATED_ASC + QuerySeekSql.ORDER_CREATED_ASC;
-    private static final String PAGE_ATT_UPDATED_DESC = PAGE_SELECT + WHERE_ATT + QuerySeekSql.ORDER_UPDATED_DESC;
-    private static final String PAGE_ATT_UPDATED_DESC_AFTER =
-            PAGE_SELECT + WHERE_ATT + QuerySeekSql.SEEK_UPDATED_DESC + QuerySeekSql.ORDER_UPDATED_DESC;
-    private static final String PAGE_ATT_UPDATED_ASC = PAGE_SELECT + WHERE_ATT + QuerySeekSql.ORDER_UPDATED_ASC;
-    private static final String PAGE_ATT_UPDATED_ASC_AFTER =
-            PAGE_SELECT + WHERE_ATT + QuerySeekSql.SEEK_UPDATED_ASC + QuerySeekSql.ORDER_UPDATED_ASC;
+    private static final String PAGE_ROWS = PAGE_SELECT + BASE_WHERE;
+    private static final String ATTENTION_PAGE_ROWS = PAGE_SELECT + WHERE_ATT;
 
     private static final String COUNT_BASE = "SELECT COUNT(*) " + BASE_WHERE;
     private static final String COUNT_ATT = "SELECT COUNT(*) " + WHERE_ATT;
@@ -100,13 +77,12 @@ public class SpecQueryRepository {
     public KeysetPage<SpecSummary> page(ProjectId project, Filter filter, MaxRows maxRows, DateQuery dates,
             @Nullable Position after, @Nullable String milestoneId) {
         DateQuery order = dates.defaultOrder(DateQuery.Column.CREATED, false);
-        String sql = pageSql(filter.attention(), order, after != null);
-        JdbcClient.StatementSpec stmt = bindMatching(jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"))
-                .param("row_count", maxRows.value() + 1), project, filter, dates, milestoneId);
-        if (after != null) {
-            stmt = order.bindSeek(stmt, after.at(), after.id().value());
-        }
-        List<SpecSummary> fetched = stmt.query((rs, _) -> {
+        ItemListPages.Seek seek = after == null ? null : new ItemListPages.Seek(after.at(), after.id().value());
+        ItemListPages pages = ItemListPages.of("spec", order);
+        String sql = (requireSpecAttention(filter.attention()) ? ATTENTION_PAGE_ROWS : PAGE_ROWS)
+                + (seek == null ? pages.first : pages.after);
+        JdbcClient.StatementSpec page = ItemListPages.bind(jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count")), order, maxRows, seek);
+        List<SpecSummary> fetched = bindMatching(page, project, filter, dates, milestoneId).query((rs, _) -> {
             String rawParent = rs.getString("parent_id");
             return new SpecSummary(SpecId.of(rs.getString("id")), rawParent == null ? null : SpecId.of(rawParent),
                     rs.getString("title"), SpecStatus.valueOf(rs.getString("status")), rs.getString("priority"),
@@ -133,57 +109,15 @@ public class SpecQueryRepository {
         return true;
     }
 
-    private static String pageSql(@Nullable AttentionKind attention, DateQuery order, boolean hasAfter) {
-        boolean withAttention = requireSpecAttention(attention);
-        DateQuery.Column sort = Objects.requireNonNull(order.sort());
-        boolean updated = switch (sort) {
-            case CREATED -> false;
-            case UPDATED -> true;
-            case OCCURRED -> throw new IllegalArgumentException("unsupported spec sort column: " + sort);
-        };
-        int key = (withAttention ? 8 : 0) | (updated ? 4 : 0) | (order.ascending() ? 2 : 0) | (hasAfter ? 1 : 0);
-        return switch (key) {
-            case 0 -> PAGE_CREATED_DESC;
-            case 1 -> PAGE_CREATED_DESC_AFTER;
-            case 2 -> PAGE_CREATED_ASC;
-            case 3 -> PAGE_CREATED_ASC_AFTER;
-            case 4 -> PAGE_UPDATED_DESC;
-            case 5 -> PAGE_UPDATED_DESC_AFTER;
-            case 6 -> PAGE_UPDATED_ASC;
-            case 7 -> PAGE_UPDATED_ASC_AFTER;
-            case 8 -> PAGE_ATT_CREATED_DESC;
-            case 9 -> PAGE_ATT_CREATED_DESC_AFTER;
-            case 10 -> PAGE_ATT_CREATED_ASC;
-            case 11 -> PAGE_ATT_CREATED_ASC_AFTER;
-            case 12 -> PAGE_ATT_UPDATED_DESC;
-            case 13 -> PAGE_ATT_UPDATED_DESC_AFTER;
-            case 14 -> PAGE_ATT_UPDATED_ASC;
-            case 15 -> PAGE_ATT_UPDATED_ASC_AFTER;
-            default -> throw new IllegalStateException("unreachable spec query mask");
-        };
-    }
-
     private static JdbcClient.StatementSpec bindMatching(JdbcClient.StatementSpec stmt, ProjectId project,
             Filter filter, DateQuery dates, @Nullable String milestoneId) {
-        Instant createdFrom = dates.field() == DateQuery.Column.CREATED ? dates.from() : null;
-        Instant createdUntil = dates.field() == DateQuery.Column.CREATED ? dates.until() : null;
-        Instant updatedFrom = dates.field() == DateQuery.Column.UPDATED ? dates.from() : null;
-        Instant updatedUntil = dates.field() == DateQuery.Column.UPDATED ? dates.until() : null;
-        if ((dates.from() != null || dates.until() != null) && dates.field() == DateQuery.Column.OCCURRED) {
-            throw new IllegalArgumentException("unsupported spec date column: " + dates.field());
-        }
         SpecStatus status = filter.status();
         SpecId parentId = filter.parentId();
-        return stmt.param("project", project.value())
+        return dates.bindItemRange(stmt, "spec").param("project", project.value())
                 .param("status", status == null ? null : status.name(), Types.VARCHAR)
                 .param("parentId", parentId == null ? null : parentId.value(), Types.VARCHAR)
                 .param("priority", filter.priority(), Types.VARCHAR)
                 .param("owner", filter.owner(), Types.VARCHAR)
-                .param("milestoneId", milestoneId, Types.VARCHAR)
-                .param("createdFrom", UtcTime.toDb(createdFrom), Types.TIMESTAMP)
-                .param("createdUntil", UtcTime.toDb(createdUntil), Types.TIMESTAMP)
-                .param("updatedFrom", UtcTime.toDb(updatedFrom), Types.TIMESTAMP)
-                .param("updatedUntil", UtcTime.toDb(updatedUntil), Types.TIMESTAMP);
+                .param("milestoneId", milestoneId, Types.VARCHAR);
     }
-
 }

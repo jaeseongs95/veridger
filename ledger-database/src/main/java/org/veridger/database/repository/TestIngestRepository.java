@@ -86,14 +86,14 @@ public class TestIngestRepository {
 
     public Optional<Ingest> find(String id) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_ingest WHERE id = :id").param("id", id)
-                .query(TestIngestRepository::row).optional();
+                .query((rs, _) -> row(rs)).optional();
     }
 
     /** The latest file uploaded for a run (a run key that begins again after a failed file gets a new one). */
     public Optional<Ingest> ofRun(String runId) {
         return jdbc.sql(sqlBuilder.applyLimit("SELECT " + COLUMNS + " FROM test_ingest WHERE run_id = :run "
                 + "ORDER BY created_at DESC, id DESC", ":row_count")).param("run", runId).param("row_count", 1)
-                .query(TestIngestRepository::row).optional();
+                .query((rs, _) -> row(rs)).optional();
     }
 
     /** The latest uploaded file for each run in {@code runIds}, keyed by run id (looked up in chunks). */
@@ -101,7 +101,7 @@ public class TestIngestRepository {
         Map<String, Ingest> out = new LinkedHashMap<>();
         for (List<String> chunk : InLists.chunks(runIds)) {
             jdbc.sql("SELECT " + COLUMNS + " FROM test_ingest WHERE run_id IN (:ids) ORDER BY created_at DESC, id DESC")
-                    .param("ids", chunk).query(TestIngestRepository::row).list()
+                    .param("ids", chunk).query((rs, _) -> row(rs)).list()
                     .forEach(i -> out.putIfAbsent(Objects.requireNonNull(i.runId()), i));
         }
         return out;
@@ -147,7 +147,7 @@ public class TestIngestRepository {
         if (targetMilestones != null) {
             spec = spec.param("targets", targetMilestones);
         }
-        return spec.query(TestIngestRepository::row).optional();
+        return spec.query((rs, _) -> row(rs)).optional();
     }
 
     /** How many unexpired files of the project are staged: uploaded or being uploaded and not read yet. */
@@ -248,10 +248,10 @@ public class TestIngestRepository {
         return jdbc.sql(sqlBuilder.applyLimit("SELECT " + COLUMNS + " FROM test_ingest WHERE state <> :purged "
                 + "AND purge_after < :now ORDER BY purge_after, id", ":row_count"))
                 .param("purged", TestIngestState.PURGED.name()).param("now", UtcTime.toDb(now)).param("row_count", limit)
-                .query(TestIngestRepository::row).list();
+                .query((rs, _) -> row(rs)).list();
     }
 
-    private static Ingest row(ResultSet rs, int n) throws SQLException {
+    private static Ingest row(ResultSet rs) throws SQLException {
         long line = rs.getLong("error_line");
         Long errorLine = rs.wasNull() ? null : line;
         return new Ingest(rs.getString("id"), rs.getString("project_id"), rs.getString("milestone_id"),

@@ -101,31 +101,8 @@ public class IssueQueryRepository {
             + "OR (CAST(:attention AS VARCHAR) = 'RESOLVED_THEN_FAILED' AND "
             + AttentionSql.condition(AttentionKind.RESOLVED_THEN_FAILED, HistoryEntity.ISSUE) + "))";
 
-    private static final String PAGE_CREATED_DESC = PAGE_SELECT + BASE_WHERE + QuerySeekSql.ORDER_CREATED_DESC;
-    private static final String PAGE_CREATED_DESC_AFTER =
-            PAGE_SELECT + BASE_WHERE + QuerySeekSql.SEEK_CREATED_DESC + QuerySeekSql.ORDER_CREATED_DESC;
-    private static final String PAGE_CREATED_ASC = PAGE_SELECT + BASE_WHERE + QuerySeekSql.ORDER_CREATED_ASC;
-    private static final String PAGE_CREATED_ASC_AFTER =
-            PAGE_SELECT + BASE_WHERE + QuerySeekSql.SEEK_CREATED_ASC + QuerySeekSql.ORDER_CREATED_ASC;
-    private static final String PAGE_UPDATED_DESC = PAGE_SELECT + BASE_WHERE + QuerySeekSql.ORDER_UPDATED_DESC;
-    private static final String PAGE_UPDATED_DESC_AFTER =
-            PAGE_SELECT + BASE_WHERE + QuerySeekSql.SEEK_UPDATED_DESC + QuerySeekSql.ORDER_UPDATED_DESC;
-    private static final String PAGE_UPDATED_ASC = PAGE_SELECT + BASE_WHERE + QuerySeekSql.ORDER_UPDATED_ASC;
-    private static final String PAGE_UPDATED_ASC_AFTER =
-            PAGE_SELECT + BASE_WHERE + QuerySeekSql.SEEK_UPDATED_ASC + QuerySeekSql.ORDER_UPDATED_ASC;
-
-    private static final String PAGE_ATT_CREATED_DESC = PAGE_SELECT + WHERE_ATT_ANY + QuerySeekSql.ORDER_CREATED_DESC;
-    private static final String PAGE_ATT_CREATED_DESC_AFTER =
-            PAGE_SELECT + WHERE_ATT_ANY + QuerySeekSql.SEEK_CREATED_DESC + QuerySeekSql.ORDER_CREATED_DESC;
-    private static final String PAGE_ATT_CREATED_ASC = PAGE_SELECT + WHERE_ATT_ANY + QuerySeekSql.ORDER_CREATED_ASC;
-    private static final String PAGE_ATT_CREATED_ASC_AFTER =
-            PAGE_SELECT + WHERE_ATT_ANY + QuerySeekSql.SEEK_CREATED_ASC + QuerySeekSql.ORDER_CREATED_ASC;
-    private static final String PAGE_ATT_UPDATED_DESC = PAGE_SELECT + WHERE_ATT_ANY + QuerySeekSql.ORDER_UPDATED_DESC;
-    private static final String PAGE_ATT_UPDATED_DESC_AFTER =
-            PAGE_SELECT + WHERE_ATT_ANY + QuerySeekSql.SEEK_UPDATED_DESC + QuerySeekSql.ORDER_UPDATED_DESC;
-    private static final String PAGE_ATT_UPDATED_ASC = PAGE_SELECT + WHERE_ATT_ANY + QuerySeekSql.ORDER_UPDATED_ASC;
-    private static final String PAGE_ATT_UPDATED_ASC_AFTER =
-            PAGE_SELECT + WHERE_ATT_ANY + QuerySeekSql.SEEK_UPDATED_ASC + QuerySeekSql.ORDER_UPDATED_ASC;
+    private static final String PAGE_ROWS = PAGE_SELECT + BASE_WHERE;
+    private static final String ATTENTION_PAGE_ROWS = PAGE_SELECT + WHERE_ATT_ANY;
 
     private static final String COUNT_BASE = "SELECT COUNT(*) " + BASE_WHERE;
     private static final String COUNT_OPEN_WITH_DELIVERABLE = COUNT_BASE + ATT_OPEN_WITH_DELIVERABLE;
@@ -155,19 +132,27 @@ public class IssueQueryRepository {
     public KeysetPage<IssueSummary> page(ProjectId project, Filter filter, MaxRows maxRows, Order order,
             DateQuery dates, @Nullable Position after, @Nullable String milestoneId) {
         DateQuery sort = dates.defaultOrder(DateQuery.Column.CREATED, order == Order.OLDEST_FIRST);
-        String sql = pageSql(filter.attention(), sort, after != null);
-        JdbcClient.StatementSpec spec = bindMatching(jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"))
-                .param("row_count", maxRows.value() + 1), project, filter, dates, milestoneId);
-        if (after != null) {
-            spec = sort.bindSeek(spec, after.at(), after.id().value());
-        }
-        return readPage(spec, maxRows);
+        ItemListPages.Seek seek = after == null ? null : new ItemListPages.Seek(after.at(), after.id().value());
+        ItemListPages pages = ItemListPages.of("issue", sort);
+        String sql = pageRows(filter.attention()) + (seek == null ? pages.first : pages.after);
+        JdbcClient.StatementSpec page = jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"));
+        return readPage(bindMatching(ItemListPages.bind(page, sort, maxRows, seek), project, filter, dates, milestoneId), maxRows);
     }
 
     public long count(ProjectId project, Filter filter, DateQuery dates, @Nullable String milestoneId) {
         String sql = countSql(filter.attention());
         return bindMatching(jdbc.sql(sql), project, filter, dates, milestoneId)
                 .query(Long.class).single();
+    }
+
+    private static String pageRows(@Nullable AttentionKind attention) {
+        if (attention == null) {
+            return PAGE_ROWS;
+        }
+        if (attention.entity() != HistoryEntity.ISSUE) {
+            throw new IllegalArgumentException("not an issue attention kind: " + attention);
+        }
+        return ATTENTION_PAGE_ROWS;
     }
 
     private static String countSql(@Nullable AttentionKind attention) {
@@ -186,54 +171,14 @@ public class IssueQueryRepository {
         };
     }
 
-    private static String pageSql(@Nullable AttentionKind attention, DateQuery sort, boolean hasAfter) {
-        boolean withAttention = attention != null;
-        if (withAttention) {
-            countSql(attention);
-        }
-        DateQuery.Column column = Objects.requireNonNull(sort.sort(), "sort");
-        boolean updated = switch (column) {
-            case CREATED -> false;
-            case UPDATED -> true;
-            case OCCURRED -> throw new IllegalArgumentException("unsupported issue sort column: " + column);
-        };
-        int key = (withAttention ? 8 : 0) | (updated ? 4 : 0) | (sort.ascending() ? 2 : 0) | (hasAfter ? 1 : 0);
-        return switch (key) {
-            case 0 -> PAGE_CREATED_DESC;
-            case 1 -> PAGE_CREATED_DESC_AFTER;
-            case 2 -> PAGE_CREATED_ASC;
-            case 3 -> PAGE_CREATED_ASC_AFTER;
-            case 4 -> PAGE_UPDATED_DESC;
-            case 5 -> PAGE_UPDATED_DESC_AFTER;
-            case 6 -> PAGE_UPDATED_ASC;
-            case 7 -> PAGE_UPDATED_ASC_AFTER;
-            case 8 -> PAGE_ATT_CREATED_DESC;
-            case 9 -> PAGE_ATT_CREATED_DESC_AFTER;
-            case 10 -> PAGE_ATT_CREATED_ASC;
-            case 11 -> PAGE_ATT_CREATED_ASC_AFTER;
-            case 12 -> PAGE_ATT_UPDATED_DESC;
-            case 13 -> PAGE_ATT_UPDATED_DESC_AFTER;
-            case 14 -> PAGE_ATT_UPDATED_ASC;
-            case 15 -> PAGE_ATT_UPDATED_ASC_AFTER;
-            default -> throw new IllegalStateException("unreachable issue query mask");
-        };
-    }
-
     private static JdbcClient.StatementSpec bindMatching(JdbcClient.StatementSpec spec, ProjectId project,
             Filter filter, DateQuery dates, @Nullable String milestoneId) {
-        Instant createdFrom = dates.field() == DateQuery.Column.CREATED ? dates.from() : null;
-        Instant createdUntil = dates.field() == DateQuery.Column.CREATED ? dates.until() : null;
-        Instant updatedFrom = dates.field() == DateQuery.Column.UPDATED ? dates.from() : null;
-        Instant updatedUntil = dates.field() == DateQuery.Column.UPDATED ? dates.until() : null;
-        if ((dates.from() != null || dates.until() != null) && dates.field() == DateQuery.Column.OCCURRED) {
-            throw new IllegalArgumentException("unsupported issue date column: " + dates.field());
-        }
         IssueStatus status = filter.status();
         CodeValue severity = filter.severity();
         CodeValue category = filter.category();
         TaskId taskId = filter.taskId();
         AttentionKind attention = filter.attention();
-        return spec.param("project", project.value())
+        return dates.bindItemRange(spec, "issue").param("project", project.value())
                 .param("status", status == null ? null : status.name(), Types.VARCHAR)
                 .param("severity", severity == null ? null : severity.value(), Types.VARCHAR)
                 .param("category", category == null ? null : category.value(), Types.VARCHAR)
@@ -242,13 +187,8 @@ public class IssueQueryRepository {
                 .param("owner", filter.owner(), Types.VARCHAR)
                 .param("taskId", taskId == null ? null : taskId.value(), Types.VARCHAR)
                 .param("milestoneId", milestoneId, Types.VARCHAR)
-                .param("attention", attention == null ? null : attention.name(), Types.VARCHAR)
-                .param("createdFrom", UtcTime.toDb(createdFrom), Types.TIMESTAMP)
-                .param("createdUntil", UtcTime.toDb(createdUntil), Types.TIMESTAMP)
-                .param("updatedFrom", UtcTime.toDb(updatedFrom), Types.TIMESTAMP)
-                .param("updatedUntil", UtcTime.toDb(updatedUntil), Types.TIMESTAMP);
+                .param("attention", attention == null ? null : attention.name(), Types.VARCHAR);
     }
-
 
     public KeysetPage<IssueSummary> search(ProjectId project, List<String> keywords, KeywordMatch match,
             MaxRows maxRows) {

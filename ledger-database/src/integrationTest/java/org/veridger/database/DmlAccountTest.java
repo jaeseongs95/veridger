@@ -213,12 +213,25 @@ class DmlAccountTest {
                 // Written-once test tables (V44 to V56): read and append only
                 "SELECT COUNT(*) FROM test_case_alias",
                 "SELECT COUNT(*) FROM test_run_shard",
-                "SELECT COUNT(*) FROM test_result",
                 "SELECT COUNT(*) FROM test_completion_waiver",
                 "INSERT INTO test_case_alias SELECT * FROM test_case_alias WHERE 1 = 0",
                 "INSERT INTO test_run_shard SELECT * FROM test_run_shard WHERE 1 = 0",
+                "INSERT INTO test_completion_waiver SELECT * FROM test_completion_waiver WHERE 1 = 0",
+                // the results of an open run are merged: written, rewritten, and never deleted, while their parts are replaced
+                "SELECT COUNT(*) FROM test_result",
                 "INSERT INTO test_result SELECT * FROM test_result WHERE 1 = 0",
-                "INSERT INTO test_completion_waiver SELECT * FROM test_completion_waiver WHERE 1 = 0");
+                "UPDATE test_result SET part_count = 1 WHERE 1 = 0",
+                "SELECT COUNT(*) FROM test_result_part",
+                "INSERT INTO test_result_part SELECT * FROM test_result_part WHERE 1 = 0",
+                "DELETE FROM test_result_part WHERE 1 = 0",
+                // the links of a case to its test and to its specifications
+                "SELECT COUNT(*) FROM test_case_test",
+                "INSERT INTO test_case_test SELECT * FROM test_case_test WHERE 1 = 0",
+                "UPDATE test_case_test SET suite = 's' WHERE 1 = 0",
+                "DELETE FROM test_case_test WHERE 1 = 0",
+                "SELECT COUNT(*) FROM test_case_spec",
+                "INSERT INTO test_case_spec SELECT * FROM test_case_spec WHERE 1 = 0",
+                "DELETE FROM test_case_spec WHERE 1 = 0");
     }
 
     static Stream<String> statementsTheApplicationAccountMustNotRun() {
@@ -304,9 +317,13 @@ class DmlAccountTest {
                 "UPDATE test_run_shard SET shard_no = shard_no",
                 "DELETE FROM test_run_shard",
                 "TRUNCATE TABLE test_run_shard",
-                "UPDATE test_result SET outcome = outcome",
                 "DELETE FROM test_result",
                 "TRUNCATE TABLE test_result",
+                "UPDATE test_result_part SET message = 'changed by the application'",
+                "TRUNCATE TABLE test_result_part",
+                "TRUNCATE TABLE test_case_test",
+                "UPDATE test_case_spec SET linked_by = 'changed by the application'",
+                "TRUNCATE TABLE test_case_spec",
                 "UPDATE test_completion_waiver SET reason = reason",
                 "DELETE FROM test_completion_waiver",
                 "TRUNCATE TABLE test_completion_waiver",

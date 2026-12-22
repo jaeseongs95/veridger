@@ -46,7 +46,7 @@ public class AdminSessionRepository {
     public record PruneResult(int deletedFamilies, int deletedTokens) {
     }
 
-    /** Canonical ascending order used by multi-family mutations when locking {@code admin_session_family} rows. */
+    /** Canonical ascending order in which a change of several families locks their {@code admin_session_family} rows. */
     public static final Comparator<String> FAMILY_LOCK_ORDER = Comparator.naturalOrder();
 
     private record UnrotatedToken(String familyId, String tokenHash) {

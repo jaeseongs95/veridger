@@ -251,7 +251,9 @@ public class SchemaHistoryRepository {
      */
     public boolean defaultCollationIsInexact() {
         return jdbc.sql("SELECT COUNT(*) FROM pg_database WHERE datname = current_database() "
-                + "AND ('ledger' = 'LEDGER' OR 'ledger' = 'lédger')").query(Long.class).single() > 0;
+                + "AND (:name = :upperCase OR :name = :accented)")
+                .param("name", "ledger").param("upperCase", "LEDGER").param("accented", "lédger")
+                .query(Long.class).single() > 0;
     }
 
     /** All attempts, by version and attempt. */

@@ -35,9 +35,8 @@ import org.slf4j.LoggerFactory;
  *
  * <ul>
  * <li>One small pool of the owner account per test JVM ({@link #pool()}, at most {@value #SHARED_POOL_SIZE}
- *     connections) is shared by every test and every cached Spring context, so that the connections of one test JVM stay
- *     within 10: the shared pool, the pool of the application account ({@value #APP_POOL_SIZE}),
- *     and {@value #EXTRA_POOL_SIZE} for one pool of a test of its own (a session in another time zone).
+ *     connections) is shared by every test and every cached Spring context, so that one test JVM holds only the connections
+ *     of the shared pool and of the pool of the application account ({@value #APP_POOL_SIZE}).
  * <li>Every test class or context works in a schema of its own ({@link #newSchema()}, or a name reserved with
  *     {@link #reserveSchemaName()} that the product's migrator creates through {@code ledger.schema.name}). A schema is
  *     dropped when its test ends; whatever is left when the JVM ends is dropped by a shutdown hook, and the schemas of
@@ -53,8 +52,6 @@ public final class TestDatabase {
     public static final int SHARED_POOL_SIZE = 6;
     /** Connections of the pool of the application account. */
     public static final int APP_POOL_SIZE = 2;
-    /** Connections left for one pool that a test opens itself ({@link #newPool}). */
-    public static final int EXTRA_POOL_SIZE = 2;
 
     /** The name of a test schema: {@code t}, the UTC creation time to the second, {@code _}, eight hex digits. */
     private static final Pattern SCHEMA_NAME = Pattern.compile("t(\\d{14})_[0-9a-f]{8}");
@@ -127,24 +124,13 @@ public final class TestDatabase {
         synchronized (lock) {
             requireOpen();
             if (pool == null) {
-                pool = open(settings.user(), settings.ownerPassword().orElse(null), SHARED_POOL_SIZE, "UTC",
+                pool = open(settings.user(), settings.ownerPassword().orElse(null), SHARED_POOL_SIZE,
                         TestDatabaseSettings.USER_PROPERTY);
                 installHook();
                 sweep(LEFTOVER_AGE);
             }
             return pool;
         }
-    }
-
-    /**
-     * A pool of the owner account of its own whose sessions run in {@code zone} (an ANSI {@code SET TIME ZONE} per
-     * connection); the caller closes it. At most {@value #EXTRA_POOL_SIZE} connections: the connection budget of the
-     * test JVM has room for one such pool.
-     */
-    public HikariDataSource newPool(String zone) {
-        pool();
-        return open(settings.user(), settings.ownerPassword().orElse(null), EXTRA_POOL_SIZE, zone,
-                TestDatabaseSettings.USER_PROPERTY);
     }
 
     /**
@@ -158,7 +144,7 @@ public final class TestDatabase {
         synchronized (lock) {
             requireOpen();
             if (appPool == null) {
-                appPool = open(settings.appUser(), settings.appPassword().orElse(null), APP_POOL_SIZE, "UTC",
+                appPool = open(settings.appUser(), settings.appPassword().orElse(null), APP_POOL_SIZE,
                         TestDatabaseSettings.APP_USER_PROPERTY);
                 installHook();
             }
@@ -187,8 +173,9 @@ public final class TestDatabase {
         return config;
     }
 
-    private HikariDataSource open(String account, @Nullable String password, int size, String zone, String property) {
-        HikariConfig config = config(settings, account, password, size, zone);
+    /** A pool whose sessions run in UTC. */
+    private HikariDataSource open(String account, @Nullable String password, int size, String property) {
+        HikariConfig config = config(settings, account, password, size, "UTC");
         config.setPoolName(config.getPoolName() + "-" + poolNumber.incrementAndGet());
         try {
             return new HikariDataSource(config);

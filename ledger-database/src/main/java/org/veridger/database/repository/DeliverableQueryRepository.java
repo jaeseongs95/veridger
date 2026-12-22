@@ -63,7 +63,7 @@ public class DeliverableQueryRepository {
             + "LEFT JOIN spec s ON d.target_entity = " + StateParameters.of(DeliverableTarget.SPEC) + " AND s.id = d.target_id "
             + "LEFT JOIN task t ON d.target_entity = " + StateParameters.of(DeliverableTarget.TASK) + " AND t.id = d.target_id";
 
-    /** The milestone holds the target of the deliverable (the kind of a milestone item is the token of the target). */
+    /** The milestone holds the target of the deliverable (a milestone item stores the token of the target as its kind). */
     private static final String IN_MILESTONE = "EXISTS (SELECT 1 FROM milestone_item mi WHERE mi.project_id = :project "
             + "AND mi.milestone_id = :milestoneId AND mi.item_id = d.target_id AND mi.item_kind = CASE d.target_entity "
             + "WHEN " + StateParameters.of(DeliverableTarget.ISSUE) + " THEN " + StateParameters.token(HistoryEntity.ISSUE)

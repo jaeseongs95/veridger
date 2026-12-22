@@ -36,6 +36,7 @@ import org.veridger.database.repository.HostKeyStateRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.IssueRepository;
+import org.veridger.database.repository.LinkedTestRepository;
 import org.veridger.database.repository.OwnerAuditRepository;
 import org.veridger.database.repository.PasskeyCodeRepository;
 import org.veridger.database.repository.PasskeyRepository;
@@ -51,6 +52,7 @@ import org.veridger.database.repository.TaskRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.database.repository.TestCaseRepository;
+import org.veridger.database.repository.TestCaseSpecRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.WorkRuleAckRepository;
 import org.veridger.database.repository.WorkRuleMutationRepository;
@@ -321,6 +323,8 @@ class TimeZoneTest {
             expected.put("test_case.created_at", I.plusSeconds(32));
             expected.put("test_case.updated_at", I.plusSeconds(53));
             expected.put("test_case_milestone.linked_at", I.plusSeconds(33));
+            expected.put("test_case_test.synced_at", I.plusSeconds(62));
+            expected.put("test_case_spec.linked_at", I.plusSeconds(63));
             expected.put("test_case_alias.recorded_at", I.plusSeconds(34));
             expected.put("test_run.created_at", I.plusSeconds(35));
             expected.put("test_run.published_at", I.plusSeconds(36));
@@ -362,15 +366,20 @@ class TimeZoneTest {
         ctx.txVoid(() -> {
             cases.insertCases(List.of(
                     new TestCaseRepository.Case(caseId, p, "UNIT", 1, 1, "Case 1", "Verify case 1", null, null, null,
-                            null, "k", "b".repeat(64), "b".repeat(64), null, null, null, null, TestCaseState.ACTIVE, 0,
+                            null, null, null, null, "k", "b".repeat(64), "b".repeat(64), null, null, null, null, TestCaseState.ACTIVE, 0,
                             Seed.ALICE.value(), I.plusSeconds(32), Seed.ALICE.value(), I.plusSeconds(53)),
                     new TestCaseRepository.Case(caseId2, p, "UNIT", 2, 2, "Case 2", "Verify case 2", null, null, null,
-                            null, "k2", "a".repeat(64), "a".repeat(64), null, null, null, null, TestCaseState.ACTIVE, 0,
+                            null, null, null, null, "k2", "a".repeat(64), "a".repeat(64), null, null, null, null, TestCaseState.ACTIVE, 0,
                             Seed.ALICE.value(), I.plusSeconds(32), Seed.ALICE.value(), I.plusSeconds(53))));
             cases.linkCases(List.of(new TestCaseRepository.MilestoneLink(p, caseId, milestone, false, 0,
                     Seed.ALICE.value(), I.plusSeconds(33))));
             cases.insertAliases(p, List.of(new TestCaseRepository.Alias(caseId, caseId2)),
                     Seed.ALICE.value(), I.plusSeconds(34));
+            assertThat(ctx.bean(LinkedTestRepository.class).replaceSuite(p, "unit", List.of(new LinkedTestRepository.LinkedTest(caseId,
+                    "unit", "pkg.A.t()", null, null, false)), Seed.ALICE.value(), I.plusSeconds(62))).isEmpty();
+            Spec checked = new Seed(ctx).spec(project, 9, "checked by a case", I);
+            ctx.bean(TestCaseSpecRepository.class).link(new TestCaseSpecRepository.Link(p, caseId, checked.id().value(),
+                    Seed.ALICE.value(), I.plusSeconds(63)));
             TestRunRepository.Run open = new TestRunRepository.Run(run, p, milestone, 1, "rk", "c".repeat(64), null,
                     TestRunSource.LOCAL, null, null, null, 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0, Seed.ALICE.value(),
                     I.plusSeconds(35), null, 0);
@@ -389,7 +398,7 @@ class TimeZoneTest {
             runs.applyResults(p, milestone, ci, results, 2, I.plusSeconds(61));
             JdbcClient jdbc = ctx.bean(JdbcClient.class);
             jdbc.sql("INSERT INTO test_selector (project_id, owner_entity, owner_id, selector_no, milestone_id, sel_mode, "
-                    + "pattern_kind, pattern, created_by, created_at) VALUES (:p, 'TASK', 'T', 1, :m, 'INCLUDE', 'KEY', 'k', "
+                    + "pattern_kind, pattern, created_by, created_at) VALUES (:p, 'TASK', 'T', 1, :m, 'INCLUDE', 'TAG', 'k', "
                     + "'claude:a', :at)").param("p", p).param("m", milestone)
                     .param("at", UtcTime.toDb(I.plusSeconds(39))).update();
             jdbc.sql("INSERT INTO test_case_waiver (id, project_id, milestone_id, case_id, waiver_kind, reason, "

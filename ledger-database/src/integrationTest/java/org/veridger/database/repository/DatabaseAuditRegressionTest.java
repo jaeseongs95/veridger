@@ -120,7 +120,7 @@ class DatabaseAuditRegressionTest {
     private TestRunRepository.Summary insertCaseInScope(String title, String purpose, String ref) {
         String refHash = Sha256.ofText(ref).hex();
         cases.insertCases(List.of(new TestCaseRepository.Case(caseId, pid, "UNIT", 1, 1, title,
-                purpose, null, null, null, null, ref, refHash, refHash,
+                purpose, null, null, null, null, null, null, null, ref, refHash, refHash,
                 "junit5", null, null, null, TestCaseState.ACTIVE, 0, Seed.ALICE.value(), T0,
                 Seed.ALICE.value(), T0)));
         TestRunRepository.Summary summary = runs.ensureSummary(pid, msId);
@@ -300,7 +300,7 @@ class DatabaseAuditRegressionTest {
         when(rs.getString("updated_by")).thenReturn("user:owner");
         when(rs.getTimestamp("updated_at")).thenReturn(Timestamp.from(T0));
 
-        OAuthSettingRepository.SettingRow row = OAuthSettingRepository.readRow(rs, 0);
+        OAuthSettingRepository.SettingRow row = OAuthSettingRepository.readRow(rs);
         assertThat(row.dcrEnabledFlag()).isEqualTo(1);
         assertThat(row.dcrMaxClients()).isEqualTo(42);
         assertThat(row.pruneRetentionSec()).isNull();
@@ -316,7 +316,7 @@ class DatabaseAuditRegressionTest {
         when(rsInt.getString("updated_by")).thenReturn(null);
         when(rsInt.getTimestamp("updated_at")).thenReturn(null);
 
-        OAuthSettingRepository.SettingRow row2 = OAuthSettingRepository.readRow(rsInt, 0);
+        OAuthSettingRepository.SettingRow row2 = OAuthSettingRepository.readRow(rsInt);
         assertThat(row2.dcrEnabledFlag()).isEqualTo(0);
         assertThat(row2.dcrMaxClients()).isEqualTo(10);
         assertThat(row2.pruneRetentionSec()).isEqualTo(3600);

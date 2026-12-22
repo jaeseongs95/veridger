@@ -78,16 +78,16 @@ public class HistoryQueryRepository {
     }
 
     /**
-     * The text of {@code key} before its first {@code @} or {@code |} (empty when it holds neither). An issue ID has the fixed
+     * The text of the entity ID of a history row before its first {@code @} or {@code |} (empty when it holds neither). An issue ID has the fixed
      * {@code <CODE>-<TYPE>-<NUM>} syntax and never contains {@code @} or {@code |}, so the issue that a key of the form
      * {@code <issue id>@...} or {@code <issue id>|...} is about is the one whose id is this text: the row is read by the
      * primary key of the issue, not by comparing the key with the id of every issue of the project. An issue ID cannot be
      * a proper prefix of another issue ID followed by a separator either, so no longest-prefix anti-join is needed.
      */
-    private static String beforeFirstSeparator(String key) {
-        String at = "POSITION('@' IN " + key + ")";
-        String bar = "POSITION('|' IN " + key + ")";
-        return "SUBSTRING(" + key + " FROM 1 FOR CASE WHEN " + at + " = 0 THEN (CASE WHEN " + bar + " = 0 THEN 0 ELSE "
+    private static String beforeFirstSeparator() {
+        String at = "POSITION('@' IN h.entity_id)";
+        String bar = "POSITION('|' IN h.entity_id)";
+        return "SUBSTRING(h.entity_id FROM 1 FOR CASE WHEN " + at + " = 0 THEN (CASE WHEN " + bar + " = 0 THEN 0 ELSE "
                 + bar + " - 1 END) WHEN " + bar + " = 0 OR " + at + " < " + bar + " THEN " + at + " - 1 ELSE " + bar
                 + " - 1 END)";
     }
@@ -159,11 +159,11 @@ public class HistoryQueryRepository {
     private static final String VERIFICATION_DIRECT = "h.entity_id IN (SELECT v.id FROM verification v "
             + "WHERE v.project_id = :project)";
     /**
-     * A row about the test cases of a project (a case, a run, a waiver, the selectors of an issue or a task, or a
-     * historical pre-17.0.0 plan entry) is always written with the project of its record, and those records never move.
+     * A row about the test cases of a project is always written with the project of its record, and those records never move. Such
+     * a row is about a case, a run, a waiver, the selectors of an issue or a task, or a historical pre-17.0.0 plan entry.
      */
     private static final String TEST_IN_PROJECT = "h.project_id = :project";
-    private static final String ISSUE_CHILD = ownedByIssueInProject(issueOfInProject(beforeFirstSeparator("h.entity_id")));
+    private static final String ISSUE_CHILD = ownedByIssueInProject(issueOfInProject(beforeFirstSeparator()));
     private static final String SPEC_CHILD = storedOwnerInProject("spec");
     private static final String CRITERION_CHILD = storedOwnerInProject("milestone_criterion");
     /**
@@ -232,7 +232,7 @@ public class HistoryQueryRepository {
             StateParameters.of(HistoryEntity.SPEC_TASK), StateParameters.of(HistoryEntity.CRITERION_LINK),
             isOfAny(HistoryEntity.ISSUE_CASE, HistoryEntity.ISSUE_TASK, HistoryEntity.ISSUE_RELATION,
                     HistoryEntity.ISSUE_SPEC, HistoryEntity.ISSUE_RULE_LINK),
-            beforeFirstSeparator("h.entity_id"));
+            beforeFirstSeparator());
 
     private static final String VERIFICATION_EVIDENCE_IN_PROJECTS = """
             SELECT 1 FROM verification_evidence ve
@@ -339,7 +339,7 @@ public class HistoryQueryRepository {
             HistoryEntity.ISSUE_RELATION, HistoryEntity.ISSUE_SPEC, HistoryEntity.DELIVERABLE);
 
     private static final String MILESTONE_ISSUE_ARMS = "(" + ISSUE_ROWS + " AND ref.item_id = "
-            + beforeFirstSeparator("h.entity_id")
+            + beforeFirstSeparator()
             + " AND EXISTS (SELECT 1 FROM issue p WHERE p.id = ref.item_id AND p.project_id = ref.project_id)) "
             + "OR (" + isOf(HistoryEntity.DELIVERABLE)
             + " AND SUBSTRING(h.entity_id FROM 1 FOR 6) = 'issue:' AND ref.item_id = "
@@ -554,45 +554,57 @@ public class HistoryQueryRepository {
             this.sqlWithIds = COUNT_PREFIX + COUNT_IDS + clauseForIds + COUNT_SCALARS;
         }
 
-        static CountScope projectUnkeyed(@Nullable HistoryEntity entity) {
-            if (entity == null) {
-                return PROJECT_UNKEYED_ANY;
-            }
-            return switch (entity) {
-                case ISSUE -> PROJECT_UNKEYED_ISSUE;
-                case SPEC -> PROJECT_UNKEYED_SPEC;
-                case TASK -> PROJECT_UNKEYED_TASK;
-                case CRITERION -> PROJECT_UNKEYED_CRITERION;
-                case ISSUE_CASE, ISSUE_TASK, ISSUE_RELATION, ISSUE_SPEC, ISSUE_RULE_LINK -> PROJECT_UNKEYED_ISSUE_CHILD;
-                case SPEC_TASK -> PROJECT_UNKEYED_SPEC_CHILD;
-                case DELIVERABLE -> PROJECT_UNKEYED_DELIVERABLE;
-                case CRITERION_LINK -> PROJECT_UNKEYED_CRITERION_CHILD;
-                case MILESTONE -> PROJECT_UNKEYED_MILESTONE;
-                case ADR -> PROJECT_UNKEYED_ADR;
-                case ADR_LINK -> PROJECT_UNKEYED_ADR_CHILD;
-                case VERIFICATION -> PROJECT_UNKEYED_VERIFICATION;
-                case TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, RULE, RULE_PROPOSAL, RULE_ACK -> PROJECT_UNKEYED_TEST;
-            };
+    }
+
+    /**
+     * How the project of a row that stores none is found, by the kind of the row: the condition that puts the row in a project,
+     * and the counts of one project and of the allowed projects that hold the condition.
+     */
+    private enum UnkeyedRows {
+        ANY(IN_PROJECT, CountScope.PROJECT_UNKEYED_ANY, CountScope.ALLOWED_UNKEYED_ANY),
+        ISSUE(ISSUE_DIRECT, CountScope.PROJECT_UNKEYED_ISSUE, CountScope.ALLOWED_UNKEYED_ISSUE),
+        SPEC(SPEC_DIRECT, CountScope.PROJECT_UNKEYED_SPEC, CountScope.ALLOWED_UNKEYED_SPEC),
+        TASK(TASK_DIRECT, CountScope.PROJECT_UNKEYED_TASK, CountScope.ALLOWED_UNKEYED_TASK),
+        CRITERION(CRITERION_DIRECT, CountScope.PROJECT_UNKEYED_CRITERION, CountScope.ALLOWED_UNKEYED_CRITERION),
+        OF_ISSUE(ISSUE_CHILD, CountScope.PROJECT_UNKEYED_ISSUE_CHILD, CountScope.ALLOWED_UNKEYED_ISSUE_CHILD),
+        OF_SPEC(SPEC_CHILD, CountScope.PROJECT_UNKEYED_SPEC_CHILD, CountScope.ALLOWED_UNKEYED_SPEC_CHILD),
+        DELIVERABLE(DELIVERABLE_IN_PROJECT, CountScope.PROJECT_UNKEYED_DELIVERABLE, CountScope.ALLOWED_UNKEYED_DELIVERABLE),
+        OF_CRITERION(CRITERION_CHILD, CountScope.PROJECT_UNKEYED_CRITERION_CHILD, CountScope.ALLOWED_UNKEYED_CRITERION_CHILD),
+        MILESTONE(MILESTONE_DIRECT, CountScope.PROJECT_UNKEYED_MILESTONE, CountScope.ALLOWED_UNKEYED_MILESTONE),
+        ADR(ADR_DIRECT, CountScope.PROJECT_UNKEYED_ADR, CountScope.ALLOWED_UNKEYED_ADR),
+        OF_ADR(ADR_CHILD, CountScope.PROJECT_UNKEYED_ADR_CHILD, CountScope.ALLOWED_UNKEYED_ADR_CHILD),
+        VERIFICATION(VERIFICATION_DIRECT, CountScope.PROJECT_UNKEYED_VERIFICATION, CountScope.ALLOWED_UNKEYED_VERIFICATION),
+        KEYED_ONLY(TEST_IN_PROJECT, CountScope.PROJECT_UNKEYED_TEST, CountScope.ALLOWED_UNKEYED_TEST);
+
+        final String inProject;
+        final CountScope projectCount;
+        final CountScope allowedCount;
+
+        UnkeyedRows(String inProject, CountScope projectCount, CountScope allowedCount) {
+            this.inProject = inProject;
+            this.projectCount = projectCount;
+            this.allowedCount = allowedCount;
         }
 
-        static CountScope allowedUnkeyed(@Nullable HistoryEntity entity) {
+        /** The rows of one kind, or of any kind when {@code entity} is null. */
+        static UnkeyedRows of(@Nullable HistoryEntity entity) {
             if (entity == null) {
-                return ALLOWED_UNKEYED_ANY;
+                return ANY;
             }
             return switch (entity) {
-                case ISSUE -> ALLOWED_UNKEYED_ISSUE;
-                case SPEC -> ALLOWED_UNKEYED_SPEC;
-                case TASK -> ALLOWED_UNKEYED_TASK;
-                case CRITERION -> ALLOWED_UNKEYED_CRITERION;
-                case ISSUE_CASE, ISSUE_TASK, ISSUE_RELATION, ISSUE_SPEC, ISSUE_RULE_LINK -> ALLOWED_UNKEYED_ISSUE_CHILD;
-                case SPEC_TASK -> ALLOWED_UNKEYED_SPEC_CHILD;
-                case DELIVERABLE -> ALLOWED_UNKEYED_DELIVERABLE;
-                case CRITERION_LINK -> ALLOWED_UNKEYED_CRITERION_CHILD;
-                case MILESTONE -> ALLOWED_UNKEYED_MILESTONE;
-                case ADR -> ALLOWED_UNKEYED_ADR;
-                case ADR_LINK -> ALLOWED_UNKEYED_ADR_CHILD;
-                case VERIFICATION -> ALLOWED_UNKEYED_VERIFICATION;
-                case TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, RULE, RULE_PROPOSAL, RULE_ACK -> ALLOWED_UNKEYED_TEST;
+                case ISSUE -> ISSUE;
+                case SPEC -> SPEC;
+                case TASK -> TASK;
+                case CRITERION -> CRITERION;
+                case ISSUE_CASE, ISSUE_TASK, ISSUE_RELATION, ISSUE_SPEC, ISSUE_RULE_LINK -> OF_ISSUE;
+                case SPEC_TASK -> OF_SPEC;
+                case DELIVERABLE -> DELIVERABLE;
+                case CRITERION_LINK -> OF_CRITERION;
+                case MILESTONE -> MILESTONE;
+                case ADR -> ADR;
+                case ADR_LINK -> OF_ADR;
+                case VERIFICATION -> VERIFICATION;
+                case TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, RULE, RULE_PROPOSAL, RULE_ACK -> KEYED_ONLY;
             };
         }
     }
@@ -892,32 +904,6 @@ public class HistoryQueryRepository {
         return at < 0 ? "" : key.substring(ISSUE_PREFIX_LENGTH, at);
     }
 
-    /** Narrows the project ownership predicate to the single requested entity branch when {@code entity} is fixed. */
-    private static String inProjectFor(@Nullable HistoryEntity entity) {
-        if (entity == null) {
-            return IN_PROJECT;
-        }
-        return switch (entity) {
-            case ISSUE -> ISSUE_DIRECT;
-            case SPEC -> SPEC_DIRECT;
-            case TASK -> TASK_DIRECT;
-            case CRITERION -> CRITERION_DIRECT;
-            case ISSUE_CASE, ISSUE_TASK, ISSUE_RELATION, ISSUE_SPEC, ISSUE_RULE_LINK -> ISSUE_CHILD;
-            case SPEC_TASK -> SPEC_CHILD;
-            case DELIVERABLE -> DELIVERABLE_IN_PROJECT;
-            case CRITERION_LINK -> CRITERION_CHILD;
-            case MILESTONE -> MILESTONE_DIRECT;
-            case ADR -> ADR_DIRECT;
-            case ADR_LINK -> ADR_CHILD;
-            case VERIFICATION -> VERIFICATION_DIRECT;
-            case TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, RULE, RULE_PROPOSAL, RULE_ACK -> TEST_IN_PROJECT;
-        };
-    }
-
-    private static String inProjectsFor(@Nullable HistoryEntity entity) {
-        return inProjectFor(entity).replace("= :project", "IN (:allowedProjects)");
-    }
-
     private static int countAllowedProjectsOccurrences(String text) {
         String token = ":allowedProjects";
         int count = 0;
@@ -994,9 +980,9 @@ public class HistoryQueryRepository {
         appendMatching(sql, filter, dates, milestone);
         if (dates.sort() != null) {
             if (after != null) {
-                dates.appendSeek(sql, "h.id", after.at(), false);
+                dates.appendHistorySeek(sql);
             }
-            dates.appendOrder(sql, "h.id", false);
+            dates.appendHistoryOrder(sql);
         } else {
             if (after != null) {
                 sql.append(" AND h.id > :after");
@@ -1028,7 +1014,7 @@ public class HistoryQueryRepository {
                 filter, dates, milestone, allowedChunk);
         if (after != null) {
             spec = dates.sort() == null ? spec.param("after", after.id())
-                    : dates.bindSeek(spec, after.at(), after.id());
+                    : dates.bindSeek(spec, Objects.requireNonNull(after.at(), "at"), after.id());
         }
         return spec.query((rs, _) -> new Position(rs.getLong("id"),
                 Objects.requireNonNull(UtcTime.read(rs, "occurred_at")))).list();
@@ -1078,10 +1064,10 @@ public class HistoryQueryRepository {
 
     private CountScope countScope(Filter filter) {
         if (filter.project() != null) {
-            return hasUnkeyedProjectRows() ? CountScope.projectUnkeyed(filter.entity()) : CountScope.PROJECT_KEYED;
+            return hasUnkeyedProjectRows() ? UnkeyedRows.of(filter.entity()).projectCount : CountScope.PROJECT_KEYED;
         }
         if (filter.allowedProjects() != null) {
-            return hasUnkeyedProjectRows() ? CountScope.allowedUnkeyed(filter.entity()) : CountScope.ALLOWED_KEYED;
+            return hasUnkeyedProjectRows() ? UnkeyedRows.of(filter.entity()).allowedCount : CountScope.ALLOWED_KEYED;
         }
         return CountScope.ALL;
     }
@@ -1110,6 +1096,12 @@ public class HistoryQueryRepository {
         if (!ids.isEmpty()) {
             spec = spec.param("ids", ids);
         }
+        return bindProjectAndMilestone(spec, project, milestone, allowedChunk);
+    }
+
+    /** Binds the project, or the allowed projects without one, and the milestone. */
+    private static JdbcClient.StatementSpec bindProjectAndMilestone(JdbcClient.StatementSpec spec, @Nullable ProjectId project,
+            @Nullable MilestoneFilter milestone, @Nullable List<String> allowedChunk) {
         if (project != null) {
             spec = spec.param("project", project.value());
         } else if (allowedChunk != null) {
@@ -1222,14 +1214,15 @@ public class HistoryQueryRepository {
                 sql.append(" AND h.project_id = :project");
             } else {
                 sql.append(" AND (h.project_id = :project OR (h.project_id IS NULL AND ")
-                        .append(inProjectFor(filter.entity())).append("))");
+                        .append(UnkeyedRows.of(filter.entity()).inProject).append("))");
             }
         } else if (filter.allowedProjects() != null) {
             if (!hasUnkeyedProjectRows()) {
                 sql.append(" AND h.project_id IN (:allowedProjects)");
             } else {
                 sql.append(" AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND ")
-                        .append(inProjectsFor(filter.entity())).append("))");
+                        .append(UnkeyedRows.of(filter.entity()).inProject.replace("= :project", "IN (:allowedProjects)"))
+                        .append("))");
             }
         }
         if (filter.op() != null) {
@@ -1266,16 +1259,7 @@ public class HistoryQueryRepository {
         if (filter.entityId() != null) {
             spec = spec.param("entityId", filter.entityId());
         }
-        ProjectId project = filter.project();
-        if (project != null) {
-            spec = spec.param("project", project.value());
-        } else if (allowedChunk != null) {
-            spec = spec.param("allowedProjects", allowedChunk);
-        }
-        spec = MilestoneRepository.bindItemFilter(spec, milestone == null ? null : milestone.milestoneId());
-        if (milestone != null && !milestone.earlierPlans().isEmpty()) {
-            spec = spec.param("earlierPlans", milestone.earlierPlans());
-        }
+        spec = bindProjectAndMilestone(spec, filter.project(), milestone, allowedChunk);
         HistoryOp op = filter.op();
         if (op != null) {
             spec = spec.param("op", op.name());

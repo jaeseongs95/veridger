@@ -64,7 +64,7 @@ import org.springframework.stereotype.Component;
  * (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/net/URLClassLoader.html">URLClassLoader</a>).
  *
  * <p>Why this is code of ours and not Spring Boot's (principle 8.2, "a reflection that must be written is confined to
- * one place"): Boot's {@code DataSource} auto-configuration creates the driver by class name from the application class
+ * one place"): Boot's {@code DataSource} autoconfiguration creates the driver by class name from the application class
  * path ({@code spring.datasource.driver-class-name}), and the product ships no driver on that class path. The driver is
  * a jar that the user registers at run time, which has to be opened in a class loader of its own so that nothing of the
  * driver is visible to the rest of the product. Loading a class from a path ({@link URLClassLoader}), asking whether it is

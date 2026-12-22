@@ -52,7 +52,7 @@ public class LedgerJdbcConfiguration extends AbstractJdbcConfiguration {
     }
 
     /**
-     * The actor bound by {@link ActorScope}; a write without an actor fails loudly, there is no default author. A
+     * The actor bound by {@link ActorScope}; saving without an actor fails loudly, there is no default author. A
      * {@code @Bean} method because the type is Spring Data's {@code AuditorAware} (an external interface) and the actor
      * is read from a {@code ScopedValue} that the request code binds; there is no class of ours to make a component of.
      */

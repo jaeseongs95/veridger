@@ -7,10 +7,10 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * What the grants list narrows the sessions by. Every field is optional: a {@code null} text or list narrows nothing.
- * A session is listed when its author or its alias contains {@code search} (any case), its author belongs to
- * {@code host}, it holds a live grant on one of {@code projects} with one of {@code grantScopes} (the stored scope
- * names), its live grants are in the {@code status} asked for, and its author is {@code author} when one is named. An
- * empty list is a narrowing that no session passes.
+ * A session is listed when it passes every narrowing that is given. Its author or its alias contains {@code search} (any
+ * case), and its author belongs to {@code host}. It holds a live grant on one of {@code projects} with one of
+ * {@code grantScopes} (the stored scope names), and its live grants are in the {@code status} asked for. Its author is
+ * {@code author}. An empty list is a narrowing that no session passes.
  *
  * @param search      text of the session ID or of the alias
  * @param host        the host of the author (the text before the colon)
@@ -57,9 +57,5 @@ public record SessionFilter(@Nullable String search, @Nullable String host, @Nul
 
     boolean needsLiveGrant() {
         return projects != null || grantScopes != null;
-    }
-
-    boolean needsNow() {
-        return needsLiveGrant() || (status != null && status != SessionStatus.ANY);
     }
 }

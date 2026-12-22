@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -48,10 +49,6 @@ public class VerificationRepository {
 
     /** One target of a record: {@code ISSUE}, {@code SPEC} or {@code TASK} and its id. */
     public record Target(DeliverableTarget entity, String id) {
-
-        public Target {
-            column(entity);
-        }
     }
 
     /** One check item of a record, numbered from 1 in the order it was given, with optional work rule reference. */
@@ -129,11 +126,8 @@ public class VerificationRepository {
         this.sqlBuilder = sqlBuilder;
     }
 
-    /** The column of a target kind; null is a programming error. */
-    static String column(@Nullable DeliverableTarget entity) {
-        if (entity == null) {
-            throw new IllegalArgumentException("not a verification target kind: null");
-        }
+    /** The column of a target kind. */
+    static String column(DeliverableTarget entity) {
         return switch (entity) {
             case ISSUE -> "issue_id";
             case SPEC -> "spec_id";
@@ -141,9 +135,8 @@ public class VerificationRepository {
         };
     }
 
-    /** The fixed statement of a target kind; null is refused as by {@link #column(DeliverableTarget)}. */
-    private static String ofKind(Map<DeliverableTarget, String> statements, @Nullable DeliverableTarget entity) {
-        column(entity);
+    /** The fixed statement of a target kind. */
+    private static String ofKind(Map<DeliverableTarget, String> statements, DeliverableTarget entity) {
         return Objects.requireNonNull(statements.get(entity));
     }
 
@@ -280,23 +273,12 @@ public class VerificationRepository {
      * using at most one chunked query per target kind instead of per-target loops.
      */
     public List<Summary> recentForTargets(@Nullable Collection<Target> targets, MaxRows maxRows) {
-        if (targets == null || targets.isEmpty()) {
-            return List.of();
-        }
-        Set<String> issueIds = new LinkedHashSet<>();
-        Set<String> specIds = new LinkedHashSet<>();
-        Set<String> taskIds = new LinkedHashSet<>();
-        for (Target target : targets) {
-            switch (target.entity()) {
-                case ISSUE -> issueIds.add(target.id());
-                case SPEC -> specIds.add(target.id());
-                case TASK -> taskIds.add(target.id());
-            }
+        Map<DeliverableTarget, Set<String>> idsByKind = new EnumMap<>(DeliverableTarget.class);
+        for (Target target : Objects.requireNonNullElse(targets, List.<Target>of())) {
+            idsByKind.computeIfAbsent(target.entity(), _ -> new LinkedHashSet<>()).add(target.id());
         }
         Map<String, Summary> byId = new LinkedHashMap<>();
-        collectRecentByColumn(column(DeliverableTarget.ISSUE), issueIds, maxRows.value(), byId);
-        collectRecentByColumn(column(DeliverableTarget.SPEC), specIds, maxRows.value(), byId);
-        collectRecentByColumn(column(DeliverableTarget.TASK), taskIds, maxRows.value(), byId);
+        idsByKind.forEach((kind, ids) -> collectRecentByColumn(column(kind), ids, maxRows.value(), byId));
         return byId.values().stream()
                 .sorted(Comparator.comparing(Summary::recordedAt, Comparator.reverseOrder())
                         .thenComparing(Summary::id, Comparator.reverseOrder()))
@@ -305,9 +287,6 @@ public class VerificationRepository {
     }
 
     private void collectRecentByColumn(String columnName, Set<String> targetIds, int limit, Map<String, Summary> out) {
-        if (targetIds.isEmpty()) {
-            return;
-        }
         String limited = sqlBuilder.applyLimit(SUMMARY_SELECT
                 + " WHERE EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t."
                 + columnName + " IN (:ids)) ORDER BY v.recorded_at DESC, v.id DESC", ":row_count");
@@ -322,7 +301,7 @@ public class VerificationRepository {
     }
 
     /** How many records a target has, retracted ones included. */
-    public long countFor(@Nullable DeliverableTarget entity, String targetId) {
+    public long countFor(DeliverableTarget entity, String targetId) {
         return jdbc.sql(ofKind(TARGET_COUNTS, entity))
                 .param("target", targetId).query(Long.class).single();
     }

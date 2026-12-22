@@ -45,7 +45,7 @@ public class GrantPresetRepository {
     /** Lists all presets ordered case-insensitively by {@code name_key}, then {@code preset_id} in a single snapshot. */
     public List<GrantPreset> findAll() {
         List<JoinedRow> rows = jdbc.sql(SELECT_JOIN_PREFIX + "ORDER BY p.name_key, p.preset_id, s.grant_scope")
-                .query(GrantPresetRepository::mapJoinedRow)
+                .query((rs, _) -> mapJoinedRow(rs))
                 .list();
         return aggregate(rows);
     }
@@ -55,7 +55,7 @@ public class GrantPresetRepository {
         List<GrantPreset> found = aggregate(jdbc.sql(
                         SELECT_JOIN_PREFIX + "WHERE p.preset_id = :id ORDER BY s.grant_scope")
                 .param("id", presetId)
-                .query(GrantPresetRepository::mapJoinedRow)
+                .query((rs, _) -> mapJoinedRow(rs))
                 .list());
         return found.isEmpty() ? Optional.empty() : Optional.of(found.getFirst());
     }
@@ -136,7 +136,7 @@ public class GrantPresetRepository {
         }
     }
 
-    private static JoinedRow mapJoinedRow(ResultSet rs, int rowNum) throws SQLException {
+    private static JoinedRow mapJoinedRow(ResultSet rs) throws SQLException {
         Integer expiryDays = rs.getObject("default_expiry_days") == null ? null : rs.getInt("default_expiry_days");
         String rawScope = rs.getString("grant_scope");
         return new JoinedRow(

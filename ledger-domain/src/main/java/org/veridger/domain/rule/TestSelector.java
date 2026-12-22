@@ -6,16 +6,13 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
-import org.jspecify.annotations.Nullable;
 
 /**
- * A selector of a test scope and its match: exact {@code test_ref} or case ID ({@code KEY}), {@code test_ref} prefix
- * ({@code PREFIX}), glob of {@code *} and {@code ?} ({@code GLOB}), tag ({@code TAG}), source path prefix ({@code PATH}),
- * or {@code TEST_CASE_KIND} code ({@code KIND}). Matching uses no regex and is case-sensitive. Every mode but {@code GLOB} is
- * linear in the length of the input; a {@code GLOB} match back-tracks to its last {@code *}, so it takes at most about n·m steps
- * for a text of n and a pattern of m characters (m is at most {@link #MAX_PATTERN}).
+ * A selector of a test scope and its match: the number of a case ({@code CASE}), a tag ({@code TAG}) or a {@code TEST_CASE_KIND}
+ * code ({@code KIND}). Each matches the whole text and is case-sensitive.
  */
 public record TestSelector(TestSelectorMode mode, TestPatternKind kind, String pattern) {
 
@@ -28,23 +25,16 @@ public record TestSelector(TestSelectorMode mode, TestPatternKind kind, String p
         Objects.requireNonNull(pattern, "pattern");
     }
 
-    /** The facts of a case that a selector reads ({@code key} is {@code test_ref}, nullable for manual cases). */
-    public record Candidate(@Nullable String key, @Nullable String path, @Nullable Collection<String> tags,
-            @Nullable String kind) {
-        public Candidate(@Nullable String key, @Nullable String path, @Nullable Collection<String> tags) {
-            this(key, path, tags, null);
-        }
+    /** The facts of a case that a selector reads: its number, its tags and its kind. */
+    public record Candidate(String caseId, Set<String> tags, String kind) {
     }
 
     /** Whether the selector matches {@code candidate} (its mode aside). */
     public boolean matches(Candidate candidate) {
         return switch (kind) {
-            case KEY -> candidate.key() != null && Objects.equals(pattern, candidate.key());
-            case PREFIX -> candidate.key() != null && candidate.key().startsWith(pattern);
-            case GLOB -> candidate.key() != null && glob(pattern, candidate.key());
-            case TAG -> candidate.tags() != null && candidate.tags().contains(pattern);
-            case PATH -> candidate.path() != null && candidate.path().startsWith(pattern);
-            case KIND -> candidate.kind() != null && Objects.equals(pattern, candidate.kind());
+            case CASE -> Objects.equals(pattern, candidate.caseId());
+            case TAG -> candidate.tags().contains(pattern);
+            case KIND -> Objects.equals(pattern, candidate.kind());
         };
     }
 
@@ -62,32 +52,6 @@ public record TestSelector(TestSelectorMode mode, TestPatternKind kind, String p
             Candidate candidate = facts.apply(c);
             return in.test(candidate) && !out.test(candidate);
         }).toList();
-    }
-
-    /** A glob match with {@code *} and {@code ?} by the greedy two-pointer method with one back-track point. */
-    static boolean glob(String pattern, String text) {
-        int p = 0;
-        int t = 0;
-        int star = -1;
-        int mark = 0;
-        while (t < text.length()) {
-            if (p < pattern.length() && (pattern.charAt(p) == '?' || pattern.charAt(p) == text.charAt(t))) {
-                p++;
-                t++;
-            } else if (p < pattern.length() && pattern.charAt(p) == '*') {
-                star = p++;
-                mark = t;
-            } else if (star >= 0) {
-                p = star + 1;
-                t = ++mark;
-            } else {
-                return false;
-            }
-        }
-        while (p < pattern.length() && pattern.charAt(p) == '*') {
-            p++;
-        }
-        return p == pattern.length();
     }
 
     @Override

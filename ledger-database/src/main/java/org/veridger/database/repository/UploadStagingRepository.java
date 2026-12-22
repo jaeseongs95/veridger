@@ -220,11 +220,6 @@ public class UploadStagingRepository {
         return rows == 1;
     }
 
-    public List<UploadStaging> open() {
-        return jdbc.sql("SELECT " + COLUMNS + " FROM upload_staging WHERE state = ? ORDER BY created_at, id")
-                .param(UploadState.STAGING.name()).query(MAPPER).list();
-    }
-
     public Set<String> openKeyIds() {
         return new LinkedHashSet<>(jdbc.sql("SELECT DISTINCT key_id FROM upload_staging WHERE state = ?")
                 .param(UploadState.STAGING.name()).query((rs, _) -> rs.getString(1)).list());

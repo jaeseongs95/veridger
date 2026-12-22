@@ -65,7 +65,7 @@ public class TestScopeRepository {
     public List<Selector> selectors(Owner owner) {
         return jdbc.sql("SELECT " + SELECTOR_COLUMNS + " FROM test_selector WHERE owner_entity = :entity AND owner_id = :id "
                 + "ORDER BY selector_no")
-                .param("entity", owner.entity()).param("id", owner.id()).query(TestScopeRepository::selectorRow).list();
+                .param("entity", owner.entity()).param("id", owner.id()).query((rs, _) -> selectorRow(rs)).list();
     }
 
     /** The selectors of the owners in a milestone, by owner, each list in the order of the number. */
@@ -73,7 +73,7 @@ public class TestScopeRepository {
         Map<Owner, List<Selector>> out = new LinkedHashMap<>();
         jdbc.sql("SELECT " + SELECTOR_COLUMNS + " FROM test_selector WHERE project_id = :project AND milestone_id = :milestone "
                 + "ORDER BY owner_entity, owner_id, selector_no")
-                .param("project", project).param("milestone", milestone).query(TestScopeRepository::selectorRow).list()
+                .param("project", project).param("milestone", milestone).query((rs, _) -> selectorRow(rs)).list()
                 .forEach(s -> out.computeIfAbsent(new Owner(s.ownerEntity(), s.ownerId()), _ -> new ArrayList<>()).add(s));
         return out;
     }
@@ -194,7 +194,7 @@ public class TestScopeRepository {
                 .param("project", project).param("case", caseId).update();
     }
 
-    private static Selector selectorRow(ResultSet rs, int n) throws SQLException {
+    private static Selector selectorRow(ResultSet rs) throws SQLException {
         return new Selector(rs.getString("project_id"), rs.getString("owner_entity"), rs.getString("owner_id"),
                 rs.getInt("selector_no"), rs.getString("milestone_id"), TestSelectorMode.valueOf(rs.getString("sel_mode")),
                 TestPatternKind.valueOf(rs.getString("pattern_kind")), rs.getString("pattern"), rs.getString("created_by"),

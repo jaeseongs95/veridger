@@ -180,8 +180,8 @@ public class OAuthClientRepository {
                 .list();
         int deleted = 0;
         for (String clientId : clientIds.stream().sorted(CLIENT_LOCK_ORDER).toList()) {
-            // a live client: locked, then its references read by the statement after the lock; one that is not live any
-            // more: only while it is revoked (a client that is gone deletes nothing)
+            // a live client: locked, then its references read by the statement after the lock; one that is no longer live:
+            // only while it is revoked (a client that is gone deletes nothing)
             String delete = lockLive(clientId) ? DELETE_UNREFERENCED : DELETE_REVOKED_UNREFERENCED;
             deleted += jdbc.sql(delete)
                     .param("id", clientId)

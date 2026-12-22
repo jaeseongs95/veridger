@@ -74,7 +74,7 @@ class FlakyWindowQueryPlanTest {
                 String hash = Sha256.ofText(ref).hex();
                 caseIds.add(id);
                 batchCases.add(new TestCaseRepository.Case(id, pid, "UNIT", i, i, "Case " + i, "Purpose " + i,
-                        null, null, null, TestCasePriority.P2, ref, hash, hash, "junit5", null, null, null,
+                        null, null, null, null, null, null, TestCasePriority.P2, ref, hash, hash, "junit5", null, null, null,
                         TestCaseState.ACTIVE, 0, Seed.ALICE.value(), T0, Seed.ALICE.value(), T0));
                 batchLinks.add(new TestCaseRepository.MilestoneLink(pid, id, msId, false, linkedSeq,
                         Seed.ALICE.value(), T0));
@@ -266,7 +266,7 @@ class FlakyWindowQueryPlanTest {
             String ref = "pkg.FlakyWindow.t" + i + "()";
             String hash = Sha256.ofText(ref).hex();
             added.add(new TestCaseRepository.Case(id, pid, "UNIT", i, i, "Case " + i, "Purpose " + i, null, null, null,
-                    TestCasePriority.P2, ref, hash, hash, "junit5", null, null, null, TestCaseState.ACTIVE, 0,
+                    null, null, null, TestCasePriority.P2, ref, hash, hash, "junit5", null, null, null, TestCaseState.ACTIVE, 0,
                     Seed.ALICE.value(), T0, Seed.ALICE.value(), T0));
             links.add(new TestCaseRepository.MilestoneLink(pid, id, msId, false, 0, Seed.ALICE.value(), T0));
         }
@@ -305,7 +305,7 @@ class FlakyWindowQueryPlanTest {
                 String ref = "pkg.FlakyBound.t" + (i + 1) + "()";
                 String hash = Sha256.ofText(ref).hex();
                 batchCases.add(new TestCaseRepository.Case(id, pid, "UNIT", i + 1, i + 1, "Case " + (i + 1),
-                        "Purpose " + (i + 1), null, null, null, TestCasePriority.P2, ref, hash, hash, "junit5",
+                        "Purpose " + (i + 1), null, null, null, null, null, null, TestCasePriority.P2, ref, hash, hash, "junit5",
                         null, null, null, TestCaseState.ACTIVE, 0, Seed.ALICE.value(), T0, Seed.ALICE.value(), T0));
                 batchLinks.add(new TestCaseRepository.MilestoneLink(pid, id, msId, false, linkedSeq,
                         Seed.ALICE.value(), T0));

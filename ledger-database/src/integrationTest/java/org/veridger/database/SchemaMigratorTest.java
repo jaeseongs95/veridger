@@ -328,7 +328,7 @@ class SchemaMigratorTest {
     @DisplayName("RUN-004: the long text type of the dialect holds a long text")
     @Test
     void run004_theLongTextTypeOfTheDialectHoldsALongText() {
-        String type = new SqlBuilder(pool).longTextType();
+        String type = SqlBuilder.LONG_TEXT_TYPE;
         JdbcClient jdbc = JdbcClient.create(pool);
         jdbc.sql("CREATE TABLE request_receipt (operation_key VARCHAR(128) NOT NULL, operation VARCHAR(20) NOT NULL, "
                 + "payload_sha256 VARCHAR(64) NOT NULL, author_id VARCHAR(200) NOT NULL, login VARCHAR(63) NOT NULL, "

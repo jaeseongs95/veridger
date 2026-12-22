@@ -18,9 +18,6 @@ public final class PostgresDriver {
     /** The driver class of the jar. */
     public static final String CLASS_NAME = "org.postgresql.Driver";
 
-    /** A class of the same jar that is not a {@code java.sql.Driver} (the registration refuses it). */
-    public static final String NOT_A_DRIVER_CLASS = "org.postgresql.util.PGobject";
-
     private PostgresDriver() {
     }
 
@@ -40,10 +37,5 @@ public final class PostgresDriver {
             throw new IllegalStateException("the jar of the test property " + JAR_PROPERTY + " does not exist: " + jar);
         }
         return jar;
-    }
-
-    /** A PostgreSQL URL that nothing listens on (port 1): the driver accepts it, a connection is refused. */
-    public static String unreachableUrl(String database) {
-        return "jdbc:postgresql://127.0.0.1:1/" + database;
     }
 }

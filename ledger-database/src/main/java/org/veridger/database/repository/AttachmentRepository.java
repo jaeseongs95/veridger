@@ -16,7 +16,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class AttachmentRepository {
 
-    private static final RowMapper<Attachment> MAPPER = (rs, rowNum) -> new Attachment(
+    private static final RowMapper<Attachment> MAPPER = (rs, _) -> new Attachment(
             rs.getString("id"),
             AuthorId.of(rs.getString("created_by")),
             Objects.requireNonNull(UtcTime.read(rs, "created_at")));
@@ -57,6 +57,6 @@ public class AttachmentRepository {
                 + "SELECT 1 FROM history h WHERE h.attachment_id = a.id) "
                 + "AND NOT EXISTS (SELECT 1 FROM verification_evidence ve WHERE ve.attachment_id = a.id) "
                 + "ORDER BY a.created_at, a.id")
-                .query((rs, n) -> rs.getString(1)).list();
+                .query((rs, _) -> rs.getString(1)).list();
     }
 }

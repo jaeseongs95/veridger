@@ -49,14 +49,14 @@ public class CiExchangeTokenRepository {
     public Optional<CiExchangeToken> findById(String id) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_ci_exchange WHERE id = :id")
                 .param("id", id)
-                .query(CiExchangeTokenRepository::readRow)
+                .query((rs, _) -> readRow(rs))
                 .optional();
     }
 
     public Optional<CiExchangeToken> findByTokenHash(String tokenHash) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_ci_exchange WHERE token_hash = :hash")
                 .param("hash", tokenHash)
-                .query(CiExchangeTokenRepository::readRow)
+                .query((rs, _) -> readRow(rs))
                 .optional();
     }
 
@@ -90,7 +90,7 @@ public class CiExchangeTokenRepository {
         return deleted;
     }
 
-    private static CiExchangeToken readRow(ResultSet rs, int rowNum) throws SQLException {
+    private static CiExchangeToken readRow(ResultSet rs) throws SQLException {
         return new CiExchangeToken(
                 rs.getString("id"),
                 rs.getString("trust_id"),

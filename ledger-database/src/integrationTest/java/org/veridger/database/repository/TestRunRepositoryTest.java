@@ -3,25 +3,33 @@
 package org.veridger.database.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.stream.IntStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.database.repository.TestRunRepository.CaseResult;
 import org.veridger.database.repository.TestRunRepository.Result;
 import org.veridger.database.repository.TestRunRepository.Run;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
+import org.veridger.database.support.Parallel;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.TestCasePriority;
+import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
+import org.veridger.domain.rule.TestResultPart;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.value.Sha256;
@@ -62,7 +70,7 @@ class TestRunRepositoryTest {
             String ref = "pkg.Suite.case" + (n + 1) + "()";
             String hash = Sha256.ofText(ref).hex();
             rows.add(new TestCaseRepository.Case(cases.get(n), project, "UNIT", n + 1, n + 1, titles[n], "purpose " + (n + 1), null, null,
-                    null, TestCasePriority.P2, ref, hash, hash, "junit5", "src/Suite.java", null, null, TestCaseState.ACTIVE, 0,
+                    null, null, null, null, TestCasePriority.P2, ref, hash, hash, "junit5", "src/Suite.java", null, null, TestCaseState.ACTIVE, 0,
                     Seed.ALICE.value(), T0, Seed.ALICE.value(), T0));
         }
         ctx.txVoid(() -> {
@@ -138,6 +146,113 @@ class TestRunRepositoryTest {
                 new TestRunRepository.Shard(2, "c".repeat(64), 5));
         assertThat(runs.shards(run.id())).isEqualTo(2);
         assertThat(runs.shardsOf("none")).isEmpty();
+    }
+
+    private static TestResultPart part(@Nullable String variant, @Nullable String name, TestOutcome outcome) {
+        return new TestResultPart(variant, name, outcome, false, 5L, outcome == TestOutcome.PASS ? null : name + " broke");
+    }
+
+    private static TestRunRepository.Shard shard(int number) {
+        return new TestRunRepository.Shard(number, SHA, 1);
+    }
+
+    private boolean addShard(Run run, int number, CaseResult... results) {
+        return ctx.tx(() -> runs.addShard(run.id(), shard(number), List.of(results), "ci:1", T0));
+    }
+
+    @Test
+    @DisplayName("a second file of a run is merged into its results: the graver outcome decides, the parts are joined and counted, "
+            + "and a case of the first file alone stays")
+    void aSecondFileIsMerged() {
+        Run run = run(1, milestone, TestRunSource.CI, TestRunState.OPEN);
+        TestCaseResult linux = new TestCaseResult(TestOutcome.PASS, false, 1, 10L, null, 2,
+                List.of(part("linux", "[1]", TestOutcome.PASS), part("linux", "[2]", TestOutcome.PASS)));
+        TestCaseResult windows = new TestCaseResult(TestOutcome.FAIL, false, 1, 20L, "[2] broke", 2,
+                List.of(part("windows", "[1]", TestOutcome.PASS), part("windows", "[2]", TestOutcome.FAIL)));
+        TestCaseResult plain = TestCaseResult.single(null, TestOutcome.PASS, true, 2, null, null);
+
+        assertThat(addShard(run, 2, new CaseResult(cases.get(0), linux), new CaseResult(cases.get(1), plain))).isTrue();
+        assertThat(addShard(run, 1, new CaseResult(cases.get(0), windows), new CaseResult(cases.get(2), linux))).isTrue();
+
+        assertThat(runs.resultsAmong(run.id(), cases)).containsOnly(Map.entry(cases.get(0), linux.mergedWith(windows)),
+                Map.entry(cases.get(1), plain), Map.entry(cases.get(2), linux));
+        assertThat(runs.resultPage(run.id(), "", false, 10)).containsExactly(
+                new Result(cases.get(0), 1, TestOutcome.FAIL, false, 2, 30L, "[2] broke"),
+                new Result(cases.get(1), 2, TestOutcome.PASS, true, 2, null, null),
+                new Result(cases.get(2), 1, TestOutcome.PASS, false, 1, 10L, null));
+        assertThat(ctx.bean(JdbcClient.class).sql("SELECT COUNT(*) FROM test_result_part WHERE run_id = :run AND case_id = :case")
+                .param("run", run.id()).param("case", cases.get(1)).query(Long.class).single())
+                .as("a method that gave one result needs no part").isZero();
+    }
+
+    @Test
+    @DisplayName("a file that is sent again is not merged again, and the same part in two files counts once")
+    void aResentFileIsNotMerged() {
+        Run run = run(1, milestone, TestRunSource.CI, TestRunState.OPEN);
+        TestCaseResult result = new TestCaseResult(TestOutcome.PASS, false, 1, 10L, null, 1, List.of(part(null, "[1]", TestOutcome.PASS)));
+        CaseResult sent = new CaseResult(cases.getFirst(), result);
+
+        assertThat(addShard(run, 1, sent)).isTrue();
+        assertThat(addShard(run, 1, sent)).isFalse();
+        assertThat(runs.resultsAmong(run.id(), cases)).containsOnly(Map.entry(cases.getFirst(), result));
+
+        assertThat(addShard(run, 2, sent)).isTrue();
+        assertThat(runs.resultsAmong(run.id(), cases).get(cases.getFirst()).partCount()).isEqualTo(1);
+        assertThat(runs.shards(run.id())).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("a merged result keeps the 200 gravest parts and the number of all of them, and a result of an earlier release is merged as one part")
+    void theGravestPartsAreStored() {
+        Run run = run(1, milestone, TestRunSource.CI, TestRunState.OPEN);
+        ctx.txVoid(() -> runs.insertResults(run.id(), List.of(result(0, TestOutcome.SKIP))));
+        List<TestResultPart> passed = IntStream.range(0, 190).mapToObj(n -> part("linux", "[" + n + "]", TestOutcome.PASS)).toList();
+        List<TestResultPart> failed = IntStream.range(0, 30).mapToObj(n -> part("windows", "[" + n + "]", TestOutcome.FAIL)).toList();
+
+        addShard(run, 2, new CaseResult(cases.getFirst(), new TestCaseResult(TestOutcome.PASS, false, 1, null, null, 190, passed)));
+        addShard(run, 3, new CaseResult(cases.getFirst(), new TestCaseResult(TestOutcome.FAIL, false, 1, null, null, 30, failed)));
+
+        TestCaseResult stored = runs.resultsAmong(run.id(), cases).get(cases.getFirst());
+        assertThat(stored.outcome()).isEqualTo(TestOutcome.FAIL);
+        assertThat(stored.partCount()).isEqualTo(221);
+        assertThat(stored.parts()).hasSize(200).startsWith(failed.getFirst());
+        assertThat(stored.parts()).filteredOn(part -> part.outcome() == TestOutcome.FAIL).hasSize(30);
+        assertThat(stored.parts()).extracting(TestResultPart::outcome).as("the skipped one is cut first").doesNotContain(TestOutcome.SKIP);
+    }
+
+    @Test
+    @DisplayName("a run that is no longer open takes no file, and nothing of the file is stored")
+    void aSealedRunTakesNoFile() {
+        Run run = run(1, milestone, TestRunSource.CI, TestRunState.SEALED);
+        CaseResult sent = new CaseResult(cases.getFirst(), TestCaseResult.single(null, TestOutcome.PASS, false, 1, null, null));
+
+        assertThatIllegalStateException().isThrownBy(() -> addShard(run, 1, sent));
+
+        assertThat(runs.shards(run.id())).isZero();
+        assertThat(runs.resultsAmong(run.id(), cases)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("files of one run that arrive at the same time give the result that they give one after the other")
+    void filesAtTheSameTime() {
+        Run run = run(1, milestone, TestRunSource.CI, TestRunState.OPEN);
+        List<TestCaseResult> files = List.of(
+                new TestCaseResult(TestOutcome.PASS, false, 1, 1L, null, 1, List.of(part("a", "[1]", TestOutcome.PASS))),
+                new TestCaseResult(TestOutcome.FAIL, false, 1, 2L, "x", 1, List.of(part("b", "[1]", TestOutcome.FAIL))),
+                new TestCaseResult(TestOutcome.ERROR, false, 1, 3L, "y", 1, List.of(part("a", "[1]", TestOutcome.ERROR))),
+                new TestCaseResult(TestOutcome.SKIP, false, 1, 4L, "z", 1, List.of(part("c", "[1]", TestOutcome.SKIP))));
+        List<Callable<Boolean>> uploads = new ArrayList<>();
+        for (int n = 0; n < files.size(); n++) {
+            int number = n + 1;
+            CaseResult sent = new CaseResult(cases.getFirst(), files.get(n));
+            uploads.add(() -> addShard(run, number, sent));
+        }
+
+        assertThat(Parallel.all(uploads)).containsOnly(true);
+
+        TestCaseResult expected = files.stream().reduce(TestCaseResult::mergedWith).orElseThrow();
+        assertThat(runs.resultsAmong(run.id(), cases)).containsOnly(Map.entry(cases.getFirst(), expected));
+        assertThat(expected.partCount()).isEqualTo(3);
     }
 
     @Test

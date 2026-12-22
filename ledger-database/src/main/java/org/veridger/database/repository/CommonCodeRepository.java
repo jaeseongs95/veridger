@@ -166,9 +166,9 @@ public class CommonCodeRepository {
     }
 
     /**
-     * The write of a relation holds the entry of its kind: raises the version of the entry, but only while it still has the
-     * direction that the caller read. The row is locked until the transaction ends, so a change of the direction (the
-     * conditional {@link #update}, which counts the stored relations first) waits for the relation to be committed, and a
+     * Holds the entry of the kind of a relation that is being stored: raises the version of the entry, but only while it still has
+     * the direction that the caller read. The row is locked until the transaction ends. So a change of the direction (the
+     * conditional {@link #update}, which counts the stored relations first) waits for the relation to be committed. A
      * relation is never stored under the direction that the entry had before a change that was committed first. False when the
      * entry has another direction now (or does not exist): nothing was written, and the caller sends its request again.
      */

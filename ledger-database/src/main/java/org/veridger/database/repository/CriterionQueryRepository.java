@@ -269,17 +269,7 @@ public class CriterionQueryRepository {
             spec = spec.param("milestoneId", filter.milestoneId());
         }
         if (joinDates) {
-            if ((dates.from() != null || dates.until() != null) && dates.field() == DateQuery.Column.OCCURRED) {
-                throw new IllegalArgumentException("unsupported criterion date column: " + dates.field());
-            }
-            Instant createdFrom = dates.field() == DateQuery.Column.CREATED ? dates.from() : null;
-            Instant createdUntil = dates.field() == DateQuery.Column.CREATED ? dates.until() : null;
-            Instant updatedFrom = dates.field() == DateQuery.Column.UPDATED ? dates.from() : null;
-            Instant updatedUntil = dates.field() == DateQuery.Column.UPDATED ? dates.until() : null;
-            spec = spec.param("createdFrom", UtcTime.toDb(createdFrom), Types.TIMESTAMP)
-                    .param("createdUntil", UtcTime.toDb(createdUntil), Types.TIMESTAMP)
-                    .param("updatedFrom", UtcTime.toDb(updatedFrom), Types.TIMESTAMP)
-                    .param("updatedUntil", UtcTime.toDb(updatedUntil), Types.TIMESTAMP);
+            spec = dates.bindItemRange(spec, "criterion");
         }
         return spec;
     }

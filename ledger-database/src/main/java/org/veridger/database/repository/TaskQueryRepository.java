@@ -69,31 +69,8 @@ public class TaskQueryRepository {
             + "OR (CAST(:attention AS VARCHAR) = 'DONE_THEN_FAILED' AND "
             + AttentionSql.condition(AttentionKind.DONE_THEN_FAILED, HistoryEntity.TASK) + "))";
 
-    private static final String PAGE_CREATED_DESC = PAGE_SELECT + BASE_WHERE + QuerySeekSql.ORDER_CREATED_DESC;
-    private static final String PAGE_CREATED_DESC_AFTER =
-            PAGE_SELECT + BASE_WHERE + QuerySeekSql.SEEK_CREATED_DESC + QuerySeekSql.ORDER_CREATED_DESC;
-    private static final String PAGE_CREATED_ASC = PAGE_SELECT + BASE_WHERE + QuerySeekSql.ORDER_CREATED_ASC;
-    private static final String PAGE_CREATED_ASC_AFTER =
-            PAGE_SELECT + BASE_WHERE + QuerySeekSql.SEEK_CREATED_ASC + QuerySeekSql.ORDER_CREATED_ASC;
-    private static final String PAGE_UPDATED_DESC = PAGE_SELECT + BASE_WHERE + QuerySeekSql.ORDER_UPDATED_DESC;
-    private static final String PAGE_UPDATED_DESC_AFTER =
-            PAGE_SELECT + BASE_WHERE + QuerySeekSql.SEEK_UPDATED_DESC + QuerySeekSql.ORDER_UPDATED_DESC;
-    private static final String PAGE_UPDATED_ASC = PAGE_SELECT + BASE_WHERE + QuerySeekSql.ORDER_UPDATED_ASC;
-    private static final String PAGE_UPDATED_ASC_AFTER =
-            PAGE_SELECT + BASE_WHERE + QuerySeekSql.SEEK_UPDATED_ASC + QuerySeekSql.ORDER_UPDATED_ASC;
-
-    private static final String PAGE_ATT_CREATED_DESC = PAGE_SELECT + WHERE_ATT_ANY + QuerySeekSql.ORDER_CREATED_DESC;
-    private static final String PAGE_ATT_CREATED_DESC_AFTER =
-            PAGE_SELECT + WHERE_ATT_ANY + QuerySeekSql.SEEK_CREATED_DESC + QuerySeekSql.ORDER_CREATED_DESC;
-    private static final String PAGE_ATT_CREATED_ASC = PAGE_SELECT + WHERE_ATT_ANY + QuerySeekSql.ORDER_CREATED_ASC;
-    private static final String PAGE_ATT_CREATED_ASC_AFTER =
-            PAGE_SELECT + WHERE_ATT_ANY + QuerySeekSql.SEEK_CREATED_ASC + QuerySeekSql.ORDER_CREATED_ASC;
-    private static final String PAGE_ATT_UPDATED_DESC = PAGE_SELECT + WHERE_ATT_ANY + QuerySeekSql.ORDER_UPDATED_DESC;
-    private static final String PAGE_ATT_UPDATED_DESC_AFTER =
-            PAGE_SELECT + WHERE_ATT_ANY + QuerySeekSql.SEEK_UPDATED_DESC + QuerySeekSql.ORDER_UPDATED_DESC;
-    private static final String PAGE_ATT_UPDATED_ASC = PAGE_SELECT + WHERE_ATT_ANY + QuerySeekSql.ORDER_UPDATED_ASC;
-    private static final String PAGE_ATT_UPDATED_ASC_AFTER =
-            PAGE_SELECT + WHERE_ATT_ANY + QuerySeekSql.SEEK_UPDATED_ASC + QuerySeekSql.ORDER_UPDATED_ASC;
+    private static final String PAGE_ROWS = PAGE_SELECT + BASE_WHERE;
+    private static final String ATTENTION_PAGE_ROWS = PAGE_SELECT + WHERE_ATT_ANY;
 
     private static final String COUNT_BASE = "SELECT COUNT(*) " + BASE_WHERE;
     private static final String COUNT_UNKNOWN = COUNT_BASE + ATT_UNKNOWN;
@@ -121,13 +98,12 @@ public class TaskQueryRepository {
     public KeysetPage<TaskSummary> page(ProjectId project, Filter filter, MaxRows maxRows, DateQuery dates,
             @Nullable Position after, @Nullable String milestoneId) {
         DateQuery order = dates.defaultOrder(DateQuery.Column.CREATED, false);
-        String sql = pageSql(filter.attention(), order, after != null);
-        JdbcClient.StatementSpec spec = bindMatching(jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"))
-                .param("row_count", maxRows.value() + 1), project, filter, dates, milestoneId);
-        if (after != null) {
-            spec = order.bindSeek(spec, after.at(), after.id().value());
-        }
-        List<TaskSummary> fetched = spec.query((rs, _) -> new TaskSummary(TaskId.of(rs.getString("id")),
+        ItemListPages.Seek seek = after == null ? null : new ItemListPages.Seek(after.at(), after.id().value());
+        ItemListPages pages = ItemListPages.of("task", order);
+        String sql = pageRows(filter.attention()) + (seek == null ? pages.first : pages.after);
+        JdbcClient.StatementSpec page = ItemListPages.bind(jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count")), order, maxRows, seek);
+        List<TaskSummary> fetched = bindMatching(page, project, filter, dates, milestoneId).query((rs, _) -> new TaskSummary(
+                TaskId.of(rs.getString("id")),
                 rs.getString("title"), TaskState.valueOf(rs.getString("state")), rs.getString("owner_actor_id"),
                 rs.getLong("version"), Objects.requireNonNull(UtcTime.read(rs, "created_at")),
                 Objects.requireNonNull(UtcTime.read(rs, "updated_at")))).list();
@@ -138,6 +114,16 @@ public class TaskQueryRepository {
         String sql = countSql(filter.attention());
         return bindMatching(jdbc.sql(sql), project, filter, dates, milestoneId)
                 .query(Long.class).single();
+    }
+
+    private static String pageRows(@Nullable AttentionKind attention) {
+        if (attention == null) {
+            return PAGE_ROWS;
+        }
+        if (attention.entity() != HistoryEntity.TASK) {
+            throw new IllegalArgumentException("not a task attention kind: " + attention);
+        }
+        return ATTENTION_PAGE_ROWS;
     }
 
     private static String countSql(@Nullable AttentionKind attention) {
@@ -156,59 +142,14 @@ public class TaskQueryRepository {
         };
     }
 
-    private static String pageSql(@Nullable AttentionKind attention, DateQuery order, boolean hasAfter) {
-        boolean withAttention = attention != null;
-        if (withAttention) {
-            countSql(attention);
-        }
-        DateQuery.Column sort = Objects.requireNonNull(order.sort());
-        boolean updated = switch (sort) {
-            case CREATED -> false;
-            case UPDATED -> true;
-            case OCCURRED -> throw new IllegalArgumentException("unsupported task sort column: " + sort);
-        };
-        int key = (withAttention ? 8 : 0) | (updated ? 4 : 0) | (order.ascending() ? 2 : 0) | (hasAfter ? 1 : 0);
-        return switch (key) {
-            case 0 -> PAGE_CREATED_DESC;
-            case 1 -> PAGE_CREATED_DESC_AFTER;
-            case 2 -> PAGE_CREATED_ASC;
-            case 3 -> PAGE_CREATED_ASC_AFTER;
-            case 4 -> PAGE_UPDATED_DESC;
-            case 5 -> PAGE_UPDATED_DESC_AFTER;
-            case 6 -> PAGE_UPDATED_ASC;
-            case 7 -> PAGE_UPDATED_ASC_AFTER;
-            case 8 -> PAGE_ATT_CREATED_DESC;
-            case 9 -> PAGE_ATT_CREATED_DESC_AFTER;
-            case 10 -> PAGE_ATT_CREATED_ASC;
-            case 11 -> PAGE_ATT_CREATED_ASC_AFTER;
-            case 12 -> PAGE_ATT_UPDATED_DESC;
-            case 13 -> PAGE_ATT_UPDATED_DESC_AFTER;
-            case 14 -> PAGE_ATT_UPDATED_ASC;
-            case 15 -> PAGE_ATT_UPDATED_ASC_AFTER;
-            default -> throw new IllegalStateException("unreachable task query mask");
-        };
-    }
-
     private static JdbcClient.StatementSpec bindMatching(JdbcClient.StatementSpec spec, ProjectId project,
             Filter filter, DateQuery dates, @Nullable String milestoneId) {
-        Instant createdFrom = dates.field() == DateQuery.Column.CREATED ? dates.from() : null;
-        Instant createdUntil = dates.field() == DateQuery.Column.CREATED ? dates.until() : null;
-        Instant updatedFrom = dates.field() == DateQuery.Column.UPDATED ? dates.from() : null;
-        Instant updatedUntil = dates.field() == DateQuery.Column.UPDATED ? dates.until() : null;
-        if ((dates.from() != null || dates.until() != null) && dates.field() == DateQuery.Column.OCCURRED) {
-            throw new IllegalArgumentException("unsupported task date column: " + dates.field());
-        }
         TaskState state = filter.state();
         AttentionKind attention = filter.attention();
-        return spec.param("project", project.value())
+        return dates.bindItemRange(spec, "task").param("project", project.value())
                 .param("state", state == null ? null : state.name(), Types.VARCHAR)
                 .param("owner", filter.owner(), Types.VARCHAR)
                 .param("milestoneId", milestoneId, Types.VARCHAR)
-                .param("attention", attention == null ? null : attention.name(), Types.VARCHAR)
-                .param("createdFrom", UtcTime.toDb(createdFrom), Types.TIMESTAMP)
-                .param("createdUntil", UtcTime.toDb(createdUntil), Types.TIMESTAMP)
-                .param("updatedFrom", UtcTime.toDb(updatedFrom), Types.TIMESTAMP)
-                .param("updatedUntil", UtcTime.toDb(updatedUntil), Types.TIMESTAMP);
+                .param("attention", attention == null ? null : attention.name(), Types.VARCHAR);
     }
-
 }

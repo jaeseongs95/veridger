@@ -18,7 +18,7 @@ import org.veridger.domain.error.InfrastructureException;
  * is of its UTF-8 bytes. The database is not asked for the name of its character set (JDBC has no call for it); it is asked to give
  * back a text that only a UTF-8 database can
  * store, {@link SqlBuilder#ENCODING_PROBE_TEXT} (three code points: two Korean letters and an emoji outside the Basic Multilingual
- * Plane), through the probe query of {@link SqlBuilder}. The query is the builder's; this class holds the judgements, which are
+ * Plane), through the probe query of {@link SqlBuilder}. The query is the builder's; this class holds the judgments, which are
  * functions of what the database answered (the migrator asks the repository and
  * calls them), so that no name of a character set is compared in Java, and the reading of a failed probe (a SQLSTATE of the class 22).
  */
@@ -50,10 +50,10 @@ public final class DatabaseEncoding {
     }
 
     /**
-     * The SQLSTATE of the failure when it is of the class 22, the data exceptions of the SQL standard (a character that has no
+     * The SQLSTATE of the failure when it is of the class 22, which the SQL standard names "data exception" (a character that has no
      * equivalent in the character set of the database, a character outside its repertoire, and the like), whatever the product's own
      * code is: only the first two characters are looked at. Which state counts: the causes are followed to the first
-     * {@link SQLException}, the main one; the first SQLSTATE that is not null among that exception and its next exceptions is the
+     * {@link SQLException}, the main one; the first SQLSTATE that is not null in the chain of that exception is the
      * state of the failure, and it is returned only if it is of the class 22. So a failure whose state is another one is not an
      * encoding problem even when a later exception of its chain has the class 22, and a failure with no SQLSTATE is none. Neither walk
      * visits an exception twice, so a loop ends it.

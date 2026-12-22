@@ -18,7 +18,7 @@ import org.veridger.domain.rule.TestWaiverState;
 /**
  * What each kind of attention means in SQL, in one place: the condition on the row of the issue, spec, task, or
  * criterion that makes it an item of the kind. Every state and kind it compares is a parameter of {@link StateParameters}:
- * a statement that holds a fragment binds them with {@link StateParameters#bind}.
+ * a statement that holds a fragment binds them with {@link StateParameters#binding}.
  */
 final class AttentionSql {
 
@@ -132,10 +132,6 @@ final class AttentionSql {
     }
 
     /** Single-kind SELECT of {@code kind, id, project_id} with optional {@code project}, {@code milestone}, and {@code afterId} filters. */
-    static String branch(AttentionKind kind, boolean withProject, boolean withMilestone, boolean withAfterId) {
-        return branch(kind, withProject ? ProjectScope.SINGLE : ProjectScope.ALL, withMilestone, withAfterId);
-    }
-
     static String branch(AttentionKind kind, ProjectScope projectScope, boolean withMilestone, boolean withAfterId) {
         StringBuilder sql = new StringBuilder(String.format("SELECT '%s' AS kind, id, project_id FROM %s WHERE %s",
                 kind.name(), table(kind.entity()), condition(kind, withMilestone)));
@@ -150,10 +146,6 @@ final class AttentionSql {
     }
 
     /** Single-kind SELECT of {@code id} only with optional milestone filter, for bounded count queries. */
-    static String idsBranch(AttentionKind kind, boolean withProject, boolean withMilestone) {
-        return idsBranch(kind, withProject ? ProjectScope.SINGLE : ProjectScope.ALL, withMilestone);
-    }
-
     static String idsBranch(AttentionKind kind, ProjectScope projectScope, boolean withMilestone) {
         StringBuilder sql = new StringBuilder(String.format("SELECT id FROM %s WHERE %s",
                 table(kind.entity()), condition(kind, withMilestone)));
@@ -165,11 +157,6 @@ final class AttentionSql {
     }
 
     /** Bounded single-kind row count SQL limited to {@code :row_count} rows with optional milestone filter. */
-    static String countLimited(SqlBuilder sqlBuilder, AttentionKind kind, boolean withProject,
-            boolean withMilestone) {
-        return countLimited(sqlBuilder, kind, withProject ? ProjectScope.SINGLE : ProjectScope.ALL, withMilestone);
-    }
-
     static String countLimited(SqlBuilder sqlBuilder, AttentionKind kind, ProjectScope projectScope,
             boolean withMilestone) {
         String inner = sqlBuilder.applyLimit(idsBranch(kind, projectScope, withMilestone) + " ORDER BY id",

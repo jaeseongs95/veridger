@@ -69,7 +69,7 @@ class TestCaseBulkPlanTest {
                 String ref = "pkg.Bulk.t" + i + "()";
                 String hash = Sha256.ofText(ref).hex();
                 added.add(new TestCaseRepository.Case(id, pid, "UNIT", i, i, "Case " + i, "Verify case " + i, null,
-                        null, null, null, ref, hash, hash, "junit5", null, null, null, TestCaseState.ACTIVE, 0,
+                        null, null, null, null, null, null, ref, hash, hash, "junit5", null, null, null, TestCaseState.ACTIVE, 0,
                         Seed.ALICE.value(), T0, Seed.ALICE.value(), T0));
                 links.add(new TestCaseRepository.MilestoneLink(pid, id, msId, false, 0, Seed.ALICE.value(), T0));
             }

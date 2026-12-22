@@ -5,6 +5,7 @@ package org.veridger.database.driver;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Min;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -16,7 +17,7 @@ import org.springframework.validation.annotation.Validated;
  *
  * @param url                 JDBC URL
  * @param username            database account
- * @param password            database password
+ * @param password            database password; null when none is set (an account that logs in without one)
  * @param poolSize            maximum pool size
  * @param driver              the registered driver
  * @param connectionTimeoutMs maximum wait for a connection from the pool in milliseconds (default 30000)
@@ -25,7 +26,7 @@ import org.springframework.validation.annotation.Validated;
  */
 @Validated
 @ConfigurationProperties(prefix = "ledger.jdbc")
-public record LedgerJdbcProperties(String url, String username, String password,
+public record LedgerJdbcProperties(String url, String username, @Nullable String password,
         @DefaultValue("10") @Min(1) int poolSize, @DefaultValue @Valid DriverRegistration driver,
         @DefaultValue("30000") @Min(1000) long connectionTimeoutMs,
         @DefaultValue("600000") @Min(10000) long idleTimeoutMs,
@@ -36,7 +37,8 @@ public record LedgerJdbcProperties(String url, String username, String password,
     }
 
     /** Convenience constructor preserving 5-argument callers with default pool timeouts. */
-    public LedgerJdbcProperties(String url, String username, String password, int poolSize, DriverRegistration driver) {
+    public LedgerJdbcProperties(String url, String username, @Nullable String password, int poolSize,
+            DriverRegistration driver) {
         this(url, username, password, poolSize, driver, 30_000L, 600_000L, 0L);
     }
 

@@ -50,7 +50,7 @@ public class OAuthPendingConsentRepository {
     public Optional<OAuthPendingConsent> findByConsentId(String consentId) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_pending_consent WHERE consent_id = :id")
                 .param("id", consentId)
-                .query(OAuthPendingConsentRepository::readRow)
+                .query((rs, _) -> readRow(rs))
                 .optional();
     }
 
@@ -106,7 +106,7 @@ public class OAuthPendingConsentRepository {
         return deleted;
     }
 
-    private static OAuthPendingConsent readRow(ResultSet rs, int rowNum) throws SQLException {
+    private static OAuthPendingConsent readRow(ResultSet rs) throws SQLException {
         return new OAuthPendingConsent(
                 rs.getString("consent_id"),
                 rs.getString("client_id"),

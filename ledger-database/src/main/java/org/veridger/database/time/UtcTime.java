@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -31,5 +32,10 @@ public final class UtcTime {
 
     public static @Nullable Instant read(ResultSet rs, String column) throws SQLException {
         return fromDb(rs.getObject(column, LocalDateTime.class));
+    }
+
+    /** The time in a column that is NOT NULL. */
+    public static Instant readPresent(ResultSet rs, String column) throws SQLException {
+        return Objects.requireNonNull(read(rs, column), column);
     }
 }

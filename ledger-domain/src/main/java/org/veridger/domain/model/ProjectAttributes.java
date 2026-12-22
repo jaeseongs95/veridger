@@ -70,6 +70,11 @@ public record ProjectAttributes(String projectId, List<ProjectAttrDef> definitio
         return testsEnabled() && flag(ProjectAttrDef.TEST_CI_GATE);
     }
 
+    /** Whether a sync that holds a test without a case number is refused: test cases and {@code test_case_id_required} are on. */
+    public boolean testCaseIdRequired() {
+        return testsEnabled() && flag(ProjectAttrDef.TEST_CASE_ID_REQUIRED);
+    }
+
     /**
      * The project's work-rule enforcement mode ({@code NONE}, {@code ACK}, {@code CHECK}). Fails closed with
      * {@code VALIDATION_FAILED} if a stored value lies outside that closed set.

@@ -9,10 +9,8 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import javax.sql.DataSource;
@@ -38,7 +36,6 @@ import org.veridger.database.time.UtcTime;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.VisibleText;
-import org.veridger.testing.database.LockWaits;
 import org.veridger.testplatform.database.ClonedDatabase;
 
 /**
@@ -145,37 +142,18 @@ class AliasProjectKeysMigrationTest {
 
     @Test
     @DisplayName("a row that another transaction has written and not committed when the upgrade starts is waited for and refused by the check, not missed by it")
-    void aRowWrittenWhileTheUpgradeStartsIsChecked() throws Exception {
+    void aRowWrittenWhileTheUpgradeStartsIsChecked() {
         TransactionTemplate writer = new TransactionTemplate(new DataSourceTransactionManager(owner));
-        CountDownLatch written = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        AtomicInteger holder = new AtomicInteger();
-        Future<Void> writing = Parallel.start(() -> writer.execute(_ -> {
+        Future<List<Integer>> upgrade = writer.execute(_ -> {
             testCase("a", 3, "UNIT", "\u00A0", "a purpose");
-            holder.set(LockWaits.backendPid(jdbc));
-            written.countDown();
-            awaitRelease(release);
-            return null;
-        }));
-        assertThat(written.await(10, TimeUnit.SECONDS)).isTrue();
-        Future<List<Integer>> upgrade = Parallel.start(migrator::migrate);
-        LockWaits.awaitWaitingFor(jdbc, holder.get());
-        release.countDown();
-        writing.get(10, TimeUnit.SECONDS);
+            return Parallel.startBehind(jdbc, migrator::migrate);
+        });
 
         assertThatThrownBy(() -> upgrade.get(60, TimeUnit.SECONDS)).cause()
                 .isInstanceOfSatisfying(InfrastructureException.class, refused -> {
                     assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_DATA_CONFLICT);
                     assertThat(refused.args()).containsExactly("59", FILE, "test_case.blank_text=1", "1");
                 });
-    }
-
-    private static void awaitRelease(CountDownLatch latch) {
-        try {
-            assertThat(latch.await(60, TimeUnit.SECONDS)).as("released by the test within 60 seconds").isTrue();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
     }
 
     @Test

@@ -60,7 +60,7 @@ public class OAuthAuthCodeRepository {
     public Optional<OAuthAuthCode> findByHandoffHash(String handoffHash) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_auth_code WHERE handoff_hash = :hash")
                 .param("hash", handoffHash)
-                .query((rs, n) -> readRow(rs))
+                .query((rs, _) -> readRow(rs))
                 .optional();
     }
 
@@ -83,7 +83,7 @@ public class OAuthAuthCodeRepository {
     public Optional<OAuthAuthCode> findByCodeHash(String codeHash) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_auth_code WHERE code_hash = :hash")
                 .param("hash", codeHash)
-                .query((rs, n) -> readRow(rs))
+                .query((rs, _) -> readRow(rs))
                 .optional();
     }
 
@@ -110,7 +110,7 @@ public class OAuthAuthCodeRepository {
         List<Long> ids = jdbc.sql(selectSql)
                 .param("cutoff", UtcTime.toDb(cutoff))
                 .param("row_count", batchSize)
-                .query((rs, n) -> rs.getLong(1))
+                .query((rs, _) -> rs.getLong(1))
                 .list();
         if (ids.isEmpty()) {
             return 0;

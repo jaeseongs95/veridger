@@ -38,8 +38,8 @@ import org.springframework.transaction.TransactionException;
  * are written outside such a transaction (a FAILED attempt, the table itself) are single statements of the repository.
  *
  * <ul>
- * <li>A version is applied once. Its attempt inserts its own row {@code (version, attempt)} as FAILED first and turns that one row
- *     to SUCCEEDED last; the file's SHA-256 is recorded. If the file changes afterwards the run stops before it applies anything
+ * <li>A version is applied once. Its attempt inserts its own row {@code (version, attempt)} as FAILED first and gives that one row
+ *     the outcome SUCCEEDED last; the file's SHA-256 is recorded. If the file changes later, the run stops before it applies anything
  *     and adds no row (a changed file is no attempt).
  * <li>A file that fails is rolled back with the claim of its attempt and recorded as a FAILED row; migration stops. The next run
  *     retries that version as the next attempt and keeps the earlier rows: no row is updated but the own row of an attempt, none
@@ -68,7 +68,7 @@ import org.springframework.transaction.TransactionException;
  * password of the DDL account: the schema is changed by the DDL account of the operator, the servers run on the application account
  * that can read and write the tables and cannot change them, so a server that is taken over cannot change the schema.
  *
- * <p>What the history says about a file is {@link SchemaHistory}, the same judgement the verifier uses. Failures are an
+ * <p>What the history says about a file is {@link SchemaHistory}, the same judgment the verifier uses. Failures are an
  * {@link InfrastructureException} with a {@code SCHEMA_*} code.
  */
 @Component
@@ -113,10 +113,9 @@ public class SchemaMigrator {
         List<MigrationFile> files = MigrationFile.load(resolver, properties.location());
         MigrationFile.requireContiguous(files);
         try {
-            // what the placeholder of the files stands for, asked once; no setting. It is asked before any statement that changes
-            // the database, so a product that is not PostgreSQL is refused (DATABASE_PRODUCT_UNSUPPORTED) before a schema or a
-            // table is made.
-            String longTextType = sqlBuilder.longTextType();
+            // before any statement that changes the database, so a product that is not PostgreSQL is refused
+            // (DATABASE_PRODUCT_UNSUPPORTED) before a schema or a table is made
+            sqlBuilder.requirePostgreSql();
             requireUtf8Database();
             // an identifier must compare exactly (IdentifierComparison): asked before anything is made, so a new database is
             // refused before its first file and an existing one before any file
@@ -137,7 +136,7 @@ public class SchemaMigrator {
                 if (settle(history, file)) {
                     continue;
                 }
-                if (apply(file, history.nextAttemptOf(file.version()), longTextType)) {
+                if (apply(file, history.nextAttemptOf(file.version()))) {
                     applied.add(file.version());
                 }
             }
@@ -248,38 +247,39 @@ public class SchemaMigrator {
 
     /**
      * Has the service run one attempt of one file, claim, data checks and SUCCEEDED row included (one transaction); true when
-     * applied by this call. A failure rolls the transaction back; the FAILED row is written afterwards, outside it. A data check
+     * applied by this call. A failure rolls the transaction back; the FAILED row is then written outside it. A data check
      * that refuses the file throws {@code SCHEMA_DATA_CONFLICT}, which is not caught here: its attempt was rolled back with the
      * claim and is not recorded.
      */
-    private boolean apply(MigrationFile file, int attempt, String longTextType) {
+    private boolean apply(MigrationFile file, int attempt) {
         try {
-            applier.apply(file, attempt, now(), longTextType);
+            applier.apply(file, attempt, now());
             LOG.info("applied V{} {} (attempt {})", file.version(), file.fileName(), attempt);
             return true;
         } catch (DataAccessException | TransactionException e) {
-            return failed(file, attempt, e);
+            requireAppliedByAnother(file, attempt, e);
+            return false;
         }
     }
 
     /**
      * The attempt did not end. The history is read once. The duplicate key of the claim means that another runner has this
-     * attempt: when it is the same version with the digest of this file, SUCCEEDED, it is applied and this runner goes on (false: not
-     * applied by this call). Otherwise the attempt is recorded as FAILED unless its row is there already (the row of the runner
-     * that has the attempt) and the failure is thrown; the next run tries again.
+     * attempt: when it is the same version with the digest of this file, SUCCEEDED, it is applied and this runner goes on. Otherwise,
+     * the attempt is recorded as FAILED unless its row is there already (the row of the runner that has the attempt) and the
+     * failure is thrown; the next run tries again.
      *
      * <p>Catching the duplicate key here is not what principle 4.4 forbids: this is the migration runner, not a use case, the catch
      * is outside the transaction of the attempt (which is rolled back), and it only reads the history once and then skips or stops,
      * as the common format (edition 2, section 3) prescribes.
      */
-    private boolean failed(MigrationFile file, int attempt, RuntimeException cause) {
+    private void requireAppliedByAnother(MigrationFile file, int attempt, RuntimeException cause) {
         InfrastructureException failure = new InfrastructureException(InfrastructureCode.SCHEMA_MIGRATION_FAILED,
                 List.of(String.valueOf(file.version()), file.fileName()), cause);
         try {
             SchemaHistory now = new SchemaHistory(repository.rows());
             if (cause instanceof DuplicateKeyException && now.isAppliedWithDigestOf(file)) {
                 LOG.info("V{} was applied by another migration process", file.version(), cause);
-                return false;
+                return;
             }
             if (now.attemptsOf(file.version()).stream().noneMatch(row -> row.attempt() == attempt)) {
                 repository.append(new Row(file.version(), attempt, file.fileName(), file.digest(), now(), Outcome.FAILED));

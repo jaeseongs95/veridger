@@ -19,7 +19,7 @@ import org.springframework.stereotype.Repository;
  * the SELECT that follows reads the number this transaction issued and a concurrent allocation waits. A rolled
  * back transaction gives its number back. Like every repository it only joins the transaction of the service method that
  * calls it and opens none (principle 4.4, so it carries no {@code @Transactional}); it must be called inside one, because
- * the number is the write of the use case and the lock of its UPDATE lasts until that transaction ends.
+ * the number belongs to the use case and the lock of its UPDATE lasts until that transaction ends.
  */
 @Repository
 public class IdAllocator {
@@ -113,7 +113,7 @@ public class IdAllocator {
     /**
      * Takes the number of an explicit issue id. The column holds the last number that was issued, so the next number is the
      * column plus one: that number is taken (the column is set to it, by the one conditional UPDATE that decides it) and a
-     * number at or below the column is a past number that nothing issued any more (a free gap), which is accepted and leaves
+     * number at or below the column is a past number that nothing holds (a free gap), which is accepted and leaves
      * the column alone. A number above the next one is refused, so one explicit id cannot push the counter out of reach of
      * the ids that the server issues.
      *

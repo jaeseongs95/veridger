@@ -51,7 +51,7 @@ public class TestWaiverRepository {
             return Optional.empty();
         }
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_case_waiver WHERE id = :id").param("id", id)
-                .query(TestWaiverRepository::row).optional();
+                .query((rs, _) -> row(rs)).optional();
     }
 
     /** The waivers of a milestone in one of {@code states}, in the order of the case and then of the request. */
@@ -59,7 +59,7 @@ public class TestWaiverRepository {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_case_waiver WHERE project_id = :project AND milestone_id = :milestone "
                 + "AND state IN (:states) ORDER BY case_id, requested_at, id")
                 .param("project", project).param("milestone", milestone)
-                .param("states", states.stream().map(Enum::name).toList()).query(TestWaiverRepository::row).list();
+                .param("states", states.stream().map(Enum::name).toList()).query((rs, _) -> row(rs)).list();
     }
 
     /**
@@ -90,7 +90,7 @@ public class TestWaiverRepository {
         if (beforeAt != null && beforeId != null) {
             spec = spec.param("beforeAt", UtcTime.toDb(beforeAt)).param("beforeId", beforeId);
         }
-        return spec.query(TestWaiverRepository::row).list();
+        return spec.query((rs, _) -> row(rs)).list();
     }
 
     /** Waivers of one case in a project, newest requested first, at most {@code limit}. */
@@ -98,7 +98,7 @@ public class TestWaiverRepository {
         return jdbc.sql(sqlBuilder.applyLimit("SELECT " + COLUMNS + " FROM test_case_waiver "
                 + "WHERE project_id = :project AND case_id = :case ORDER BY requested_at DESC, id DESC", ":row_count"))
                 .param("project", project).param("case", caseId).param("row_count", limit)
-                .query(TestWaiverRepository::row).list();
+                .query((rs, _) -> row(rs)).list();
     }
 
     /** Case ids among {@code caseIds} that have an APPROVED waiver on the milestone. */
@@ -120,7 +120,7 @@ public class TestWaiverRepository {
                 + "AND case_id = :case AND state IN (:standing)")
                 .param("project", project).param("milestone", milestone).param("case", caseId)
                 .param("standing", STANDING)
-                .query(TestWaiverRepository::row).list().stream().findFirst();
+                .query((rs, _) -> row(rs)).list().stream().findFirst();
     }
 
     public void insert(Waiver w) {
@@ -164,7 +164,7 @@ public class TestWaiverRepository {
                 .param("project", project).param("case", caseId).update();
     }
 
-    private static Waiver row(ResultSet rs, int n) throws SQLException {
+    private static Waiver row(ResultSet rs) throws SQLException {
         return new Waiver(rs.getString("id"), rs.getString("project_id"), rs.getString("milestone_id"),
                 rs.getString("case_id"), TestWaiverKind.valueOf(rs.getString("waiver_kind")),
                 rs.getString("reason"), TestWaiverState.valueOf(rs.getString("state")), rs.getString("requested_by"),

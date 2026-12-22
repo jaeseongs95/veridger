@@ -7,7 +7,7 @@ import org.springframework.stereotype.Repository;
 
 /**
  * Asks the database the question that proves its encoding. The query comes from {@link SqlBuilder} only; this class binds the probe
- * text, runs it and returns what the database answered. It judges nothing: the judgement is
+ * text, runs it and returns what the database answered. It judges nothing: the judgment is
  * {@code DatabaseEncoding} (the migrator calls both). Like the other repositories it takes the {@link JdbcClient} of the container and
  * joins the transaction of its caller, if there is one (principle 4.4).
  */

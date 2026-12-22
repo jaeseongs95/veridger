@@ -32,7 +32,8 @@ public class TestCaseRepository {
 
     /** One test case of a project's catalog. */
     public record Case(String id, String projectId, String kindCode, long kindSeq, long caseNo, String title,
-            String purpose, @Nullable String preconditions, @Nullable String steps, @Nullable String expectedResult,
+            String purpose, @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
+            @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
             @Nullable TestCasePriority priority, @Nullable String testRef, @Nullable String testRefHash,
             String testRefKey, @Nullable String framework, @Nullable String sourcePath, @Nullable String tags,
             @Nullable String priorId, TestCaseState state, long version, String createdBy, Instant createdAt,
@@ -66,13 +67,15 @@ public class TestCaseRepository {
     }
 
     static final String CASE_COLUMNS = "id, project_id, kind_code, kind_seq, case_no, title, purpose, preconditions, "
-            + "steps, expected_result, priority, test_ref, test_ref_hash, test_ref_key, framework, source_path, "
-            + "case_tags, prior_id, state, version, created_by, created_at, updated_by, updated_at";
+            + "inputs, steps, expected_result, postconditions, environment, priority, test_ref, test_ref_hash, "
+            + "test_ref_key, framework, source_path, case_tags, prior_id, state, version, created_by, created_at, "
+            + "updated_by, updated_at";
 
     private static final String TC_CASE_COLUMNS = "tc.id, tc.project_id, tc.kind_code, tc.kind_seq, tc.case_no, "
-            + "tc.title, tc.purpose, tc.preconditions, tc.steps, tc.expected_result, tc.priority, tc.test_ref, "
-            + "tc.test_ref_hash, tc.test_ref_key, tc.framework, tc.source_path, tc.case_tags, tc.prior_id, "
-            + "tc.state, tc.version, tc.created_by, tc.created_at, tc.updated_by, tc.updated_at";
+            + "tc.title, tc.purpose, tc.preconditions, tc.inputs, tc.steps, tc.expected_result, tc.postconditions, "
+            + "tc.environment, tc.priority, tc.test_ref, tc.test_ref_hash, tc.test_ref_key, tc.framework, "
+            + "tc.source_path, tc.case_tags, tc.prior_id, tc.state, tc.version, tc.created_by, tc.created_at, "
+            + "tc.updated_by, tc.updated_at";
 
     private static final int BATCH = 1000;
 
@@ -99,7 +102,7 @@ public class TestCaseRepository {
         Map<String, Case> out = new HashMap<>();
         for (List<String> chunk : InLists.chunks(hashes)) {
             jdbc.sql("SELECT " + CASE_COLUMNS + " FROM test_case WHERE project_id = :project AND test_ref_hash IN (:hashes)")
-                    .param("project", project).param("hashes", chunk).query(TestCaseRepository::caseRow).list()
+                    .param("project", project).param("hashes", chunk).query((rs, _) -> caseRow(rs)).list()
                     .forEach(c -> {
                         String refHash = c.testRefHash();
                         if (refHash != null) {
@@ -116,7 +119,7 @@ public class TestCaseRepository {
             return Optional.empty();
         }
         return jdbc.sql("SELECT " + CASE_COLUMNS + " FROM test_case WHERE project_id = :project AND test_ref_hash = :hash")
-                .param("project", project).param("hash", refHash).query(TestCaseRepository::caseRow).optional();
+                .param("project", project).param("hash", refHash).query((rs, _) -> caseRow(rs)).optional();
     }
 
     /** Cases by global id (looked up in chunks). */
@@ -124,7 +127,18 @@ public class TestCaseRepository {
         Map<String, Case> out = new LinkedHashMap<>();
         for (List<String> chunk : InLists.chunks(ids)) {
             jdbc.sql("SELECT " + CASE_COLUMNS + " FROM test_case WHERE id IN (:ids)").param("ids", chunk)
-                    .query(TestCaseRepository::caseRow).list().forEach(c -> out.put(c.id(), c));
+                    .query((rs, _) -> caseRow(rs)).list().forEach(c -> out.put(c.id(), c));
+        }
+        return out;
+    }
+
+    /** The cases of a project among {@code ids}, by id (looked up in chunks): a case of another project is left out like an unknown one. */
+    public Map<String, Case> casesOfProject(String project, Collection<String> ids) {
+        Map<String, Case> out = new LinkedHashMap<>();
+        for (List<String> chunk : InLists.chunks(ids)) {
+            jdbc.sql("SELECT " + CASE_COLUMNS + " FROM test_case WHERE project_id = :project AND id IN (:ids)")
+                    .param("project", project).param("ids", chunk).query((rs, _) -> caseRow(rs)).list()
+                    .forEach(c -> out.put(c.id(), c));
         }
         return out;
     }
@@ -132,19 +146,19 @@ public class TestCaseRepository {
     /** One case of a project by id. */
     public Optional<Case> findCase(String project, String id) {
         return jdbc.sql("SELECT " + CASE_COLUMNS + " FROM test_case WHERE project_id = :project AND id = :id")
-                .param("project", project).param("id", id).query(TestCaseRepository::caseRow).optional();
+                .param("project", project).param("id", id).query((rs, _) -> caseRow(rs)).optional();
     }
 
     /** One case by its global id. */
     public Optional<Case> findCase(String id) {
         return jdbc.sql("SELECT " + CASE_COLUMNS + " FROM test_case WHERE id = :id").param("id", id)
-                .query(TestCaseRepository::caseRow).optional();
+                .query((rs, _) -> caseRow(rs)).optional();
     }
 
     /** One case by its pre-v17 prior id (used for 302 redirects and combined history queries). */
     public Optional<Case> findByPriorId(String priorId) {
         return jdbc.sql("SELECT " + CASE_COLUMNS + " FROM test_case WHERE prior_id = :prior").param("prior", priorId)
-                .query(TestCaseRepository::caseRow).optional();
+                .query((rs, _) -> caseRow(rs)).optional();
     }
 
     /**
@@ -200,7 +214,7 @@ public class TestCaseRepository {
         if (contains != null) {
             spec = spec.param("contains", LikePattern.contains(contains));
         }
-        return spec.query(TestCaseRepository::caseRow).list();
+        return spec.query((rs, _) -> caseRow(rs)).list();
     }
 
     /** All active cases of a project in case-number order (used for bulk link to a milestone). */
@@ -208,7 +222,22 @@ public class TestCaseRepository {
         return jdbc.sql("SELECT " + CASE_COLUMNS + " FROM test_case WHERE project_id = :project AND state = :activeState "
                 + "ORDER BY case_no")
                 .param("project", project).param("activeState", TestCaseState.ACTIVE.token())
-                .query(TestCaseRepository::caseRow).list();
+                .query((rs, _) -> caseRow(rs)).list();
+    }
+
+    /**
+     * The active cases of a project that no test checks ({@code test_case_test}), of one milestone or of all, in case-number
+     * order after {@code afterNo}, at most {@code limit}.
+     */
+    public List<Case> casesWithoutTest(String project, @Nullable String milestoneId, long afterNo, int limit) {
+        return jdbc.sql(sqlBuilder.applyLimit("SELECT " + TC_CASE_COLUMNS + " FROM test_case tc WHERE tc.project_id = :project "
+                + "AND tc.state = :activeState AND tc.case_no > :after AND NOT EXISTS (SELECT 1 FROM test_case_test t "
+                + "WHERE t.project_id = tc.project_id AND t.case_id = tc.id) "
+                + "AND (CAST(:milestone AS VARCHAR(200)) IS NULL OR EXISTS (SELECT 1 FROM test_case_milestone tcm "
+                + "WHERE tcm.project_id = tc.project_id AND tcm.case_id = tc.id AND tcm.milestone_id = :milestone)) "
+                + "ORDER BY tc.case_no", ":row_count")).param("project", project)
+                .param("activeState", TestCaseState.ACTIVE.token()).param("after", afterNo).param("row_count", limit)
+                .param("milestone", milestoneId, java.sql.Types.VARCHAR).query((rs, _) -> caseRow(rs)).list();
     }
 
     /** Distinct non-null framework names present in a project's catalog, in alphabetical order. */
@@ -226,7 +255,7 @@ public class TestCaseRepository {
      */
     public void insertCases(List<Case> cases) {
         String sql = "INSERT INTO test_case (" + CASE_COLUMNS + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
-                + "?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                + "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         batchJdbc.batchUpdate(sql, cases, BATCH, (ps, c) -> {
             ps.setString(1, c.id());
             ps.setString(2, c.projectId());
@@ -236,23 +265,26 @@ public class TestCaseRepository {
             ps.setString(6, c.title());
             ps.setString(7, c.purpose());
             ps.setString(8, c.preconditions());
-            ps.setString(9, c.steps());
-            ps.setString(10, c.expectedResult());
+            ps.setString(9, c.inputs());
+            ps.setString(10, c.steps());
+            ps.setString(11, c.expectedResult());
+            ps.setString(12, c.postconditions());
+            ps.setString(13, c.environment());
             TestCasePriority priority = c.priority();
-            ps.setString(11, priority == null ? null : priority.token());
-            ps.setString(12, c.testRef());
-            ps.setString(13, c.testRefHash());
-            ps.setString(14, c.testRefKey());
-            ps.setString(15, c.framework());
-            ps.setString(16, c.sourcePath());
-            ps.setString(17, c.tags());
-            ps.setString(18, c.priorId());
-            ps.setString(19, c.state().token());
-            ps.setLong(20, c.version());
-            ps.setString(21, c.createdBy());
-            ps.setObject(22, UtcTime.toDb(c.createdAt()));
-            ps.setString(23, c.updatedBy());
-            ps.setObject(24, UtcTime.toDb(c.updatedAt()));
+            ps.setString(14, priority == null ? null : priority.token());
+            ps.setString(15, c.testRef());
+            ps.setString(16, c.testRefHash());
+            ps.setString(17, c.testRefKey());
+            ps.setString(18, c.framework());
+            ps.setString(19, c.sourcePath());
+            ps.setString(20, c.tags());
+            ps.setString(21, c.priorId());
+            ps.setString(22, c.state().token());
+            ps.setLong(23, c.version());
+            ps.setString(24, c.createdBy());
+            ps.setObject(25, UtcTime.toDb(c.createdAt()));
+            ps.setString(26, c.updatedBy());
+            ps.setObject(27, UtcTime.toDb(c.updatedAt()));
         });
         PlannerStatistics.refreshAfter(jdbc, PlannerStatistics.Table.TEST_CASE, cases.size());
     }
@@ -261,16 +293,20 @@ public class TestCaseRepository {
     public boolean updateCase(Case updated, long expectedVersion) {
         TestCasePriority priority = updated.priority();
         return jdbc.sql("UPDATE test_case SET title = :title, purpose = :purpose, preconditions = :preconditions, "
-                + "steps = :steps, expected_result = :expectedResult, priority = :priority, test_ref = :testRef, "
-                + "test_ref_hash = :testRefHash, test_ref_key = :testRefKey, framework = :framework, "
+                + "inputs = :inputs, steps = :steps, expected_result = :expectedResult, "
+                + "postconditions = :postconditions, environment = :environment, priority = :priority, "
+                + "test_ref = :testRef, test_ref_hash = :testRefHash, test_ref_key = :testRefKey, framework = :framework, "
                 + "source_path = :sourcePath, case_tags = :tags, state = :state, updated_by = :updatedBy, "
                 + "updated_at = :updatedAt, version = version + 1 "
                 + "WHERE id = :id AND project_id = :project AND version = :expected")
                 .param("title", updated.title())
                 .param("purpose", updated.purpose())
                 .param("preconditions", updated.preconditions(), java.sql.Types.VARCHAR)
+                .param("inputs", updated.inputs(), java.sql.Types.VARCHAR)
                 .param("steps", updated.steps(), java.sql.Types.VARCHAR)
                 .param("expectedResult", updated.expectedResult(), java.sql.Types.VARCHAR)
+                .param("postconditions", updated.postconditions(), java.sql.Types.VARCHAR)
+                .param("environment", updated.environment(), java.sql.Types.VARCHAR)
                 .param("priority", priority == null ? null : priority.token(), java.sql.Types.VARCHAR)
                 .param("testRef", updated.testRef(), java.sql.Types.VARCHAR)
                 .param("testRefHash", updated.testRefHash(), java.sql.Types.VARCHAR)
@@ -294,7 +330,7 @@ public class TestCaseRepository {
         Map<String, MilestoneLink> out = new LinkedHashMap<>();
         jdbc.sql("SELECT project_id, case_id, milestone_id, disabled_flag, linked_seq, linked_by, linked_at "
                 + "FROM test_case_milestone WHERE project_id = :project AND milestone_id = :milestone ORDER BY case_id")
-                .param("project", project).param("milestone", milestoneId).query(TestCaseRepository::linkRow).list()
+                .param("project", project).param("milestone", milestoneId).query((rs, _) -> linkRow(rs)).list()
                 .forEach(l -> out.put(l.caseId(), l));
         return out;
     }
@@ -308,7 +344,7 @@ public class TestCaseRepository {
                     + "FROM test_case_milestone WHERE project_id = :project AND milestone_id = :milestone "
                     + "AND case_id IN (:ids)")
                     .param("project", project).param("milestone", milestoneId).param("ids", chunk)
-                    .query(TestCaseRepository::linkRow).list().forEach(l -> out.put(l.caseId(), l));
+                    .query((rs, _) -> linkRow(rs)).list().forEach(l -> out.put(l.caseId(), l));
         }
         return out;
     }
@@ -318,7 +354,7 @@ public class TestCaseRepository {
         return jdbc.sql("SELECT project_id, case_id, milestone_id, disabled_flag, linked_seq, linked_by, linked_at "
                 + "FROM test_case_milestone WHERE project_id = :project AND case_id = :case AND milestone_id = :milestone")
                 .param("project", project).param("case", caseId).param("milestone", milestoneId)
-                .query(TestCaseRepository::linkRow).optional();
+                .query((rs, _) -> linkRow(rs)).optional();
     }
 
     /**
@@ -339,7 +375,7 @@ public class TestCaseRepository {
         return InLists.read(linkedIds, chunk -> jdbc.sql("SELECT " + CASE_COLUMNS + " FROM test_case "
                 + "WHERE project_id = :project AND id IN (:ids) AND state = :activeState ORDER BY id")
                 .param("project", project).param("ids", chunk)
-                .param("activeState", TestCaseState.ACTIVE.token()).query(TestCaseRepository::caseRow).list());
+                .param("activeState", TestCaseState.ACTIVE.token()).query((rs, _) -> caseRow(rs)).list());
     }
 
     /** Milestones linked to one case, ordered by {@code milestone_id}. */
@@ -502,12 +538,13 @@ public class TestCaseRepository {
                 + "ORDER BY tcm.case_id";
     }
 
-    static Case caseRow(ResultSet rs, int n) throws SQLException {
+    static Case caseRow(ResultSet rs) throws SQLException {
         String rawPriority = rs.getString("priority");
         TestCasePriority priority = rawPriority == null ? null : TestCasePriority.valueOf(rawPriority);
         return new Case(rs.getString("id"), rs.getString("project_id"), rs.getString("kind_code"),
                 rs.getLong("kind_seq"), rs.getLong("case_no"), rs.getString("title"), rs.getString("purpose"),
-                rs.getString("preconditions"), rs.getString("steps"), rs.getString("expected_result"), priority,
+                rs.getString("preconditions"), rs.getString("inputs"), rs.getString("steps"),
+                rs.getString("expected_result"), rs.getString("postconditions"), rs.getString("environment"), priority,
                 rs.getString("test_ref"), rs.getString("test_ref_hash"), rs.getString("test_ref_key"),
                 rs.getString("framework"), rs.getString("source_path"), rs.getString("case_tags"),
                 rs.getString("prior_id"), TestCaseState.valueOf(rs.getString("state")), rs.getLong("version"),
@@ -515,7 +552,7 @@ public class TestCaseRepository {
                 rs.getString("updated_by"), Objects.requireNonNull(UtcTime.read(rs, "updated_at")));
     }
 
-    private static MilestoneLink linkRow(ResultSet rs, int n) throws SQLException {
+    private static MilestoneLink linkRow(ResultSet rs) throws SQLException {
         return new MilestoneLink(rs.getString("project_id"), rs.getString("case_id"), rs.getString("milestone_id"),
                 rs.getInt("disabled_flag") == 1, rs.getLong("linked_seq"), rs.getString("linked_by"),
                 Objects.requireNonNull(UtcTime.read(rs, "linked_at")));

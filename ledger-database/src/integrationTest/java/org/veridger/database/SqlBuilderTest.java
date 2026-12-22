@@ -94,7 +94,7 @@ class SqlBuilderTest {
     /** Every statement of the builder, each asked once of a builder. */
     static Stream<Consumer<SqlBuilder>> statements() {
         return Stream.of(builder -> builder.generateLimit("?"),
-                SqlBuilder::longTextType,
+                SqlBuilder::requirePostgreSql,
                 SqlBuilder::generateEncodingProbe,
                 builder -> builder.generateInsertUnlessKey("test_case_seq", COLUMNS, KEY),
                 builder -> builder.generateUpsert("test_case_seq", COLUMNS, KEY, UPDATED),

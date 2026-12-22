@@ -9,7 +9,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  * statistics of the table, and the rows a transaction has just written are in none: after the first sync of a large suite,
  * the reads of the same transaction took the rows of the new project for a handful and read the whole project again for each
  * chunk of ids. {@code ANALYZE} in the transaction samples its own new rows too, so the reads after it plan by the table as it
- * is. Its lock lets every row write of other transactions go on and only waits for another analysis of the same table.
+ * is. Its lock lets other transactions change rows meanwhile and only waits for another analysis of the same table.
  *
  * <p>{@code ANALYZE} needs the right {@code MAINTAIN} on the table; without it PostgreSQL answers a warning and skips the table. The
  * grant template ({@code db-templates/dml-grants.sql}) gives it to the application account on the tables of {@link Table} and on

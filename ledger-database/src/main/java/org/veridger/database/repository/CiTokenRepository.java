@@ -52,14 +52,14 @@ public class CiTokenRepository {
     public Optional<CiToken> findById(String id) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_ci_token WHERE id = :id")
                 .param("id", id)
-                .query(CiTokenRepository::readRow)
+                .query((rs, _) -> readRow(rs))
                 .optional();
     }
 
     public Optional<CiToken> findByTokenHash(String tokenHash) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_ci_token WHERE token_hash = :hash")
                 .param("hash", tokenHash)
-                .query(CiTokenRepository::readRow)
+                .query((rs, _) -> readRow(rs))
                 .optional();
     }
 
@@ -67,7 +67,7 @@ public class CiTokenRepository {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_ci_token WHERE project_id = :projectId "
                 + "ORDER BY created_at DESC, id")
                 .param("projectId", projectId)
-                .query(CiTokenRepository::readRow)
+                .query((rs, _) -> readRow(rs))
                 .list();
     }
 
@@ -75,7 +75,7 @@ public class CiTokenRepository {
         return jdbc.sql(sql.applyLimit("SELECT " + COLUMNS + " FROM test_ci_token ORDER BY created_at DESC, id ASC",
                 ":row_count"))
                 .param("row_count", limit)
-                .query(CiTokenRepository::readRow)
+                .query((rs, _) -> readRow(rs))
                 .list();
     }
 
@@ -96,7 +96,7 @@ public class CiTokenRepository {
                 .update() == 1;
     }
 
-    private static CiToken readRow(ResultSet rs, int rowNum) throws SQLException {
+    private static CiToken readRow(ResultSet rs) throws SQLException {
         return new CiToken(
                 rs.getString("id"),
                 rs.getString("project_id"),

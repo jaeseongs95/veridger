@@ -32,8 +32,9 @@ public final class GrantTemplate {
     /** The one placeholder of the template: the name of the account. */
     static final String PLACEHOLDER = "${dml_account}";
 
-    private static final String RIGHT = "SELECT|INSERT|UPDATE|DELETE|MAINTAIN";
-    private static final Pattern STATEMENT = Pattern.compile("GRANT ((?:" + RIGHT + ")(?:, (?:" + RIGHT + "))*) "
+    /** The rights a statement may grant. */
+    private static final Set<String> RIGHTS = Set.of("SELECT", "INSERT", "UPDATE", "DELETE", "MAINTAIN");
+    private static final Pattern STATEMENT = Pattern.compile("GRANT ([A-Z]+(?:, [A-Z]+)*) "
             + "ON ([a-z][a-z0-9_]{0,29}) TO " + Pattern.quote(PLACEHOLDER));
 
     private final String text;
@@ -90,7 +91,7 @@ public final class GrantTemplate {
                 continue;
             }
             Matcher grant = STATEMENT.matcher(statement.strip());
-            if (!grant.matches()) {
+            if (!grant.matches() || !RIGHTS.containsAll(List.of(grant.group(1).split(", ")))) {
                 throw new IllegalStateException("the grant template " + LOCATION + " holds a statement that is no plain grant: "
                         + statement.strip());
             }

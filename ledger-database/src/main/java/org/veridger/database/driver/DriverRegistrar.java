@@ -21,8 +21,8 @@ import org.slf4j.LoggerFactory;
  * Checking a jar runs code of it ({@link DriverLoader#describe} loads the class and creates the driver), so the jar may
  * come from one allowed directory only: the path is resolved with {@link Path#toRealPath} (symbolic links and {@code ..}
  * resolved) and must be inside the real allowed directory ({@link Path#startsWith}) before any class is loaded. Then the
- * jar and the driver class are checked exactly as the products load them (absolute path, regular readable file, archive that
- * opens, the class is a {@code java.sql.Driver} that accepts the configured JDBC URL) and the SHA-256 of the jar is taken.
+ * jar and the driver class are checked exactly as the products load them: absolute path, regular readable file, archive that
+ * opens, a class that is a {@code java.sql.Driver} and accepts the configured JDBC URL. Last, the SHA-256 of the jar is taken.
  * Writing the registration (and the audit row of the owner's trail) is the business of the caller; this class changes
  * nothing.
  *
@@ -30,8 +30,8 @@ import org.slf4j.LoggerFactory;
  * placeholder when the registration file is read back through the configuration.
  *
  * <p>Every refusal about the jar or the class (not in the allowed directory, missing, unreadable, not an archive, wrong
- * class, any failure of the loader) is the one {@link #REFUSED_REASON}, so that a web client learns nothing about which
- * files exist or why one is refused. The specific reason goes to the server log only.
+ * class, any failure of the loader) is the one {@link #REFUSED_REASON}. So a web client learns nothing about which files
+ * exist or why one is refused. The specific reason goes to the server log only.
  *
  * <p>Standard API: {@link Path#toRealPath} and {@link Path#startsWith}
  * (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/Path.html">https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/Path.html</a>).
@@ -61,7 +61,7 @@ public final class DriverRegistrar {
 
     /**
      * @param loader           the loader that loads the class of a jar to check it
-     * @param jdbcUrl          the configured JDBC URL the driver has to accept (may be absent when none is configured)
+     * @param jdbcUrl          the configured JDBC URL the driver has to accept, null when none is configured
      * @param allowedDirectory the one directory a driver jar must be in
      */
     public DriverRegistrar(DriverLoader loader, @Nullable String jdbcUrl, Path allowedDirectory) {

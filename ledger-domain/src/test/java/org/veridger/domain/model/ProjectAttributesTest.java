@@ -78,6 +78,18 @@ class ProjectAttributesTest {
     }
 
     @Test
+    @DisplayName("tests without a case number are refused only where the test cases and the refusal are both on")
+    void theRefusalOfTestsWithoutANumber() {
+        List<ProjectAttrDef> defs = List.of(flag(ProjectAttrDef.TEST_CASES, "N"), flag(ProjectAttrDef.TEST_CASE_ID_REQUIRED, "N"));
+        ProjectAttrValue tests = ProjectAttrValue.ofText(ProjectAttrDef.TEST_CASES, "Y");
+        ProjectAttrValue required = ProjectAttrValue.ofText(ProjectAttrDef.TEST_CASE_ID_REQUIRED, "Y");
+
+        assertThat(new ProjectAttributes("P1", defs, List.of(tests, required)).testCaseIdRequired()).isTrue();
+        assertThat(new ProjectAttributes("P1", defs, List.of(tests)).testCaseIdRequired()).isFalse();
+        assertThat(new ProjectAttributes("P1", defs, List.of(required)).testCaseIdRequired()).isFalse();
+    }
+
+    @Test
     @DisplayName("the values of an attribute are its stored rows, the main one first; with none, its default; the value of an attribute "
             + "is the first of them")
     void theValuesOfAnAttribute() {

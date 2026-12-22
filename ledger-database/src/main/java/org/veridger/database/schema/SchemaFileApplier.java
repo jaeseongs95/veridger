@@ -25,10 +25,10 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * The use case "apply one schema file": one attempt is one transaction (principle 4.4). Its first statement inserts the row of
  * its own {@code (version, attempt)} as FAILED, the claim of the attempt; then come the data checks of the file
- * ({@link MigrationDataCheckRepository}, most files have none), then the statements of the file; its last statement turns that one
- * row to SUCCEEDED. The DDL of PostgreSQL is transactional, so a file that fails leaves neither a half-built schema nor a SUCCEEDED
- * row, and a second runner that claims the same attempt waits in the database for the first one and then gets the duplicate key,
- * which is how it learns that the attempt is taken.
+ * ({@link MigrationDataCheckRepository}, most files have none), then the statements of the file; its last statement gives that one
+ * row the outcome SUCCEEDED. The DDL of PostgreSQL is transactional, so a file that fails leaves neither a half-built schema nor a
+ * SUCCEEDED row. A second runner that claims the same attempt waits in the database for the first one and then gets the duplicate
+ * key, which is how it learns that the attempt is taken.
  *
  * <p>Before its checks the attempt locks the tables they read against writes of other transactions
  * ({@link MigrationDataCheckRepository#lockTablesOf}); the lock lasts until the attempt ends. So what the checks read is what the
@@ -42,7 +42,7 @@ import org.springframework.transaction.annotation.Transactional;
  * {@code SCHEMA_DATA_CONFLICT} before any statement of the file has run; the transaction is rolled back with the claim, so a
  * refused file changes nothing and leaves no row.
  *
- * <p>The loop over the files, the judgement of the history and the recording of a failure belong to the caller
+ * <p>The loop over the files, the judgment of the history and the recording of a failure belong to the caller
  * ({@link SchemaMigrator}), which calls this service once per file; the container makes the service a proxy of its class, so a
  * call from outside goes through the transaction and a call from inside this class would not (there is none).
  */
@@ -65,8 +65,8 @@ public class SchemaFileApplier {
      * Claims the attempt, locks the tables of its data checks, runs the checks and then the file, and turns the claim to
      * SUCCEEDED, in one transaction. The lock, the checks and the populator get their connection from Spring's
      * {@code DataSourceUtils}, so they run on the connection of the transaction, like the history statements. The file is applied
-     * with {@code longTextType} in place of {@value SqlBuilder#LONG_TEXT_PLACEHOLDER}: a plain text replacement made before the file
-     * runs (the digest is of the file, so it does not depend on the type).
+     * with {@link SqlBuilder#LONG_TEXT_TYPE} in place of {@value SqlBuilder#LONG_TEXT_PLACEHOLDER}: a plain text replacement made
+     * before the file runs (the digest is of the file, so it does not depend on the type).
      *
      * @param attempt   the number of this attempt of the version (1 for the first, then one more than the highest recorded)
      * @param appliedAt the time of the row
@@ -76,11 +76,11 @@ public class SchemaFileApplier {
      *         another runner (a {@code DuplicateKeyException}); the transaction is rolled back
      */
     @Transactional
-    public void apply(MigrationFile file, int attempt, Instant appliedAt, String longTextType) {
+    public void apply(MigrationFile file, int attempt, Instant appliedAt) {
         history.append(new Row(file.version(), attempt, file.fileName(), file.digest(), appliedAt, Outcome.FAILED));
         dataChecks.lockTablesOf(file.fileName());
         requireNoDataConflict(file);
-        String sql = file.text().replace(SqlBuilder.LONG_TEXT_PLACEHOLDER, longTextType);
+        String sql = file.text().replace(SqlBuilder.LONG_TEXT_PLACEHOLDER, SqlBuilder.LONG_TEXT_TYPE);
         ResourceDatabasePopulator populator = new ResourceDatabasePopulator(false, false, "UTF-8",
                 new ByteArrayResource(sql.getBytes(StandardCharsets.UTF_8)));
         DatabasePopulatorUtils.execute(populator, dataSource);

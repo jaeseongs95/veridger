@@ -5,6 +5,7 @@ package org.veridger.database.schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.validation.annotation.Validated;
@@ -22,13 +23,16 @@ import org.springframework.validation.annotation.Validated;
 @Validated
 @ConfigurationProperties(prefix = "ledger.schema")
 public record SchemaProperties(
-        @DefaultValue(SchemaProperties.DEFAULT_LOCATION) @NotBlank String location,
-        @DefaultValue("true") boolean requireUtc,
-        @DefaultValue(SchemaProperties.DEFAULT_NAME) @NotBlank @Pattern(regexp = SchemaProperties.NAME_PATTERN) String name) {
+        @NotBlank String location,
+        boolean requireUtc,
+        @NotBlank @Pattern(regexp = SchemaProperties.NAME_PATTERN) String name) {
 
     /** The binding always gives a name (the default when none is set); code that builds the settings by hand has to give one too. */
-    public SchemaProperties {
-        Objects.requireNonNull(name, "name");
+    public SchemaProperties(@DefaultValue(DEFAULT_LOCATION) String location, @DefaultValue("true") boolean requireUtc,
+            @DefaultValue(DEFAULT_NAME) @Nullable String name) {
+        this.location = location;
+        this.requireUtc = requireUtc;
+        this.name = Objects.requireNonNull(name, "name");
     }
 
     /** The default of the binding; code that builds the settings by hand passes it on explicitly. */

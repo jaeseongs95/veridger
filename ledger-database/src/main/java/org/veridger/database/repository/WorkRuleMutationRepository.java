@@ -140,8 +140,8 @@ public class WorkRuleMutationRepository {
                 .param("project", projectId).param("code", setCode).update() == 1;
     }
 
-    public int deleteAllLinksOfSet(String setCode) {
-        return jdbc.sql("DELETE FROM work_rule_set_project WHERE set_code = :code")
+    public void deleteAllLinksOfSet(String setCode) {
+        jdbc.sql("DELETE FROM work_rule_set_project WHERE set_code = :code")
                 .param("code", setCode).update();
     }
 

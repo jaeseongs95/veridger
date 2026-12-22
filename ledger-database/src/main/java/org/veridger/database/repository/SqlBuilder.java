@@ -24,10 +24,10 @@ import org.springframework.stereotype.Component;
  * Builds the SQL that the repositories do not write as one fixed text: the row limit, the long text column type, the probe that
  * proves the encoding of the database, the write lock of a table and the insert of a row whose key another row may hold. PostgreSQL
  * 18 or later is the one database the ledger supports and tests (docs/compatibility.md), so every text here is PostgreSQL's, and the
- * builder refuses a database that is not PostgreSQL ({@code DATABASE_PRODUCT_UNSUPPORTED}) before it gives the first text: the
- * schema migrator asks it for the long text type before it applies a file, so a migration never starts on another product. Every
- * value stays a bind parameter; the builder only joins fixed fragments and the names of tables and columns that the code of the
- * repositories gives (checked as lowercase identifiers).
+ * builder refuses a database that is not PostgreSQL ({@code DATABASE_PRODUCT_UNSUPPORTED}) before it gives the first text. The
+ * schema migrator asks for the same check ({@link #requirePostgreSql()}) before it applies a file, so a migration never starts on
+ * another product. Every value stays a bind parameter; the builder only joins fixed fragments and the names of tables and columns
+ * that the code of the repositories gives (checked as lowercase identifiers).
  *
  * <p>Ported from the AGS SqlBuilder (AGS repository jaeseongs95/sennard-source, commit 1ad1b8e7; AGS is AGPL-3.0-or-later,
  * like the ledger 2.0). Changes for the ledger: its own business failures ({@link InfrastructureException}) instead of the
@@ -52,8 +52,10 @@ public class SqlBuilder {
     /**
      * Refuses, on the first ask, a database whose connection does not report PostgreSQL; a refusal is not remembered, so every
      * later ask reads the product again.
+     *
+     * @throws InfrastructureException DATABASE_PRODUCT_UNSUPPORTED
      */
-    private void requirePostgreSql() {
+    public void requirePostgreSql() {
         if (confirmed) {
             return;
         }
@@ -89,18 +91,16 @@ public class SqlBuilder {
         return "FETCH FIRST " + parameter + " ROWS ONLY";
     }
 
-    /** What the schema files write where a long text column type belongs; the migrator puts {@link #longTextType()} in its place. */
+    /** What the schema files write where a long text column type belongs; {@link #LONG_TEXT_TYPE} is put in its place. */
     public static final String LONG_TEXT_PLACEHOLDER = "${long_text}";
 
     /**
-     * The type of a column that holds far more than the longest text of the ledger (a field holds at most 20000 characters, only
+     * The type for columns that hold far more than the longest text of the ledger (a field holds at most 20000 characters, only
      * {@code origin_ref}, the other fields 4000 or fewer, see {@code TextRule}, and the history keeps a JSON of the record).
+     * TEXT stores strings of any length, about 1 GB at most
+     * (<a href="https://www.postgresql.org/docs/current/datatype-character.html">character types</a>).
      */
-    public String longTextType() {
-        requirePostgreSql();
-        // TEXT stores strings of any length (about 1 GB at most): https://www.postgresql.org/docs/current/datatype-character.html
-        return "TEXT";
-    }
+    public static final String LONG_TEXT_TYPE = "TEXT";
 
     /**
      * The text that the encoding probe sends: two Korean letters (U+D55C, U+AE00) and one emoji outside the Basic Multilingual Plane
@@ -126,10 +126,12 @@ public class SqlBuilder {
         return "SELECT CHAR_LENGTH(CAST(? AS VARCHAR(40))), CAST(? AS VARCHAR(40))";
     }
 
-    /** Tables locked by migration pre-checks before moving rows. */
+    /** Tables locked before a schema file that checks or moves their rows. */
     enum LockTable {
         TEST_CASE("test_case", "LOCK TABLE test_case IN EXCLUSIVE MODE"),
-        TEST_CASE_ALIAS("test_case_alias", "LOCK TABLE test_case_alias IN EXCLUSIVE MODE");
+        TEST_CASE_ALIAS("test_case_alias", "LOCK TABLE test_case_alias IN EXCLUSIVE MODE"),
+        TEST_SELECTOR("test_selector", "LOCK TABLE test_selector IN EXCLUSIVE MODE"),
+        TEST_SCOPE_MEMBER("test_scope_member", "LOCK TABLE test_scope_member IN EXCLUSIVE MODE");
 
         private final String tableName;
         private final String lockSql;
@@ -209,9 +211,9 @@ public class SqlBuilder {
     }
 
     /**
-     * The statement that inserts into {@code table} the row of {@code columns}, or, when another row holds the same values of
-     * {@code key} (a part of the columns that is a unique key of the table), sets the columns {@code updated} of that row to
-     * the values given. Every column is bound as the named parameter of its own name ({@code :column}); the statement holds no
+     * The statement that inserts into {@code table} the row of {@code columns}. When another row holds the same values of
+     * {@code key} (a part of the columns that is a unique key of the table), it sets the columns {@code updated} of that row to
+     * the values given instead. Every column is bound as the named parameter of its own name ({@code :column}); the statement holds no
      * value, so it can be run as a JDBC batch. It inserts or updates even when another transaction inserts the same key at the
      * same time.
      *

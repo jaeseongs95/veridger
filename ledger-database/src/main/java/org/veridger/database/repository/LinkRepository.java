@@ -273,9 +273,9 @@ public class LinkRepository {
         return CriterionLink.toSpec(crit, SpecId.of(rs.getString("spec_id")), by);
     }
 
-    // The reads of several items of one kind at once: one select per chunk of the ids, whatever their number. A result
-    // is keyed by the id as the row holds it, so an id is answered by the rows of exactly that id, and each list is in
-    // the order of the select of one item (the key first, then the order of that select).
+    // The reads of several items of one kind at once: one query per chunk of the ids, whatever their number. A result
+    // is keyed by the id as the row holds it, so an id is answered by the rows of exactly that id. Each list has
+    // the order of the query for one item (the key first, then the order of that query).
 
     private static final String TASKS_OF_ISSUES = "SELECT issue_id, task_id FROM issue_task WHERE issue_id IN (:ids) "
             + "ORDER BY issue_id, task_id";

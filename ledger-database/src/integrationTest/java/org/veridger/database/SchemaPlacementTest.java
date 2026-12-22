@@ -107,13 +107,12 @@ class SchemaPlacementTest {
         SchemaFileApplier applier = (SchemaFileApplier) proxy.getProxy(SchemaPlacementTest.class.getClassLoader());
 
         history.createTable();
-        String longTextType = sqlBuilder.longTextType();
         List<MigrationFile> files = MigrationFile.load(new PathMatchingResourcePatternResolver(),
                 SchemaProperties.DEFAULT_LOCATION);
         int applied = 0;
         for (MigrationFile file : files) {
             if (file.version() <= RELEASE_17_0_2_VERSION) {
-                applier.apply(file, 1, T0.truncatedTo(ChronoUnit.MICROS), longTextType);
+                applier.apply(file, 1, T0.truncatedTo(ChronoUnit.MICROS));
                 applied++;
             }
         }

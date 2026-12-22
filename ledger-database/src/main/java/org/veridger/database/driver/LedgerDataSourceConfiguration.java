@@ -19,7 +19,7 @@ import org.springframework.context.annotation.Primary;
  * <p>The two beans are {@code @Bean} methods, and not components, for one reason: neither can be made by the container
  * from its class. The driver is created at run time from a jar that the user registered ({@link DriverLoader}, in a class
  * loader of its own), and the pool is built around that driver instance, which Spring Boot's {@code DataSource}
- * auto-configuration cannot do (it loads a driver class by name from the application class path, see
+ * autoconfiguration cannot do (it loads a driver class by name from the application class path, see
  * {@link DriverDataSources}).
  */
 @Configuration(proxyBeanMethods = false)
@@ -45,7 +45,7 @@ public class LedgerDataSourceConfiguration {
     /**
      * A pool around the registered driver: an external type (Hikari) whose driver is not on the class path of Boot. It is the
      * primary {@link DataSource}: the command line tool of another program may have a second data source, and every
-     * injection point that does not name that one, and the auto-configuration of Spring Boot (the {@code JdbcClient}, the
+     * injection point that does not name that one, and the autoconfiguration of Spring Boot (the {@code JdbcClient}, the
      * transaction manager), take this one.
      */
     @Bean(destroyMethod = "close")

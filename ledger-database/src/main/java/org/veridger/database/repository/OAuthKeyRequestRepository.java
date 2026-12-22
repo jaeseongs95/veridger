@@ -43,7 +43,7 @@ public class OAuthKeyRequestRepository {
     public List<OAuthKeyRequest> findPending() {
         return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_key_request WHERE fulfilled_at IS NULL "
                 + "ORDER BY requested_at, id")
-                .query(OAuthKeyRequestRepository::readRow)
+                .query((rs, _) -> readRow(rs))
                 .list();
     }
 
@@ -51,7 +51,7 @@ public class OAuthKeyRequestRepository {
         return jdbc.sql(sql.applyLimit("SELECT " + COLUMNS + " FROM oauth_key_request "
                 + "ORDER BY requested_at DESC, id ASC", ":row_count"))
                 .param("row_count", limit)
-                .query(OAuthKeyRequestRepository::readRow)
+                .query((rs, _) -> readRow(rs))
                 .list();
     }
 
@@ -71,7 +71,7 @@ public class OAuthKeyRequestRepository {
                 .update();
     }
 
-    private static OAuthKeyRequest readRow(ResultSet rs, int rowNum) throws SQLException {
+    private static OAuthKeyRequest readRow(ResultSet rs) throws SQLException {
         return new OAuthKeyRequest(
                 rs.getString("id"),
                 rs.getString("requested_by"),

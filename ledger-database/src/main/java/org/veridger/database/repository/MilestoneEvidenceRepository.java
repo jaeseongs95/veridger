@@ -36,7 +36,7 @@ public class MilestoneEvidenceRepository {
         this.jdbc = jdbc;
     }
 
-    /** The answers of batch writes that name a milestone id (the caller reads which milestone each created). */
+    /** The stored answers of the batches that name a milestone id (the caller reads which milestone each created). */
     public List<Receipt> milestoneReceipts() {
         return jdbc.sql("SELECT author_id, operation_key, response, created_at FROM request_receipt "
                 + "WHERE operation = 'BATCH' AND response LIKE '%\"milestone_id\"%'")

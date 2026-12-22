@@ -11,11 +11,11 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
 /**
- * What {@code schema_history} says, as a value: the rows of every attempt, by version and attempt, and the one judgement
+ * What {@code schema_history} says, as a value: the rows of every attempt, by version and attempt, and the one judgment
  * of a schema file against them. The migrator (which applies what is pending) and the verifier (which only looks) both ask
  * this value, so they cannot judge the same history differently.
  *
- * <p>The judgement ({@link Verdict}) looks at the attempts of the version of the file: none at all; only failed ones; a succeeded
+ * <p>The judgment ({@link Verdict}) looks at the attempts of the version of the file: none at all; only failed ones; a succeeded
  * one applied an unaccepted digest (neither the file's current digest nor an allowlisted pre-18.0.0 digest in
  * {@link PriorMigrationDigests}); the applied digest is accepted but the latest attempt failed; or the file is applied and intact.
  */
@@ -92,7 +92,7 @@ public record SchemaHistory(List<Row> rows) {
         }
     }
 
-    /** The judgement of {@code file} against the attempts of its version. */
+    /** The judgment of {@code file} against the attempts of its version. */
     public Verdict verdictOf(MigrationFile file) {
         List<Row> attempts = attemptsOf(file.version());
         if (attempts.isEmpty()) {

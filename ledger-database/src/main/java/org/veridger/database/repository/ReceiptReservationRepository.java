@@ -9,7 +9,7 @@ import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.Receipt;
 
 /**
- * Inserts the reservation of a receipt, in the transaction of the write, unless the author already has a receipt under the
+ * Inserts the reservation of a receipt, in the transaction of the operation, unless the author already has a receipt under the
  * operation key. A reservation of the same pair by a transaction still in flight is waited for: when that one commits the
  * insert is skipped, when it rolls back the insert is made. The caller learns which from the answer, and the transaction stays
  * usable either way, so it can read the receipt that won (see {@link SqlBuilder.InsertUnlessKey}).

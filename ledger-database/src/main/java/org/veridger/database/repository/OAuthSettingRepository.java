@@ -31,7 +31,7 @@ public class OAuthSettingRepository {
     public SettingRow read() {
         return jdbc.sql("SELECT op_state, dcr_enabled, dcr_max_clients, prune_retention_sec, dcr_redirect_hosts, "
                 + "updated_by, updated_at FROM oauth_setting WHERE id = 1")
-                .query(OAuthSettingRepository::readRow)
+                .query((rs, _) -> readRow(rs))
                 .single();
     }
 
@@ -53,7 +53,7 @@ public class OAuthSettingRepository {
                 .update();
     }
 
-    static SettingRow readRow(ResultSet rs, int rowNum) throws SQLException {
+    static SettingRow readRow(ResultSet rs) throws SQLException {
         Integer dcrEnabled = readNullableInt(rs, "dcr_enabled");
         Integer dcrMax = readNullableInt(rs, "dcr_max_clients");
         Integer pruneSec = readNullableInt(rs, "prune_retention_sec");
