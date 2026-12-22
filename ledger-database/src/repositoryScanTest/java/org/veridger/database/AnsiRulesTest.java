@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -57,9 +58,15 @@ class AnsiRulesTest {
     private static final Pattern MIGRATION_FILE_NAME = Pattern.compile("V[1-9][0-9]*__[a-z0-9_]+\\.sql");
     private static final Pattern FUNCTION_CALL = Pattern.compile(
             "(?i)\\b(?!AND\\b|OR\\b|NOT\\b|IN\\b|CHECK\\b)\\w+\\s*\\(");
-    /** {@code ALTER TABLE <table> ADD COLUMN | ADD CONSTRAINT | DROP CONSTRAINT <name> <rest>} (ANSI-015). */
+    /** {@code ALTER TABLE <table> <action> <name> <rest>} (ANSI-015). */
     private static final Pattern ALTER_TABLE = Pattern.compile("(?is)ALTER\\s+TABLE\\s+(?<table>\\w+)\\s+"
-            + "(?<action>ADD\\s+COLUMN|ADD\\s+CONSTRAINT|DROP\\s+CONSTRAINT)\\s+(?<name>\\w+)\\s*(?<rest>.*)");
+            + "(?<action>ADD\\s+COLUMN|ALTER\\s+COLUMN|DROP\\s+COLUMN|ADD\\s+CONSTRAINT|DROP\\s+CONSTRAINT)\\s+(?<name>\\w+)\\s*"
+            + "(?<rest>.*)");
+    /** The change of the type of a column, as SQL:2003 writes it. */
+    private static final Pattern NEW_COLUMN_TYPE = Pattern.compile(
+            "(?i)SET\\s+DATA\\s+TYPE\\s+(VARCHAR\\(\\d+\\)|TEXT|INTEGER|BIGINT|TIMESTAMP|DECIMAL(\\(\\d+,\\d+\\))?)");
+    /** What a schema file takes away: a table or an index, by its plain name (ANSI-003). */
+    private static final Pattern DROP = Pattern.compile("(?i)DROP\\s+(TABLE|INDEX)\\s+[a-z][a-z0-9_]{0,29}");
     /** A plain column type, then the options (default, NOT NULL) of the column. */
     private static final Pattern COLUMN_DEFINITION = Pattern.compile(
             "(?is)(VARCHAR\\(\\d+\\)|TEXT|INTEGER|BIGINT|TIMESTAMP|DECIMAL(\\(\\d+,\\d+\\))?)(\\s.*)?");
@@ -70,6 +77,11 @@ class AnsiRulesTest {
             "(?is)FOREIGN\\s+KEY\\s*\\(\\s*[a-z][a-z0-9_]*(\\s*,\\s*[a-z][a-z0-9_]*)*\\s*\\)\\s+"
                     + "REFERENCES\\s+[a-z][a-z0-9_]*\\s*\\(\\s*[a-z][a-z0-9_]*(\\s*,\\s*[a-z][a-z0-9_]*)*\\s*\\)");
     private static final Pattern SQL_LITERAL =Pattern.compile("\"((?:[^\"\\\\\\n]|\\\\.)*)\"");
+    /** What may follow the name in an {@code ALTER TABLE}, by its action; a drop has nothing there. */
+    private static final Map<String, Predicate<String>> PLAIN_REST = Map.of(
+            "ADD COLUMN", COLUMN_DEFINITION.asMatchPredicate(),
+            "ALTER COLUMN", NEW_COLUMN_TYPE.asMatchPredicate(),
+            "ADD CONSTRAINT", AnsiRulesTest::isPlainConstraint);
 
     private static String read(Path file) {
         try {
@@ -189,12 +201,12 @@ class AnsiRulesTest {
                 .allMatch(kind -> "TABLE".equals(kind) || "INDEX".equals(kind) || "UNIQUE".equals(kind));
         assertThat(Stream.of(sql.stripped().split(";")).map(String::strip)
                 .filter(s -> s.toUpperCase(Locale.ROOT).startsWith("DROP")))
-                .allMatch(s -> s.matches("(?i)DROP\\s+TABLE\\s+[a-z][a-z0-9_]{0,29}"));
+                .allMatch(s -> DROP.matcher(s).matches());
     }
 
     @ParameterizedTest
     @MethodSource("schemaFiles")
-    @DisplayName("ANSI-015: ALTER TABLE only adds a column of a plain type, adds a CHECK constraint of plain clauses or drops a constraint, under plain names")
+    @DisplayName("ANSI-015: ALTER TABLE only adds a column of a plain type, gives a column another plain type, adds a constraint of plain clauses, or drops a column or a constraint, under plain names")
     void alterStatements(SqlText sql) {
         List<String> alters = Stream.of(sql.stripped().split(";")).map(String::strip)
                 .filter(s -> s.toUpperCase(Locale.ROOT).startsWith("ALTER")).toList();
@@ -206,19 +218,15 @@ class AnsiRulesTest {
                     .allMatch(n -> IDENTIFIER.matcher(n).matches() && n.length() <= 30 && !RESERVED.contains(n));
             String action = WHITESPACE.matcher(statement.group("action")).replaceAll(" ").toUpperCase(Locale.ROOT);
             String rest = statement.group("rest");
-            if ("ADD COLUMN".equals(action)) {
-                assertThat(rest).as(alter).matches(COLUMN_DEFINITION);
-            } else if ("ADD CONSTRAINT".equals(action)) {
-                if (CHECK_DEFINITION.matcher(rest).matches()) {
-                    assertThat(FUNCTION_CALL.matcher(rest).find() || rest.contains("~")).as(alter).isFalse();
-                } else {
-                    assertThat(UNIQUE_DEFINITION.matcher(rest).matches()
-                            || FOREIGN_KEY_DEFINITION.matcher(rest).matches()).as(alter).isTrue();
-                }
-            } else {
-                assertThat(rest).as(alter).isEmpty();
-            }
+            assertThat(PLAIN_REST.getOrDefault(action, String::isEmpty).test(rest)).as(alter).isTrue();
         }
+    }
+
+    private static boolean isPlainConstraint(String definition) {
+        if (CHECK_DEFINITION.matcher(definition).matches()) {
+            return !FUNCTION_CALL.matcher(definition).find() && !definition.contains("~");
+        }
+        return UNIQUE_DEFINITION.matcher(definition).matches() || FOREIGN_KEY_DEFINITION.matcher(definition).matches();
     }
 
     @ParameterizedTest
