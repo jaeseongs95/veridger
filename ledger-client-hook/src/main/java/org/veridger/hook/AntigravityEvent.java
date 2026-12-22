@@ -9,9 +9,15 @@ import tools.jackson.databind.annotation.JsonDeserialize;
 /**
  * The Antigravity PreToolUse event, bound by Jackson. Fields of the wrong type are {@code null}; unknown fields are
  * ignored.
+ *
+ * @param conversationId     the conversation that makes the call; a subagent has one of its own
+ * @param rootConversationId the conversation that the user started, at the root of all subagents; in that conversation it is
+ *                           the {@code conversationId} itself. The host writes it next to {@code conversationId}, out of reach
+ *                           of the model, but its hook reference does not list it: it may be absent
  */
 record AntigravityEvent(@Nullable ToolCall toolCall,
-        @JsonDeserialize(using = LenientTextDeserializer.class) @Nullable String conversationId) {
+        @JsonDeserialize(using = LenientTextDeserializer.class) @Nullable String conversationId,
+        @JsonDeserialize(using = LenientTextDeserializer.class) @Nullable String rootConversationId) {
 
     /**
      * @param args the tool arguments of a direct call, or the {@link WrapperCall} of {@code call_mcp_tool}. The

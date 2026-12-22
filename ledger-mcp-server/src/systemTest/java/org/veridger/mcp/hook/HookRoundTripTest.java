@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -19,12 +20,14 @@ import org.veridger.application.admin.HostKeyService;
 import org.veridger.attestation.AttestationClaims;
 import org.veridger.attestation.AttestationToken;
 import org.veridger.attestation.KeyBlock;
+import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.Ledger;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.Scenario;
+import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.testing.TestOwners;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -77,6 +80,70 @@ class HookRoundTripTest {
 
     private static void register(HostKeyService hostKeys, KeyBlock block, String label) {
         hostKeys.register(new HostKeyService.RegisterCommand(label, block.publicKey(), null), TestOwners.OWNER);
+    }
+
+    /** The arguments of a call of an Antigravity subagent as the host sends them after it merged the answer of the hook. */
+    private static Args hookedSubagent(JsonMapper mapper, Path work, Path keys, String tool, String conversation, String root,
+            Object input) throws IOException {
+        String event = mapper.writeValueAsString(Map.of(
+                "toolCall", Map.of("name", "mcp:" + SERVER + ":" + tool, "args", input),
+                "conversationId", conversation, "rootConversationId", root));
+        HookProcess.Result run = HookProcess.run(work, keys, event, "antigravity");
+        assertThat(run.exit()).as(run.err()).isZero();
+        JsonNode answer = mapper.readTree(run.out());
+        assertThat(answer.path("decision").asString()).as("the hook answered %s", run.out()).isEqualTo("allow");
+        return Args.from(mapper, input)
+                .with("_hostAttestation", answer.path("overwrite").path("_hostAttestation").asString());
+    }
+
+    private static void assertNotGranted(McpSession session, String tool, Args call, String author) {
+        ToolError error = session.failed(tool, call);
+        assertThat(error.code()).as(tool).isEqualTo("SESSION_NOT_GRANTED");
+        assertThat(error.details()).as(tool).containsEntry("author", List.of(author));
+    }
+
+    @Test
+    @DisplayName("a subagent of Antigravity reads the projects that its root conversation may read and no other, and its writes and reviews are refused as its own, whatever the root may do")
+    void subagentReadsWithTheGrantsOfItsRoot(McpSession session, Scenario scenario, @Autowired JsonMapper mapper,
+            @Autowired HostKeyService hostKeys, @TempDir Path work) throws IOException {
+        Path keys = work.resolve("keys");
+        residentWork = work;
+        residentKeys = keys;
+        HookProcess.start(work, keys);
+        KeyBlock block = printed(work, keys);
+        register(hostKeys, block, "sa-" + block.fingerprint().substring(0, 12));
+        String root = "root" + UUID.randomUUID().toString().substring(0, 8);
+        String child = "child" + UUID.randomUUID().toString().substring(0, 8);
+        String project = scenario.projectId();
+        String otherProject = scenario.anotherProject().projectId();
+        WriteOutputs.Saved issue = session.ok("ledger_issue_save",
+                Calls.IssueSave.create(project, "seen by a subagent", Scenario.AUTHOR), WriteOutputs.Saved.class);
+        Map<String, Object> list = Map.of("project", project);
+
+        // the root may write and review but not read: neither may the subagent
+        scenario.grant("gemini:" + root, "issue", "verify");
+        assertNotGranted(session, "ledger_issues",
+                hookedSubagent(mapper, work, keys, "ledger_issues", child, root, list), "gemini:" + root);
+
+        // the root may read this project: so may the subagent, and only this one
+        scenario.grant("gemini:" + root, "issue", "verify", "read");
+        ReadOutputs.Items<ReadOutputs.IssueRow> issues = session.readItems(session.call("ledger_issues",
+                hookedSubagent(mapper, work, keys, "ledger_issues", child, root, list)), ReadOutputs.IssueRow.class);
+        assertThat(issues.items()).extracting(ReadOutputs.IssueRow::id).contains(issue.id());
+        assertNotGranted(session, "ledger_issues", hookedSubagent(mapper, work, keys, "ledger_issues", child, root,
+                Map.of("project", otherProject)), "gemini:" + root);
+
+        // what is no read is the subagent's own call, for which nobody granted it anything
+        int before = Ledger.history(session, project).size();
+        assertNotGranted(session, "ledger_issue_save", hookedSubagent(mapper, work, keys, "ledger_issue_save", child, root,
+                Calls.IssueSave.create(project, "written by a subagent", null)), "gemini:" + child);
+        assertNotGranted(session, "ledger_review", hookedSubagent(mapper, work, keys, "ledger_review", child, root,
+                Calls.Review.of("issue", issue.id(), issue.version(), "VERIFIED", null)), "gemini:" + child);
+        assertThat(Ledger.history(session, project)).hasSize(before);
+        WriteOutputs.Whoami who = session.ok("ledger_whoami",
+                hookedSubagent(mapper, work, keys, "ledger_whoami", child, root, Map.of()), WriteOutputs.Whoami.class);
+        assertThat(who.author()).isEqualTo("gemini:" + child);
+        assertThat(who.grants()).isEmpty();
     }
 
     @Test
