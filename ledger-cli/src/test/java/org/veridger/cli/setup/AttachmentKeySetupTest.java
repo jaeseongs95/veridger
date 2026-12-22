@@ -22,6 +22,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.FileSystemResource;
+import org.veridger.cli.support.SwappedFile;
 import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.files.FaultFileSystem;
 
@@ -194,6 +195,14 @@ class AttachmentKeySetupTest {
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("ancestor");
         assertThat(nestedLocal).doesNotExist();
+    }
+
+    @Test
+    @DisplayName("another file that takes the path of the new settings before they get the name never becomes the settings")
+    void swappedSettingsAreNeverPutIntoPlace(@TempDir Path temp) {
+        SwappedFile.assertNeverInstalled(temp,
+                folder -> AttachmentKeySetup.write(folder.resolve(AttachmentKeySetup.LOCAL_FILE), "key-6666666666666666"),
+                () -> assertThat(temp.resolve(AttachmentKeySetup.LOCAL_FILE)).content(UTF_8).contains("'key-6666666666666666'"));
     }
 
     static Stream<Arguments> existingYamlForms() {

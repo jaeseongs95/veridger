@@ -3,7 +3,6 @@
 package org.veridger.cli.install;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.channels.FileChannel;
@@ -15,7 +14,6 @@ import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Arrays;
@@ -27,11 +25,11 @@ import java.util.jar.JarFile;
 import java.util.jar.Manifest;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
-import org.veridger.cli.TemporaryFile;
 import org.veridger.cli.secret.SystemProcessUser;
-import org.veridger.files.FileModes;
+import org.veridger.files.NewFile;
 import org.veridger.files.PathGuards;
 import org.veridger.files.PinnedDirectory;
+import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.PrivateFolder;
 import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.WellKnownAccount;
@@ -45,7 +43,6 @@ import org.veridger.release.SemVer;
  */
 final class InstallFiles {
 
-    private static final int COPY_BUFFER_BYTES = 16_384;
     private static final Pattern STRICT_VERSION = Pattern.compile("^([0-9]+\\.[0-9]+\\.[0-9]+)$");
 
     private InstallFiles() {
@@ -69,76 +66,48 @@ final class InstallFiles {
         return attrs.isPresent() && attrs.orElseThrow().isRegularFile();
     }
 
-    private record TargetLocation(Path absolute, Path parent, String fileName) {
+    private record TargetLocation(Path parent, String fileName) {
+    }
+
+    /** Replaces {@code target} by {@code bytes}, which everybody can read whatever the umask is. */
+    static void writeAtomic(Path target, byte[] bytes) throws IOException {
+        Objects.requireNonNull(bytes, "bytes");
+        writeAtomic(target, NewFile.of(NewFileMode.WORLD_READABLE), out -> out.write(bytes));
     }
 
     /**
-     * Atomically writes {@code bytes} into {@code target} inside a pinned parent directory with the requested POSIX
-     * mode applied before rename (no-op on ACL volumes, which inherit directory ACLs).
+     * Replaces {@code target} by {@code content} through its pinned folder ({@link PinnedDirectory#writeAtomic}), which is made when
+     * it is missing. The owner, the group and the mode are those of {@code file} before the new file has the name; on a failure
+     * {@code target} stays as it was.
      */
-    static void writeAtomic(Path target, byte[] bytes, String posixMode) throws IOException {
+    static void writeAtomic(Path target, NewFile file, PinnedDirectory.Content content) throws IOException {
         Objects.requireNonNull(target, "target");
-        Objects.requireNonNull(bytes, "bytes");
-        Objects.requireNonNull(posixMode, "posixMode");
         TargetLocation location = prepareTarget(target);
         try (PinnedDirectory pinned = PinnedDirectory.open(location.parent())) {
             if (pinned.isDirectory(location.fileName())) {
                 throw new FileSystemException(target.toString(), null, "target is a directory");
             }
-            PathGuards.readPlainIfPresent(location.absolute());
-            try (TemporaryFile temp = new TemporaryFile(Files.createTempFile(
-                    location.parent(), ".install-", ".tmp", FileModes.creation(location.parent(), posixMode)))) {
-                temp.writeDurably(bytes);
-                FileModes.apply(temp.path(), posixMode);
-                pinned.verifyUnchanged();
-                Files.move(temp.path(), location.absolute(),
-                        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                temp.moved();
-            }
+            pinned.writeAtomic(location.fileName(), file, content);
         }
     }
 
     /**
-     * Atomically streams {@code source} to {@code target} without loading the entire file into memory and without
-     * calling {@code Files.copy}. Rejects symbolic links and reparse points at either source or destination.
+     * Replaces {@code target} by a copy of {@code source}, which is not held in memory. The source is read through its own pinned
+     * folder, so a link is refused there as it is at the target.
      */
-    static void copyAtomic(Path source, Path target, String posixMode) throws IOException {
-        Objects.requireNonNull(source, "source");
-        Objects.requireNonNull(target, "target");
-        Objects.requireNonNull(posixMode, "posixMode");
-        PathGuards.requireNoLinkAncestors(source);
-        BasicFileAttributes sourceAttrs = PathGuards.requireNotLink(source);
-        if (!sourceAttrs.isRegularFile()) {
+    static void copyAtomic(Path source, Path target, NewFile file) throws IOException {
+        Path absolute = Objects.requireNonNull(source, "source").toAbsolutePath();
+        Path folder = absolute.getParent();
+        if (folder == null) {
             throw new FileSystemException(source.toString(), null, "source is not a regular file");
         }
-        TargetLocation location = prepareTarget(target);
-        try (PinnedDirectory pinned = PinnedDirectory.open(location.parent())) {
-            if (pinned.isDirectory(location.fileName())) {
-                throw new FileSystemException(target.toString(), null, "target is a directory");
-            }
-            PathGuards.readPlainIfPresent(location.absolute());
-            try (TemporaryFile temp = new TemporaryFile(Files.createTempFile(
-                    location.parent(), ".install-copy-", ".tmp", FileModes.creation(location.parent(), posixMode)))) {
-                try (InputStream in = Files.newInputStream(source, LinkOption.NOFOLLOW_LINKS);
-                        FileChannel out = FileChannel.open(temp.path(),
-                                StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
-                    byte[] buffer = new byte[COPY_BUFFER_BYTES];
-                    int read;
-                    while ((read = in.read(buffer)) >= 0) {
-                        if (read == 0) {
-                            continue;
-                        }
-                        writeFully(out, ByteBuffer.wrap(buffer, 0, read));
-                    }
-                    out.force(true);
-                }
-                FileModes.apply(temp.path(), posixMode);
-                pinned.verifyUnchanged();
-                Files.move(temp.path(), location.absolute(),
-                        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                temp.moved();
-            }
+        try (PinnedDirectory from = PinnedDirectory.open(folder)) {
+            writeAtomic(target, file, out -> from.copyTo(absolute.getFileName().toString(), Long.MAX_VALUE, out));
         }
+    }
+
+    static void copyAtomic(Path source, Path target, NewFileMode mode) throws IOException {
+        copyAtomic(source, target, NewFile.of(mode));
     }
 
     /** The place of {@code target}, its folder made when it is missing: never below a link, which is looked for first. */
@@ -152,7 +121,7 @@ final class InstallFiles {
         String fileName = PinnedDirectory.requireChildName(fileNamePath.toString());
         PathGuards.requirePlainDirectories(parent, false);
         Files.createDirectories(parent);
-        return new TargetLocation(absolute, parent, fileName);
+        return new TargetLocation(parent, fileName);
     }
 
     private static void writeFully(FileChannel channel, ByteBuffer buffer) throws IOException {

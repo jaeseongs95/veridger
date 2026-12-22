@@ -17,6 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.cli.support.RequiresPosixPermissions;
+import org.veridger.files.PinnedDirectory;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -96,7 +97,7 @@ class ConfigTreeBindingTest {
         Path secrets = tmp.resolve("secrets");
         new SecretStore(secrets, secrets.getParent(), new SystemProcessUser())
                 .store(new SecretName("ledger.mcp.bearer-token"), "bearer-VALUE-1".toCharArray());
-        Files.writeString(secrets.resolve(SecretStore.TEMPORARY_PREFIX + "crashed" + SecretStore.TEMPORARY_SUFFIX), "partial-VALUE-9");
+        Files.writeString(secrets.resolve(PinnedDirectory.newTemporaryName()), "partial-VALUE-9");
 
         List<String> names = propertyNamesSeenBy(secrets);
 

@@ -414,7 +414,7 @@ class OAuthAccessTokenProviderTest {
         assertThat(settledAsItIs).isEmpty();
         assertThat(settledWithOwner).contains(".veridger", "oauth")
                 .anyMatch(name -> name.startsWith("lock-") && name.endsWith(".lck"))
-                .filteredOn(name -> name.startsWith(".oauth-") && name.endsWith(".tmp")).hasSize(2);
+                .filteredOn(name -> name.startsWith("..pinned-") && name.endsWith(".tmp")).hasSize(2);
         assertPrivateCache(home);
     }
 

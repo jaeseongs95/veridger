@@ -11,8 +11,8 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
-import org.veridger.files.FileModes;
 import org.veridger.files.PinnedDirectory;
+import org.veridger.files.PinnedDirectory.NewFileMode;
 
 /**
  * Writes the {@code ledger-cli} launcher wrapper ({@code ledger-cli} for POSIX shells or {@code ledger-cli.cmd} for
@@ -41,7 +41,6 @@ public final class HookWrapperWriter {
     private static final String PRIOR_POSIX_MARKER = "# Written by deploy/install-hook.sh";
     private static final String CMD_MARKER = "rem Written by ledger-client-hook install-hook";
     private static final String PRIOR_CMD_MARKER = "rem Written by deploy\\install-hook.cmd";
-    private static final String EXECUTABLE_MODE = "rwxr-xr-x";
     private static final int MAX_WRAPPER_BYTES = 64 * 1024;
 
     private HookWrapperWriter() {
@@ -85,10 +84,9 @@ public final class HookWrapperWriter {
                 dir.moveWithin(fileName, fileName + ".backup");
                 backedUp = true;
             }
-            dir.writeAtomic(fileName, encoded);
-        }
-        if (kind == WrapperKind.POSIX) {
-            FileModes.apply(wrapperPath, EXECUTABLE_MODE);
+            // the shell wrapper is executable from the moment it has its name
+            dir.writeAtomic(fileName, kind == WrapperKind.POSIX ? NewFileMode.WORLD_EXECUTABLE : NewFileMode.PRIVATE,
+                    out -> out.write(encoded));
         }
         return new WriteResult(wrapperPath, backedUp);
     }

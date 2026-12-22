@@ -12,8 +12,9 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.veridger.cli.deploy.DeployLayout;
 import org.veridger.files.FileKind;
-import org.veridger.files.FileModes;
+import org.veridger.files.NewFile;
 import org.veridger.files.PinnedDirectory;
+import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.PosixAccess;
 
 /**
@@ -25,16 +26,25 @@ import org.veridger.files.PosixAccess;
  */
 final class InstallBackup implements AutoCloseable {
 
+    /** How a file is copied into the backup and back ({@link InstallFiles#copyAtomic(Path, Path, NewFile)} but in a test). */
+    @FunctionalInterface
+    interface Copier {
+
+        void copy(Path source, Path target, NewFile file) throws IOException;
+    }
+
     private record SavedEntry(Path target, Path snapshot, PosixAccess.@Nullable State posixState) {
     }
 
+    private final Copier copier;
     private final @Nullable Path backupDirectory;
     private final List<SavedEntry> savedEntries;
     private final List<Path> absentBefore;
     private final boolean updaterExistedBefore;
 
-    private InstallBackup(@Nullable Path backupDirectory, List<SavedEntry> savedEntries, List<Path> absentBefore,
-            boolean updaterExistedBefore) {
+    private InstallBackup(Copier copier, @Nullable Path backupDirectory, List<SavedEntry> savedEntries,
+            List<Path> absentBefore, boolean updaterExistedBefore) {
+        this.copier = copier;
         this.backupDirectory = backupDirectory;
         this.savedEntries = savedEntries;
         this.absentBefore = absentBefore;
@@ -42,6 +52,10 @@ final class InstallBackup implements AutoCloseable {
     }
 
     static InstallBackup capture(InstallPlan plan) throws IOException {
+        return capture(plan, InstallFiles::copyAtomic);
+    }
+
+    static InstallBackup capture(InstallPlan plan, Copier copier) throws IOException {
         Objects.requireNonNull(plan, "plan");
         List<Path> tracked = trackedPaths(plan);
         Path updaterInstalled = plan.lib().resolve(plan.platformKind().updaterFileName());
@@ -63,13 +77,13 @@ final class InstallBackup implements AutoCloseable {
                     PosixAccess.State posixState = FileKind.of(target) == FileKind.POSIX
                             ? PosixAccess.read(target)
                             : null;
-                    InstallFiles.copyAtomic(target, snapshot, FileModes.PRIVATE);
+                    copier.copy(target, snapshot, NewFile.of(NewFileMode.PRIVATE));
                     saved.add(new SavedEntry(target, snapshot, posixState));
                 } else {
                     absent.add(target);
                 }
             }
-            return new InstallBackup(backupDir, saved, absent, updaterExisted);
+            return new InstallBackup(copier, backupDir, saved, absent, updaterExisted);
         } catch (IOException captureFailure) {
             if (backupDir != null) {
                 try {
@@ -100,10 +114,9 @@ final class InstallBackup implements AutoCloseable {
         }
         for (SavedEntry entry : savedEntries.reversed()) {
             try {
-                InstallFiles.copyAtomic(entry.snapshot(), entry.target(), FileModes.WORLD_READABLE);
-                if (entry.posixState() != null) {
-                    PosixAccess.restore(entry.target(), entry.posixState());
-                }
+                PosixAccess.State before = entry.posixState();
+                copier.copy(entry.snapshot(), entry.target(),
+                        before == null ? NewFile.of(NewFileMode.WORLD_READABLE) : NewFile.like(before));
             } catch (IOException failure) {
                 primaryFailure.addSuppressed(failure);
             }

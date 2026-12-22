@@ -4,6 +4,7 @@ package org.veridger.files;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.sun.jna.Native;
 import com.sun.jna.Pointer;
@@ -11,6 +12,7 @@ import com.sun.jna.ptr.IntByReference;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.ClosedDirectoryStreamException;
 import java.nio.file.DirectoryStream;
@@ -21,6 +23,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.FileAttribute;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -511,7 +514,7 @@ class PinnedDirectoryTest {
     }
 
     private static Path onlyNewFile(Path root) throws IOException {
-        try (DirectoryStream<Path> entries = Files.newDirectoryStream(root, ".pinned-*")) {
+        try (DirectoryStream<Path> entries = Files.newDirectoryStream(root, "..pinned-*")) {
             Iterator<Path> found = entries.iterator();
             Path file = found.next();
             assertThat(found.hasNext()).as("one new file at a time").isFalse();
@@ -589,6 +592,142 @@ class PinnedDirectoryTest {
         }
         assertThat(file).hasContent(swapped.get() ? "old" : "new");
         assertThat(refused).as("refused exactly when it was swapped").isEqualTo(swapped.get());
+    }
+
+    /** A protection that lets a test look at the new file, which has {@code own}. */
+    private record Settling(NewFile.Protection own, Look look) implements NewFile.Protection {
+
+        @FunctionalInterface
+        private interface Look {
+            void at(Path file) throws IOException;
+        }
+
+        @Override
+        public FileAttribute<?>[] fileAttributes() {
+            return own.fileAttributes();
+        }
+
+        @Override
+        public void settle(Path file) throws IOException {
+            own.settle(file);
+            look.at(file);
+        }
+    }
+
+    /** The protection of {@code file}; one that asks for nothing where its mode alone makes it private. */
+    private static NewFile.Protection protectionOf(NewFile file) {
+        NewFile.Protection own = file.protection();
+        return own != null ? own : new NewFile.Protection() {
+            @Override
+            public FileAttribute<?>[] fileAttributes() {
+                return new FileProtection.Posix().fileAttributes();
+            }
+
+            @Override
+            public void settle(Path created) {
+                assertThat(created).isEmptyFile();
+            }
+        };
+    }
+
+    @Test
+    @DisplayName("a protected file is private to this account before its first byte and stays so under its name; a refused protection "
+            + "leaves the old file, and the name of the new one starts with two dots")
+    void protectsANewFileBeforeItsFirstByte(@TempDir Path temp) throws IOException {
+        Path root = Files.createDirectory(temp.resolve("pinned"));
+        Path file = Files.writeString(root.resolve("secret"), "old");
+        NewFile ownerOnly = NewFile.ownerOnly(root);
+        FileProtection expected = FileProtection.select(root,
+                fileSystem -> new FileProtection.Acl(ProcessAccount.principal(fileSystem))).orElseThrow();
+        try (PinnedDirectory pinned = PinnedDirectory.open(root)) {
+            IOException refusal = new IOException("open to another account");
+            assertThatThrownBy(() -> pinned.writeAtomic("secret",
+                    ownerOnly.protectedBy(new Settling(protectionOf(ownerOnly), _ -> {
+                        throw refusal;
+                    })), out -> out.write(1))).isSameAs(refusal);
+            assertThat(file).hasContent("old");
+            assertThat(pinned.listNames()).containsExactly("secret");
+
+            AtomicBoolean settled = new AtomicBoolean();
+            pinned.writeAtomic("secret", ownerOnly.protectedBy(new Settling(protectionOf(ownerOnly), created -> {
+                assertThat(created).isEmptyFile();
+                assertThat(created.getFileName().toString()).startsWith("..");
+                assertThat(expected.openExposure(created)).isEmpty();
+                settled.set(true);
+            })), out -> out.write("new".getBytes(StandardCharsets.UTF_8)));
+            assertThat(settled).isTrue();
+            assertThat(file).hasContent("new");
+            assertThat(expected.openExposure(file)).isEmpty();
+            assertThat(pinned.listNames()).containsExactly("secret");
+        }
+    }
+
+    @Test
+    @DisplayName("a protected file that is swapped between its creation and the handle that writes it is refused before a byte is "
+            + "written to it")
+    void windowsBoundaryRefusesAFileSwappedAfterItsCreation(@TempDir Path temp) throws IOException {
+        assumeTrue(WindowsPinnedDirectory.isSupported(), "the boundary of a Windows host");
+        Path root = Files.createDirectory(temp.resolve("pinned"));
+        Path file = Files.writeString(root.resolve("secret"), "old");
+        WindowsPinnedDirectory.Kernel32 real = Native.load("kernel32", WindowsPinnedDirectory.Kernel32.class);
+        WindowsPinnedDirectory.Kernel32 swapping = (WindowsPinnedDirectory.Kernel32) Proxy.newProxyInstance(
+                PinnedDirectoryTest.class.getClassLoader(), new Class<?>[] {WindowsPinnedDirectory.Kernel32.class},
+                (_, method, args) -> {
+                    if ("CreateFileW".equals(method.getName()) && ((Pointer) args[0]).getWideString(0).contains("..pinned-")) {
+                        Path created = onlyNewFile(root);
+                        Files.move(created, temp.resolve("first"));
+                        Files.createFile(created);
+                    }
+                    return method.invoke(real, args);
+                });
+        try (PinnedDirectory pinned = WindowsPinnedDirectory.open(swapping, root)) {
+            assertThatThrownBy(() -> pinned.writeAtomic("secret", NewFile.ownerOnly(root), out -> out.write(1)))
+                    .isInstanceOf(FileSystemException.class).hasMessageContaining("changed while it was written");
+            assertThat(pinned.listNames()).containsExactly("secret");
+        }
+        assertThat(file).hasContent("old");
+    }
+
+    @Test
+    @DisplayName("a new file that may replace nothing leaves what has the name, also when that comes in between; one that may replace "
+            + "any file takes the place of a second name and leaves the file behind it")
+    void replacesOnlyWhatTheNewFileAllows(@TempDir Path temp) throws IOException {
+        Path root = Files.createDirectory(temp.resolve("pinned"));
+        Path taken = Files.writeString(root.resolve("taken"), "old");
+        Files.createDirectory(root.resolve("folder"));
+        NewFile onlyNew = NewFile.of(NewFileMode.PRIVATE).over(NewFile.Existing.NOTHING);
+        NewFile any = NewFile.of(NewFileMode.PRIVATE).over(NewFile.Existing.ANY_FILE);
+        try (PinnedDirectory pinned = PinnedDirectory.open(root)) {
+            for (String name : new String[] {"taken", "folder"}) {
+                assertThatThrownBy(() -> pinned.writeAtomic(name, onlyNew, out -> out.write(1)))
+                        .isInstanceOf(FileAlreadyExistsException.class);
+            }
+            assertThatThrownBy(() -> pinned.writeAtomic("late", onlyNew, _ -> Files.writeString(root.resolve("late"), "first")))
+                    .isInstanceOf(FileAlreadyExistsException.class);
+            assertThat(root.resolve("late")).hasContent("first");
+            assertThatThrownBy(() -> pinned.moveWithin("late", "taken", NewFile.Existing.NOTHING))
+                    .isInstanceOf(FileAlreadyExistsException.class);
+            pinned.moveWithin("late", "free", NewFile.Existing.NOTHING);
+            assertThat(root.resolve("free")).hasContent("first");
+
+            Path other = Files.createLink(temp.resolve("other"), taken);
+            pinned.writeAtomic("taken", any, out -> out.write("new".getBytes(StandardCharsets.UTF_8)));
+            assertThat(taken).hasContent("new");
+            assertThat(other).hasContent("old");
+            assertThatThrownBy(() -> pinned.writeAtomic("folder", any, out -> out.write(1)))
+                    .isInstanceOf(FileSystemException.class);
+            assertThat(pinned.listNames()).containsExactly("folder", "free", "taken");
+        }
+
+        FakeKernel32 fake = new FakeKernel32();
+        fake.beforeRename = () -> fake.addFile("item.bin", 1);
+        try (PinnedDirectory pinned = WindowsPinnedDirectory.open(fake, STAGED)) {
+            assertThatThrownBy(() -> pinned.writeAtomic("item.bin", onlyNew, out -> out.write(1)))
+                    .isInstanceOf(FileAlreadyExistsException.class);
+            assertThatThrownBy(() -> pinned.writeAtomic("item.bin", any.ownedBy(() -> "service", null), out -> out.write(1)))
+                    .isInstanceOf(FileSystemException.class).hasMessageContaining("no POSIX owner and group");
+        }
+        assertThat(fake.entries.keySet()).noneMatch(path -> path.contains(".pinned-"));
     }
 
     @Test

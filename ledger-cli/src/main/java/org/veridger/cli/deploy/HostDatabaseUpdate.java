@@ -4,7 +4,6 @@ package org.veridger.cli.deploy;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
@@ -15,7 +14,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.GroupPrincipal;
 import java.nio.file.attribute.UserPrincipal;
 import java.security.SecureRandom;
@@ -35,6 +34,7 @@ import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ByteArrayResource;
+import org.veridger.attestation.Sha256Hex;
 import org.veridger.cli.TemporaryFile;
 import org.veridger.cli.secret.SecretInput;
 import org.veridger.cli.secret.SystemProcessUser;
@@ -42,12 +42,13 @@ import org.veridger.cli.setup.AttachmentKeySetup;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.files.AclAccess;
-import org.veridger.files.FileKind;
+import org.veridger.files.NewFile;
 import org.veridger.files.PathGuards;
+import org.veridger.files.PinnedDirectory;
+import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.PrivateFolder;
 import org.veridger.files.PrivateTemp;
 import org.veridger.files.WellKnownAccount;
-import org.veridger.release.ChecksumVerifier;
 import org.yaml.snakeyaml.error.YAMLException;
 
 /**
@@ -66,6 +67,7 @@ public final class HostDatabaseUpdate {
     private static final String ATTACHMENT_DIR_KEY = "ledger.attachments.directory";
     private static final String ATTACHMENT_KEY_DIR_KEY = "ledger.attachments.key-directory";
     private static final String ATTACHMENT_ACTIVE_KEY = "ledger.attachments.active-key-id";
+    private static final int COPY_BUFFER_BYTES = 16 * 1024;
     private static final int ATTACHMENT_KEY_BYTES = 32;
     private static final int ATTACHMENT_KEY_ID_BYTES = 8;
     private static final int MAX_SETTINGS_BYTES = 1024 * 1024;
@@ -147,18 +149,23 @@ public final class HostDatabaseUpdate {
             Path directory = protect(lib.resolve(PRIVATE_DIR));
             Files.deleteIfExists(lib.resolve(MARKER));
             Path pinnedDriver = directory.resolve("postgresql.jar");
-            replacePrivateFile(pinnedDriver, out -> {
+            // the digest of the bytes that are written, not of a file that is read again
+            String driverHash = Sha256Hex.stream(digest -> replacePrivateFile(pinnedDriver, out -> {
                 try (var source = Files.newInputStream(driver)) {
-                    source.transferTo(out);
+                    byte[] buffer = new byte[COPY_BUFFER_BYTES];
+                    for (int read = source.read(buffer); read >= 0; read = source.read(buffer)) {
+                        digest.update(buffer, 0, read);
+                        out.write(buffer, 0, read);
+                    }
                 }
-            });
+            }));
             var properties = new Properties();
             properties.setProperty("url", database.url());
             properties.setProperty("appAccount", database.appAccount());
             properties.setProperty("schema", database.schema());
             properties.setProperty("owner", owner);
             properties.setProperty("pgDump", pgDump.toString());
-            properties.setProperty("driverHash", new ChecksumVerifier().sha256(pinnedDriver));
+            properties.setProperty("driverHash", driverHash);
             replacePrivateFile(directory.resolve("settings.properties"), out -> properties.store(out, null));
             replacePrivateFile(directory.resolve(SECRET), out -> {
                 var writer = new java.io.OutputStreamWriter(out, java.nio.charset.StandardCharsets.UTF_8);
@@ -170,30 +177,42 @@ public final class HostDatabaseUpdate {
         }
     }
 
-    @FunctionalInterface
-    private interface FileContent {
-        void write(OutputStream output) throws IOException;
+    private static void replacePrivateFile(Path target, PinnedDirectory.Content content) throws IOException {
+        Path directory = target.getParent();
+        writePinned(directory, target.getFileName().toString(), privateFile(directory), content);
     }
 
-    private static void replacePrivateFile(Path target, FileContent content) throws IOException {
-        try (TemporaryFile temp = new TemporaryFile(PrivateTemp.file(target.getParent(), "private-", ".tmp"))) {
-            Path temporary = temp.path();
-            try (var output = Files.newOutputStream(temporary)) {
-                content.write(output);
+    /** A file that this account alone can use; where there are ACLs, SYSTEM and the administrators can as well. */
+    private static NewFile privateFile(Path directory) throws IOException {
+        NewFile ownerOnly = NewFile.ownerOnly(directory);
+        NewFile.Protection own = ownerOnly.protection();
+        if (own == null) {
+            return ownerOnly;
+        }
+        var accounts = new SystemHostAccounts();
+        var fileSystem = directory.getFileSystem();
+        var entries = List.of(
+                WindowsAccess.allow(accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM), WindowsAccess.FULL, false),
+                WindowsAccess.allow(accounts.wellKnown(fileSystem, WellKnownAccount.ADMINISTRATORS), WindowsAccess.FULL, false),
+                WindowsAccess.allow(new SystemProcessUser().current(fileSystem), WindowsAccess.FULL, false));
+        return ownerOnly.protectedBy(new NewFile.Protection() {
+            @Override
+            public FileAttribute<?>[] fileAttributes() {
+                return own.fileAttributes();
             }
-            if (FileKind.of(temporary) == FileKind.ACL) {
-                var accounts = new SystemHostAccounts();
-                var fileSystem = temporary.getFileSystem();
-                var system = accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM);
-                var admins = accounts.wellKnown(fileSystem, WellKnownAccount.ADMINISTRATORS);
-                var process = new SystemProcessUser().current(fileSystem);
-                AclAccess.set(temporary, List.of(
-                        WindowsAccess.allow(system, WindowsAccess.FULL, false),
-                        WindowsAccess.allow(admins, WindowsAccess.FULL, false),
-                        WindowsAccess.allow(process, WindowsAccess.FULL, false)));
+
+            @Override
+            public void settle(Path created) throws IOException {
+                own.settle(created);
+                AclAccess.set(created, entries);
             }
-            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            temp.moved();
+        });
+    }
+
+    /** Writes a file through its pinned folder: the {@link PosixFileWriter} of a real host. */
+    static void writePinned(Path directory, String name, NewFile file, PinnedDirectory.Content content) throws IOException {
+        try (PinnedDirectory folder = PinnedDirectory.open(directory)) {
+            folder.writeAtomic(name, file, content);
         }
     }
 
@@ -275,9 +294,10 @@ public final class HostDatabaseUpdate {
         }
     }
 
+    /** Writes a file with the owner, the group and the mode of a Linux host ({@link #writePinned} but in a test). */
     @FunctionalInterface
-    interface PosixModeApplier {
-        void apply(Path path, String mode, @Nullable UserPrincipal owner, @Nullable GroupPrincipal group) throws IOException;
+    interface PosixFileWriter {
+        void write(Path directory, String name, NewFile file, PinnedDirectory.Content content) throws IOException;
     }
 
     /**
@@ -288,12 +308,12 @@ public final class HostDatabaseUpdate {
      * when attachments are not configured.
      */
     static @Nullable String initAttachmentKey(Path etc, String serviceAccount, boolean isPosix, @Nullable HostAccounts accounts,
-            @Nullable PosixModeApplier posix) throws IOException {
+            @Nullable PosixFileWriter posix) throws IOException {
         return initAttachmentKey(etc, serviceAccount, isPosix, accounts, posix, HostDatabaseUpdate::randomKeyId);
     }
 
     static @Nullable String initAttachmentKey(Path etc, String serviceAccount, boolean isPosix, @Nullable HostAccounts accounts,
-            @Nullable PosixModeApplier posix, Supplier<String> keyIdGenerator) throws IOException {
+            @Nullable PosixFileWriter posix, Supplier<String> keyIdGenerator) throws IOException {
         if (serviceAccount.isBlank()) {
             throw new IllegalArgumentException("Service account name is required");
         }
@@ -327,7 +347,7 @@ public final class HostDatabaseUpdate {
         if (Files.exists(keyTarget, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("Attachment key target already exists");
         }
-        writeAttachmentKeyFile(keyDir, keyTarget, isPosix, serviceUser, serviceGroup, posix);
+        writeAttachmentKeyFile(keyDir, keyId, isPosix, serviceUser, serviceGroup, posix);
         writeLocalYamlActiveKey(etc, keyId, isPosix, serviceGroup, posix);
         return keyId;
     }
@@ -379,39 +399,36 @@ public final class HostDatabaseUpdate {
         }
     }
 
-    private static void writeAttachmentKeyFile(Path keyDir, Path target, boolean isPosix, @Nullable UserPrincipal serviceUser,
-            @Nullable GroupPrincipal serviceGroup, @Nullable PosixModeApplier posix) throws IOException {
+    private static void writeAttachmentKeyFile(Path keyDir, String keyId, boolean isPosix, @Nullable UserPrincipal serviceUser,
+            @Nullable GroupPrincipal serviceGroup, @Nullable PosixFileWriter posix) throws IOException {
         byte[] keyBytes = new byte[ATTACHMENT_KEY_BYTES];
         KEY_RANDOM.nextBytes(keyBytes);
-        try (TemporaryFile temp = new TemporaryFile(PrivateTemp.file(keyDir, ".key-", ".tmp"))) {
-            Path temporary = temp.path();
-            temp.writeDurably(keyBytes);
+        try {
             if (isPosix) {
-                Objects.requireNonNull(posix).apply(temporary, "rw-------", serviceUser, serviceGroup);
+                Objects.requireNonNull(posix).write(keyDir, keyId, NewFile.of(NewFileMode.PRIVATE)
+                        .ownedBy(serviceUser, serviceGroup).over(NewFile.Existing.NOTHING), out -> out.write(keyBytes));
+            } else {
+                writePinned(keyDir, keyId, NewFile.ownerOnly(keyDir).over(NewFile.Existing.NOTHING), out -> out.write(keyBytes));
             }
-            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE);
-            temp.moved();
         } finally {
             Arrays.fill(keyBytes, (byte) 0);
         }
     }
 
     private static void writeLocalYamlActiveKey(Path etc, String keyId, boolean isPosix, @Nullable GroupPrincipal serviceGroup,
-            @Nullable PosixModeApplier posix) throws IOException {
+            @Nullable PosixFileWriter posix) throws IOException {
         Path localFile = etc.resolve(LOCAL_YAML);
         String existingContent = isRegularSettingsFile(localFile)
                 ? StandardCharsets.UTF_8.decode(ByteBuffer.wrap(readSettings(localFile, "Refused unsafe database settings file")))
                         .toString()
                 : null;
         String content = AttachmentKeySetup.formatLocalYamlWithActiveKey(existingContent, keyId);
-        try (TemporaryFile temp = new TemporaryFile(PrivateTemp.file(etc, ".local-yaml-", ".tmp"))) {
-            Path temporary = temp.path();
-            temp.writeDurably(content.getBytes(StandardCharsets.UTF_8));
-            if (isPosix) {
-                Objects.requireNonNull(posix).apply(temporary, "rw-r-----", null, serviceGroup);
-            }
-            Files.move(temporary, localFile, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            temp.moved();
+        byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+        if (isPosix) {
+            Objects.requireNonNull(posix).write(etc, LOCAL_YAML, NewFile.of(NewFileMode.GROUP_READABLE).ownedBy(null, serviceGroup),
+                    out -> out.write(bytes));
+        } else {
+            writePinned(etc, LOCAL_YAML, NewFile.ownerOnly(etc), out -> out.write(bytes));
         }
     }
 

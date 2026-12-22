@@ -5,6 +5,7 @@ package org.veridger.cli.attachment;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -12,22 +13,24 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
+import org.veridger.attestation.Sha256Hex;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliOptions;
 import org.veridger.cli.CliOutput;
 import org.veridger.cli.CliPaths;
 import org.veridger.cli.Command;
 import org.veridger.cli.ErrorCode;
-import org.veridger.cli.TemporaryFile;
 import org.veridger.cli.UsageException;
+import org.veridger.files.NewFile;
 import org.veridger.files.PathGuards;
+import org.veridger.files.PinnedDirectory;
+import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
@@ -130,23 +133,23 @@ public class AttachmentsDownloadCommand implements Command {
         }
     }
 
+    /** Writes the answer to a new file that gets the name {@code target} only when it has the size and the SHA-256 of the plan. */
     private void save(DownloadPlan plan, Path target, URI base) {
-        try {
-            try (TemporaryFile temp = new TemporaryFile(
-                    Files.createTempFile(target.getParent(), ".veridger-download-", ".part"))) {
-                Path temporary = temp.path();
-                receive(plan, base, target, temporary);
-                var actual = PreparedFile.measure(temporary);
-                if (plan.size() != actual.size() || !Objects.equals(plan.sha256(), actual.sha256())) {
-                    throw invalid(target, "downloaded size or SHA-256 does not match");
-                }
-                requirePlainFolder(target.getParent(), target);
-                Files.move(temporary, target);
-                temp.moved();
-            }
+        try (PinnedDirectory folder = PinnedDirectory.open(target.getParent())) {
+            folder.writeAtomic(target.getFileName().toString(), NewFile.of(NewFileMode.PRIVATE).over(NewFile.Existing.NOTHING),
+                    out -> {
+                        String sha256 = Sha256Hex.stream(digest -> receive(plan, base, target, digest, out));
+                        if (!Objects.equals(plan.sha256(), sha256)) {
+                            throw differs(target);
+                        }
+                    });
         } catch (IOException failure) {
             throw invalid(target, "could not store or complete the download", failure);
         }
+    }
+
+    private static UsageException differs(Path target) {
+        return invalid(target, "downloaded size or SHA-256 does not match");
     }
 
     /** How long the whole download of {@code size} bytes may take: a body that trickles never holds the command for ever. */
@@ -154,23 +157,26 @@ public class AttachmentsDownloadCommand implements Command {
         return TransferHttp.CALL_TIMEOUT.plusSeconds(size / SLOWEST_BYTES_PER_SECOND);
     }
 
-    /** Streams the answer into {@code temporary}, never more bytes than the plan declares and never longer than they may take. */
-    private void receive(DownloadPlan plan, URI base, Path target, Path temporary) throws IOException {
+    /** Streams the answer into {@code sink}: exactly the bytes that the plan declares, and never longer than they may take. */
+    private void receive(DownloadPlan plan, URI base, Path target, Sha256Hex.ChunkSink digest, OutputStream sink)
+            throws IOException {
         HttpRequest request = TransferHttp.request(TransferHttp.at(base, TransferHttp.DOWNLOAD_PATH))
                 .timeout(TransferHttp.CALL_TIMEOUT).header(TransferHttp.DOWNLOAD_HEADER, plan.downloadTicket()).GET().build();
         try (HttpClient client = TransferHttp.client();
                 InputStream body = transfer.send(client, request, base, wholeDownload(plan.size()));
-                IdleInput input = new IdleInput(body, idleTimeout);
-                var sink = Files.newOutputStream(temporary, StandardOpenOption.WRITE,
-                        StandardOpenOption.TRUNCATE_EXISTING, LinkOption.NOFOLLOW_LINKS)) {
+                IdleInput input = new IdleInput(body, idleTimeout)) {
             byte[] buffer = new byte[BUFFER_BYTES];
             long total = 0L;
             for (int read = read(input, buffer, base); read >= 0; read = read(input, buffer, base)) {
                 total += read;
                 if (total > plan.size()) {
-                    throw invalid(target, "downloaded size or SHA-256 does not match");
+                    throw differs(target);
                 }
+                digest.update(buffer, 0, read);
                 sink.write(buffer, 0, read);
+            }
+            if (total != plan.size()) {
+                throw differs(target);
             }
         }
     }

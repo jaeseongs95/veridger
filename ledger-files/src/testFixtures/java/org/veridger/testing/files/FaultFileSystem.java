@@ -13,12 +13,12 @@ import java.nio.channels.FileLock;
 import java.nio.channels.ReadableByteChannel;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.channels.WritableByteChannel;
-import java.nio.file.AccessDeniedException;
 import java.nio.file.AccessMode;
 import java.nio.file.CopyOption;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileStore;
 import java.nio.file.FileSystem;
+import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
@@ -79,9 +79,7 @@ public final class FaultFileSystem extends FileSystem {
     private final FileSystem delegate;
     private final Provider provider;
     private final Map<Operation, Predicate<Path>> failures = new HashMap<>();
-    private final Map<Operation, Predicate<Path>> denials = new HashMap<>();
-    private Predicate<Path> full = _ -> false;
-    private long freeBytes;
+    private @Nullable String swappedContent;
     private Predicate<Path> links = _ -> false;
     private Predicate<Path> exposed = _ -> false;
     private Predicate<Path> others = _ -> false;
@@ -119,17 +117,20 @@ public final class FaultFileSystem extends FileSystem {
         return this;
     }
 
-    /** The operation is refused with an {@link AccessDeniedException} on every path the test accepts. */
-    public FaultFileSystem denying(Operation operation, Predicate<Path> on) {
-        denials.put(operation, on);
+    /**
+     * Another file with {@code content} takes the path of a file right before it is moved, as an account that may write into the
+     * folder can do it.
+     */
+    public FaultFileSystem swapsBeforeMove(String content) {
+        this.swappedContent = content;
         return this;
     }
 
-    /** A file channel that is opened to write a path the test accepts has room for {@code free} bytes, and then the disk is full. */
-    public FaultFileSystem full(long free, Predicate<Path> on) {
-        this.freeBytes = free;
-        this.full = on;
-        return this;
+    private void swap(Path source) throws IOException {
+        if (swappedContent != null) {
+            Files.delete(real(source));
+            Files.writeString(real(source), swappedContent);
+        }
     }
 
     /** The paths the test accepts are reported as symbolic links. */
@@ -209,10 +210,6 @@ public final class FaultFileSystem extends FileSystem {
         if (failures.getOrDefault(operation, _ -> false).test(real)) {
             calls.add(operation + " " + real.getFileName());
             throw new IOException("simulated " + operation + " failure");
-        }
-        if (denials.getOrDefault(operation, _ -> false).test(real)) {
-            calls.add(operation + " " + real.getFileName());
-            throw new AccessDeniedException(real.toString());
         }
     }
 
@@ -338,9 +335,6 @@ public final class FaultFileSystem extends FileSystem {
             check(writes ? Operation.WRITE : Operation.READ, path);
             FileChannel channel = real.newFileChannel(real(path), options, attrs);
             fileChannels.add(channel);
-            if (writes && full.test(real(path))) {
-                return new FullChannel(channel, freeBytes);
-            }
             return closeFails ? new UnclosableChannel(channel) : channel;
         }
 
@@ -382,6 +376,7 @@ public final class FaultFileSystem extends FileSystem {
         @Override
         public void move(Path source, Path target, CopyOption... options) throws IOException {
             check(Operation.MOVE, source);
+            swap(source);
             real.move(real(source), real(target), options);
         }
 
@@ -520,6 +515,7 @@ public final class FaultFileSystem extends FileSystem {
         @Override
         public void move(Path source, SecureDirectoryStream<Path> targetDirectory, Path target) throws IOException {
             check(Operation.MOVE, directory.resolve(source));
+            swap(directory.resolve(source));
             secure.move(real(source),
                     targetDirectory instanceof SecureEntries wrapped ? wrapped.secure : targetDirectory, real(target));
         }
@@ -643,28 +639,6 @@ public final class FaultFileSystem extends FileSystem {
         protected void implCloseChannel() throws IOException {
             super.implCloseChannel();
             throw new IOException("simulated CLOSE failure");
-        }
-    }
-
-    /** A file channel of a disk with {@code free} bytes left: it writes that many and fails on the next one. */
-    private static final class FullChannel extends RealChannel {
-
-        private long free;
-
-        FullChannel(FileChannel real, long free) {
-            super(real);
-            this.free = free;
-        }
-
-        @Override
-        public int write(ByteBuffer from) throws IOException {
-            if (from.hasRemaining() && free == 0) {
-                throw new IOException("simulated full disk");
-            }
-            int written = real.write(from.slice().limit((int) Math.min(free, from.remaining())));
-            from.position(from.position() + written);
-            free -= written;
-            return written;
         }
     }
 

@@ -4,33 +4,34 @@ package org.veridger.cli.deploy;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.io.Serial;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.FileSystemException;
 import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.BiConsumer;
 import org.jspecify.annotations.Nullable;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
-import org.veridger.cli.TemporaryFile;
 import org.veridger.cli.UsageException;
-import org.veridger.files.FileModes;
+import org.veridger.files.NewFile;
+import org.veridger.files.PinnedDirectory;
+import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.springframework.stereotype.Component;
 
 /**
- * Writes rendered files below a root. Each file is written the way the secret store writes a secret: a temporary file in the
- * directory of the target, then an atomic move over the target, so a reader (systemd, the service) never sees half a
- * file and a failed write leaves the previous file as it was. The mode {@code rw-r--r--} is given when the temporary file
- * is created and explicitly applied via {@link FileModes#apply} before the atomic move so a restrictive caller {@code umask}
- * cannot strip the group or world read bits: the files hold no secret and the service users have to read them. The jars and the
- * driver of an installation are copied the same way ({@link #copy}). It is a component because it changes the file system.
+ * Writes rendered files below a root. Each file is written the way the secret store writes a secret: a new file in the pinned
+ * directory of the target takes the name of the target when it is complete ({@link PinnedDirectory#writeAtomic}), so a reader
+ * (systemd, the service) never sees half a file and a failed write leaves the previous file as it was. It has the exact mode
+ * {@code rw-r--r--} before it has the name, so a restrictive caller {@code umask} cannot strip the group or world read bits: the
+ * files hold no secret and the service users have to read them. The jars and the driver of an installation are copied the same
+ * way ({@link #copy}). It is a component because it changes the file system.
  *
  * <p>Without a root a file is written at its own path, and that path has to be a path of this host: a Windows drive path on a
  * host that has no drives, or a path of the root of a Linux file system on a host that has none, is no path of the host but a
@@ -41,6 +42,9 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public final class DeployFiles {
+
+    /** Everybody can read it whatever the umask is, and a link in its place is replaced, not what it points at. */
+    private static final NewFile NEW_FILE = NewFile.of(NewFileMode.WORLD_READABLE).over(NewFile.Existing.ANY_FILE);
 
     /** What a file that this command did not render and that is replaced is kept as. */
     public static final String BACKUP_SUFFIX = ".backup";
@@ -108,8 +112,10 @@ public final class DeployFiles {
     }
 
     private void writeOne(Path target, String content, BiConsumer<Path, Backup> backups) throws IOException {
-        keepForeign(target, backups);
-        replace(target, out -> out.write(content.getBytes(StandardCharsets.UTF_8)));
+        try (PinnedDirectory folder = pinFolder(target)) {
+            keepForeign(folder, target, backups);
+            folder.writeAtomic(target.getFileName().toString(), NEW_FILE, out -> out.write(content.getBytes(StandardCharsets.UTF_8)));
+        }
     }
 
     /**
@@ -141,22 +147,27 @@ public final class DeployFiles {
      * either file is changed. A file this command rendered (it says so, {@link Text#MARKER}) is replaced as it is: every run
      * after the first finds its own file.
      */
-    private void keepForeign(Path target, BiConsumer<Path, Backup> backups) throws IOException {
-        if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)
-                // the marker is ASCII: a one-byte decoding finds it in any text and never fails on a file of another encoding
-                || Files.readString(target, StandardCharsets.ISO_8859_1).contains(Text.MARKER)) {
+    private void keepForeign(PinnedDirectory folder, Path target, BiConsumer<Path, Backup> backups) throws IOException {
+        String name = target.getFileName().toString();
+        if (!folder.isRegularFile(name)) {
             return;
         }
-        Path backup = target.resolveSibling(target.getFileName() + BACKUP_SUFFIX);
+        byte[] foreign = folder.readAllBytes(name, Integer.MAX_VALUE);
+        // the marker is ASCII: a one-byte decoding finds it in any text and never fails on a file of another encoding
+        if (StandardCharsets.ISO_8859_1.decode(ByteBuffer.wrap(foreign)).toString().contains(Text.MARKER)) {
+            return;
+        }
+        String backupName = name + BACKUP_SUFFIX;
+        Path backup = target.resolveSibling(backupName);
         Backup how;
-        if (Files.exists(backup, LinkOption.NOFOLLOW_LINKS)) {
-            if (!Files.isRegularFile(backup, LinkOption.NOFOLLOW_LINKS) || Files.mismatch(target, backup) != -1) {
+        if (Files.exists(folder.path().resolve(backupName), LinkOption.NOFOLLOW_LINKS)) {
+            if (!folder.isRegularFile(backupName)
+                    || !Arrays.equals(foreign, folder.readAllBytes(backupName, Integer.MAX_VALUE))) {
                 throw new BackupDiffersException(target, backup);
             }
             how = Backup.KEPT;
         } else {
-            // no REPLACE_EXISTING and no ATOMIC_MOVE (which may replace silently): a backup that appeared meanwhile fails the move
-            Files.move(target, backup);
+            folder.moveWithin(name, backupName, NewFile.Existing.NOTHING);
             how = Backup.MOVED;
         }
         backups.accept(backup, how);
@@ -197,33 +208,22 @@ public final class DeployFiles {
      * has open (Linux) keeps its old content for that process.
      */
     public void copy(Path source, Path target) throws IOException {
-        replace(target, out -> {
-            try (InputStream in = Files.newInputStream(source)) {
-                in.transferTo(out);
-            }
-        });
+        try (PinnedDirectory folder = pinFolder(target)) {
+            folder.writeAtomic(target.getFileName().toString(), NEW_FILE, out -> {
+                try (InputStream in = Files.newInputStream(source)) {
+                    in.transferTo(out);
+                }
+            });
+        }
     }
 
-    /** What writes the content of a file. */
-    @FunctionalInterface
-    private interface Content {
-
-        void writeTo(OutputStream out) throws IOException;
-    }
-
-    private void replace(Path target, Content content) throws IOException {
+    /**
+     * The folder of {@code target}, made when it is missing. A folder of an installation may be reached through a link (another
+     * disk): the link is followed once, here, and what it led to stays the folder until the file is written.
+     */
+    private static PinnedDirectory pinFolder(Path target) throws IOException {
         Path directory = target.toAbsolutePath().getParent();
         Files.createDirectories(directory);
-        try (TemporaryFile temp = new TemporaryFile(Files.createTempFile(directory, "..render-", ".tmp",
-                FileModes.creation(directory, FileModes.WORLD_READABLE)))) {
-            Path temporary = temp.path();
-            try (OutputStream out = Files.newOutputStream(temporary)) {
-                content.writeTo(out);
-            }
-            // POSIX createTempFile masks its creation mode with the caller's umask; apply the exact mode before rename.
-            FileModes.apply(temporary, FileModes.WORLD_READABLE);
-            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            temp.moved();
-        }
+        return PinnedDirectory.open(directory.toRealPath());
     }
 }

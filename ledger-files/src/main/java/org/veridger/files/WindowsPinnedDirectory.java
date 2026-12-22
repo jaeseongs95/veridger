@@ -10,17 +10,23 @@ import com.sun.jna.ptr.IntByReference;
 import com.sun.jna.win32.StdCallLibrary;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.ClosedDirectoryStreamException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystemException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
+import java.nio.file.OpenOption;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.jspecify.annotations.Nullable;
 
@@ -105,6 +111,8 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
     private static final int READ_BUFFER_BYTES = 8192;
     private static final int WRITE_CHUNK_BYTES = 65536;
     private static final int RENAME_ATTEMPTS = 3;
+    private static final Set<OpenOption> CREATE_TO_WRITE =
+            Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
 
     private final Kernel32 kernel;
     private final Path path;
@@ -195,8 +203,7 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         try (OpenHandle file = requirePresent(openIfPresent(kernel, target, GENERIC_READ, FILE_SHARE_READ), name)) {
             ByHandleFileInformation info = file.info();
             requirePlainFile(info, target);
-            long declaredSize = ((long) info.nFileSizeHigh << 32) | Integer.toUnsignedLong(info.nFileSizeLow);
-            if (declaredSize > maxBytes) {
+            if (size(info) > maxBytes) {
                 throw new FileSystemException(target, null, "larger than " + maxBytes + " bytes");
             }
             copyBounded(file, maxBytes, out);
@@ -204,19 +211,27 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
     }
 
     @Override
-    public void writeAtomic(String name, NewFileMode mode, Content content) throws IOException {
+    public void writeAtomic(String name, NewFile file, Content content) throws IOException {
         PinnedDirectory.requireChildName(name);
-        Objects.requireNonNull(mode, "mode");
+        Objects.requireNonNull(file, "file");
         Objects.requireNonNull(content, "content");
         ensureOpen();
+        if (file.owner() != null || file.group() != null) {
+            throw new FileSystemException(path.resolve(name).toString(), null, "the file system has no POSIX owner and group");
+        }
         verifyUnchanged();
         String target = childPath(name);
-        requireReplaceableTarget(target);
-        String tempPath = childPath(".pinned-" + UUID.randomUUID() + ".tmp");
-        // the one handle that creates the file writes it, renames it or deletes it: no step finds the file by its path again
-        try (OpenHandle temp = openHandle(kernel, tempPath, GENERIC_WRITE | DELETE, FILE_SHARE_READ, CREATE_NEW,
-                FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_WRITE_THROUGH);
+        requireReplaceable(target, file.existing());
+        String tempName = PinnedDirectory.newTemporaryName();
+        String tempPath = childPath(tempName);
+        NewFile.Protection protection = file.protection();
+        // one handle writes the file, renames it or deletes it: no step finds the file by its path again
+        try (OpenHandle temp = protection == null ? createFile(tempPath) : createProtected(tempName, protection);
                 Unfinished unfinished = new Unfinished(temp)) {
+            if (protection != null) {
+                // the handle lets nobody rename, replace or delete the file, so its path leads to it and to nothing else
+                protection.settle(path.resolve(tempName));
+            }
             try (ContentOutput out = new ContentOutput((bytes, offset, length) -> writeAll(temp, bytes, offset, length))) {
                 content.writeTo(out);
             }
@@ -225,15 +240,74 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
             }
             verifyUnchanged();
             requirePlainFile(temp.info(), tempPath);
-            renameToPlainTarget(temp, target);
+            rename(temp, target, file.existing());
             unfinished.finish();
         }
     }
 
+    private OpenHandle createFile(String target) throws IOException {
+        return openHandle(kernel, target, GENERIC_WRITE | DELETE, FILE_SHARE_READ, CREATE_NEW,
+                FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_WRITE_THROUGH);
+    }
+
+    /**
+     * Creates the file {@code name} with the attributes of {@code protection}, which {@code java.nio} hands to the system with the
+     * creation, and opens it for the rest of the write. What is opened has to be the file that was created: a byte written
+     * through the first channel has to show in the size that the handle tells, and to go again with it.
+     */
+    private OpenHandle createProtected(String name, NewFile.Protection protection) throws IOException {
+        String target = childPath(name);
+        try (Created created = new Created(path.resolve(name));
+                SeekableByteChannel channel = Files.newByteChannel(created.file, CREATE_TO_WRITE, protection.fileAttributes());
+                OpenHandle opened = openHandle(kernel, target, GENERIC_WRITE | DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                        OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_WRITE_THROUGH)) {
+            requireSize(opened, 0);
+            channel.write(ByteBuffer.allocate(1));
+            requireSize(opened, 1);
+            channel.truncate(0);
+            requireSize(opened, 0);
+            created.handOver();
+            return opened.transfer();
+        }
+    }
+
+    private static void requireSize(OpenHandle file, long expected) throws IOException {
+        if (size(file.info()) != expected) {
+            throw new FileSystemException(file.target, null, "file changed while it was written");
+        }
+    }
+
+    private static long size(ByHandleFileInformation info) {
+        return ((long) info.nFileSizeHigh << 32) | Integer.toUnsignedLong(info.nFileSizeLow);
+    }
+
+    /** A new file that no handle deletes yet: deleted unless it was handed over to one. */
+    private static final class Created implements AutoCloseable {
+
+        private final Path file;
+        private boolean handedOver;
+
+        Created(Path file) {
+            this.file = file;
+        }
+
+        void handOver() {
+            handedOver = true;
+        }
+
+        @Override
+        public void close() throws IOException {
+            if (!handedOver) {
+                Files.deleteIfExists(file);
+            }
+        }
+    }
+
     @Override
-    public void moveWithin(String sourceName, String targetName) throws IOException {
+    public void moveWithin(String sourceName, String targetName, NewFile.Existing existing) throws IOException {
         PinnedDirectory.requireChildName(sourceName);
         PinnedDirectory.requireChildName(targetName);
+        Objects.requireNonNull(existing, "existing");
         ensureOpen();
         verifyUnchanged();
         String source = childPath(sourceName);
@@ -241,7 +315,7 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
                 THE_ENTRY_ITSELF | FILE_FLAG_WRITE_THROUGH), sourceName)) {
             requirePlainFile(file.info(), source);
             if (!Objects.equals(sourceName, targetName)) {
-                renameToPlainTarget(file, childPath(targetName));
+                rename(file, childPath(targetName), existing);
             }
         }
     }
@@ -484,13 +558,21 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         }
     }
 
-    /** Whether {@code target} exists; what exists has to be a plain file, the only thing that is ever replaced. */
-    private boolean requireReplaceableTarget(String target) throws IOException {
+    /** Whether {@code target} exists; what exists has to be something that {@code allowed} lets a file replace. */
+    private boolean requireReplaceable(String target, NewFile.Existing allowed) throws IOException {
         ByHandleFileInformation existing = inspect(target);
         if (existing == null) {
             return false;
         }
-        requirePlainFile(existing, target);
+        switch (allowed) {
+            case PLAIN_FILE -> requirePlainFile(existing, target);
+            case ANY_FILE -> {
+                if (isDirectory(existing)) {
+                    throw new FileSystemException(target, null, "not a regular file");
+                }
+            }
+            case NOTHING -> throw new FileAlreadyExistsException(target);
+        }
         return true;
     }
 
@@ -547,9 +629,9 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
      * asked for without the right to replace, so an entry that takes the name in between is looked at as well and not replaced
      * unseen.
      */
-    private void renameToPlainTarget(OpenHandle source, String target) throws IOException {
+    private void rename(OpenHandle source, String target, NewFile.Existing allowed) throws IOException {
         for (int attempt = 0; attempt < RENAME_ATTEMPTS; attempt++) {
-            boolean replace = requireReplaceableTarget(target);
+            boolean replace = requireReplaceable(target, allowed);
             int error = rename(source, target, replace);
             if (error == 0) {
                 return;

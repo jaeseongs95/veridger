@@ -8,16 +8,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
-import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Consumer;
+import java.util.function.IntPredicate;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -27,9 +26,8 @@ import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.deploy.DeployLayout;
 import org.veridger.cli.support.RecordingOutput;
-import org.veridger.files.FileModes;
-import org.veridger.testing.files.FaultFileSystem;
-import org.veridger.testing.files.FaultFileSystem.Operation;
+import org.veridger.files.NewFile;
+import org.veridger.files.PinnedDirectory.NewFileMode;
 
 class InstallWorkflowTest {
 
@@ -158,14 +156,13 @@ class InstallWorkflowTest {
             @Override
             public void prepareHost(InstallPlan p) throws IOException {
                 events.add("prepareHost");
-                InstallFiles.writeAtomic(p.installedCliJar(), "new-cli".getBytes(StandardCharsets.UTF_8),
-                        FileModes.WORLD_READABLE);
+                InstallFiles.writeAtomic(p.installedCliJar(), "new-cli".getBytes(StandardCharsets.UTF_8));
                 InstallFiles.writeAtomic(p.etc().resolve("application.yaml"),
-                        "new-app-yaml".getBytes(StandardCharsets.UTF_8), FileModes.WORLD_READABLE);
+                        "new-app-yaml".getBytes(StandardCharsets.UTF_8));
                 InstallFiles.writeAtomic(p.lib().resolve(".installed-version"),
-                        "17.0.2\n".getBytes(StandardCharsets.UTF_8), FileModes.WORLD_READABLE);
+                        "17.0.2\n".getBytes(StandardCharsets.UTF_8));
                 InstallFiles.writeAtomic(p.etc().resolve("mcp.yaml"),
-                        "new-mcp-yaml".getBytes(StandardCharsets.UTF_8), FileModes.WORLD_READABLE);
+                        "new-mcp-yaml".getBytes(StandardCharsets.UTF_8));
             }
 
             @Override
@@ -261,8 +258,7 @@ class InstallWorkflowTest {
                 @Override
                 public void prepareHost(InstallPlan p) throws IOException {
                     events.add("prepareHost");
-                    InstallFiles.writeAtomic(p.installedCliJar(), "updated-cli".getBytes(StandardCharsets.UTF_8),
-                            FileModes.WORLD_READABLE);
+                    InstallFiles.writeAtomic(p.installedCliJar(), "updated-cli".getBytes(StandardCharsets.UTF_8));
                     if ("prepareHost".equals(stage)) {
                         throw new IOException("prepareHost boom");
                     }
@@ -453,20 +449,36 @@ class InstallWorkflowTest {
                         .contains("host updater script is required"));
     }
 
-    /** A copy that the installer makes beside the installed JARs, before it is moved into its place; none of the backup. */
-    private static boolean isNewJar(Path path) {
-        return path.getFileName().toString().startsWith(".install-copy-")
-                && !path.getParent().getFileName().toString().startsWith("veridger-install-backup-");
+    /** Copies as the installer does, but the copies into the installation whose number {@code stops} accepts stop half way. */
+    private record StoppingCopies(AtomicInteger seen, IntPredicate stops, Supplier<IOException> failure)
+            implements InstallBackup.Copier {
+
+        StoppingCopies(IntPredicate stops, Supplier<IOException> failure) {
+            this(new AtomicInteger(), stops, failure);
+        }
+
+        @Override
+        public void copy(Path source, Path target, NewFile file) throws IOException {
+            boolean intoBackup = target.getParent().getFileName().toString().startsWith("veridger-install-backup-");
+            if (!intoBackup && stops.test(seen.incrementAndGet())) {
+                InstallFiles.writeAtomic(target, file, out -> {
+                    out.write(1);
+                    throw failure.get();
+                });
+            } else {
+                InstallFiles.copyAtomic(source, target, file);
+            }
+        }
     }
 
     /** Steps whose {@code prepareHost} replaces the three installed JARs by the staged ones. */
-    private static RecordingSteps replacingJars(List<String> events) {
+    private static RecordingSteps replacingJars(List<String> events, InstallBackup.Copier copier) {
         return new RecordingSteps(events) {
             @Override
             public void prepareHost(InstallPlan p) throws IOException {
                 super.prepareHost(p);
                 for (String jar : INSTALLED_JARS) {
-                    InstallFiles.copyAtomic(p.jars().resolve(jar), p.lib().resolve(jar), FileModes.WORLD_READABLE);
+                    copier.copy(p.jars().resolve(jar), p.lib().resolve(jar), NewFile.of(NewFileMode.WORLD_READABLE));
                 }
             }
         };
@@ -474,7 +486,7 @@ class InstallWorkflowTest {
 
     private static List<Path> leftBehind(Path root) throws IOException {
         try (Stream<Path> files = Files.walk(root)) {
-            return files.filter(file -> file.getFileName().toString().startsWith(".install-")
+            return files.filter(file -> file.getFileName().toString().startsWith("..pinned-")
                     || file.getFileName().toString().startsWith("veridger-install-backup-")).toList();
         }
     }
@@ -484,26 +496,21 @@ class InstallWorkflowTest {
             + "services and leaves no part of a file behind")
     void aFullDiskOrARefusedReplacementRestoresEveryJar() throws IOException {
         Path root = Files.createDirectory(tempDir.resolve("root"));
-        FaultFileSystem fullDisk = new FaultFileSystem(FileSystems.getDefault())
-                .full(1, FaultFileSystem.nth(2, InstallWorkflowTest::isNewJar));
-        FaultFileSystem readOnly = new FaultFileSystem(FileSystems.getDefault())
-                .denying(Operation.MOVE, FaultFileSystem.nth(2, InstallWorkflowTest::isNewJar));
-        Map<FaultFileSystem, Consumer<Throwable>> faults = Map.of(
-                fullDisk, cause -> assertThat(cause).isExactlyInstanceOf(IOException.class).hasMessage("simulated full disk"),
-                readOnly, cause -> assertThat(cause).isInstanceOf(AccessDeniedException.class));
-        for (Map.Entry<FaultFileSystem, Consumer<Throwable>> fault : faults.entrySet()) {
-            InstallPlan plan = linuxPlan(null, fault.getKey().wrap(root));
+        for (Supplier<IOException> fault : List.<Supplier<IOException>>of(() -> new IOException("simulated full disk"),
+                () -> new AccessDeniedException("target"))) {
+            StoppingCopies copier = new StoppingCopies(number -> number == 2, fault);
+            InstallPlan plan = linuxPlan(null, root);
             for (String jar : INSTALLED_JARS) {
                 createFile(plan.lib().resolve(jar), "previous " + jar);
             }
             List<String> events = new ArrayList<>();
             InstallWorkflow workflow = new InstallWorkflow(
-                    new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events), replacingJars(events),
-                    new RecordingOutput(), InstallBackup::capture, _ -> "17.0.2");
+                    new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events),
+                    replacingJars(events, copier), new RecordingOutput(), p -> InstallBackup.capture(p, copier), _ -> "17.0.2");
 
             assertThatThrownBy(() -> workflow.execute(plan)).isInstanceOfSatisfying(FailureException.class, failure -> {
                 assertThat(failure.code()).isEqualTo(ErrorCode.HOST_UPDATE_FAILED);
-                assertThat(failure.getCause()).satisfies(fault.getValue());
+                assertThat(failure.getCause()).hasSameClassAs(fault.get()).hasMessage(fault.get().getMessage());
                 assertThat(failure.getCause().getSuppressed()).isEmpty();
             });
 
@@ -519,17 +526,15 @@ class InstallWorkflowTest {
     @DisplayName("a disk that stays full while the files are put back keeps the first failure and tells each file that was not restored")
     void aDiskThatStaysFullKeepsTheFirstFailure() throws IOException {
         Path root = Files.createDirectory(tempDir.resolve("root"));
-        AtomicInteger copies = new AtomicInteger();
-        FaultFileSystem faults = new FaultFileSystem(FileSystems.getDefault())
-                .full(1, path -> isNewJar(path) && copies.incrementAndGet() >= 2);
-        InstallPlan plan = linuxPlan(null, faults.wrap(root));
+        StoppingCopies copier = new StoppingCopies(number -> number >= 2, () -> new IOException("simulated full disk"));
+        InstallPlan plan = linuxPlan(null, root);
         for (String jar : INSTALLED_JARS) {
             createFile(plan.lib().resolve(jar), "previous " + jar);
         }
         List<String> events = new ArrayList<>();
         InstallWorkflow workflow = new InstallWorkflow(
-                new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events), replacingJars(events),
-                new RecordingOutput(), InstallBackup::capture, _ -> "17.0.2");
+                new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events),
+                replacingJars(events, copier), new RecordingOutput(), p -> InstallBackup.capture(p, copier), _ -> "17.0.2");
 
         assertThatThrownBy(() -> workflow.execute(plan)).isInstanceOfSatisfying(FailureException.class, failure -> {
             assertThat(failure.getCause()).hasMessage("simulated full disk");
@@ -567,7 +572,7 @@ class InstallWorkflowTest {
     }
 
     private static Path createFile(Path target, String content) throws IOException {
-        InstallFiles.writeAtomic(target, content.getBytes(StandardCharsets.UTF_8), FileModes.WORLD_READABLE);
+        InstallFiles.writeAtomic(target, content.getBytes(StandardCharsets.UTF_8));
         return target;
     }
 

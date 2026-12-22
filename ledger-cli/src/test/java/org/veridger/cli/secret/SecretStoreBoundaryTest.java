@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
+import org.veridger.cli.support.SwappedFile;
 import org.veridger.files.FileKind;
 import org.veridger.testing.BroadAccess;
 
@@ -140,6 +141,16 @@ class SecretStoreBoundaryTest {
         assertThatThrownBy(() -> store.load(NAME))
                 .isInstanceOfSatisfying(FailureException.class,
                         failure -> assertThat(failure.code()).isEqualTo(ErrorCode.INVALID_ENCODING));
+    }
+
+    @Test
+    @DisplayName("another file that takes the path of a new secret before it gets the name is never stored")
+    void aSwappedSecretIsNeverStored() throws IOException {
+        assumeTrue(BroadAccess.supported(tmp), "requires POSIX or ACL file system");
+        Path directory = Files.createDirectory(tmp.resolve("secrets"));
+        SwappedFile.assertNeverInstalled(directory,
+                folder -> new SecretStore(folder, null, new SystemProcessUser()).store(NAME, "value".toCharArray()),
+                () -> assertThat(directory.resolve(NAME.value())).hasContent("value"));
     }
 
     @Test

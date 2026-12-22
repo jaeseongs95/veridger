@@ -19,6 +19,7 @@ import java.nio.file.SecureDirectoryStream;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributeView;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.GroupPrincipal;
 import java.nio.file.attribute.PosixFileAttributeView;
@@ -69,7 +70,7 @@ class SecureDirectoryStreamPinnedDirectoryTest {
                         calls.add(called);
                         if ("getFileAttributeView".equals(called)) {
                             return args.length == 1 ? new View(folder)
-                                    : new View(args[0].toString().startsWith(".pinned-") ? file : null);
+                                    : new View(args[0].toString().startsWith("..pinned-") ? file : null);
                         } else if ("newByteChannel".equals(called)) {
                             throw openFailure;
                         } else if ("deleteFile".equals(called)) {
@@ -193,6 +194,13 @@ class SecureDirectoryStreamPinnedDirectoryTest {
         }
     }
 
+    /** An account and its group. */
+    private record Account(String getName) implements GroupPrincipal {
+    }
+
+    private static final Account INSTALLER = new Account("root");
+    private static final Account SERVICE = new Account("veridger");
+
     /** An open folder whose entries are known by their keys alone; what is written goes to one real file. */
     private static final class KeyedStream {
 
@@ -200,7 +208,9 @@ class SecureDirectoryStreamPinnedDirectoryTest {
         private final Path content;
         private final Map<String, String> keys = new HashMap<>(Map.of("target.txt", "old"));
         private final List<Set<PosixFilePermission>> permissions = new ArrayList<>();
+        private final List<String> access = new ArrayList<>();
         private @Nullable String swappedBeforeMove;
+        private boolean posix = true;
 
         KeyedStream(BasicFileAttributes folder, Path content) {
             this.folder = folder;
@@ -208,7 +218,7 @@ class SecureDirectoryStreamPinnedDirectoryTest {
         }
 
         void swapNewFile() {
-            keys.replaceAll((name, key) -> name.startsWith(".pinned-") ? "another" : key);
+            keys.replaceAll((name, key) -> name.startsWith("..pinned-") ? "another" : key);
         }
 
         SecureDirectoryStream<Path> stream() {
@@ -226,7 +236,7 @@ class SecureDirectoryStreamPinnedDirectoryTest {
                 return new View(folder);
             } else if ("getFileAttributeView".equals(called) && given[1] == PosixFileAttributeView.class) {
                 assertThat(keys).as("the new file gets its mode before it has the name").containsEntry("target.txt", "old");
-                return new ModeView(permissions);
+                return posix ? new ModeView(permissions, access) : null;
             } else if ("getFileAttributeView".equals(called)) {
                 String key = keys.get(name);
                 return new View(key == null ? null : new PlainAttributes(key, 0));
@@ -247,7 +257,7 @@ class SecureDirectoryStreamPinnedDirectoryTest {
     }
 
     /** The view of the new file, which keeps the modes it is given. */
-    private record ModeView(List<Set<PosixFilePermission>> given) implements PosixFileAttributeView {
+    private record ModeView(List<Set<PosixFilePermission>> given, List<String> access) implements PosixFileAttributeView {
 
         @Override
         public String name() {
@@ -256,17 +266,24 @@ class SecureDirectoryStreamPinnedDirectoryTest {
 
         @Override
         public PosixFileAttributes readAttributes() {
-            throw new UnsupportedOperationException("readAttributes");
+            return (PosixFileAttributes) Proxy.newProxyInstance(ModeView.class.getClassLoader(),
+                    new Class<?>[] {PosixFileAttributes.class}, (_, method, _) -> {
+                        if ("owner".equals(method.getName()) || "group".equals(method.getName())) {
+                            return INSTALLER;
+                        }
+                        throw new UnsupportedOperationException(method.getName());
+                    });
         }
 
         @Override
         public void setPermissions(Set<PosixFilePermission> permissions) {
             given.add(permissions);
+            access.add(PosixFilePermissions.toString(permissions));
         }
 
         @Override
         public void setGroup(GroupPrincipal group) {
-            throw new UnsupportedOperationException("setGroup");
+            access.add("group " + group.getName());
         }
 
         @Override
@@ -276,7 +293,7 @@ class SecureDirectoryStreamPinnedDirectoryTest {
 
         @Override
         public void setOwner(UserPrincipal owner) {
-            throw new UnsupportedOperationException("setOwner");
+            access.add("owner " + owner.getName());
         }
 
         @Override
@@ -316,6 +333,62 @@ class SecureDirectoryStreamPinnedDirectoryTest {
                 assertThatThrownBy(() -> pinned.writeAtomic("target.txt", new byte[] {6}))
                         .isInstanceOf(FileSystemException.class).hasMessageContaining("changed while it was written");
             }
+        }
+    }
+
+    @Test
+    @DisplayName("a new file gets its owner, its group and then its mode before it has the name, and only what differs is changed; a "
+            + "file system without them is refused and the old file stays")
+    void givesTheOwnerAndTheGroupBeforeTheName(@TempDir Path temp) throws IOException {
+        try (InMemoryFileSystem files = folderAndFile()) {
+            Path folder = files.path("/pinned");
+            BasicFileAttributes itself = attributes(folder);
+            KeyedStream entries = new KeyedStream(itself, temp.resolve("content"));
+            try (PinnedDirectory pinned = SecureDirectoryStreamPinnedDirectory.create(folder, itself, entries.stream())) {
+                NewFile restored = NewFile.like(new PosixAccess.State(SERVICE, SERVICE, PosixFilePermissions.fromString("rwxr-x---")));
+                entries.posix = false;
+                assertThatThrownBy(() -> pinned.writeAtomic("target.txt", restored, out -> out.write(1)))
+                        .isInstanceOf(FileSystemException.class).hasMessageContaining("no POSIX owner and group");
+                assertThat(entries.keys).containsExactly(Map.entry("target.txt", "old"));
+                entries.posix = true;
+
+                pinned.writeAtomic("target.txt", restored, out -> out.write(1));
+                assertThat(entries.access).containsExactly("owner veridger", "group veridger", "rwxr-x---");
+                assertThat(entries.keys).containsExactly(Map.entry("target.txt", "written"));
+
+                entries.access.clear();
+                entries.keys.put("target.txt", "old");
+                pinned.writeAtomic("target.txt", NewFile.of(NewFileMode.GROUP_READABLE).ownedBy(INSTALLER, SERVICE),
+                        out -> out.write(1));
+                assertThat(entries.access).as("the installer keeps the file").containsExactly("group veridger", "rw-r-----");
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("a file that is swapped while its protection is settled gets no byte of the content")
+    void aFileSwappedWhileItIsSettledGetsNoContent(@TempDir Path temp) throws IOException {
+        try (InMemoryFileSystem files = folderAndFile()) {
+            Path folder = files.path("/pinned");
+            BasicFileAttributes itself = attributes(folder);
+            KeyedStream entries = new KeyedStream(itself, temp.resolve("content"));
+            NewFile file = NewFile.of(NewFileMode.PRIVATE).protectedBy(new NewFile.Protection() {
+                @Override
+                public FileAttribute<?>[] fileAttributes() {
+                    return new FileAttribute<?>[0];
+                }
+
+                @Override
+                public void settle(Path created) {
+                    entries.swapNewFile();
+                }
+            });
+            try (PinnedDirectory pinned = SecureDirectoryStreamPinnedDirectory.create(folder, itself, entries.stream())) {
+                assertThatThrownBy(() -> pinned.writeAtomic("target.txt", file, out -> out.write(1)))
+                        .isInstanceOf(FileSystemException.class).hasMessageContaining("changed while it was written");
+            }
+            assertThat(temp.resolve("content")).isEmptyFile();
+            assertThat(entries.keys).containsExactly(Map.entry("target.txt", "old"));
         }
     }
 

@@ -34,6 +34,7 @@ import org.veridger.cli.support.CliExtension.Outcome;
 import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.RecordingOutput;
 import org.veridger.application.tests.ingest.XmlCaseMerger;
+import org.veridger.cli.support.SwappedFile;
 import org.veridger.testing.DirectoryLinks;
 
 /**
@@ -304,5 +305,12 @@ class TestsConvertCommandTest {
                 .toString());
         assertThat(outcome.failure()).isInstanceOfSatisfying(UsageException.class,
                 e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES));
+    }
+
+    @Test
+    @DisplayName("another file that takes the path of the new output before it gets the name is never the output")
+    void aSwappedOutputIsNeverPutIntoPlace() {
+        SwappedFile.assertNeverInstalled(tmp, folder -> TestsConvertCommand.write(folder.resolve("out.ndjson"), List.of()),
+                () -> assertThat(tmp.resolve("out.ndjson")).content().startsWith("{\"").contains("ledger-cli tests-convert"));
     }
 }

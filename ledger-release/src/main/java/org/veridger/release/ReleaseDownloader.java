@@ -24,6 +24,7 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.veridger.files.PathGuards;
 import org.veridger.files.PinnedDirectory;
+import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.release.ReleaseDownloadException.Reason;
 
 /**
@@ -157,7 +158,7 @@ public final class ReleaseDownloader implements AutoCloseable {
     private void downloadInto(PinnedDirectory folder, String name, URI url, long maxBytes)
             throws ReleaseDownloadException, TargetWriteException {
         try (InputStream body = openOkBody(url, maxBytes)) {
-            writeTempAndMove(body, folder, name, maxBytes);
+            writeAtomic(body, folder, name, maxBytes);
         } catch (ReleaseDownloadException | TargetWriteException failure) {
             throw failure;
         } catch (IOException closeFailure) {
@@ -352,32 +353,14 @@ public final class ReleaseDownloader implements AutoCloseable {
         }
     }
 
-    private static void writeTempAndMove(InputStream body, PinnedDirectory folder, String name, long maxBytes)
+    private static void writeAtomic(InputStream body, PinnedDirectory folder, String name, long maxBytes)
             throws ReleaseDownloadException, TargetWriteException {
-        try (TemporaryDownload temporary = new TemporaryDownload(folder)) {
-            writeToTempFile(body, temporary, maxBytes);
-            temporary.placeAs(name);
-        } catch (ReleaseDownloadException | TargetWriteException failure) {
-            throw failure;
-        } catch (IOException placeFailure) {
-            throw new TargetWriteException("could not move downloaded release asset into place", placeFailure);
-        }
-    }
-
-    private static void writeToTempFile(InputStream body, TemporaryDownload temporary, long maxBytes)
-            throws ReleaseDownloadException, TargetWriteException {
-        OutputStream out;
         try {
-            out = temporary.create();
-        } catch (IOException openFailure) {
-            throw new TargetWriteException("could not create temporary download file", openFailure);
-        }
-        try (OutputStream stream = out) {
-            copyStream(body, stream, maxBytes);
+            folder.writeAtomic(name, NewFileMode.WORLD_READABLE_AS_MASKED, out -> copyStream(body, out, maxBytes));
         } catch (ReleaseDownloadException | TargetWriteException failure) {
             throw failure;
-        } catch (IOException closeFailure) {
-            throw new TargetWriteException("could not finish writing downloaded release asset", closeFailure);
+        } catch (IOException notReplaced) {
+            throw new TargetWriteException("could not create the downloaded release asset or put it into place", notReplaced);
         }
     }
 

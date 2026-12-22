@@ -9,6 +9,7 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.file.ClosedDirectoryStreamException;
 import java.nio.file.DirectoryStream;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystemException;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
@@ -18,14 +19,16 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributeView;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileAttribute;
+import java.nio.file.attribute.GroupPrincipal;
 import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFileAttributes;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.jspecify.annotations.NullUnmarked;
 import org.jspecify.annotations.Nullable;
@@ -158,34 +161,38 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
     }
 
     @Override
-    public void writeAtomic(String name, NewFileMode mode, Content content) throws IOException {
+    public void writeAtomic(String name, NewFile file, Content content) throws IOException {
         PinnedDirectory.requireChildName(name);
-        Objects.requireNonNull(mode, "mode");
+        Objects.requireNonNull(file, "file");
         Objects.requireNonNull(content, "content");
         ensureOpen();
         verifyUnchanged();
         Path target = Path.of(name);
-        requireReplaceableTarget(target);
-        Path temp = Path.of(".pinned-" + UUID.randomUUID() + ".tmp");
-        FileAttribute<?>[] creation = FileModes.creation(path, mode.permissions());
+        requireReplaceable(target, file.existing());
+        Path temp = Path.of(PinnedDirectory.newTemporaryName());
+        NewFile.Protection protection = file.protection();
+        FileAttribute<?>[] creation = protection == null
+                ? FileModes.creation(path, file.permissions()) : protection.fileAttributes();
         // the file stays open until it has the name: the key of an open file is given to no other file
         try (Unfinished unfinished = new Unfinished(temp); SeekableByteChannel channel = stream.newByteChannel(
                 temp,
                 Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS),
                 creation)) {
             Object written = requirePlainRegularFile(temp).fileKey();
+            if (protection != null) {
+                protection.settle(path.resolve(temp.toString()));
+                requireSameFile(temp, written);
+            }
             try (ContentOutput out = new ContentOutput((bytes, offset, length) -> writeAll(channel, bytes, offset, length))) {
                 content.writeTo(out);
             }
             requireSameFile(temp, written);
-            if (mode.exact()) {
-                setPermissions(temp, mode.permissions());
-            }
+            giveAccess(temp, file);
             if (channel instanceof FileChannel fileChannel) {
                 fileChannel.force(true);
             }
             verifyUnchanged();
-            requireReplaceableTarget(target);
+            requireReplaceable(target, file.existing());
             requireSameFile(temp, written);
             stream.move(temp, stream, target);
             requireSameFile(target, written);
@@ -207,12 +214,35 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
         }
     }
 
-    /** Relative to the open directory; nothing where the file system has no POSIX permissions. */
-    private void setPermissions(Path child, String permissions) throws IOException {
-        PosixFileAttributeView posix = findPosixView(child);
-        if (posix != null) {
-            posix.setPermissions(PosixFilePermissions.fromString(permissions));
+    /**
+     * Gives the new file its owner, its group and its exact mode, relative to the open directory. The mode comes last: it is
+     * the one the new owner gets, and a change of the owner may take a part of it.
+     */
+    private void giveAccess(Path child, NewFile file) throws IOException {
+        UserPrincipal owner = file.owner();
+        GroupPrincipal group = file.group();
+        if (!file.exact() && owner == null && group == null) {
+            return;
         }
+        PosixFileAttributeView posix = findPosixView(child);
+        if (posix == null) {
+            if (owner != null || group != null) {
+                throw new FileSystemException(path.resolve(child.toString()).toString(), null,
+                        "the file system has no POSIX owner and group");
+            }
+            return;
+        }
+        if (owner != null || group != null) {
+            // only what differs is changed: an account that is not root may keep its own file and group
+            PosixFileAttributes now = posix.readAttributes();
+            if (owner != null && !Objects.equals(owner, now.owner())) {
+                posix.setOwner(owner);
+            }
+            if (group != null && !Objects.equals(group, now.group())) {
+                posix.setGroup(group);
+            }
+        }
+        posix.setPermissions(PosixFilePermissions.fromString(file.permissions()));
     }
 
     @NullUnmarked
@@ -221,9 +251,10 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
     }
 
     @Override
-    public void moveWithin(String sourceName, String targetName) throws IOException {
+    public void moveWithin(String sourceName, String targetName, NewFile.Existing existing) throws IOException {
         PinnedDirectory.requireChildName(sourceName);
         PinnedDirectory.requireChildName(targetName);
+        Objects.requireNonNull(existing, "existing");
         ensureOpen();
         verifyUnchanged();
         Path source = Path.of(sourceName);
@@ -232,7 +263,7 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
         if (Objects.equals(sourceName, targetName)) {
             return;
         }
-        requireReplaceableTarget(target);
+        requireReplaceable(target, existing);
         stream.move(source, stream, target);
     }
 
@@ -362,16 +393,21 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
         return attrs;
     }
 
-    private void requireReplaceableTarget(Path target) throws IOException {
+    /** Requires what has the name {@code target}, if anything does, to be something that {@code allowed} lets a file replace. */
+    private void requireReplaceable(Path target, NewFile.Existing allowed) throws IOException {
         BasicFileAttributes existing = readChildAttributesIfPresent(target);
         if (existing == null) {
             return;
         }
-        if (PathGuards.isLinkOrReparse(existing)) {
-            throw new FileSystemException(path.resolve(target).toString(), null, "symbolic link or reparse point");
+        String entry = path.resolve(target).toString();
+        if (allowed == NewFile.Existing.NOTHING) {
+            throw new FileAlreadyExistsException(entry);
         }
         if (existing.isDirectory()) {
-            throw new FileSystemException(path.resolve(target).toString(), null, "target is a directory");
+            throw new FileSystemException(entry, null, "target is a directory");
+        }
+        if (allowed == NewFile.Existing.PLAIN_FILE && PathGuards.isLinkOrReparse(existing)) {
+            throw new FileSystemException(entry, null, "symbolic link or reparse point");
         }
     }
 

@@ -28,8 +28,8 @@ import org.veridger.cli.deploy.HostCommands.CommandSpec;
 import org.veridger.cli.deploy.JvmPreset;
 import org.veridger.cli.TemporaryFile;
 import org.veridger.files.FileKind;
-import org.veridger.files.FileModes;
 import org.veridger.files.PathGuards;
+import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.PosixAccess;
 import org.veridger.files.PrivateTemp;
 
@@ -57,7 +57,6 @@ final class SystemInstallPlatform implements InstallPlatform {
             + "(STOPPED|START_PENDING|STOP_PENDING|RUNNING|CONTINUE_PENDING|PAUSE_PENDING|PAUSED)\\s*$");
     /** A text that a POSIX shell takes as one word as it is. */
     private static final Pattern PLAIN_SHELL_WORD = Pattern.compile("^[A-Za-z0-9_@%+=:,./-]+$");
-    private static final String EXECUTABLE_MODE = "rwxr-xr-x";
     private static final String PRIVATE_DIR_MODE = "rwx------";
     private static final String SYSTEM_ROOT = "SystemRoot";
     private static final List<Path> LINUX_SYSTEM_DIRS = List.of(
@@ -255,8 +254,7 @@ final class SystemInstallPlatform implements InstallPlatform {
             if (kind == Kind.WINDOWS) {
                 InstallFiles.writeAtomic(
                         plan.lib().resolve(".updater-java"),
-                        plan.java().getBytes(StandardCharsets.UTF_8),
-                        FileModes.WORLD_READABLE);
+                        plan.java().getBytes(StandardCharsets.UTF_8));
             }
             if (!installedVersion.isEmpty()) {
                 if (!STRICT_VERSION.matcher(installedVersion).matches()) {
@@ -264,8 +262,7 @@ final class SystemInstallPlatform implements InstallPlatform {
                 }
                 InstallFiles.writeAtomic(
                         plan.lib().resolve(".installed-version"),
-                        (installedVersion + "\n").getBytes(StandardCharsets.UTF_8),
-                        FileModes.WORLD_READABLE);
+                        (installedVersion + "\n").getBytes(StandardCharsets.UTF_8));
             }
         } catch (IOException writeFailure) {
             throw new IOException("failed to write updater metadata (.updater-java / .installed-version)",
@@ -275,7 +272,7 @@ final class SystemInstallPlatform implements InstallPlatform {
 
     @Override
     public void writeSchemaUpdatesMarker(InstallPlan plan) throws IOException {
-        InstallFiles.writeAtomic(plan.lib().resolve(".schema-updates"), new byte[0], FileModes.WORLD_READABLE);
+        InstallFiles.writeAtomic(plan.lib().resolve(".schema-updates"), new byte[0]);
     }
 
     @Override
@@ -512,7 +509,7 @@ final class SystemInstallPlatform implements InstallPlatform {
         Path updateDir = plan.etc().resolve("update");
         PathGuards.readPlainIfPresent(updateDir);
         Path target = plan.lib().resolve(plan.platformKind().updaterFileName());
-        InstallFiles.copyAtomic(updaterSource, target, EXECUTABLE_MODE);
+        InstallFiles.copyAtomic(updaterSource, target, NewFileMode.WORLD_EXECUTABLE);
         Files.createDirectories(updateDir);
         PathGuards.requirePlainDirectories(updateDir, true);
         if (FileKind.of(updateDir) == FileKind.POSIX) {
@@ -523,15 +520,15 @@ final class SystemInstallPlatform implements InstallPlatform {
         }
         Path unitDir = Objects.requireNonNull(plan.unitDirectory(), "unitDirectory");
         InstallFiles.writeAtomic(unitDir.resolve(plan.updaterName() + ".service"),
-                formatSystemdServiceUnit(plan).getBytes(StandardCharsets.UTF_8), FileModes.WORLD_READABLE);
+                formatSystemdServiceUnit(plan).getBytes(StandardCharsets.UTF_8));
         InstallFiles.writeAtomic(unitDir.resolve(plan.updaterName() + ".path"),
-                formatSystemdPathUnit(plan).getBytes(StandardCharsets.UTF_8), FileModes.WORLD_READABLE);
+                formatSystemdPathUnit(plan).getBytes(StandardCharsets.UTF_8));
     }
 
     private void installWindowsUpdater(InstallPlan plan, Path updaterSource)
             throws IOException, InterruptedException {
         Path target = plan.lib().resolve(plan.platformKind().updaterFileName());
-        InstallFiles.copyAtomic(updaterSource, target, FileModes.WORLD_READABLE);
+        InstallFiles.copyAtomic(updaterSource, target, NewFileMode.WORLD_READABLE);
         Path schtasks = requireWindowsTool("schtasks.exe");
         String taskXml = formatWindowsTaskXml(plan);
         try (TemporaryFile xmlFile = new TemporaryFile(PrivateTemp.file(plan.lib(), ".veridger-task-", ".xml"))) {

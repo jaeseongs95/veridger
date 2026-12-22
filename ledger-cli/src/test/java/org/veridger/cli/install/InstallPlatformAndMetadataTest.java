@@ -44,7 +44,12 @@ import org.veridger.cli.deploy.HostCommands.CommandResult;
 import org.veridger.cli.deploy.HostCommands.CommandSpec;
 import org.veridger.cli.secret.SecretInput;
 import org.veridger.cli.support.RecordingOutput;
+import org.veridger.cli.support.SwappedFile;
+import org.veridger.files.FileKind;
 import org.veridger.files.FileModes;
+import org.veridger.files.NewFile;
+import org.veridger.files.PinnedDirectory.NewFileMode;
+import org.veridger.files.PosixAccess;
 import org.veridger.testing.DirectoryLinks;
 
 class InstallPlatformAndMetadataTest {
@@ -414,6 +419,38 @@ class InstallPlatformAndMetadataTest {
         assertThat(outside).isEmptyDirectory();
     }
 
+    @Test
+    @DisplayName("another file that takes the path of the new one before it gets the name is never installed")
+    void aSwappedFileIsNeverInstalled() throws IOException {
+        Path source = Files.writeString(tempDir.resolve("source.jar"), "jar");
+        SwappedFile.assertNeverInstalled(tempDir, folder -> InstallFiles.writeAtomic(folder.resolve("written"),
+                "text".getBytes(StandardCharsets.UTF_8)),
+                () -> assertThat(tempDir.resolve("written")).hasContent("text"));
+        SwappedFile.assertNeverInstalled(tempDir, folder -> InstallFiles.copyAtomic(source, folder.resolve("copied"),
+                NewFileMode.WORLD_READABLE), () -> assertThat(tempDir.resolve("copied")).hasContent("jar"));
+    }
+
+    @Test
+    @DisplayName("the backup gives an installed file its owner, its group and its mode back together with its content")
+    void restoresAFileWithItsOwnerAndMode() throws IOException {
+        InstallPlan plan = linuxPlan();
+        createFile(plan.installedCliJar(), "previous");
+        List<NewFile> copies = new ArrayList<>();
+        IOException failure = new IOException("setup failed");
+        try (InstallBackup backup = InstallBackup.capture(plan, (source, target, file) -> {
+            copies.add(file);
+            InstallFiles.copyAtomic(source, target, file);
+        })) {
+            createFile(plan.installedCliJar(), "next");
+            backup.restore(failure);
+        }
+        assertThat(failure.getSuppressed()).isEmpty();
+        assertThat(plan.installedCliJar()).hasContent("previous");
+        NewFile expected = FileKind.of(tempDir) == FileKind.POSIX ? NewFile.like(PosixAccess.read(plan.installedCliJar()))
+                : NewFile.of(NewFileMode.WORLD_READABLE);
+        assertThat(copies).containsExactly(NewFile.of(NewFileMode.PRIVATE), expected);
+    }
+
     private InstallPlan windowsPlan() throws IOException {
         Path winsw = createFile(tempDir.resolve("winsw.exe"), "w");
         return InstallOptions.buildPlan(new InstallOptions(
@@ -627,7 +664,7 @@ class InstallPlatformAndMetadataTest {
     }
 
     private static Path createFile(Path target, String content) throws IOException {
-        InstallFiles.writeAtomic(target, content.getBytes(StandardCharsets.UTF_8), FileModes.WORLD_READABLE);
+        InstallFiles.writeAtomic(target, content.getBytes(StandardCharsets.UTF_8));
         return target;
     }
 

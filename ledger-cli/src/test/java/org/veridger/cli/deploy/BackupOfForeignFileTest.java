@@ -13,6 +13,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.cli.support.SwappedFile;
 
 /**
  * at the level of the writer, on any file system (the command test of {@code prepare-host} for the Linux layout
@@ -75,5 +76,17 @@ class BackupOfForeignFileTest {
 
         assertThat(how).containsExactly(DeployFiles.Backup.MOVED);
         assertThat(Files.readString(backup, StandardCharsets.UTF_8)).isEqualTo(FOREIGN);
+    }
+
+    @Test
+    @DisplayName("another file that takes the path of a rendered or a copied file before it gets the name is never put into place")
+    void aSwappedFileIsNeverPutIntoPlace() throws IOException {
+        Path source = Files.writeString(tmp.resolve("source.jar"), "jar", StandardCharsets.UTF_8);
+        Path host = Files.createDirectory(tmp.resolve("host"));
+        SwappedFile.assertNeverInstalled(host,
+                root -> files.writeIntoHost(linux, root, List.of(new RenderedFile(UNIT, RENDERED)), (_, _) -> { }),
+                () -> assertThat(host.resolve("etc/systemd/system/veridger.service")).hasContent(RENDERED));
+        SwappedFile.assertNeverInstalled(host, folder -> files.copy(source, folder.resolve("copied.jar")),
+                () -> assertThat(host.resolve("copied.jar")).hasContent("jar"));
     }
 }

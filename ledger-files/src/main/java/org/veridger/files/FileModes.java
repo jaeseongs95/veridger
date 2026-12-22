@@ -34,6 +34,8 @@ public final class FileModes {
     public static final String GROUP_READABLE = "rw-r-----";
     /** A file that everybody can read and its owner write (the jars and the settings of an installation). */
     public static final String WORLD_READABLE = "rw-r--r--";
+    /** A program that everybody can read and run and its owner write. */
+    public static final String WORLD_EXECUTABLE = "rwxr-xr-x";
 
     private FileModes() {
     }

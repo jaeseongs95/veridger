@@ -3,10 +3,7 @@
 package org.veridger.cli.tests;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import java.io.BufferedWriter;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.EnumMap;
 import java.util.List;
@@ -20,11 +17,9 @@ import org.veridger.application.tests.ingest.IngestFormatException;
 import org.veridger.application.tests.ingest.IngestProblem;
 import org.veridger.application.tests.ingest.JUnitXmlReader;
 import org.veridger.application.tests.ingest.TestFileSyntax;
-import org.veridger.application.tests.ingest.TestNdjsonWriter;
 import org.veridger.application.tests.ingest.TestRecord;
 import org.veridger.application.tests.ingest.TestRecord.ResultLine;
 import org.veridger.application.tests.ingest.XmlCaseMerger;
-import org.veridger.attestation.ProductVersion;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.CliOptions;
@@ -32,7 +27,6 @@ import org.veridger.cli.CliOutput;
 import org.veridger.cli.Command;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
-import org.veridger.cli.TemporaryFile;
 import org.veridger.cli.UsageException;
 import org.veridger.domain.rule.TestOutcome;
 import tools.jackson.databind.json.JsonMapper;
@@ -156,28 +150,8 @@ public class TestsConvertCommand implements Command {
         return TestsScanCommand.checkedOutTarget(raw);
     }
 
-    /** Writes the lines to a temporary file next to the target and moves it into place, so a refusal leaves nothing behind. */
     static void write(Path target, List<? extends TestRecord> lines) {
-        try {
-            TestsScanCommand.assertOutTargetClear(target);
-            try (TemporaryFile temp = new TemporaryFile(
-                    Files.createTempFile(target.getParent(), ".veridger-tests-", ".part"))) {
-                Path temporary = temp.path();
-                try (BufferedWriter out = Files.newBufferedWriter(temporary, StandardCharsets.UTF_8)) {
-                    TestNdjsonWriter writer = new TestNdjsonWriter(out);
-                    writer.write(new TestRecord.Header(TOOL, ProductVersion.current().text(), 1));
-                    for (TestRecord line : lines) {
-                        writer.write(line);
-                    }
-                }
-                TestsScanCommand.assertOutTargetClear(target);
-                Files.move(temporary, target);
-                temp.moved();
-            }
-        } catch (IOException failed) {
-            throw new FailureException(ErrorCode.TESTS_OUT_FAILED, failed, target.toString(),
-                    failed.getClass().getSimpleName());
-        }
+        TestsScanCommand.writeRecords(target, TOOL, lines);
     }
 
     static Summary summary(int files, List<ResultLine> results, @Nullable Path target) {

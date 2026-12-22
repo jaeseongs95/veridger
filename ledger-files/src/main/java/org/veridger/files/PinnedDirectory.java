@@ -14,6 +14,7 @@ import java.nio.file.SecureDirectoryStream;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -99,13 +100,19 @@ public sealed interface PinnedDirectory extends AutoCloseable
      * Writes {@code content} to a unique temporary file created exclusively inside this directory, flushes it, and replaces
      * {@code name} by it atomically within this directory. The file stays open from its creation until it has the name, and it
      * takes the name only if it is still the file that was written: Windows renames it by that handle; elsewhere its entry has to
-     * be the same file before and after the rename. Refuses if {@code name} exists as a symbolic link, reparse point, or
-     * directory, or on Windows as a file with another name, before or after {@code content} is written.
+     * be the same file before and after the rename. Refuses what {@code file} does not allow to be replaced
+     * ({@link NewFile.Existing}), before or after {@code content} is written. A name that has to be free is looked at right before
+     * the rename; Windows also renames without the right to replace, elsewhere a file that comes in between is replaced.
      *
      * <p>{@code content} is not held in memory. When it fails, for example because it finds that what it copied is not what it
      * should be, its failure is passed on, the temporary file is deleted and {@code name} stays as it was.
      */
-    void writeAtomic(String name, NewFileMode mode, Content content) throws IOException;
+    void writeAtomic(String name, NewFile file, Content content) throws IOException;
+
+    /** As {@link #writeAtomic(String, NewFile, Content)}, for a file with {@code mode} that replaces a plain file. */
+    default void writeAtomic(String name, NewFileMode mode, Content content) throws IOException {
+        writeAtomic(name, NewFile.of(mode), content);
+    }
 
     /** As {@link #writeAtomic(String, NewFileMode, Content)}, for a small content and a file that is private to its owner. */
     default void writeAtomic(String name, byte[] content) throws IOException {
@@ -126,6 +133,10 @@ public sealed interface PinnedDirectory extends AutoCloseable
         PRIVATE(FileModes.PRIVATE, false),
         /** Everybody, whatever the umask of the process is. For a directory into which only trusted accounts write. */
         WORLD_READABLE(FileModes.WORLD_READABLE, true),
+        /** As {@link #WORLD_READABLE}, for a program: everybody may run it as well. */
+        WORLD_EXECUTABLE(FileModes.WORLD_EXECUTABLE, true),
+        /** Its owner and, for reading, its group, whatever the umask of the process is. */
+        GROUP_READABLE(FileModes.GROUP_READABLE, true),
         /**
          * Everybody whom the umask of the process does not exclude. The file is given its mode when it is created and never
          * after that, so this is the one for a directory into which another account writes too.
@@ -154,7 +165,12 @@ public sealed interface PinnedDirectory extends AutoCloseable
      * Atomically moves a plain regular file {@code sourceName} to {@code targetName} within this directory, replacing a plain
      * file of that name and refusing symbolic links, reparse points, and directories as either source or existing target.
      */
-    void moveWithin(String sourceName, String targetName) throws IOException;
+    default void moveWithin(String sourceName, String targetName) throws IOException {
+        moveWithin(sourceName, targetName, NewFile.Existing.PLAIN_FILE);
+    }
+
+    /** As {@link #moveWithin(String, String)}, in the place of what {@code existing} allows. */
+    void moveWithin(String sourceName, String targetName, NewFile.Existing existing) throws IOException;
 
     /**
      * Deletes a direct plain file or empty plain directory inside this directory if it exists, refusing symbolic links
@@ -186,6 +202,11 @@ public sealed interface PinnedDirectory extends AutoCloseable
     /** Releases the underlying handle; calling this method more than once has no effect. */
     @Override
     void close() throws IOException;
+
+    /** The name of a new temporary file. It starts with two dots: a folder of secrets is read as settings but for such names. */
+    static String newTemporaryName() {
+        return "..pinned-" + UUID.randomUUID() + ".tmp";
+    }
 
     /**
      * Validates that {@code name} is a single safe child segment inside a pinned directory and returns {@code name}.

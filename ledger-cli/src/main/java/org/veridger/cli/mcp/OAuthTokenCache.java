@@ -6,15 +6,14 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.UserPrincipal;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -28,11 +27,13 @@ import java.util.function.UnaryOperator;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-import org.veridger.cli.TemporaryFile;
 import org.veridger.cli.secret.ProcessUser;
 import org.veridger.files.AclAccess;
 import org.veridger.files.FileLocks;
 import org.veridger.files.FileProtection;
+import org.veridger.files.NewFile;
+import org.veridger.files.PinnedDirectory;
+import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.WellKnownAccounts;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
@@ -289,20 +290,22 @@ public final class OAuthTokenCache {
         if (existing.isPresent()) {
             requirePrivateFile(target, protection, owner);
         }
-        try (TemporaryFile temp = new TemporaryFile(java.nio.file.Files.createTempFile(directory, ".oauth-", ".tmp",
-                protection.fileAttributes()))) {
-            Path temporary = temp.path();
-            requireSettled(temporary, protection, "New OAuth cache file is not private");
-            temp.writeDurably(contents);
-            try {
-                java.nio.file.Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE,
-                        StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException unsupported) {
-                throw new IOException("Atomic OAuth cache writes are unavailable", unsupported);
+        NewFile file = NewFile.of(NewFileMode.PRIVATE).protectedBy(new NewFile.Protection() {
+            @Override
+            public FileAttribute<?>[] fileAttributes() {
+                return protection.fileAttributes();
             }
-            temp.moved();
-            requirePrivateFile(target, protection, owner);
+
+            @Override
+            public void settle(Path created) throws IOException {
+                requireSettled(created, protection, "New OAuth cache file is not private");
+            }
+        });
+        // the cache folder itself is no link (checked above), a folder above the home of the user may be one
+        try (PinnedDirectory folder = PinnedDirectory.open(directory.toRealPath())) {
+            folder.writeAtomic(target.getFileName().toString(), file, out -> out.write(contents));
         }
+        requirePrivateFile(target, protection, owner);
     }
 
     /**

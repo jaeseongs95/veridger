@@ -33,6 +33,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.cli.secret.ProcessUser;
 import org.veridger.cli.secret.SystemProcessUser;
+import org.veridger.cli.support.SwappedFile;
 import org.veridger.files.AclAccess;
 import org.veridger.files.FileKind;
 import org.veridger.files.FileProtection;
@@ -324,7 +325,7 @@ class OAuthTokenCacheBoundaryTest {
         UnaryOperator<FileProtection> unsettledTemp = _ -> mock(FileProtection.Unprotected.class, invocation -> {
             if ("settle".equals(invocation.getMethod().getName())) {
                 Path target = invocation.getArgument(0);
-                if (target.getFileName().toString().startsWith(".oauth-")) {
+                if (target.getFileName().toString().startsWith("..pinned-")) {
                     return Optional.of(exposure);
                 }
             }
@@ -335,7 +336,7 @@ class OAuthTokenCacheBoundaryTest {
             assertThatThrownBy(() -> locked.write(entry("client-1", "access-1")))
                     .isInstanceOf(IOException.class)
                     .hasMessageContaining("file is not private");
-            assertThat(files(".oauth-")).isEmpty();
+            assertThat(files("..pinned-")).isEmpty();
             assertThat(files("token-")).isEmpty();
         }
 
@@ -348,7 +349,7 @@ class OAuthTokenCacheBoundaryTest {
             assertThatThrownBy(() -> locked.write(entry("client-1", "access-2")))
                     .isInstanceOf(IOException.class)
                     .hasMessageContaining("not a private regular file");
-            assertThat(files(".oauth-")).isEmpty();
+            assertThat(files("..pinned-")).isEmpty();
             Files.delete(token);
         }
 
@@ -370,8 +371,21 @@ class OAuthTokenCacheBoundaryTest {
                     .isInstanceOf(IOException.class)
                     .hasMessageContaining("outside the current account");
             assertThat(files("token-")).hasSize(1);
-            assertThat(files(".oauth-")).isEmpty();
+            assertThat(files("..pinned-")).isEmpty();
         }
+    }
+
+    @Test
+    @DisplayName("another file that takes the path of a new record before it gets the name is never read as a token")
+    void aSwappedRecordIsNeverStored() {
+        SwappedFile.assertNeverInstalled(home, folder -> {
+            OAuthTokenCache cache = new OAuthTokenCache(JsonMapper.builder().build(), ownerOfHome,
+                    folder.resolve(".veridger").resolve("oauth"), WellKnownAccounts.host(), _ -> new FileProtection.Unprotected());
+            try (OAuthTokenCache.Locked locked = cache.lock(RESOURCE, RESOURCE, ISSUER)) {
+                locked.write(entry("client-1", "access-1"));
+                assertThat(locked.read()).hasValueSatisfying(read -> assertThat(read.accessToken()).isEqualTo("access-1"));
+            }
+        }, () -> assertThat(directory).isDirectoryContaining(file -> file.getFileName().toString().startsWith("token-")));
     }
 
     @Test

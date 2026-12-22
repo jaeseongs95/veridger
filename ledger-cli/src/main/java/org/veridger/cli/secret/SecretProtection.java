@@ -8,6 +8,7 @@ import java.nio.file.attribute.FileAttribute;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.files.FileProtection;
+import org.veridger.files.NewFile;
 import org.veridger.files.ServicePrincipalAcl;
 
 /**
@@ -15,7 +16,7 @@ import org.veridger.files.ServicePrincipalAcl;
  * secret directories and files and translates any {@link FileProtection.Exposure} into {@link FailureException}
  * ({@link ErrorCode#LOOSE_PERMISSIONS}), without duplicating OS or file-system branching.
  */
-public final class SecretProtection {
+public final class SecretProtection implements NewFile.Protection {
 
     private final FileProtection delegate;
 
@@ -33,6 +34,7 @@ public final class SecretProtection {
     }
 
     /** The attributes a new file is created with. */
+    @Override
     public FileAttribute<?>[] fileAttributes() {
         return delegate.fileAttributes();
     }
@@ -49,6 +51,7 @@ public final class SecretProtection {
     }
 
     /** For a path this process has just created, before a byte of a secret is written: makes the protection certain. */
+    @Override
     public void settle(Path path) throws IOException {
         delegate.settle(path, true).ifPresent(exposure -> {
             throw new FailureException(ErrorCode.LOOSE_PERMISSIONS, path.toString(), exposure.describe());

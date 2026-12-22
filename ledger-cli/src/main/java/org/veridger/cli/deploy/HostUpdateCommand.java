@@ -32,7 +32,6 @@ import org.veridger.cli.secret.SecretInput;
 import org.veridger.cli.secret.StandardInput;
 import org.veridger.cli.secret.StdinSecretInput;
 import org.veridger.files.FileKind;
-import org.veridger.files.PosixAccess;
 
 /**
  * {@code host-update <operation> --name=<value>...}: the steps of the host installers and updaters that run as root or in an
@@ -98,15 +97,15 @@ public final class HostUpdateCommand implements Command {
     private final CliOutput output;
     private final Supplier<InputStream> standardInput;
     private final HostAccounts accounts;
-    private final HostDatabaseUpdate.PosixModeApplier posix;
+    private final HostDatabaseUpdate.PosixFileWriter posix;
 
     @Autowired
     public HostUpdateCommand(CliOutput output) {
-        this(output, StandardInput::ofProcess, new SystemHostAccounts(), PosixAccess::give);
+        this(output, StandardInput::ofProcess, new SystemHostAccounts(), HostDatabaseUpdate::writePinned);
     }
 
     HostUpdateCommand(CliOutput output, Supplier<InputStream> standardInput, HostAccounts accounts,
-            HostDatabaseUpdate.PosixModeApplier posix) {
+            HostDatabaseUpdate.PosixFileWriter posix) {
         this.output = output;
         this.standardInput = standardInput;
         this.accounts = accounts;

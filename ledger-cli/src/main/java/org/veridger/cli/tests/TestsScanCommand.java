@@ -5,6 +5,8 @@ package org.veridger.cli.tests;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.io.BufferedWriter;
 import java.io.IOException;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
@@ -49,14 +51,16 @@ import org.veridger.cli.CliOutput;
 import org.veridger.cli.Command;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
-import org.veridger.cli.TemporaryFile;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.attachment.CiUploadClient;
 import org.veridger.cli.tests.ScannedTestCase.SourceScanLanguage;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.domain.value.TestCaseText;
+import org.veridger.files.NewFile;
 import org.veridger.files.PathGuards;
+import org.veridger.files.PinnedDirectory;
+import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.PrivateTemp;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -609,21 +613,29 @@ public class TestsScanCommand implements Command {
     }
 
     static void writeManifest(Path target, List<CaseLine> cases) {
+        writeRecords(target, TOOL, cases);
+    }
+
+    /**
+     * Writes a header of {@code tool} and the lines to a new file that gets the name {@code target} when it is complete, so a
+     * failure leaves nothing behind. Something that has the name already is never replaced.
+     */
+    static void writeRecords(Path target, String tool, List<? extends TestRecord> lines) {
         try {
             assertOutTargetClear(target);
-            try (TemporaryFile temp = new TemporaryFile(
-                    Files.createTempFile(target.getParent(), ".veridger-scan-", ".part"))) {
-                Path temporary = temp.path();
-                try (BufferedWriter out = Files.newBufferedWriter(temporary, StandardCharsets.UTF_8)) {
-                    TestNdjsonWriter writer = new TestNdjsonWriter(out);
-                    writer.write(new TestRecord.Header(TOOL, ProductVersion.current().text(), 1));
-                    for (CaseLine line : cases) {
-                        writer.write(line);
-                    }
-                }
-                assertOutTargetClear(target);
-                Files.move(temporary, target);
-                temp.moved();
+            try (PinnedDirectory folder = PinnedDirectory.open(target.getParent())) {
+                folder.writeAtomic(target.getFileName().toString(),
+                        NewFile.of(NewFileMode.PRIVATE).over(NewFile.Existing.NOTHING), out -> {
+                            // the encoder refuses text that is not valid instead of replacing it; the stream belongs to the folder
+                            Writer text = new BufferedWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8.newEncoder()));
+                            TestNdjsonWriter writer = new TestNdjsonWriter(text);
+                            writer.write(new TestRecord.Header(tool, ProductVersion.current().text(), 1));
+                            for (TestRecord line : lines) {
+                                writer.write(line);
+                            }
+                            text.flush();
+                            assertOutTargetClear(target);
+                        });
             }
         } catch (IOException failed) {
             throw new FailureException(ErrorCode.TESTS_OUT_FAILED, failed, target.toString(),

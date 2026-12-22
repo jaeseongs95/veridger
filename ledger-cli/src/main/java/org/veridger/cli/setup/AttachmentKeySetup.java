@@ -5,9 +5,7 @@ package org.veridger.cli.setup;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -17,11 +15,11 @@ import org.veridger.cli.CliMessages;
 import org.veridger.cli.CliOutput;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
-import org.veridger.cli.TemporaryFile;
 import org.veridger.cli.database.CliLedger;
 import org.veridger.cli.secret.SecretsProperties;
+import org.veridger.files.NewFile;
 import org.veridger.files.PathGuards;
-import org.veridger.files.PrivateTemp;
+import org.veridger.files.PinnedDirectory;
 
 /**
  * The first key of the attachments, made by {@code setup} (common design 4.3): when the attachments are configured
@@ -131,11 +129,9 @@ public class AttachmentKeySetup {
         }
         String content = formatLocalYamlWithActiveKey(existingContent, keyId);
 
-        try (TemporaryFile temp = new TemporaryFile(PrivateTemp.file(parent, ".local-yaml-", ".tmp"))) {
-            Path temporary = temp.path();
-            temp.writeDurably(content.getBytes(StandardCharsets.UTF_8));
-            Files.move(temporary, normalized, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            temp.moved();
+        try (PinnedDirectory folder = PinnedDirectory.open(parent)) {
+            folder.writeAtomic(normalized.getFileName().toString(), NewFile.ownerOnly(parent),
+                    out -> out.write(content.getBytes(StandardCharsets.UTF_8)));
         }
     }
 }

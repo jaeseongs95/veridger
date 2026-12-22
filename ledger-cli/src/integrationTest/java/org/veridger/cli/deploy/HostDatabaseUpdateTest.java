@@ -46,12 +46,14 @@ import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.PostgresDriverJar;
 import org.veridger.cli.support.RequiresOwnerOnlyStorage;
 import org.veridger.cli.support.RequiresPosixPermissions;
+import org.veridger.cli.support.SwappedFile;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.cli.secret.SystemProcessUser;
 import org.veridger.files.AclAccess;
 import org.veridger.files.FileKind;
+import org.veridger.files.NewFile;
 import org.veridger.files.PosixAccess;
 import org.veridger.files.WellKnownAccount;
 import org.veridger.testing.BroadAccess;
@@ -555,12 +557,29 @@ class HostDatabaseUpdateTest {
         List<Applied> calls = new ArrayList<>();
 
         String keyId = HostDatabaseUpdate.initAttachmentKey(settings, "veridger", true, accounts,
-                (path, mode, owner, group) -> calls.add(new Applied(path.getParent(), mode, owner, group)));
+                (folder, name, file, content) -> {
+                    calls.add(new Applied(folder, file.permissions(), file.owner(), file.group()));
+                    HostDatabaseUpdate.writePinned(folder, name, NewFile.ownerOnly(folder), content);
+                });
 
         assertThat(keyId).matches("key-[0-9a-f]{16}");
         assertThat(calls).containsExactly(
                 new Applied(keyDir, "rw-------", svcUser, svcGroup),
                 new Applied(settings, "rw-r-----", null, svcGroup));
+        assertThat(keyDir.resolve(Objects.requireNonNull(keyId))).isRegularFile().hasSize(32);
+        assertThat(settings.resolve(LOCAL)).content().contains("'" + keyId + "'");
+    }
+
+    @Test
+    @DisplayName("another file that takes the path of the new local.yaml before it gets the name never becomes the settings")
+    void initAttachmentKeyNeverTakesASwappedLocalYaml() throws IOException {
+        Path attDir = Files.createDirectory(temp.resolve("swapped-attachments"));
+        Path keyDir = Files.createDirectory(settings.resolve("attachment-keys"));
+        writeAttachmentSettings(settings.resolve(SETTINGS), attDir, keyDir);
+
+        SwappedFile.assertNeverInstalled(settings,
+                etc -> HostDatabaseUpdate.initAttachmentKey(etc, "veridger", false, null, null),
+                () -> assertThat(settings.resolve(LOCAL)).content().contains("ledger.attachments.active-key-id: 'key-"));
     }
 
     @Test
@@ -817,7 +836,7 @@ class HostDatabaseUpdateTest {
     }
 
     private static int initKey(HostAccounts accounts, Path etc) {
-        return HostUpdateRun.run(InputStream::nullInputStream, accounts, PosixAccess::give,
+        return HostUpdateRun.run(InputStream::nullInputStream, accounts, HostDatabaseUpdate::writePinned,
                 HostUpdateRun.line("init-attachment-key", "etc", etc, "service-account", SERVICE_ACCOUNT));
     }
 

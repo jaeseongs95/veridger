@@ -121,7 +121,7 @@ class DeployFilesUmaskTest {
     private static void assertNoTemporaryFiles(Path directory) throws IOException {
         try (Stream<Path> walk = Files.walk(directory)) {
             assertThat(walk.filter(Files::isRegularFile).map(p -> p.getFileName().toString()))
-                    .noneMatch(name -> name.startsWith("..render-"));
+                    .noneMatch(name -> name.startsWith("..pinned-"));
         }
     }
 

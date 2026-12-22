@@ -3,12 +3,9 @@
 package org.veridger.cli.rules;
 
 import java.io.IOException;
-import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
 import java.util.Optional;
@@ -31,6 +28,7 @@ import org.veridger.cli.database.DatabaseBeans;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.workrule.WorkRuleMarkdown;
 import org.veridger.files.PathGuards;
+import org.veridger.files.PinnedDirectory;
 
 /**
  * {@code rules-export --project=<id> --out=<path> [--check] [--lang=<ko|en>] [--force]}: exports a project's
@@ -184,22 +182,9 @@ public class RulesExportCommand implements Command {
     }
 
     private static void writeAtomically(Path parent, Path target, byte[] bytes) {
-        Path temp = null;
-        try {
-            temp = Files.createTempFile(parent, ".veridger-rules-", ".tmp");
-            try (OutputStream out = Files.newOutputStream(temp)) {
-                out.write(bytes);
-            }
-            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
-            temp = null;
+        try (PinnedDirectory folder = PinnedDirectory.open(parent)) {
+            folder.writeAtomic(target.getFileName().toString(), bytes);
         } catch (IOException failure) {
-            if (temp != null) {
-                try {
-                    Files.deleteIfExists(temp);
-                } catch (IOException cleanupFailed) {
-                    failure.addSuppressed(cleanupFailed);
-                }
-            }
             throw new FailureException(ErrorCode.RULES_FILE_WRITE_FAILED, failure, target.toString(),
                     failure.getMessage() == null ? "I/O error" : failure.getMessage());
         }
