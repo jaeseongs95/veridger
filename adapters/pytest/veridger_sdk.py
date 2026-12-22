@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Iterable, Mapping
-from typing import Any, Callable, TypeVar
+from collections.abc import Callable, Iterable, Mapping
+from typing import Any, TypeVar
 
 _F = TypeVar("_F", bound=Callable[..., Any])
 
@@ -247,7 +247,7 @@ def veridger_case(
         tags=tags,
     )
 
-    def decorator(target: _F) -> _F:
+    def decorator(target: Any) -> Any:
         setattr(target, VERIDGER_CASE_ATTR, meta)
         return target
 

@@ -22,6 +22,9 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.platform.engine.ConfigurationParameters;
 import org.junit.platform.engine.OutputDirectoryCreator;
 import org.junit.platform.engine.TestDescriptor;
@@ -57,26 +60,26 @@ class TestAdapterBoundaryTest {
     }
 
     @Tag("veridger-fixture")
-    static class MixedDisabledSuite {
+    static class MixedDisabledTestCase {
 
         @Test
         void activeCase() {
-            assertThat(MixedDisabledSuite.class.getSimpleName()).isEqualTo("MixedDisabledSuite");
+            assertThat(MixedDisabledTestCase.class.getSimpleName()).isEqualTo("MixedDisabledTestCase");
         }
 
         @Test
         @Disabled("method disabled")
         void disabledCase() {
-            assertThat(MixedDisabledSuite.class.getSimpleName()).isEqualTo("MixedDisabledSuite");
+            assertThat(MixedDisabledTestCase.class.getSimpleName()).isEqualTo("MixedDisabledTestCase");
         }
     }
 
     @Tag("veridger-fixture")
     @Disabled("enclosing disabled")
-    static class DisabledParentSuite {
+    static class DisabledParentTestCase {
         @Test
         void childCase() {
-            assertThat(DisabledParentSuite.class.getSimpleName()).isEqualTo("DisabledParentSuite");
+            assertThat(DisabledParentTestCase.class.getSimpleName()).isEqualTo("DisabledParentTestCase");
         }
     }
 
@@ -173,11 +176,15 @@ class TestAdapterBoundaryTest {
         }
     }
 
-    @Test
-    void safeFileWriterRejectsBlankRootPathJunctionTargetAndValidatesHelpers() throws Exception {
-        assertThatThrownBy(() -> SafeFileWriter.validateOutputPath(null)).isInstanceOf(IOException.class);
-        assertThatThrownBy(() -> SafeFileWriter.validateOutputPath("   ")).isInstanceOf(IOException.class);
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = "   ")
+    void safeFileWriterRejectsAMissingOrBlankPath(@Nullable String path) {
+        assertThatThrownBy(() -> SafeFileWriter.validateOutputPath(path)).isInstanceOf(IOException.class);
+    }
 
+    @Test
+    void safeFileWriterRejectsRootPathJunctionTargetAndValidatesHelpers() throws Exception {
         // Root directory has no parent on every OS.
         String rootStr = tmp.toAbsolutePath().getRoot().toString();
         assertThatThrownBy(() -> SafeFileWriter.validateOutputPath(rootStr))
@@ -280,7 +287,7 @@ class TestAdapterBoundaryTest {
         assertThat(VeridgerNdjsonMerger.mergeResults(List.of(r1), outRes.toString(), "t", VERSION)).isEqualTo(1);
         assertThat(Files.readString(outRes, StandardCharsets.UTF_8)).contains("\"attempts\":2");
 
-        // Strict JSON parser boundaries: truncated value, short unicode escape, scientific notation, EOF expect.
+        // Strict JSON parser boundaries: truncated value, short Unicode escape, scientific notation, EOF expect.
         assertThatThrownBy(() -> VeridgerNdjsonMerger.parseJsonObject("{\"a\":   ", 1))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> VeridgerNdjsonMerger.parseJsonObject("{\"a\":\"\\u12\"}", 1))
@@ -306,10 +313,10 @@ class TestAdapterBoundaryTest {
         // Unknown TestSource falls back to uniqueId for keyOf and null for pathOf.
         EngineDescriptor engine = new EngineDescriptor(UniqueId.forEngine("custom"), "Custom Engine");
         SimpleDescriptor disabledParent = new SimpleDescriptor(
-                engine.getUniqueId().append("class", "DisabledParentSuite"),
-                "DisabledParentSuite",
+                engine.getUniqueId().append("class", "DisabledParentTestCase"),
+                "DisabledParentTestCase",
                 TestDescriptor.Type.CONTAINER,
-                ClassSource.from(DisabledParentSuite.class));
+                ClassSource.from(DisabledParentTestCase.class));
         SimpleDescriptor customLeaf = new SimpleDescriptor(
                 disabledParent.getUniqueId().append("test", "leaf"),
                 "leaf",
@@ -368,17 +375,17 @@ class TestAdapterBoundaryTest {
                 engine.getUniqueId().append("class", "Mixed"),
                 "Mixed",
                 TestDescriptor.Type.CONTAINER,
-                ClassSource.from(MixedDisabledSuite.class));
+                ClassSource.from(MixedDisabledTestCase.class));
         SimpleDescriptor activeLeaf = new SimpleDescriptor(
                 mixedClass.getUniqueId().append("method", "active"),
                 "activeCase()",
                 TestDescriptor.Type.TEST,
-                MethodSource.from(MixedDisabledSuite.class.getName(), "activeCase"));
+                MethodSource.from(MixedDisabledTestCase.class.getName(), "activeCase"));
         SimpleDescriptor disabledLeaf = new SimpleDescriptor(
                 mixedClass.getUniqueId().append("method", "disabled"),
                 "disabledCase()",
                 TestDescriptor.Type.TEST,
-                MethodSource.from(MixedDisabledSuite.class.getName(), "disabledCase"));
+                MethodSource.from(MixedDisabledTestCase.class.getName(), "disabledCase"));
         SimpleDescriptor nestedSubContainer = new SimpleDescriptor(
                 mixedClass.getUniqueId().append("nested", "sub"),
                 "Sub",
@@ -450,7 +457,7 @@ class TestAdapterBoundaryTest {
         assertThatThrownBy(() -> VeridgerJUnitDiscovery.run(new String[] { "--out=   " }))
                 .isInstanceOf(IllegalArgumentException.class);
         LauncherDiscoveryRequest req = LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
-                .selectors(DiscoverySelectors.selectClass(MixedDisabledSuite.class))
+                .selectors(DiscoverySelectors.selectClass(MixedDisabledTestCase.class))
                 .build();
         List<ManifestFormat.CaseEntry> discoveredNullFw = VeridgerJUnitDiscovery.discover(
                 req, RepoRoot.path(), null, Collections.emptyList());

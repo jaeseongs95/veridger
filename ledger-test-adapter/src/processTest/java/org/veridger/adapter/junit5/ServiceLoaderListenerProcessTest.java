@@ -68,7 +68,7 @@ class ServiceLoaderListenerProcessTest {
     }
 
     @Tag("veridger-fixture")
-    static class GoodFixture {
+    static class PassingTestCase {
         @Test
         void passes() {
             assertThat(true).isTrue();
@@ -76,7 +76,7 @@ class ServiceLoaderListenerProcessTest {
     }
 
     @Tag("veridger-fixture")
-    static class BadKindFixture {
+    static class BadKindTestCase {
         @Test
         void passes() {
             assertThat(true).isTrue();
@@ -91,7 +91,7 @@ class ServiceLoaderListenerProcessTest {
 
     /** A test that fails in the first launch of the JVM and passes in the next one. */
     @Tag("veridger-fixture")
-    static class PassesOnRetryCase {
+    static class PassesOnRetryTestCase {
         private static final AtomicInteger RUNS = new AtomicInteger();
 
         @Test
@@ -102,10 +102,10 @@ class ServiceLoaderListenerProcessTest {
 
     /** A test that launches other tests in its own JVM. */
     @Tag("veridger-fixture")
-    static class LaunchesOthersCase {
+    static class LaunchesOthersTestCase {
         @Test
         void launches() {
-            Launch.execute(GoodFixture.class.getName());
+            Launch.execute(PassingTestCase.class.getName());
         }
     }
 
@@ -156,10 +156,10 @@ class ServiceLoaderListenerProcessTest {
     void aCleanRunWritesBothFiles() throws Exception {
         Outputs outputs = staleOutputs("** = UNIT\n");
 
-        launch(GoodFixture.class, outputs.root(), outputs.manifest().toString(), outputs.results());
+        launch(PassingTestCase.class, outputs.root(), outputs.manifest().toString(), outputs.results());
 
         assertThat(Files.readString(outputs.manifest(), StandardCharsets.UTF_8)).doesNotContain("STALE-OLD")
-                .contains(GoodFixture.class.getName() + ".passes()");
+                .contains(PassingTestCase.class.getName() + ".passes()");
         assertThat(Files.readString(outputs.results(), StandardCharsets.UTF_8)).contains("\"outcome\":\"PASS\"");
     }
 
@@ -168,10 +168,10 @@ class ServiceLoaderListenerProcessTest {
     void aRetryWithANewLauncherIsFlaky() throws Exception {
         Outputs outputs = staleOutputs("** = UNIT\n");
 
-        launch(PassesOnRetryCase.class, 2, outputs.root(), outputs.manifest().toString(), outputs.results());
+        launch(PassesOnRetryTestCase.class, 2, outputs.root(), outputs.manifest().toString(), outputs.results());
 
         assertThat(Files.readAllLines(outputs.results(), StandardCharsets.UTF_8)).hasSize(2).last().asString()
-                .contains(PassesOnRetryCase.class.getName() + ".passesTheSecondTime()", "\"outcome\":\"PASS\"",
+                .contains(PassesOnRetryTestCase.class.getName() + ".passesTheSecondTime()", "\"outcome\":\"PASS\"",
                         "\"flaky\":true", "\"attempts\":2");
     }
 
@@ -180,10 +180,10 @@ class ServiceLoaderListenerProcessTest {
     void aLaunchInsideATestStaysOutOfTheRun() throws Exception {
         Outputs outputs = staleOutputs("** = UNIT\n");
 
-        launch(LaunchesOthersCase.class, outputs.root(), outputs.manifest().toString(), outputs.results());
+        launch(LaunchesOthersTestCase.class, outputs.root(), outputs.manifest().toString(), outputs.results());
 
         assertThat(Files.readAllLines(outputs.results(), StandardCharsets.UTF_8)).hasSize(2).last().asString()
-                .contains(LaunchesOthersCase.class.getName() + ".launches()", "\"outcome\":\"PASS\"");
+                .contains(LaunchesOthersTestCase.class.getName() + ".launches()", "\"outcome\":\"PASS\"");
         assertThat(Files.readAllLines(outputs.manifest(), StandardCharsets.UTF_8)).hasSize(2);
     }
 
@@ -192,7 +192,7 @@ class ServiceLoaderListenerProcessTest {
     void aBadDeclaredKindLeavesNoFile() throws Exception {
         Outputs outputs = staleOutputs("** = UNIT\n");
 
-        launch(BadKindFixture.class, outputs.root(), outputs.manifest().toString(), outputs.results());
+        launch(BadKindTestCase.class, outputs.root(), outputs.manifest().toString(), outputs.results());
 
         assertThat(outputs.manifest()).doesNotExist();
         assertThat(outputs.results()).doesNotExist();
@@ -203,7 +203,7 @@ class ServiceLoaderListenerProcessTest {
     void aBadKindMapLeavesNoFile() throws Exception {
         Outputs outputs = staleOutputs("** = bad-kind\n");
 
-        launch(GoodFixture.class, outputs.root(), outputs.manifest().toString(), outputs.results());
+        launch(PassingTestCase.class, outputs.root(), outputs.manifest().toString(), outputs.results());
 
         assertThat(outputs.manifest()).doesNotExist();
         assertThat(outputs.results()).doesNotExist();
@@ -215,7 +215,7 @@ class ServiceLoaderListenerProcessTest {
         Outputs outputs = staleOutputs("** = UNIT\n");
         Path folder = Files.createDirectory(tmp.resolve("manifest-is-a-folder"));
 
-        launch(GoodFixture.class, outputs.root(), folder.toString(), outputs.results());
+        launch(PassingTestCase.class, outputs.root(), folder.toString(), outputs.results());
 
         assertThat(folder).isDirectory();
         assertThat(outputs.results()).doesNotExist();

@@ -29,9 +29,10 @@ import org.veridger.application.tests.ingest.TestRecord.Header;
 import org.veridger.application.tests.ingest.TestRecord.ResultLine;
 
 /**
- * The files that the Java producers write (the listener, the discovery and the merger, which the Gradle and Maven wrappers
- * run) pass the server reader as they are, round-trip byte for byte through its writer, and name only kinds of the seed
- * catalog of test case kinds. The JavaScript and pytest adapters check their own files in their own suites.
+ * The files that the Java producers write pass the server reader as they are and round-trip byte for byte through its
+ * writer. They name only kinds of the seed catalog of test case kinds. The producers are the listener, the discovery and the
+ * merger, which the Gradle and Maven wrappers run. The JavaScript and pytest adapters check their own files in their own
+ * suites.
  */
 class JavaAdapterOutputContractTest {
 
@@ -42,7 +43,7 @@ class JavaAdapterOutputContractTest {
     Path tmp;
 
     @Tag("veridger-fixture")
-    static class KindsSuite {
+    static class KindsTestCase {
         @Test
         void mappedByPath() {
             assertThat(true).isTrue();
@@ -76,11 +77,11 @@ class JavaAdapterOutputContractTest {
 
         LauncherFactory.create().execute(LauncherDiscoveryRequestBuilder.request()
                 .configurationParameter(PARALLEL_ENABLED, "false")
-                .selectors(DiscoverySelectors.selectClass(KindsSuite.class)).build(),
+                .selectors(DiscoverySelectors.selectClass(KindsTestCase.class)).build(),
                 new VeridgerTestExecutionListener(new VeridgerTestExecutionListener.Config(manifest.toString(),
                         results.toString(), tmp, null, null, null, List.of("src/test/java")), () -> 0L));
         VeridgerJUnitDiscovery.run(new String[] { "--out=" + discovered, "--root=" + tmp, "--source-roots=src/test/java",
-                "--select-class=" + KindsSuite.class.getName() });
+                "--select-class=" + KindsTestCase.class.getName() });
         VeridgerNdjsonMerger.run(new String[] { "--mode=manifest", "--out=" + mergedManifest, manifest.toString(),
                 discovered.toString() });
         VeridgerNdjsonMerger.run(new String[] { "--mode=results", "--out=" + mergedResults, results.toString() });

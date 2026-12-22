@@ -1,0 +1,20 @@
+SPDX-License-Identifier: AGPL-3.0-or-later
+
+<p>don't</p>
+
+<>`"</>
+
+<a href='it\'>{'}'}</a>
+
+<Box<Item> of={(x) => <i>`</i>} />
+
+<p>a // b /* c {`${"</p>"}`} </p>
+
+<p title="don't
+ go" icon=<b>'</b>>(</p>
+
+<ul>{list.map((x) => (<li key={x}>it's {x}</li>))}</ul>
+
+<a.b />
+
+x </ don't /.source

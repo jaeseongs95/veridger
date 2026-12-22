@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
+import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.HostShells;
 
 /**
@@ -95,7 +96,7 @@ enum MavenWrapper {
                 Stream.concat(command(maven, manifest, results).stream(), Stream.of(mavenArguments)).toList())
                 .directory(directory.toFile()).redirectErrorStream(true).redirectOutput(console.toFile());
         prepare(builder.environment());
-        builder.environment().putAll(settings);
+        ChildEnvironment.putAll(builder.environment(), settings);
         Process process = builder.start();
         if (!process.waitFor(RUN_MINUTES, TimeUnit.MINUTES)) {
             process.descendants().forEach(ProcessHandle::destroyForcibly);

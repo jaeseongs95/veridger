@@ -167,7 +167,7 @@ class AdapterBoundaryCoverageTest {
 
     @Test
     @DisplayName("JUnitKeyBuilder resolves parameterized method titles from @DisplayName or signature fallback and handles unresolvable methods")
-    void keyBuilderParameterizedTitleAndUnresolvableMethodBoundaries() {
+    void keyBuilderParameterizedTitleAndUnresolvableMethodBoundaries() throws Exception {
         JUnitKeyBuilder kb = new JUnitKeyBuilder(tmp, List.of(), TestKindMap.parse(""));
 
         org.junit.platform.engine.UniqueId uidWithDisp = org.junit.platform.engine.UniqueId.forEngine("junit-jupiter")
@@ -178,7 +178,8 @@ class AdapterBoundaryCoverageTest {
                 new org.junit.platform.engine.support.descriptor.AbstractTestDescriptor(
                         uidWithDisp, "[1] x=1",
                         org.junit.platform.engine.support.descriptor.MethodSource.from(
-                                ParamTitleSamples.class.getName(), "withDisplayName", "int")) {
+                                ParamTitleSamples.class.getName(),
+                                ParamTitleSamples.class.getDeclaredMethod("withDisplayName", int.class).getName(), "int")) {
                     @Override
                     public Type getType() {
                         return Type.TEST;
@@ -197,7 +198,9 @@ class AdapterBoundaryCoverageTest {
                 new org.junit.platform.engine.support.descriptor.AbstractTestDescriptor(
                         uidNoDisp, "[2] a=hi, b=1",
                         org.junit.platform.engine.support.descriptor.MethodSource.from(
-                                ParamTitleSamples.class.getName(), "withoutDisplayName", "java.lang.String, int")) {
+                                ParamTitleSamples.class.getName(), ParamTitleSamples.class
+                                        .getDeclaredMethod("withoutDisplayName", String.class, int.class).getName(),
+                                "java.lang.String, int")) {
                     @Override
                     public Type getType() {
                         return Type.TEST;

@@ -18,7 +18,6 @@ import stat
 import sys
 import tempfile
 from contextlib import contextmanager
-from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from typing import IO, Any, Callable, Iterable, Iterator, Sequence
@@ -276,30 +275,63 @@ def nodeid_to_key(nodeid: str) -> str:
     return derived_test_ref("::".join([file_part, *names]))
 
 
-@dataclass
 class CaseEntry:
-    test_ref: str
-    case_kind: str
-    title: str | None = None
-    purpose: str | None = None
-    preconditions: str | None = None
-    steps: str | None = None
-    expected_result: str | None = None
-    priority: str | None = None
-    framework: str | None = None
-    path: str | None = None
-    tags: list[str] = field(default_factory=list)
-    disabled: bool = False
+    """A case line of the manifest."""
+
+    def __init__(
+        self,
+        *,
+        test_ref: str,
+        case_kind: str,
+        title: str | None = None,
+        purpose: str | None = None,
+        preconditions: str | None = None,
+        steps: str | None = None,
+        expected_result: str | None = None,
+        priority: str | None = None,
+        framework: str | None = None,
+        path: str | None = None,
+        tags: Iterable[str] = (),
+        disabled: bool = False,
+    ):
+        self.test_ref = test_ref
+        self.case_kind = case_kind
+        self.title = title
+        self.purpose = purpose
+        self.preconditions = preconditions
+        self.steps = steps
+        self.expected_result = expected_result
+        self.priority = priority
+        self.framework = framework
+        self.path = path
+        self.tags = list(tags)
+        self.disabled = disabled
+
+    def share_with(self, tags: Iterable[str], disabled: bool) -> None:
+        """Takes in another test of the same test_ref: the case carries the tags of both, and is disabled when one is."""
+        self.tags = normalize_tags([*self.tags, *tags])
+        self.disabled = self.disabled or disabled
 
 
-@dataclass
 class ResultEntry:
-    test_ref: str
-    outcome: str
-    flaky: bool = False
-    attempts: int = 1
-    duration_ms: int | None = None
-    message: str | None = None
+    """A result line of the results file."""
+
+    def __init__(
+        self,
+        *,
+        test_ref: str,
+        outcome: str,
+        flaky: bool = False,
+        attempts: int = 1,
+        duration_ms: int | None = None,
+        message: str | None = None,
+    ):
+        self.test_ref = test_ref
+        self.outcome = outcome
+        self.flaky = flaky
+        self.attempts = attempts
+        self.duration_ms = duration_ms
+        self.message = message
 
 
 def combine_invocations(test_ref: str, invocations: list[ResultEntry]) -> ResultEntry:
@@ -339,7 +371,7 @@ def combine_invocations(test_ref: str, invocations: list[ResultEntry]) -> Result
 class ResultFold:
     """Folds multiple attempts of one test reference matching Veridger XmlCaseMerger rules."""
 
-    def __init__(self, test_ref: str) -> None:
+    def __init__(self, test_ref: str):
         self.test_ref = normalize_test_ref(test_ref)
         self.attempts = 0
         self.passed = False
@@ -460,7 +492,7 @@ class TestKindMap:
 
     __test__ = False
 
-    def __init__(self, rules: list[tuple[str, list[Any], str]]) -> None:
+    def __init__(self, rules: list[tuple[str, list[Any], str]]):
         self._rules = tuple(rules)
 
     def kind_of(self, relative_path: str | None) -> str:
@@ -986,13 +1018,16 @@ def _collect_item_tags(item: Any) -> list[str]:
     return normalize_tags(names)
 
 
-@dataclass
 class _AttemptState:
-    outcome: str | None = None
-    message: str | None = None
-    duration_sec: float = 0.0
-    # reported as "rerun": it failed and the test runs again
-    rerun: bool = False
+    """What the reports of one attempt of the test ``nodeid`` have said so far."""
+
+    def __init__(self, nodeid: str):
+        self.nodeid = nodeid
+        self.outcome: str | None = None
+        self.message: str | None = None
+        self.duration_sec = 0.0
+        # reported as "rerun": it failed and the test runs again
+        self.rerun = False
 
     def fail(self, when: str, message: str | None) -> None:
         """A failure of the call is a FAIL, one around it an ERROR, the worst outcome, whatever the call did (a failed call
@@ -1019,7 +1054,7 @@ class VeridgerPytestPlugin:
         tool_name: str = DEFAULT_TOOL_NAME,
         tool_version: str = DEFAULT_TOOL_VERSION,
         is_xdist_worker: bool = False,
-    ) -> None:
+    ):
         self.manifest_out = manifest_out if manifest_out and manifest_out.strip() else None
         self.results_out = results_out if results_out and results_out.strip() else None
         # a path that cannot be written is said before the tests run, not after them
@@ -1140,10 +1175,8 @@ class VeridgerPytestPlugin:
             )
             self._cases[test_ref] = entry
         else:
-            if disabled and not existing.disabled:
-                existing.disabled = True
             # tests that share a test_ref are one case: it carries the tags of all of them, as the static discovery does
-            existing.tags = normalize_tags([*existing.tags, *_collect_item_tags(item)])
+            existing.share_with(_collect_item_tags(item), disabled)
             entry = existing
         if self.is_xdist_worker:
             # attached at collection: a test skipped by a marker never reaches a setup hook of this plugin, and its
@@ -1189,9 +1222,7 @@ class VeridgerPytestPlugin:
                 disabled=disabled,
             )
         else:
-            if disabled and not existing.disabled:
-                existing.disabled = True
-            existing.tags = normalize_tags([*existing.tags, *(data.get("tags") or [])])
+            existing.share_with(data.get("tags") or [], disabled)
         return test_ref
 
     def pytest_runtest_logreport(self, report: Any) -> None:
@@ -1224,10 +1255,10 @@ class VeridgerPytestPlugin:
         if state is not None and state.rerun and when != "teardown":
             # The report "rerun" does not end an attempt: its teardown may still follow, which is no attempt of its own.
             # Only the next setup or call starts another one.
-            self._finish_attempt(report.nodeid, test_ref, state)
+            self._finish_attempt(test_ref, state)
             state = None
         if state is None:
-            state = self._in_progress[report.nodeid] = _AttemptState()
+            state = self._in_progress[report.nodeid] = _AttemptState(report.nodeid)
         if duration > 0.0:
             state.duration_sec += duration
 
@@ -1240,12 +1271,12 @@ class VeridgerPytestPlugin:
         elif outcome == "passed" and when == "call" and state.outcome is None:
             state.outcome = "PASS"
         if when == "teardown" and not state.rerun:
-            self._finish_attempt(report.nodeid, test_ref, state)
+            self._finish_attempt(test_ref, state)
 
-    def _finish_attempt(self, nodeid: str, test_ref: str, state: _AttemptState) -> None:
+    def _finish_attempt(self, test_ref: str, state: _AttemptState) -> None:
         duration_ms = int(round(state.duration_sec * 1000.0))
-        self._record_attempt(nodeid, test_ref, state.outcome or "PASS", duration_ms, state.message)
-        self._in_progress.pop(nodeid, None)
+        self._record_attempt(state.nodeid, test_ref, state.outcome or "PASS", duration_ms, state.message)
+        self._in_progress.pop(state.nodeid, None)
 
     def _record_attempt(
         self, nodeid: str, test_ref: str, outcome: str, duration_ms: int | None, message: str | None
@@ -1265,7 +1296,7 @@ class VeridgerPytestPlugin:
             return
         for nodeid, state in list(self._in_progress.items()):
             if state.outcome is not None:
-                self._finish_attempt(nodeid, self._nodeid_refs.get(nodeid) or nodeid_to_key(nodeid), state)
+                self._finish_attempt(self._nodeid_refs.get(nodeid) or nodeid_to_key(nodeid), state)
         self._in_progress.clear()
 
         header = format_header_line(self.tool_name, self.tool_version)

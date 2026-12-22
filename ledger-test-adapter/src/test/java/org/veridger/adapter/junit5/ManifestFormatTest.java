@@ -12,9 +12,12 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
 import org.veridger.adapter.junit5.ManifestFormat.CaseEntry;
 import org.veridger.adapter.junit5.ManifestFormat.Outcome;
 import org.veridger.adapter.junit5.ManifestFormat.ResultEntry;
@@ -206,8 +209,6 @@ class ManifestFormatTest {
         sameSeverity.addAttempt(Outcome.FAIL, 10L, null);
         sameSeverity.addAttempt(Outcome.FAIL, 20L, "second has message");
         assertThat(sameSeverity.toResult().message()).isEqualTo("second has message");
-        assertThatThrownBy(() -> sameSeverity.addAttempt(null, 1L, null))
-                .isInstanceOf(IllegalArgumentException.class);
 
         ResultFold rootMessage = new ResultFold("org.example.CartTest.rootMessage()");
         rootMessage.addInvocationAttempt("first", Outcome.FAIL, 1L, null);
@@ -219,8 +220,6 @@ class ManifestFormatTest {
         assertThat(ManifestFormat.sanitizeFreeText("   ", 10)).isNull();
         assertThat(ManifestFormat.sanitizeFreeText("\u0000\u200B", 10)).isNull();
 
-        assertThatThrownBy(() -> new ResultEntry("k", null, false, 1, null, null))
-                .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new ResultEntry("k", Outcome.FAIL, true, 2, null, null))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new ResultEntry("k", Outcome.PASS, true, 1, null, null))
@@ -228,6 +227,16 @@ class ManifestFormatTest {
         assertThatThrownBy(() -> new ResultEntry("k", Outcome.PASS, false, 101, null, null))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new ResultEntry("k", Outcome.PASS, false, 1, -1L, null))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @DisplayName("An attempt or a result without an outcome is refused")
+    void aMissingOutcomeIsRefused(@Nullable Outcome outcome) {
+        ResultFold fold = new ResultFold("org.example.CartTest.noOutcome()");
+        assertThatThrownBy(() -> fold.addAttempt(outcome, 1L, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ResultEntry("k", outcome, false, 1, null, null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -338,7 +347,7 @@ class ManifestFormatTest {
                 linkDir.resolve("escaped.ndjson").toString(), List.of("{\"format_version\":2,\"kind\":\"header\"}")))
                 .isInstanceOf(IOException.class);
         assertThat(realTargetDir.resolve("escaped.ndjson")).doesNotExist();
-        // a .. that steps back out of the link is refused too, though the normalized path holds no link
+        // a parent step back out of the link is refused too, though the normalized path holds no link
         String steppedOut = linkDir + "/../stepped.ndjson";
         assertThatThrownBy(() -> SafeFileWriter.validateOutputPath(steppedOut)).isInstanceOf(IOException.class)
                 .hasMessageContaining("step back out");

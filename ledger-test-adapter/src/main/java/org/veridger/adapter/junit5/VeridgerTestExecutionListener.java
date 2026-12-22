@@ -116,10 +116,6 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
                     JUnitKeyBuilder.parseSourceRoots(roots));
         }
 
-        public boolean enabled() {
-            return manifestOut != null || resultsOut != null;
-        }
-
         private static @Nullable String setting(Settings settings, String property, String envVar) {
             return blankToNull(settings.value(property, envVar));
         }

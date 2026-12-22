@@ -42,7 +42,7 @@ class VeridgerJUnitDiscoveryTest {
 
     @Tag("veridger-fixture")
     @Tag("unit")
-    static class DiscoverableSuite {
+    static class DiscoverableTestCase {
 
         @Test
         @Tag("smoke")
@@ -65,7 +65,7 @@ class VeridgerJUnitDiscoveryTest {
     }
 
     @Tag("veridger-fixture")
-    static class ActiveSharedRefCase {
+    static class ActiveSharedRefTestCase {
         @Test
         @VeridgerCase(testRef = "shared.disabled.ref")
         void active() {
@@ -74,7 +74,7 @@ class VeridgerJUnitDiscoveryTest {
     }
 
     @Tag("veridger-fixture")
-    static class DisabledSharedRefCase {
+    static class DisabledSharedRefTestCase {
         @Test
         @Disabled("turned off in source")
         @VeridgerCase(testRef = "shared.disabled.ref")
@@ -88,8 +88,8 @@ class VeridgerJUnitDiscoveryTest {
     @DisplayName("A test_ref that one of its tests disables is disabled in the discovery, the listener and the merger, whichever test comes first")
     void aSharedRefIsDisabledInAnyOrder(boolean activeFirst) throws Exception {
         List<Class<?>> suites = activeFirst
-                ? List.of(ActiveSharedRefCase.class, DisabledSharedRefCase.class)
-                : List.of(DisabledSharedRefCase.class, ActiveSharedRefCase.class);
+                ? List.of(ActiveSharedRefTestCase.class, DisabledSharedRefTestCase.class)
+                : List.of(DisabledSharedRefTestCase.class, ActiveSharedRefTestCase.class);
         String first = "--select-class=" + suites.getFirst().getName();
         String second = "--select-class=" + suites.getLast().getName();
         String root = "--root=" + tmp;
@@ -131,7 +131,7 @@ class VeridgerJUnitDiscoveryTest {
                 "--tool=veridger-gradle-discovery",
                 "--tool-version=" + ManifestFormat.DEFAULT_TOOL_VERSION,
                 "--source-roots=" + RepoRoot.TEST_SOURCES,
-                "--select-class=" + DiscoverableSuite.class.getName()
+                "--select-class=" + DiscoverableTestCase.class.getName()
         });
 
         assertThat(EXECUTION_COUNT.get()).as("discovery must never execute test bodies").isZero();
@@ -148,7 +148,7 @@ class VeridgerJUnitDiscoveryTest {
                 .map(CaseLine.class::cast)
                 .collect(Collectors.toMap(c -> c.testRef().value(), Function.identity()));
 
-        String prefix = DiscoverableSuite.class.getName() + ".";
+        String prefix = DiscoverableTestCase.class.getName() + ".";
         assertThat(byRef.get(prefix + "activeTest()")).satisfies(c -> {
             assertThat(c.caseKind()).isEqualTo("UNIT"); // the kind map of the repository: a test source of src/test is UNIT
             assertThat(c.title()).isEqualTo("activeTest()");
@@ -201,20 +201,20 @@ class VeridgerJUnitDiscoveryTest {
         int listCount = VeridgerJUnitDiscovery.run(new String[] {
                 "--out=" + listFilteredOut,
                 "--root=" + RepoRoot.path(),
-                "--select-class=" + DiscoverableSuite.class.getName(),
+                "--select-class=" + DiscoverableTestCase.class.getName(),
                 "--include-tags=smoke, nonexistent-tag",
                 "--exclude-tags=slow"
         });
         assertThat(listCount).isEqualTo(1);
         List<TestRecord> listParsed = VeridgerTestExecutionListenerTest.parseWithVeridger(listFilteredOut);
         assertThat(listParsed.stream().filter(CaseLine.class::isInstance).map(c -> ((CaseLine) c).testRef().value()))
-                .containsExactly(DiscoverableSuite.class.getName() + ".activeTest()");
+                .containsExactly(DiscoverableTestCase.class.getName() + ".activeTest()");
 
         Path unsetOut = tmp.resolve("unset-properties.ndjson");
         int unsetCount = VeridgerJUnitDiscovery.run(new String[] {
                 "--out=" + unsetOut,
                 "--root=" + RepoRoot.path(),
-                "--select-class=" + DiscoverableSuite.class.getName(),
+                "--select-class=" + DiscoverableTestCase.class.getName(),
                 "--include-tags=",
                 "--exclude-tags="
         });
@@ -243,7 +243,7 @@ class VeridgerJUnitDiscoveryTest {
         int includedCount = VeridgerJUnitDiscovery.run(new String[] {
                 "--out=" + includedOut,
                 "--root=" + RepoRoot.path(),
-                "--select-class=" + DiscoverableSuite.class.getName(),
+                "--select-class=" + DiscoverableTestCase.class.getName(),
                 "--include-tag=smoke"
         });
         assertThat(includedCount).isEqualTo(1);
@@ -252,7 +252,7 @@ class VeridgerJUnitDiscoveryTest {
                 .map(CaseLine.class::cast)
                 .toList();
         assertThat(includedCases).extracting(c -> c.testRef().value())
-                .containsExactly(DiscoverableSuite.class.getName() + ".activeTest()");
+                .containsExactly(DiscoverableTestCase.class.getName() + ".activeTest()");
     }
 
     @Test

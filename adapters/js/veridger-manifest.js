@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use strict';
 
-const crypto = require('crypto');
-const fs = require('fs');
-const path = require('path');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const FORMAT_VERSION = 2;
 const DEFAULT_TOOL_VERSION = '18.0.0';
@@ -590,6 +590,8 @@ function isObjectManagerPath(raw) {
 /**
  * Refuses a parent-directory segment of `absolute` that steps back out of a symbolic link, a junction or a file: a POSIX system
  * resolves the link before its parent, so the folder reached would not be the one the normalized path names.
+ * @param {string} absolute
+ * @param {string} kind
  */
 function rejectLinksSteppedOutOf(absolute, kind) {
   const parsed = path.parse(absolute);
@@ -721,6 +723,8 @@ function writeNewFile(file, text, onOpen) {
 /**
  * Requires every existing component of the absolute path to be no link and every one above the last to be a folder; with
  * `leafIsFolder` the last one as well.
+ * @param {string} targetPath
+ * @param {boolean} leafIsFolder
  */
 function rejectLinksAlong(targetPath, leafIsFolder) {
   const parsed = path.parse(targetPath);
@@ -841,6 +845,11 @@ function attachSuppressed(primaryError, secondaryError) {
   warn(`a second failure during cleanup: ${formatErrorDetail(secondaryError)}`);
 }
 
+/** An error with the failure behind it as its `cause`, as the options of the Error constructor of a newer runtime set it. */
+function errorCausedBy(cause, message) {
+  return Object.defineProperty(new Error(message), 'cause', { value: cause, writable: true, enumerable: false, configurable: true });
+}
+
 const UNNAMED_TEST = '(unnamed test)';
 
 /** The start of `text` of at most `maxBytes` UTF-8 bytes, cut at a whole code point. */
@@ -936,7 +945,11 @@ const TEST_KIND_MAP_MAX_RULES = 1000;
 const TEST_KIND_RE = /^[A-Z][A-Z0-9_]{0,31}$/;
 const ANY_SEGMENTS = Symbol('anySegments');
 
-/** The segments of a glob: ANY_SEGMENTS for a `**`, else the characters (code points) of the segment. */
+/**
+ * The segments of a glob: ANY_SEGMENTS for a `**`, else the characters (code points) of the segment.
+ * @param {string} glob
+ * @param {number} lineNo
+ */
 function compileKindGlob(glob, lineNo) {
   return glob.split('/').map((segment) => {
     if (segment === '**') {
@@ -1100,20 +1113,20 @@ function loadTestKindMap(projectRoot) {
     bytes = readPlainFileSync(file, TEST_KIND_MAP_MAX_BYTES);
   } catch (e) {
     if (e && e.code === 'ENOENT') {
-      throw new Error(`the test kind map ${file} is missing: create it with one '<glob> = <KIND>' rule per line (for example '**/src/integrationTest/** = INT')`, { cause: e });
+      throw errorCausedBy(e, `the test kind map ${file} is missing: create it with one '<glob> = <KIND>' rule per line (for example '**/src/integrationTest/** = INT')`);
     }
-    throw new Error(`the test kind map ${file}: ${e && e.message}`, { cause: e });
+    throw errorCausedBy(e, `the test kind map ${file}: ${e && e.message}`);
   }
   let text;
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch (notUtf8) {
-    throw new Error(`the test kind map ${file} is not UTF-8 text`, { cause: notUtf8 });
+    throw errorCausedBy(notUtf8, `the test kind map ${file} is not UTF-8 text`);
   }
   try {
     return parseTestKindMap(text);
   } catch (e) {
-    throw new Error(`the test kind map ${file}: ${e.message}`, { cause: e });
+    throw errorCausedBy(e, `the test kind map ${file}: ${e.message}`);
   }
 }
 
@@ -1203,6 +1216,7 @@ module.exports = {
   sanitizePath,
   sanitizeMessage,
   errorText,
+  errorCausedBy,
   normalizeTags,
   declaredTags,
   createFold,

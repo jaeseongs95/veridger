@@ -26,6 +26,7 @@ dependencies {
     // runs the Maven wrappers on outputs that are links.
     processTestImplementation("org.junit.platform:junit-platform-launcher")
     processTestImplementation(project(":ledger-test-platform"))
+    processTestImplementation(testFixtures(project(":ledger-attestation")))
     // The contract vectors that every producer of a manifest shares are read as JSON.
     testImplementation("tools.jackson.core:jackson-databind")
 }

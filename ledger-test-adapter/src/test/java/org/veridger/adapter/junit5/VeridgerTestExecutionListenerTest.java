@@ -87,7 +87,7 @@ class VeridgerTestExecutionListenerTest {
 
     private static final String VERSION = ManifestFormat.DEFAULT_TOOL_VERSION;
     private static final String STDOUT_MARKER = "secret-stdout-must-not-appear";
-    /** The attempts of {@link FlakySuite}; each test that runs it starts its own count, so no two of them share one. */
+    /** The attempts of {@link FlakyTestCase}; each test that runs it starts its own count, so no two of them share one. */
     private static final ThreadLocal<AtomicInteger> RETRY_COUNTER = ThreadLocal.withInitial(AtomicInteger::new);
 
     @TempDir
@@ -102,7 +102,7 @@ class VeridgerTestExecutionListenerTest {
 
     @Tag("veridger-fixture")
     @Tag("suite-tag")
-    static class SampleSuite {
+    static class SampleTestCase {
 
         @Test
         @Tag("fast")
@@ -168,7 +168,7 @@ class VeridgerTestExecutionListenerTest {
 
     @Tag("veridger-fixture")
     @Disabled("entire class disabled")
-    static class DisabledClassSuite {
+    static class DisabledClassTestCase {
         @Test
         void neverRuns() {
             fail("must not run");
@@ -176,7 +176,7 @@ class VeridgerTestExecutionListenerTest {
     }
 
     @Tag("veridger-fixture")
-    static class FlakySuite {
+    static class FlakyTestCase {
         @Test
         void stabilizesOnSecondAttempt() {
             if (RETRY_COUNTER.get().incrementAndGet() == 1) {
@@ -190,7 +190,7 @@ class VeridgerTestExecutionListenerTest {
      * Jupiter runs the methods of a class before its nested classes.
      */
     @Tag("veridger-fixture")
-    static class SharedRefSuite {
+    static class SharedRefTestCase {
         @Test
         @VeridgerCase(testRef = "shared.ref")
         void passesFirst() {
@@ -214,7 +214,7 @@ class VeridgerTestExecutionListenerTest {
     }
 
     @Tag("veridger-fixture")
-    static class BrokenBeforeAllSuite {
+    static class BrokenBeforeAllTestCase {
         @BeforeAll
         static void failSetup() {
             throw new IllegalStateException("beforeAll exploded");
@@ -227,7 +227,7 @@ class VeridgerTestExecutionListenerTest {
     }
 
     @Tag("veridger-fixture")
-    static class AbortedBeforeAllSuite {
+    static class AbortedBeforeAllTestCase {
         @BeforeAll
         static void abortSetup() {
             abort("env skipped");
@@ -240,7 +240,7 @@ class VeridgerTestExecutionListenerTest {
     }
 
     @Tag("veridger-fixture")
-    static class NullMessageErrorSuite {
+    static class NullMessageErrorTestCase {
         @Test
         void throwsWithoutMessage() {
             NullPointerException error = new NullPointerException();
@@ -253,7 +253,7 @@ class VeridgerTestExecutionListenerTest {
     @DisplayName("The kind of a case is the one of the kind map for its source path; without the map no output is written")
     void theKindComesFromTheKindMapOfTheProjectRoot() throws Exception {
         Path root = Files.createDirectory(tmp.resolve("project"));
-        Path source = root.resolve("src/integrationTest/java/" + SampleSuite.class.getName().replace('.', '/')
+        Path source = root.resolve("src/integrationTest/java/" + SampleTestCase.class.getName().replace('.', '/')
                 .replaceAll("\\$.*", "") + ".java");
         Files.createDirectories(source.getParent());
         Files.writeString(source, "// the source of the suite\n", StandardCharsets.UTF_8);
@@ -262,7 +262,7 @@ class VeridgerTestExecutionListenerTest {
         VeridgerTestExecutionListener.Config config = new VeridgerTestExecutionListener.Config(manifestOut.toString(), null,
                 root, "junit5", null, null, List.of("src/integrationTest/java"));
         LauncherFactory.create().execute(LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
-                .selectors(DiscoverySelectors.selectClass(SampleSuite.class)).build(),
+                .selectors(DiscoverySelectors.selectClass(SampleTestCase.class)).build(),
                 new VeridgerTestExecutionListener(config, () -> 0L));
         List<TestRecord> manifest = parseWithVeridger(manifestOut);
         assertThat(manifest.subList(1, manifest.size())).isNotEmpty()
@@ -273,7 +273,7 @@ class VeridgerTestExecutionListenerTest {
         VeridgerTestExecutionListener.Config noMap = new VeridgerTestExecutionListener.Config(noMapOut.toString(), null,
                 root, "junit5", null, null, List.of("src/integrationTest/java"));
         LauncherFactory.create().execute(LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
-                .selectors(DiscoverySelectors.selectClass(SampleSuite.class)).build(),
+                .selectors(DiscoverySelectors.selectClass(SampleTestCase.class)).build(),
                 new VeridgerTestExecutionListener(noMap, () -> 0L));
         assertThat(noMapOut).doesNotExist();
     }
@@ -297,11 +297,11 @@ class VeridgerTestExecutionListenerTest {
 
         LauncherDiscoveryRequest request = LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                 .selectors(
-                        DiscoverySelectors.selectClass(SampleSuite.class),
-                        DiscoverySelectors.selectClass(DisabledClassSuite.class),
-                        DiscoverySelectors.selectClass(BrokenBeforeAllSuite.class),
-                        DiscoverySelectors.selectClass(AbortedBeforeAllSuite.class),
-                        DiscoverySelectors.selectClass(NullMessageErrorSuite.class))
+                        DiscoverySelectors.selectClass(SampleTestCase.class),
+                        DiscoverySelectors.selectClass(DisabledClassTestCase.class),
+                        DiscoverySelectors.selectClass(BrokenBeforeAllTestCase.class),
+                        DiscoverySelectors.selectClass(AbortedBeforeAllTestCase.class),
+                        DiscoverySelectors.selectClass(NullMessageErrorTestCase.class))
                 .build();
         Launcher launcher = LauncherFactory.create();
         launcher.execute(request, listener);
@@ -321,7 +321,7 @@ class VeridgerTestExecutionListenerTest {
                 .map(CaseLine.class::cast)
                 .collect(Collectors.toMap(c -> c.testRef().value(), Function.identity()));
 
-        String samplePrefix = SampleSuite.class.getName() + ".";
+        String samplePrefix = SampleTestCase.class.getName() + ".";
         assertThat(casesByRef.get(samplePrefix + "addsItem()")).satisfies(c -> {
             assertThat(c.caseKind()).isEqualTo("UNIT");
             assertThat(c.framework()).isEqualTo("junit5");
@@ -335,11 +335,11 @@ class VeridgerTestExecutionListenerTest {
         assertThat(casesByRef.get(samplePrefix + "disabledMethod()").disabled()).isTrue();
         assertThat(casesByRef.get(samplePrefix + "disabledParameterized(String)").disabled()).isTrue();
         assertThat(casesByRef.get(samplePrefix + "abortedAtRuntime()").disabled()).isFalse();
-        assertThat(casesByRef.get(DisabledClassSuite.class.getName() + ".neverRuns()").disabled()).isTrue();
+        assertThat(casesByRef.get(DisabledClassTestCase.class.getName() + ".neverRuns()").disabled()).isTrue();
         assertThat(casesByRef).containsKeys(
                 samplePrefix + "parameterized(int)",
                 samplePrefix + "dynamicFactory()",
-                SampleSuite.NestedGroup.class.getName() + ".insideNested()");
+                SampleTestCase.NestedGroup.class.getName() + ".insideNested()");
         assertThat(casesByRef.keySet()).noneMatch(k -> k.contains("[#1]") || k.contains("[#2]"));
 
         List<TestRecord> parsedResults = parseWithVeridger(resultsOut);
@@ -365,17 +365,17 @@ class VeridgerTestExecutionListenerTest {
         });
         assertThat(resultsByRef.get(samplePrefix + "disabledMethod()").outcome()).isEqualTo(TestOutcome.SKIP);
         assertThat(resultsByRef.get(samplePrefix + "abortedAtRuntime()").outcome()).isEqualTo(TestOutcome.SKIP);
-        assertThat(resultsByRef.get(DisabledClassSuite.class.getName() + ".neverRuns()").outcome())
+        assertThat(resultsByRef.get(DisabledClassTestCase.class.getName() + ".neverRuns()").outcome())
                 .isEqualTo(TestOutcome.SKIP);
-        assertThat(resultsByRef.get(BrokenBeforeAllSuite.class.getName() + ".blockedByBeforeAll()")).satisfies(r -> {
+        assertThat(resultsByRef.get(BrokenBeforeAllTestCase.class.getName() + ".blockedByBeforeAll()")).satisfies(r -> {
             assertThat(r.outcome()).isEqualTo(TestOutcome.ERROR);
             assertThat(r.message()).isEqualTo("beforeAll exploded");
         });
-        assertThat(resultsByRef.get(AbortedBeforeAllSuite.class.getName() + ".skippedByBeforeAll()")).satisfies(r -> {
+        assertThat(resultsByRef.get(AbortedBeforeAllTestCase.class.getName() + ".skippedByBeforeAll()")).satisfies(r -> {
             assertThat(r.outcome()).isEqualTo(TestOutcome.SKIP);
             assertThat(r.message()).contains("env skipped");
         });
-        assertThat(resultsByRef.get(NullMessageErrorSuite.class.getName() + ".throwsWithoutMessage()")).satisfies(r -> {
+        assertThat(resultsByRef.get(NullMessageErrorTestCase.class.getName() + ".throwsWithoutMessage()")).satisfies(r -> {
             assertThat(r.outcome()).isEqualTo(TestOutcome.ERROR);
             assertThat(r.message()).isEqualTo("NullPointerException");
         });
@@ -410,7 +410,7 @@ class VeridgerTestExecutionListenerTest {
         RETRY_COUNTER.get().set(10);
         LauncherFactory.create().execute(
                 LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
-                        .selectors(DiscoverySelectors.selectClass(FlakySuite.class))
+                        .selectors(DiscoverySelectors.selectClass(FlakyTestCase.class))
                         .build(),
                 listener);
         List<TestRecord> parsedMan1 = parseWithVeridger(manifest1);
@@ -425,19 +425,19 @@ class VeridgerTestExecutionListenerTest {
         settings.put(VeridgerTestExecutionListener.PROP_RESULTS_OUT, out2.toString());
         LauncherFactory.create().execute(
                 LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
-                        .selectors(DiscoverySelectors.selectClass(NullMessageErrorSuite.class))
+                        .selectors(DiscoverySelectors.selectClass(NullMessageErrorTestCase.class))
                         .build(),
                 listener);
         List<TestRecord> second = parseWithVeridger(out2);
         assertThat(second).hasSize(2);
         assertThat(Objects.requireNonNull(((ResultLine) second.get(1)).testRef()).value())
-                .isEqualTo(NullMessageErrorSuite.class.getName() + ".throwsWithoutMessage()");
+                .isEqualTo(NullMessageErrorTestCase.class.getName() + ".throwsWithoutMessage()");
 
         settings.remove(VeridgerTestExecutionListener.PROP_RESULTS_OUT);
         Path untouched = tmp.resolve("untouched.ndjson");
         LauncherFactory.create().execute(
                 LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
-                        .selectors(DiscoverySelectors.selectClass(NullMessageErrorSuite.class))
+                        .selectors(DiscoverySelectors.selectClass(NullMessageErrorTestCase.class))
                         .build(),
                 listener);
         assertThat(untouched).as("without an output the listener is dormant").doesNotExist();
@@ -462,7 +462,7 @@ class VeridgerTestExecutionListenerTest {
                 () -> fakeClock.addAndGet(10_000_000L));
 
         LauncherDiscoveryRequest request = LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
-                .selectors(DiscoverySelectors.selectClass(FlakySuite.class))
+                .selectors(DiscoverySelectors.selectClass(FlakyTestCase.class))
                 .build();
         Launcher launcher = LauncherFactory.create();
         launcher.execute(request, listener);
@@ -474,7 +474,7 @@ class VeridgerTestExecutionListenerTest {
         assertThat(results).hasSize(1);
         assertThat(results.getFirst()).satisfies(r -> {
             assertThat(Objects.requireNonNull(r.testRef()).value())
-                    .isEqualTo(FlakySuite.class.getName() + ".stabilizesOnSecondAttempt()");
+                    .isEqualTo(FlakyTestCase.class.getName() + ".stabilizesOnSecondAttempt()");
             assertThat(r.outcome()).isEqualTo(TestOutcome.PASS);
             assertThat(r.flaky()).isTrue();
             assertThat(r.attempts()).isEqualTo(2);
@@ -491,7 +491,7 @@ class VeridgerTestExecutionListenerTest {
                 RepoRoot.path(), "junit5", null, null, List.of(RepoRoot.TEST_SOURCES));
         LauncherFactory.create().execute(LauncherDiscoveryRequestBuilder.request()
                 .configurationParameter(PARALLEL_ENABLED, "false")
-                .selectors(DiscoverySelectors.selectClass(SharedRefSuite.class)).build(),
+                .selectors(DiscoverySelectors.selectClass(SharedRefTestCase.class)).build(),
                 new VeridgerTestExecutionListener(config, () -> 0L));
 
         List<ResultLine> results = parseWithVeridger(resultsOut).stream().filter(ResultLine.class::isInstance)
@@ -506,7 +506,7 @@ class VeridgerTestExecutionListenerTest {
     }
 
     @Tag("veridger-fixture")
-    static class BrokenAfterAllCase {
+    static class BrokenAfterAllTestCase {
         @Test
         void passes() {
             assertThat(true).isTrue();
@@ -526,7 +526,7 @@ class VeridgerTestExecutionListenerTest {
 
     /** Dynamic tests whose source fails after the first of them, in the factory and in a container of it. */
     @Tag("veridger-fixture")
-    static class BrokenDynamicCase {
+    static class BrokenDynamicTestCase {
         @TestFactory
         Stream<DynamicTest> streamBreaks() {
             return breaksAfterOne();
@@ -549,7 +549,7 @@ class VeridgerTestExecutionListenerTest {
     }
 
     @Tag("veridger-fixture")
-    static class BrokenBeforeAllOfInvocationsCase {
+    static class BrokenBeforeAllOfInvocationsTestCase {
         @BeforeAll
         static void failSetup() {
             throw new IllegalStateException("beforeAll exploded");
@@ -569,7 +569,7 @@ class VeridgerTestExecutionListenerTest {
 
     /** The tear-down fails in the first plan of a thread and succeeds in the next one. */
     @Tag("veridger-fixture")
-    static class TearDownPassesOnRetryCase {
+    static class TearDownPassesOnRetryTestCase {
         @Test
         void passes() {
             assertThat(true).isTrue();
@@ -593,7 +593,7 @@ class VeridgerTestExecutionListenerTest {
 
     /** Two retry templates of one {@code test_ref}: one passes when it is tried again, the other fails every time. */
     @Tag("veridger-fixture")
-    static class SharedRetryCase {
+    static class SharedRetryTestCase {
         private static final ThreadLocal<AtomicInteger> TRIES = ThreadLocal.withInitial(AtomicInteger::new);
 
         @RetryingTest
@@ -639,33 +639,33 @@ class VeridgerTestExecutionListenerTest {
     @Test
     @DisplayName("A tear-down of the class that fails after its tests passed turns their results into errors, and a disabled test stays skipped")
     void aFailedAfterAllIsNotHiddenByPassedTests() throws Exception {
-        Map<String, ResultLine> results = resultsOf(BrokenAfterAllCase.class, 1);
+        Map<String, ResultLine> results = resultsOf(BrokenAfterAllTestCase.class, 1);
 
         assertThat(results).hasSize(2);
-        assertError(results.get(BrokenAfterAllCase.class.getName() + ".passes()"), "afterAll exploded");
-        assertThat(results.get(BrokenAfterAllCase.class.getName() + ".disabledMethod()").outcome())
+        assertError(results.get(BrokenAfterAllTestCase.class.getName() + ".passes()"), "afterAll exploded");
+        assertThat(results.get(BrokenAfterAllTestCase.class.getName() + ".disabledMethod()").outcome())
                 .isEqualTo(TestOutcome.SKIP);
     }
 
     @Test
     @DisplayName("A source of dynamic tests that fails after some of them passed is an error of the factory")
     void aBrokenSourceOfDynamicTestsIsAnError() throws Exception {
-        Map<String, ResultLine> results = resultsOf(BrokenDynamicCase.class, 1);
+        Map<String, ResultLine> results = resultsOf(BrokenDynamicTestCase.class, 1);
 
         assertThat(results).hasSize(2);
-        assertError(results.get(BrokenDynamicCase.class.getName() + ".streamBreaks()"), "source exploded");
-        assertError(results.get(BrokenDynamicCase.class.getName() + ".containerBreaks()"), "source exploded");
+        assertError(results.get(BrokenDynamicTestCase.class.getName() + ".streamBreaks()"), "source exploded");
+        assertError(results.get(BrokenDynamicTestCase.class.getName() + ".containerBreaks()"), "source exploded");
     }
 
     @Test
     @DisplayName("Parameterized and dynamic tests whose invocations never came because the setup of the class failed get the error")
     void testsWithoutInvocationsGetTheErrorOfTheirClass() throws Exception {
-        Map<String, ResultLine> results = resultsOf(BrokenBeforeAllOfInvocationsCase.class, 1);
+        Map<String, ResultLine> results = resultsOf(BrokenBeforeAllOfInvocationsTestCase.class, 1);
 
         assertThat(results).hasSize(2);
-        assertError(results.get(BrokenBeforeAllOfInvocationsCase.class.getName() + ".parameterized(int)"),
+        assertError(results.get(BrokenBeforeAllOfInvocationsTestCase.class.getName() + ".parameterized(int)"),
                 "beforeAll exploded");
-        assertError(results.get(BrokenBeforeAllOfInvocationsCase.class.getName() + ".factory()"), "beforeAll exploded");
+        assertError(results.get(BrokenBeforeAllOfInvocationsTestCase.class.getName() + ".factory()"), "beforeAll exploded");
     }
 
     @Test
@@ -673,9 +673,9 @@ class VeridgerTestExecutionListenerTest {
     void aTearDownThatPassesOnRetryIsFlaky() throws Exception {
         RETRY_COUNTER.get().set(0);
 
-        Map<String, ResultLine> results = resultsOf(TearDownPassesOnRetryCase.class, 2);
+        Map<String, ResultLine> results = resultsOf(TearDownPassesOnRetryTestCase.class, 2);
 
-        assertThat(results.get(TearDownPassesOnRetryCase.class.getName() + ".passes()")).satisfies(r -> {
+        assertThat(results.get(TearDownPassesOnRetryTestCase.class.getName() + ".passes()")).satisfies(r -> {
             assertThat(r.outcome()).isEqualTo(TestOutcome.PASS);
             assertThat(r.flaky()).isTrue();
             assertThat(r.message()).isEqualTo("tear-down exploded once");
@@ -685,16 +685,16 @@ class VeridgerTestExecutionListenerTest {
     @Test
     @DisplayName("Two retry templates that share a test_ref are folded apart: one that never passes is not hidden by the other")
     void retryTemplatesOfOneRefFoldApart() throws Exception {
-        SharedRetryCase.TRIES.get().set(0);
+        SharedRetryTestCase.TRIES.get().set(0);
 
-        Map<String, ResultLine> results = resultsOf(SharedRetryCase.class, 1);
+        Map<String, ResultLine> results = resultsOf(SharedRetryTestCase.class, 1);
 
         assertThat(results.get("shared.retry.ref")).satisfies(r -> {
             assertThat(r.outcome()).isEqualTo(TestOutcome.FAIL);
             assertThat(r.flaky()).isFalse();
             assertThat(r.message()).isEqualTo("fails every time");
         });
-        assertThat(results.get(SharedRetryCase.class.getName() + ".aloneAndPassesOnRetry()")).satisfies(r -> {
+        assertThat(results.get(SharedRetryTestCase.class.getName() + ".aloneAndPassesOnRetry()")).satisfies(r -> {
             assertThat(r.outcome()).isEqualTo(TestOutcome.PASS);
             assertThat(r.flaky()).isTrue();
             assertThat(r.attempts()).isEqualTo(2);
@@ -708,7 +708,7 @@ class VeridgerTestExecutionListenerTest {
                 new VeridgerTestExecutionListener.Config(null, null, tmp, null, null, null, null),
                 () -> 0L);
         LauncherDiscoveryRequest req = LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
-                .selectors(DiscoverySelectors.selectClass(SampleSuite.class))
+                .selectors(DiscoverySelectors.selectClass(SampleTestCase.class))
                 .build();
         LauncherFactory.create().execute(req, dormant);
         try (var list = Files.list(tmp)) {
@@ -720,7 +720,7 @@ class VeridgerTestExecutionListenerTest {
                 () -> 0L);
         TestPlan brokenPlan = LauncherFactory.create().discover(
                 LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
-                        .selectors(DiscoverySelectors.selectClass(FlakySuite.class))
+                        .selectors(DiscoverySelectors.selectClass(FlakyTestCase.class))
                         .build());
         brokenOut.testPlanExecutionStarted(brokenPlan);
         assertThat(org.assertj.core.api.Assertions.catchThrowable(() -> brokenOut.testPlanExecutionFinished(brokenPlan)))
@@ -732,7 +732,7 @@ class VeridgerTestExecutionListenerTest {
                 System::nanoTime);
         TestPlan plan = LauncherFactory.create().discover(
                 LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
-                        .selectors(DiscoverySelectors.selectClass(SampleSuite.class))
+                        .selectors(DiscoverySelectors.selectClass(SampleTestCase.class))
                         .build());
         List<TestIdentifier> tests = plan.getRoots().stream()
                 .flatMap(r -> plan.getDescendants(r).stream())
@@ -829,7 +829,7 @@ class VeridgerTestExecutionListenerTest {
                 manifestOut.toString(), resultsOut.toString(), tmp, "junit5", null, null, List.of(RepoRoot.TEST_SOURCES));
         VeridgerTestExecutionListener upgradeListener = new VeridgerTestExecutionListener(upgradeConfig, () -> 0L);
 
-        MethodSource sharedMethod = MethodSource.from(FlakySuite.class.getName(), "stabilizesOnSecondAttempt");
+        MethodSource sharedMethod = MethodSource.from(FlakyTestCase.class.getName(), "stabilizesOnSecondAttempt");
         EngineDescriptor engine1 = new EngineDescriptor(UniqueId.forEngine("synth"), "Synth");
         SyntheticDescriptor activeContainer = new SyntheticDescriptor(
                 engine1.getUniqueId().append("class", "Active"), "Active", TestDescriptor.Type.CONTAINER, null);
@@ -847,8 +847,8 @@ class VeridgerTestExecutionListenerTest {
 
         EngineDescriptor engine2 = new EngineDescriptor(UniqueId.forEngine("synth"), "Synth");
         SyntheticDescriptor disabledContainer = new SyntheticDescriptor(
-                engine2.getUniqueId().append("class", "DisabledClassSuite"), "DisabledClassSuite",
-                TestDescriptor.Type.CONTAINER, ClassSource.from(DisabledClassSuite.class));
+                engine2.getUniqueId().append("class", "DisabledClassTestCase"), "DisabledClassTestCase",
+                TestDescriptor.Type.CONTAINER, ClassSource.from(DisabledClassTestCase.class));
         SyntheticDescriptor nowDisabledTest = new SyntheticDescriptor(
                 disabledContainer.getUniqueId().append("method", "m1"), "m1", TestDescriptor.Type.TEST, sharedMethod);
         disabledContainer.addChild(nowDisabledTest);
@@ -905,7 +905,7 @@ class VeridgerTestExecutionListenerTest {
     }
 
     @org.junit.jupiter.api.Tag("veridger-fixture")
-    static final class MixedParameterizedSuite {
+    static final class MixedParameterizedTestCase {
         @org.junit.jupiter.params.ParameterizedTest
         @org.junit.jupiter.params.provider.ValueSource(ints = { 1, 2 })
         @DisplayName("Mixed param display name")
@@ -914,11 +914,10 @@ class VeridgerTestExecutionListenerTest {
         }
     }
 
-    static final class InvalidKindHolder {
+    /** A signature only, without {@code @Test}, so that the discovery of the package never meets an invalid kind. */
+    interface InvalidKindHolder {
         @VeridgerCase(kind = "invalid-lower")
-        void badKindTest() {
-            // intentionally not annotated with @Test so package discovery does not scan an invalid fixture
-        }
+        void badKindTest();
     }
 
     @Test
@@ -931,7 +930,7 @@ class VeridgerTestExecutionListenerTest {
         int discovered = VeridgerJUnitDiscovery.run(new String[] {
                 "--out=" + discoveredOut,
                 "--root=" + RepoRoot.path(),
-                "--select-class=" + MixedParameterizedSuite.class.getName()
+                "--select-class=" + MixedParameterizedTestCase.class.getName()
         });
         assertThat(discovered).isEqualTo(1);
 
@@ -940,11 +939,11 @@ class VeridgerTestExecutionListenerTest {
                 List.of());
         LauncherFactory.create().execute(
                 LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
-                        .selectors(DiscoverySelectors.selectClass(MixedParameterizedSuite.class))
+                        .selectors(DiscoverySelectors.selectClass(MixedParameterizedTestCase.class))
                         .build(),
                 new VeridgerTestExecutionListener(cfg, () -> 0L));
 
-        String expectedRef = MixedParameterizedSuite.class.getName() + ".failsOneParamPassesAnother(int)";
+        String expectedRef = MixedParameterizedTestCase.class.getName() + ".failsOneParamPassesAnother(int)";
         List<CaseLine> discCases = parseWithVeridger(discoveredOut).stream()
                 .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
         List<ResultLine> runResults = parseWithVeridger(resultsOut).stream()
@@ -1003,7 +1002,7 @@ class VeridgerTestExecutionListenerTest {
                 VeridgerTestExecutionListener.PROP_PROJECT_ROOT, badRoot.toString());
         LauncherFactory.create().execute(
                 LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
-                        .selectors(DiscoverySelectors.selectClass(FlakySuite.class))
+                        .selectors(DiscoverySelectors.selectClass(FlakyTestCase.class))
                         .build(),
                 new VeridgerTestExecutionListener((property, _) -> badRootSettings.get(property), () -> 0L,
                         ManifestFormat.MAX_CASES));
@@ -1018,7 +1017,7 @@ class VeridgerTestExecutionListenerTest {
                 dirAsManifest.toString(), r3.toString(), tmp, "junit5", "t", VERSION, List.of());
         LauncherFactory.create().execute(
                 LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
-                        .selectors(DiscoverySelectors.selectClass(FlakySuite.class))
+                        .selectors(DiscoverySelectors.selectClass(FlakyTestCase.class))
                         .build(),
                 new VeridgerTestExecutionListener(cfg3, () -> 0L));
         assertThat(r3).doesNotExist();
@@ -1032,7 +1031,7 @@ class VeridgerTestExecutionListenerTest {
                 m4.toString(), r4.toString(), tmp, "junit5", "t", VERSION, List.of());
         LauncherFactory.create().execute(
                 LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
-                        .selectors(DiscoverySelectors.selectClass(SampleSuite.class))
+                        .selectors(DiscoverySelectors.selectClass(SampleTestCase.class))
                         .build(),
                 new VeridgerTestExecutionListener(cfg4, () -> 0L, 1));
         assertThat(m4).doesNotExist();

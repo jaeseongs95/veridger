@@ -72,7 +72,7 @@ class TestRefEquivalenceTest {
     }
 
     @Tag("veridger-fixture")
-    static class InvocationSuite {
+    static class InvocationTestCase {
 
         @ParameterizedTest
         @ValueSource(ints = { 1, 2 })
@@ -153,14 +153,14 @@ class TestRefEquivalenceTest {
         Path results = tmp.resolve("results.ndjson");
 
         VeridgerJUnitDiscovery.run(new String[] { "--out=" + discovered, "--root=" + tmp,
-                "--select-class=" + InvocationSuite.class.getName() });
+                "--select-class=" + InvocationTestCase.class.getName() });
         LauncherFactory.create().execute(LauncherDiscoveryRequestBuilder.request()
                 .configurationParameter(PARALLEL_ENABLED, "false")
-                .selectors(DiscoverySelectors.selectClass(InvocationSuite.class)).build(),
+                .selectors(DiscoverySelectors.selectClass(InvocationTestCase.class)).build(),
                 new VeridgerTestExecutionListener(new VeridgerTestExecutionListener.Config(manifest.toString(),
                         results.toString(), tmp, null, null, null, List.of()), () -> 0L));
 
-        String suite = InvocationSuite.class.getName();
+        String suite = InvocationTestCase.class.getName();
         Set<String> discoveredRefs = caseRefs(discovered);
         assertThat(discoveredRefs).containsExactlyInAnyOrder(
                 suite + ".parameterized(int)",
@@ -170,9 +170,9 @@ class TestRefEquivalenceTest {
                 suite + ".dynamicOfFilesAndClasses()",
                 "custom.factory.ref",
                 suite + ".template()",
-                InvocationSuite.Inner.class.getName() + ".nestedDynamic()",
-                InvocationSuite.Inner.class.getName() + ".nestedParameterized(int)",
-                InvocationSuite.Inner.class.getName() + ".plain()");
+                InvocationTestCase.Inner.class.getName() + ".nestedDynamic()",
+                InvocationTestCase.Inner.class.getName() + ".nestedParameterized(int)",
+                InvocationTestCase.Inner.class.getName() + ".plain()");
         assertThat(caseRefs(manifest)).isEqualTo(discoveredRefs);
         List<ResultLine> ran = VeridgerTestExecutionListenerTest.parseWithVeridger(results).stream()
                 .filter(ResultLine.class::isInstance).map(ResultLine.class::cast).toList();

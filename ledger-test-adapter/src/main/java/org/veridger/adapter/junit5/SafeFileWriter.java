@@ -21,12 +21,12 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Cross-platform safe NDJSON file writer. Rejects UNC/mixed-slash UNC paths, Windows device prefixes ({@code \\?\},
- * {@code \??\}), reserved device names, characters that change the direction of text, alternate data streams (a colon
- * outside the drive), and symbolic links or NTFS junctions (via {@link LinkOption#NOFOLLOW_LINKS}) on both target and
- * ancestor directories, also a link or a file that a {@code ..} of the given path steps back out of, before atomically
- * replacing the target file. The rules are those of the path checks of the ledger tools; this adapter keeps its own copy
- * because it has no runtime dependencies.
+ * Cross-platform safe NDJSON file writer, which checks the given path before it atomically replaces the target file. It
+ * rejects UNC/mixed-slash UNC paths, Windows device prefixes ({@code \\?\}, {@code \??\}), reserved device names, characters
+ * that change the direction of text, and alternate data streams (a colon outside the drive). It also rejects symbolic links
+ * and NTFS junctions (via {@link LinkOption#NOFOLLOW_LINKS}) on the target and its ancestor directories, and a link or a file
+ * that a {@code ..} of the given path steps back out of. The rules are those of the path checks of the ledger tools; this
+ * adapter keeps its own copy because it has no runtime dependencies.
  */
 final class SafeFileWriter {
 

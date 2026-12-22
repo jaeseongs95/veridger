@@ -20,7 +20,7 @@ import java.util.function.IntPredicate;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The kind of a test case taken from the path of its source file: the file {@value #FILE_NAME} at the root of the project
+ * Takes the kind for a test case from the path of its source file: the file {@value #FILE_NAME} at the root of the project
  * maps path globs to kinds, and every producer of a manifest (the static scanner of the command line tool, this adapter, the
  * JavaScript and pytest adapters) reads the same file with the same rules, so one test gets one kind whoever reports it. A kind
  * declared on the test itself ({@code @VeridgerCase(kind)}, {@code veridgerCase({kind})}, {@code @veridger_case(kind=)}) wins
@@ -38,7 +38,7 @@ public final class TestKindMap {
     /** The name of the file at the root of the project. */
     public static final String FILE_NAME = "veridger-test-kinds.txt";
 
-    /** The kind of a path that no rule matches. */
+    /** The kind for a path that no rule matches. */
     public static final String FALLBACK_KIND = "UNIT";
 
     /** The largest file read, in bytes. */

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use strict';
 
-const fs = require('fs');
-const path = require('path');
+const fs = require('node:fs');
+const path = require('node:path');
 const manifest = require('./veridger-manifest.js');
 const sdk = require('./veridger-sdk.js');
 
@@ -767,6 +767,7 @@ function splitTopLevelArgs(tokens, openParenIndex, callEndIndex) {
  * The members of the object literal that opens at tokens[openBraceIndex], each with the range it takes and, when it is written
  * as `name: value`, the range of its value (`valueStart` is -1 for a method, an accessor, a shorthand, a spread or a computed
  * key). `name` is the property name of a member that starts with a name, a string or a number, else null.
+ * @returns {{start: number, end: number, name: string | null, valueStart: number}[]}
  */
 function objectMembers(tokens, openBraceIndex) {
   return splitAtCommas(tokens, openBraceIndex + 1, skipBalanced(tokens, openBraceIndex) - 1)
@@ -843,8 +844,8 @@ function optionsDisable(tokens, start, end, framework) {
   }
   const disables = (value) => value !== UNKNOWN_VALUE
     && (framework === 'node-test' ? value !== undefined && value !== false && value !== '' : Boolean(value));
-  return objectMembers(tokens, start).some((member) => member.valueStart >= 0 && DISABLED_MODIFIERS.has(member.name)
-    && disables(literalValue(tokens, member.valueStart, member.end)));
+  return objectMembers(tokens, start).some((member) => member.name !== null && member.valueStart >= 0
+    && DISABLED_MODIFIERS.has(member.name) && disables(literalValue(tokens, member.valueStart, member.end)));
 }
 
 function parseSuiteCall(tokens, openParenIndex, framework) {
@@ -1403,7 +1404,7 @@ function loadFileCaseMetadata(filePath, options) {
     if (unreadable && unreadable.code === 'ENOENT') {
       return empty;
     }
-    throw new Error(`cannot read the test metadata of ${resolved}: ${unreadable && unreadable.message}`, { cause: unreadable });
+    throw manifest.errorCausedBy(unreadable, `cannot read the test metadata of ${resolved}: ${unreadable && unreadable.message}`);
   }
   const discovered = discoverInSource(source, resolved, {
     framework: opts.framework,
@@ -1610,7 +1611,7 @@ function runCli(argv, defaultFramework) {
       content = new TextDecoder('utf-8', { fatal: true })
         .decode(manifest.readPlainFileSync(safeFilesFrom, MAX_METADATA_FILE_BYTES));
     } catch (refused) {
-      throw new Error(`invalid --files-from path: ${filesFrom} (${refused.message})`, { cause: refused });
+      throw manifest.errorCausedBy(refused, `invalid --files-from path: ${filesFrom} (${refused.message})`);
     }
     for (const line of content.split(/\r?\n/)) {
       if (line.trim().length > 0) {
@@ -1647,7 +1648,7 @@ function readNulSeparatedList(listPath) {
     content = new TextDecoder('utf-8', { fatal: true })
       .decode(manifest.readPlainFileSync(safeList, MAX_METADATA_FILE_BYTES));
   } catch (refused) {
-    throw new Error(`invalid --files0-from path: ${listPath} (${refused.message})`, { cause: refused });
+    throw manifest.errorCausedBy(refused, `invalid --files0-from path: ${listPath} (${refused.message})`);
   }
   return content.split('\0').filter((entry) => entry.length > 0);
 }

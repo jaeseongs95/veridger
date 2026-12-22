@@ -3,6 +3,9 @@
 
 const manifest = require('./veridger-manifest.js');
 
+// Each export has the type that veridger-sdk.d.ts declares for it, so an editor checks the two against each other.
+
+/** @type {typeof import('./veridger-sdk').SDK_VERSION} */
 const SDK_VERSION = manifest.DEFAULT_TOOL_VERSION;
 
 /** Non-mutating registry so frozen, sealed, or non-extensible callbacks never throw TypeError. */
@@ -20,6 +23,7 @@ const ALLOWED_META_KEYS = Object.freeze(new Set([
   'tags'
 ]));
 
+/** @type {typeof import('./veridger-sdk').validateMetaKeys} */
 function validateMetaKeys(keys, locationLabel) {
   const prefix = locationLabel ? `veridgerCase (${locationLabel})` : 'veridgerCase';
   for (const key of keys) {
@@ -35,7 +39,10 @@ function validateMetaKeys(keys, locationLabel) {
   }
 }
 
-/** A plain object: a key it inherits from another prototype would be read without ever being checked. */
+/**
+ * A plain object: a key it inherits from another prototype would be read without ever being checked.
+ * @type {typeof import('./veridger-sdk').requirePlainObject}
+ */
 function requirePlainObject(meta, label) {
   const proto = meta && typeof meta === 'object' && !Array.isArray(meta) ? Object.getPrototypeOf(meta) : undefined;
   if (proto !== Object.prototype && proto !== null) {
@@ -100,7 +107,11 @@ function veridgerCase(meta, fn) {
   return fn;
 }
 
-/** Returns the frozen Veridger case metadata attached to `fn`, or null when absent. */
+/**
+ * Returns the frozen Veridger case metadata attached to `fn`, or null when absent.
+ * @param {unknown} fn
+ * @returns {import('./veridger-sdk').NormalizedVeridgerCaseMeta | null}
+ */
 function getVeridgerCaseMeta(fn) {
   if (typeof fn !== 'function') {
     return null;

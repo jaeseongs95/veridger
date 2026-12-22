@@ -5,6 +5,7 @@ package org.veridger.adapter.junit5;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -29,7 +30,7 @@ class VeridgerCaseSdkTest {
 
     @Tag("veridger-fixture")
     @VeridgerCase(kind = "SEC", tags = {"suite-sdk", "core"})
-    static class AnnotatedSampleSuite {
+    static class AnnotatedSampleTestCase {
 
         @Test
         @Tag("junit-tag")
@@ -54,17 +55,14 @@ class VeridgerCaseSdkTest {
         }
     }
 
-    static final class InvalidKeyHolder {
+    /** Signatures only, without {@code @Test}, so that the discovery of the package never meets an invalid key. */
+    interface InvalidKeyHolder {
 
         @VeridgerCase(testRef = "PRJ-I-0001")
-        void forbiddenLedgerIdKey() {
-            // intentionally not annotated with @Test so package discovery does not scan an invalid fixture
-        }
+        void forbiddenLedgerIdKey();
 
         @VeridgerCase(testRef = "PRJ-TC-UNIT-0001")
-        void forbiddenKindCodedTcKey() {
-            // intentionally not annotated with @Test so package discovery does not scan an invalid fixture
-        }
+        void forbiddenKindCodedTcKey();
     }
 
     @Test
@@ -74,8 +72,8 @@ class VeridgerCaseSdkTest {
                 java.nio.charset.StandardCharsets.UTF_8);
         Launcher launcher = LauncherFactory.create();
         LauncherDiscoveryRequest req = LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
-                .selectors(DiscoverySelectors.selectMethod(AnnotatedSampleSuite.class, "renamedMethodKeepsKey"),
-                        DiscoverySelectors.selectMethod(AnnotatedSampleSuite.class, "parameterizedWithCustomKey",
+                .selectors(DiscoverySelectors.selectMethod(AnnotatedSampleTestCase.class, "renamedMethodKeepsKey"),
+                        DiscoverySelectors.selectMethod(AnnotatedSampleTestCase.class, "parameterizedWithCustomKey",
                                 String.class.getName()))
                 .build();
 
@@ -122,7 +120,7 @@ class VeridgerCaseSdkTest {
         int discoveredCount = VeridgerJUnitDiscovery.run(new String[] {
                 "--out=" + discoveredManifest,
                 "--root=" + tempDir,
-                "--select-class=" + AnnotatedSampleSuite.class.getName()
+                "--select-class=" + AnnotatedSampleTestCase.class.getName()
         });
         assertThat(discoveredCount).isEqualTo(2);
         List<String> discoveredLines = Files.readAllLines(discoveredManifest, StandardCharsets.UTF_8);
@@ -134,8 +132,8 @@ class VeridgerCaseSdkTest {
     @DisplayName("@VeridgerCase rejects record and TC-<KIND>-<NNNN> ledger IDs embedded in testRef")
     void rejectsLedgerIdInCustomKey() throws Exception {
         JUnitKeyBuilder builder = new JUnitKeyBuilder(null, List.of(), TestKindMap.parse(""));
-        for (String methodName : List.of("forbiddenLedgerIdKey", "forbiddenKindCodedTcKey")) {
-            var method = InvalidKeyHolder.class.getDeclaredMethod(methodName);
+        for (Method method : List.of(InvalidKeyHolder.class.getDeclaredMethod("forbiddenLedgerIdKey"),
+                InvalidKeyHolder.class.getDeclaredMethod("forbiddenKindCodedTcKey"))) {
             var descriptor = new org.junit.platform.engine.support.descriptor.AbstractTestDescriptor(
                     org.junit.platform.engine.UniqueId.forEngine("junit-jupiter"),
                     "forbidden",

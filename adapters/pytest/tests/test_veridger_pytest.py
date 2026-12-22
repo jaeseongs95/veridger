@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import io
 import itertools
 import json
 import os
@@ -1076,21 +1077,18 @@ def test_a_module_that_cannot_be_collected_tests_that_share_a_ref_and_a_skipped_
     assert shared["shared.ref"]["tags"] == ["first", "second"], "a case carries the tags of every test that shares it"
 
     # a test that a marker skips never reaches a setup hook: its report still carries the case from a worker
-    class Recorder:
-        def __init__(self) -> None:
-            self.seen: list[list[Any]] = []
+    seen: list[list[Any]] = []
 
-        def pytest_runtest_logreport(self, report: Any) -> None:
-            if report.when == "setup" and report.nodeid.endswith("test_skipped"):
-                self.seen.append(list(report.user_properties))
+    def record(report: Any) -> None:
+        if report.when == "setup" and report.nodeid.endswith("test_skipped"):
+            seen.append(list(report.user_properties))
 
-    recorder = Recorder()
     monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
     pytest.main([str(tmp_path / "test_shared.py"), *common, f"--veridger-manifest={tmp_path / 'w.ndjson'}"],
-                plugins=[recorder])
+                plugins=[SimpleNamespace(pytest_runtest_logreport=record)])
     assert not (tmp_path / "w.ndjson").exists(), "a worker writes nothing"
-    handed = [json.loads(value) for props in recorder.seen for key, value in props if key == "_veridger_meta"]
-    assert len(handed) == 1, recorder.seen
+    handed = [json.loads(value) for props in seen for key, value in props if key == "_veridger_meta"]
+    assert len(handed) == 1, seen
     assert handed[0]["test_ref"] == "auth.skipped"
     assert handed[0]["case_kind"] == "SEC"
     assert handed[0]["tags"] == ["sec"]
@@ -1447,6 +1445,9 @@ def test_a_teardown_that_fails_makes_the_test_an_error_also_after_a_failed_call(
 class NoNotes(OSError):
     """An error without add_note, as every exception is on Python 3.10."""
 
+    def __init__(self, message: str):
+        super().__init__(message)
+
     def __getattribute__(self, name: str) -> Any:
         if name == "add_note":
             raise AttributeError(name)
@@ -1723,7 +1724,7 @@ def test_a_folder_swapped_for_a_link_after_the_check_never_gives_a_file_from_out
 
 
 def test_what_fails_afterwards_never_replaces_the_first_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    class BrokenStream:
+    class BrokenStream(io.TextIOBase):
         def write(self, _text: str) -> int:
             raise RuntimeError("the stream is gone")
 
@@ -1746,7 +1747,7 @@ def test_what_fails_afterwards_never_replaces_the_first_error(tmp_path: Path, mo
             assert vp.derived_test_ref(f"fix ACME-I-0001 {type(stream).__name__}").startswith("fix [id] ")
 
     class FailingHandle:
-        def __init__(self, fd: int) -> None:
+        def __init__(self, fd: int):
             self.fd = fd
 
         def fileno(self) -> int:

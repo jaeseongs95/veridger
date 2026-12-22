@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use strict';
 
-const assert = require('assert');
+const assert = require('node:assert');
 const childProcess = require('node:child_process');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const url = require('url');
-const util = require('util');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const url = require('node:url');
+const util = require('node:util');
 
 const manifest = require('./veridger-manifest.js');
 const VeridgerJestReporter = require('./veridger-jest-reporter.js');
@@ -47,6 +47,17 @@ function kindRoot(name, mapText) {
   return dir;
 }
 
+/**
+ * Requires `action` to refuse every text of `refusals` with an error that its pattern matches.
+ * @param {[string, RegExp][]} refusals
+ * @param {(given: string) => unknown} action
+ */
+function assertRefusals(refusals, action) {
+  for (const [given, expected] of refusals) {
+    assert.throws(() => action(given), expected, JSON.stringify(given));
+  }
+}
+
 function readNdjson(filePath) {
   const raw = fs.readFileSync(filePath, 'utf8');
   assert.strictEqual(raw.endsWith('\n'), true, 'NDJSON must end with LF');
@@ -78,12 +89,12 @@ function withFs(name, replacement, action) {
 }
 
 /** The test_refs that static discovery finds in one source file of its own project. */
-function refsOfSource(name, source, framework, fileName = 'probe.test.ts') {
+function refsOfSource(name, source, framework = 'jest', fileName = 'probe.test.ts') {
   const projectRoot = kindRoot(name);
   const file = path.join(projectRoot, 'src', fileName);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, source, 'utf8');
-  return discover.discoverFiles([file], { projectRoot, framework: framework || 'jest' });
+  return discover.discoverFiles([file], { projectRoot, framework });
 }
 
 /**
@@ -278,7 +289,7 @@ try {
     // a file read is the file looked at: a link, a folder and a file over the limit are refused, a missing file is ENOENT
     const plainFile = path.join(tmpRoot, 'plain.txt');
     fs.writeFileSync(plainFile, 'abc', 'utf8');
-    assert.strictEqual(manifest.readPlainFileSync(plainFile, 3).toString('utf8'), 'abc');
+    assert.strictEqual(new TextDecoder().decode(manifest.readPlainFileSync(plainFile, 3)), 'abc');
     assert.throws(() => manifest.readPlainFileSync(plainFile, 2), /larger than 2 bytes/);
     assert.throws(() => manifest.readPlainFileSync(tmpRoot, 10), /not a regular file/);
     assert.throws(() => manifest.readPlainFileSync(path.join(tmpRoot, 'missing.txt'), 10), (err) => err.code === 'ENOENT');
@@ -695,7 +706,7 @@ try {
     const frozen = Object.freeze(() => 'ok');
     const wrapped = sdk.veridgerCase({ testRef: 'frozen.case' }, frozen);
     assert.strictEqual(wrapped(), 'ok');
-    assert.strictEqual(sdk.getVeridgerCaseMeta(wrapped).testRef, 'frozen.case');
+    assert.strictEqual(sdk.getVeridgerCaseMeta(wrapped)?.testRef, 'frozen.case');
 
     const sealed = () => 'sealed-ok';
     sealed.tag = 7;
@@ -718,7 +729,7 @@ try {
     const nonExt = Object.preventExtensions(() => 'non-extensible-ok');
     const registeredNonExt = sdk.veridgerCase({ testRef: 'non_extensible.case' }, nonExt);
     assert.strictEqual(registeredNonExt(), 'non-extensible-ok');
-    assert.strictEqual(sdk.getVeridgerCaseMeta(registeredNonExt).testRef, 'non_extensible.case');
+    assert.strictEqual(sdk.getVeridgerCaseMeta(registeredNonExt)?.testRef, 'non_extensible.case');
 
     assert.throws(() => sdk.veridgerCase({ testRef: 'PRJ-I-0001' }, () => {}), /ledger ID/i);
     assert.throws(() => sdk.veridgerCase({ testRef: 'PRJ-TC-UNIT-0001' }, () => {}), /ledger ID/i);
@@ -863,7 +874,7 @@ try {
     assert.deepStrictEqual(byRef.get('wrapped.ref').tags, ['ok', 'p', 'q']);
 
     // metadata that only the running test knows is refused, never dropped or read as something else
-    const refused = [
+    assertRefusals([
       ["veridgerCase({ testRef: 'real.ref', tags: ['one', { testRef: 'hijacked.ref' }] }, () => {})", /'tags' must list string literals only/],
       ["veridgerCase({ testRef: 'real.ref', tags: ['one', ('a' + b)] }, () => {})", /'tags' must list string literals only/],
       ["veridgerCase({ testRef: 'real.ref', tags: ['one', (tag())] }, () => {})", /'tags' must list string literals only/],
@@ -876,12 +887,11 @@ try {
       ['veridgerCase({ kind }, () => {})', /'kind' must be written as a key/],
       ['veridgerCase({ key }, () => {})', /old field 'key'/],
       ["veridgerCase({ testRef: 'ok', tags: list }, () => {})", /the value of 'tags' must be a string literal/]
-    ];
-    for (const [call, expected] of refused) {
+    ], (call) => {
       const file = path.join(srcDir, 'refused.test.js');
       fs.writeFileSync(file, `it('dynamic', ${call});\n`, 'utf8');
-      assert.throws(() => discover.discoverFiles([file], { projectRoot, framework: 'jest' }), expected, call);
-    }
+      discover.discoverFiles([file], { projectRoot, framework: 'jest' });
+    });
     const single = path.join(srcDir, 'single.test.js');
     fs.writeFileSync(single, "it('one tag', veridgerCase({ testRef: 'one.tag', tags: 'solo', priority: null }, () => {}));\n", 'utf8');
     assert.deepStrictEqual(discover.discoverFiles([single], { projectRoot, framework: 'jest' })[0].tags, ['solo']);
@@ -2040,28 +2050,23 @@ try {
   });
 
   test('a path is checked as it is given: white space at an edge, a drive-relative path and a step out are refused before anything resolves them', () => {
-    for (const [given, expected] of [
+    assertRefusals([
       [' out.ndjson', /white space/], ['out.ndjson ', /white space/], ['out.ndjson\n', /white space/], ['\tout.ndjson', /white space/],
       [`${path.join(tmpRoot, 'out.ndjson')}\r\n`, /white space/], ['a\u202Eb.ndjson', /direction of text/],
       ['CLOCK$', /reserved device name/], ['nul .txt', /reserved device name/]
-    ]) {
-      assert.throws(() => manifest.validateOutputPath(given), expected, JSON.stringify(given));
-    }
+    ], (given) => manifest.validateOutputPath(given));
     const projectRoot = kindRoot('guarded-root');
     const outside = kindRoot('guarded-outside');
     fs.writeFileSync(path.join(outside, 'meta_secret.test.js'), "test('LEAKED', veridgerCase({ testRef: 'leaked.ref' }, () => {}));\n", 'utf8');
     fs.writeFileSync(path.join(projectRoot, 'plain.txt'), 'x', 'utf8');
     const drive = /^[A-Za-z]:/.test(tmpRoot) ? tmpRoot.slice(0, 2) : 'D:';
-    const refused = [
+    assertRefusals([
       [`${drive}..\\guarded-outside\\meta_secret.test.js`, /drive-relative/], [`${drive}meta_secret.test.js`, /drive-relative/],
       ['\\\\host\\share\\a.test.js', /UNC and device/], ['//host/share/a.test.js', /UNC and device/], ['\\??\\C:\\a.test.js', /UNC and device/],
       ['a.test.js:stream', /alternate data streams/], ['NUL.test.js', /reserved device name/], [' a.test.js', /white space/],
       ['../guarded-outside/meta_secret.test.js', /leaves the project root/], ['..', /leaves the project root/],
       [`plain.txt${path.sep}..${path.sep}a.test.js`, /step back over a file/]
-    ];
-    for (const [given, expected] of refused) {
-      assert.throws(() => discover.loadFileCaseMetadata(given, { projectRoot }), expected, given);
-    }
+    ], (given) => discover.loadFileCaseMetadata(given, { projectRoot }));
 
     // a folder whose name starts with two dots is a folder like any other: it is no step out, and its path is kept
     const dotted = path.join(projectRoot, '..dir', 'a.test.js');
@@ -2204,10 +2209,9 @@ try {
       assert.deepStrictEqual(refsOfSource(`regex-${index}`, `${line}\ntest('real', () => {});\n`).map((c) => c.testRef), ['real'], line);
     });
     // the text between the tags of JSX is no code, whatever it looks like; type parameters are no JSX
-    const elements = [
-      "<p>don't</p>", '<>`"</>', "<a href='it\\'>{'}'}</a>", '<Box<Item> of={(x) => <i>`</i>} />', '<p>a // b /* c {`${"</p>"}`} </p>',
-      '<p title="don\'t\n go" icon=<b>\'</b>>(</p>', '<ul>{list.map((x) => (<li key={x}>it\'s {x}</li>))}</ul>', '<a.b />', "x </ don't /.source"
-    ];
+    const [license, ...elements] = fs.readFileSync(path.join(__dirname, 'test_jsx_samples.txt'), 'utf8').trimEnd().split(/\r?\n\r?\n/);
+    assert.match(license, /^SPDX-License-Identifier: /, 'the first block is the license and no sample');
+    assert.strictEqual(elements.length, 9);
     elements.forEach((element, index) => {
       for (const fileName of ['probe.test.tsx', 'probe.test.jsx']) {
         assert.deepStrictEqual(refsOfSource(`jsx-${index}`, `test('renders', () => { render(${element}); });\ntest('next', () => {});\n`,
@@ -2235,7 +2239,7 @@ try {
     ]) {
       assert.strictEqual(metaOf(call).testRef, 'read.ref', call);
     }
-    for (const [call, expected] of [
+    assertRefusals([
       ["(veridgerCase({ key: 'old.ref' }, () => {}))", /old field 'key'/], ["veridgerCase(({ name: 'old' }), () => {})", /old field 'name'/],
       ["veridgerCase({ 123: 'bad' }, () => {})", /unknown metadata field '123'/], ["veridgerCase({ 1_0n: 'bad' }, () => {})", /unknown metadata field '10'/],
       ["veridgerCase({ 'key'() {} }, () => {})", /old field 'key'/], ["veridgerCase({ 'bogus'() {} }, () => {})", /unknown metadata field 'bogus'/],
@@ -2245,9 +2249,7 @@ try {
       ["wrap(veridgerCase({ testRef: 'lost' }, () => {}))", /must be the whole argument/], ["on ? veridgerCase({ testRef: 'lost' }, f) : f", /must be the whole argument/],
       ["veridgerCase({ tags: ['a', ''] }, () => {})", /must not be blank/], ["veridgerCase({ tags: ['a', , 'b'] }, () => {})", /string literals only/],
       ["veridgerCase({ priority: 'P9' }, () => {})", /invalid priority/], ["veridgerCase({ testRef: '\\tx' }, () => {})", /control or format/]
-    ]) {
-      assert.throws(() => metaOf(call), expected, call);
-    }
+    ], metaOf);
   });
 
   test('the options object marks a test as its runner does', () => {
@@ -2275,7 +2277,7 @@ try {
   });
 
   test('one tag given as a text is that tag in every adapter, and wrong metadata is refused also when only results are written', () => {
-    assert.deepStrictEqual(sdk.getVeridgerCaseMeta(sdk.veridgerCase({ tags: 'solo' }, () => {})).tags, ['solo']);
+    assert.deepStrictEqual(sdk.getVeridgerCaseMeta(sdk.veridgerCase({ tags: 'solo' }, () => {}))?.tags, ['solo']);
     assert.throws(() => sdk.veridgerCase({ tags: 5 }, () => {}), /must be a list/);
 
     const projectRoot = kindRoot('tag-forms');
@@ -2371,7 +2373,8 @@ try {
   });
 
   test('the sources of the contract vectors get, from discovery and from every reporter, the test_ref and the case_kind the contract names', () => {
-    const { js, kindMap } = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'contract', 'manifest-vectors.json'), 'utf8')).testRefs;
+    const vectors = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'contract', 'manifest-vectors.json'), 'utf8'));
+    const { js, kindMap } = vectors.testRefs;
     const named = (cases) => cases.map((c) => ({ testRef: c.test_ref || c.testRef, kind: c.case_kind || c.caseKind }));
     js.forEach((entry, index) => {
       const projectRoot = kindRoot(`vector-${index}`, kindMap);

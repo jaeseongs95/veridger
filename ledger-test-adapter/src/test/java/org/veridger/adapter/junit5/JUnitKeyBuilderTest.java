@@ -18,7 +18,6 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.platform.engine.TestDescriptor;
 import org.junit.platform.engine.TestTag;
 import org.junit.platform.engine.UniqueId;
 import org.junit.platform.engine.support.descriptor.AbstractTestDescriptor;
@@ -36,16 +35,13 @@ class JUnitKeyBuilderTest {
     @interface RetryingTest {
     }
 
+    /** Signatures only: the key builder reads what a method declares and never runs it. */
     @VeridgerCase(kind = "INT", priority = "P2")
-    static class FixtureClass {
+    interface FixtureMethods {
         @RetryingTest
-        void flakyMethod(String a, int b) {
-            // fixture signature only
-        }
+        void flakyMethod(String a, int b);
 
-        void normalMethod() {
-            // fixture signature only
-        }
+        void normalMethod();
 
         @VeridgerCase(
                 kind = "SEC",
@@ -57,38 +53,26 @@ class JUnitKeyBuilderTest {
                 expectedResult = "HTTP 401 returned",
                 priority = "P1",
                 tags = {"security"})
-        void richMetadataMethod() {
-            // fixture signature only
-        }
+        void richMetadataMethod();
 
         void arrayAndNestedParams(String[] labels, int[][] matrix, byte[] raw, java.util.Map.Entry<String, Integer> entry,
                 java.util.Map.Entry<String, Integer>[] entries, boolean[] flags, char[] chars, double[] dbls,
-                float[] flts, long[] longs, short[] shorts) {
-            // fixture signature only
-        }
+                float[] flts, long[] longs, short[] shorts);
     }
 
     @Disabled("class disabled")
-    static class DisabledOuter {
-        class Inner {
-            void innerMethod() {
-                // fixture signature only
-            }
+    interface DisabledOuter {
+        interface Inner {
+            void innerMethod();
         }
     }
 
-    /** A class that loads, but one of whose methods names a class that the loader of {@link HidingLoader} cannot find. */
-    static class LinkageFixture {
-        void target() {
-            // fixture signature only
-        }
-
-        void needsMissing(MissingDependency dependency) {
-            Objects.requireNonNull(dependency);
-        }
+    /** A type that loads, but whose method names a class that the {@link HidingLoader} cannot find. */
+    interface LinkageFixture {
+        MissingDependency target();
     }
 
-    static class MissingDependency {
+    interface MissingDependency {
     }
 
     /** Defines {@link LinkageFixture} itself and cannot find {@link MissingDependency}: the fixture loads but cannot be linked. */
@@ -122,19 +106,17 @@ class JUnitKeyBuilderTest {
     }
 
     private static final class StubDescriptor extends AbstractTestDescriptor {
-        private final Type type;
         private final Set<TestTag> tags;
 
         StubDescriptor(UniqueId id, String displayName, org.junit.platform.engine.@Nullable TestSource source,
-                Type type, Set<TestTag> tags) {
+                Set<TestTag> tags) {
             super(id, displayName, source);
-            this.type = type;
             this.tags = tags;
         }
 
         @Override
         public Type getType() {
-            return type;
+            return Type.TEST;
         }
 
         @Override
@@ -153,16 +135,18 @@ class JUnitKeyBuilderTest {
         JUnitKeyBuilder builder = new JUnitKeyBuilder(tmp, JUnitKeyBuilder.parseSourceRoots("custom-tests, "), TestKindMap.parse(""));
 
         UniqueId retryId = UniqueId.forEngine("junit-jupiter")
-                .append("class", FixtureClass.class.getName())
+                .append("class", FixtureMethods.class.getName())
                 .append("test-template", "flakyMethod(String, int)")
                 .append("test-template-invocation", "#2");
         TestIdentifier retryIdent = TestIdentifier.from(new StubDescriptor(
                 retryId, "[2]",
-                MethodSource.from(FixtureClass.class.getName(), "flakyMethod", "java.lang.String, int"),
-                TestDescriptor.Type.TEST, Set.of(TestTag.create("retry"))));
+                MethodSource.from(FixtureMethods.class.getName(),
+                        FixtureMethods.class.getDeclaredMethod("flakyMethod", String.class, int.class).getName(),
+                        "java.lang.String, int"),
+                Set.of(TestTag.create("retry"))));
         assertThat(builder.keyOf(retryIdent))
                 .as("@RetryingTest folds all template invocations onto one base test_ref")
-                .isEqualTo(FixtureClass.class.getName() + ".flakyMethod(String, int)");
+                .isEqualTo(FixtureMethods.class.getName() + ".flakyMethod(String, int)");
         assertThat(builder.pathOf(retryIdent))
                 .isEqualTo("custom-tests/org/veridger/adapter/junit5/JUnitKeyBuilderTest.java");
         assertThat(builder.tagsOf(retryIdent, null)).containsExactly("retry");
@@ -170,8 +154,8 @@ class JUnitKeyBuilderTest {
         // Class-level @VeridgerCase(kind = "INT", priority = "P2") is inherited by normalMethod()
         TestIdentifier normalMethod = TestIdentifier.from(new StubDescriptor(
                 UniqueId.forEngine("junit-jupiter").append("method", "normalMethod()"),
-                "normalMethod()", MethodSource.from(FixtureClass.class.getName(), "normalMethod"),
-                TestDescriptor.Type.TEST, Set.of()));
+                "normalMethod()", MethodSource.from(FixtureMethods.class.getName(),
+                        FixtureMethods.class.getDeclaredMethod("normalMethod").getName()), Set.of()));
         ManifestFormat.CaseEntry normalEntry = builder.buildCaseEntry(normalMethod, null, "junit5", false);
         assertThat(normalEntry.caseKind()).isEqualTo("INT");
         assertThat(normalEntry.priority()).isEqualTo("P2");
@@ -183,8 +167,8 @@ class JUnitKeyBuilderTest {
         // Method-level @VeridgerCase overrides class-level kind and priority and supplies full QA fields
         TestIdentifier richMethod = TestIdentifier.from(new StubDescriptor(
                 UniqueId.forEngine("junit-jupiter").append("method", "richMetadataMethod()"),
-                "richMetadataMethod()", MethodSource.from(FixtureClass.class.getName(), "richMetadataMethod"),
-                TestDescriptor.Type.TEST, Set.of()));
+                "richMetadataMethod()", MethodSource.from(FixtureMethods.class.getName(),
+                        FixtureMethods.class.getDeclaredMethod("richMetadataMethod").getName()), Set.of()));
         ManifestFormat.CaseEntry richEntry = builder.buildCaseEntry(richMethod, null, "junit5", false);
         assertThat(richEntry.caseKind()).isEqualTo("SEC");
         assertThat(richEntry.testRef()).isEqualTo("auth.guard.expired");
@@ -197,20 +181,19 @@ class JUnitKeyBuilderTest {
         assertThat(richEntry.tags()).containsExactly("security");
 
         UniqueId classId = UniqueId.forEngine("vintage")
-                .append("class", FixtureClass.class.getName())
+                .append("class", FixtureMethods.class.getName())
                 .append("dynamic-container", "#1")
                 .append("dynamic-test", "#3");
         TestIdentifier classIdent = TestIdentifier.from(new StubDescriptor(
-                classId, "scenario", ClassSource.from(FixtureClass.class),
-                TestDescriptor.Type.TEST, Set.of()));
+                classId, "scenario", ClassSource.from(FixtureMethods.class), Set.of()));
         // A test whose source is a class is the class: the display name is the title, the invocation folds into it,
         // and its own result bucket keeps a failing invocation from folding with a passing one into a flaky PASS.
-        assertThat(builder.keyOf(classIdent)).isEqualTo(FixtureClass.class.getName());
+        assertThat(builder.keyOf(classIdent)).isEqualTo(FixtureMethods.class.getName());
         assertThat(builder.titleOf(classIdent)).isEqualTo("scenario");
-        UniqueId otherInvocation = UniqueId.forEngine("vintage").append("class", FixtureClass.class.getName())
+        UniqueId otherInvocation = UniqueId.forEngine("vintage").append("class", FixtureMethods.class.getName())
                 .append("dynamic-container", "#1").append("dynamic-test", "#4");
         TestIdentifier classOther = TestIdentifier.from(new StubDescriptor(otherInvocation, "scenario",
-                ClassSource.from(FixtureClass.class), TestDescriptor.Type.TEST, Set.of()));
+                ClassSource.from(FixtureMethods.class), Set.of()));
         assertThat(builder.keyOf(classOther)).isEqualTo(builder.keyOf(classIdent));
         assertThat(builder.invocationBucket(classOther, null)).isNotEqualTo(builder.invocationBucket(classIdent, null));
         ManifestFormat.ResultFold folded = new ManifestFormat.ResultFold(builder.keyOf(classIdent));
@@ -223,46 +206,42 @@ class JUnitKeyBuilderTest {
         assertThat(builder.buildCaseEntry(classIdent, null, "junit5", false).caseKind()).isEqualTo("INT");
 
         TestIdentifier classSameName = TestIdentifier.from(new StubDescriptor(
-                UniqueId.forEngine("vintage").append("class", FixtureClass.class.getName()),
-                FixtureClass.class.getName(), ClassSource.from(FixtureClass.class),
-                TestDescriptor.Type.TEST, Set.of()));
-        assertThat(builder.keyOf(classSameName)).isEqualTo(FixtureClass.class.getName());
+                UniqueId.forEngine("vintage").append("class", FixtureMethods.class.getName()),
+                FixtureMethods.class.getName(), ClassSource.from(FixtureMethods.class), Set.of()));
+        assertThat(builder.keyOf(classSameName)).isEqualTo(FixtureMethods.class.getName());
 
         Path specFile = tmp.resolve("specs/checkout.feature");
         Files.createDirectories(specFile.getParent());
         Files.writeString(specFile, "Feature: checkout\n");
         TestIdentifier fileIdent = TestIdentifier.from(new StubDescriptor(
                 UniqueId.forEngine("cucumber").append("feature", "checkout"),
-                "applies coupon", FileSource.from(specFile.toFile()),
-                TestDescriptor.Type.TEST, Set.of()));
+                "applies coupon", FileSource.from(specFile.toFile()), Set.of()));
         assertThat(builder.keyOf(fileIdent)).isEqualTo("specs/checkout.feature");
         assertThat(builder.titleOf(fileIdent)).isEqualTo("applies coupon");
         assertThat(builder.pathOf(fileIdent)).isEqualTo("specs/checkout.feature");
 
         TestIdentifier noSourceIdent = TestIdentifier.from(new StubDescriptor(
                 UniqueId.forEngine("custom").append("case", "alpha"),
-                "alpha", null, TestDescriptor.Type.TEST, Set.of()));
+                "alpha", null, Set.of()));
         assertThat(builder.keyOf(noSourceIdent)).isEqualTo("[engine:custom]/[case:alpha]");
         assertThat(builder.titleOf(noSourceIdent)).isEqualTo("alpha");
         assertThat(builder.pathOf(noSourceIdent)).isNull();
 
         TestIdentifier nestedDisabled = TestIdentifier.from(new StubDescriptor(
                 UniqueId.forEngine("junit-jupiter").append("method", "innerMethod"),
-                "innerMethod()", MethodSource.from(DisabledOuter.Inner.class.getName(), "innerMethod"),
-                TestDescriptor.Type.TEST, Set.of()));
+                "innerMethod()", MethodSource.from(DisabledOuter.Inner.class.getName(),
+                        DisabledOuter.Inner.class.getDeclaredMethod("innerMethod").getName()), Set.of()));
         assertThat(builder.isDisabledInSource(nestedDisabled, null)).isTrue();
 
         TestIdentifier missingClassMethod = TestIdentifier.from(new StubDescriptor(
                 UniqueId.forEngine("custom").append("method", "gone"),
-                "gone()", MethodSource.from("org.nonexistent.MissingClass", "gone"),
-                TestDescriptor.Type.TEST, Set.of()));
+                "gone()", MethodSource.from("org.nonexistent.MissingClass", "gone"), Set.of()));
         assertThat(builder.isDisabledInSource(missingClassMethod, null)).isFalse();
         assertThat(builder.pathOf(missingClassMethod)).isEqualTo("org/nonexistent/MissingClass.java");
 
         TestIdentifier missingClassSource = TestIdentifier.from(new StubDescriptor(
                 UniqueId.forEngine("custom").append("class", "org.nonexistent.MissingClass"),
-                "org.nonexistent.MissingClass runs", ClassSource.from("org.nonexistent.MissingClass"),
-                TestDescriptor.Type.TEST, Set.of()));
+                "org.nonexistent.MissingClass runs", ClassSource.from("org.nonexistent.MissingClass"), Set.of()));
         assertThat(builder.keyOf(missingClassSource)).isEqualTo("org.nonexistent.MissingClass");
         assertThat(builder.isDisabledInSource(missingClassSource, null)).isFalse();
 
@@ -276,23 +255,23 @@ class JUnitKeyBuilderTest {
                 .isEqualTo("String, int, Foo[]");
 
         // JVM Class.getName() descriptors from real MethodSource.from(Class, Method) match Java source simple names
-        var arrayMethod = FixtureClass.class.getDeclaredMethod("arrayAndNestedParams",
+        var arrayMethod = FixtureMethods.class.getDeclaredMethod("arrayAndNestedParams",
                 String[].class, int[][].class, byte[].class, java.util.Map.Entry.class, java.util.Map.Entry[].class,
                 boolean[].class, char[].class, double[].class, float[].class, long[].class, short[].class);
         TestIdentifier arrayIdent = TestIdentifier.from(new StubDescriptor(
                 UniqueId.forEngine("junit-jupiter").append("method", "arrayAndNestedParams"),
-                "arrayAndNestedParams", MethodSource.from(FixtureClass.class, arrayMethod),
-                TestDescriptor.Type.TEST, Set.of()));
-        assertThat(builder.keyOf(arrayIdent)).isEqualTo(FixtureClass.class.getName()
+                "arrayAndNestedParams", MethodSource.from(FixtureMethods.class, arrayMethod), Set.of()));
+        assertThat(builder.keyOf(arrayIdent)).isEqualTo(FixtureMethods.class.getName()
                 + ".arrayAndNestedParams(String[], int[][], byte[], Entry, Entry[], boolean[], char[], double[], float[], long[], short[])");
     }
 
     @Test
     @DisplayName("A test class that loads but cannot be linked fails the key with its LinkageError instead of passing for a missing class")
-    void aLinkageErrorPropagates() {
+    void aLinkageErrorPropagates() throws Exception {
         TestIdentifier target = TestIdentifier.from(new StubDescriptor(
                 UniqueId.forEngine("junit-jupiter").append("method", "target()"), "target()",
-                MethodSource.from(LinkageFixture.class.getName(), "target"), TestDescriptor.Type.TEST, Set.of()));
+                MethodSource.from(LinkageFixture.class.getName(),
+                        LinkageFixture.class.getDeclaredMethod("target").getName()), Set.of()));
         JUnitKeyBuilder builder = new JUnitKeyBuilder(tmp, null, TestKindMap.parse(""));
         Thread thread = Thread.currentThread();
         ClassLoader original = thread.getContextClassLoader();

@@ -244,7 +244,7 @@ public final class VeridgerNdjsonMerger {
         if (!state.refs.add(testRef)) {
             throw new IllegalArgumentException("test_ref appears twice in one file at line " + lineNo);
         }
-        String title = singleLine(requireString(obj, "title", lineNo), "title", ManifestFormat.MAX_TITLE_CHARS, lineNo);
+        String title = titleText(requireString(obj, "title", lineNo), lineNo);
         if (title == null) {
             throw new IllegalArgumentException("blank field 'title' at line " + lineNo);
         }
@@ -332,14 +332,14 @@ public final class VeridgerNdjsonMerger {
     }
 
     /**
-     * A single-line QA text as it is, or null when blank; refused when the adapter would have to change it to write it
-     * (a line break, a tab or a control character, more than {@code max} code points), as the server refuses it.
+     * The title, a single-line QA text, as it is, or null when blank; refused when the adapter would have to change it to
+     * write it (a line break, a tab or a control character, too many code points), as the server refuses it.
      */
-    private static @Nullable String singleLine(@Nullable String raw, String field, int max, long lineNo) {
-        return qaText(raw, field, false, max, lineNo);
+    private static @Nullable String titleText(String raw, long lineNo) {
+        return qaText(raw, "title", false, ManifestFormat.MAX_TITLE_CHARS, lineNo);
     }
 
-    /** A multi-line QA text as it is (line ends as LF), or null when blank; refused as {@link #singleLine} is. */
+    /** A multi-line QA text as it is (line ends as LF), or null when blank; refused as {@link #titleText} is. */
     private static @Nullable String multiLine(@Nullable String raw, String field, int max, long lineNo) {
         return qaText(raw, field, true, max, lineNo);
     }

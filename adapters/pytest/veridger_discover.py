@@ -24,8 +24,7 @@ import re
 import stat
 import sys
 from collections import Counter
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -43,16 +42,20 @@ _UNITTEST_BASES = frozenset({"TestCase", "IsolatedAsyncioTestCase"})
 class DiscoveryError(Exception):
     """A source that cannot be read as the runtime would read it; the message names the file and the line."""
 
+    def __init__(self, message: str):
+        super().__init__(message)
 
-@dataclass
+
 class _Marks:
     """What the decorators and ``pytestmark`` of one level say: marker names, a literal skip, and SDK metadata.
     ``unittest_skipped`` counts for the function or the class it is written on, a marker for the classes inside too."""
 
-    names: list[str] = field(default_factory=list)
-    skipped: bool = False
-    unittest_skipped: bool = False
-    meta: dict | None = None
+    def __init__(self, names: Iterable[str] = (), *, skipped: bool = False, unittest_skipped: bool = False,
+                 meta: dict | None = None):
+        self.names = tuple(names)
+        self.skipped = skipped
+        self.unittest_skipped = unittest_skipped
+        self.meta = meta
 
 
 def _dotted(node: ast.AST) -> str | None:
@@ -134,7 +137,10 @@ def _named(node: ast.expr, aliases: dict[str, ast.expr]) -> ast.expr:
 
 
 def _read_marks(decorators: list[ast.expr], rel: str, aliases: dict[str, ast.expr]) -> _Marks:
-    marks = _Marks()
+    names: list[str] = []
+    skipped = False
+    unittest_skipped = False
+    meta: dict | None = None
     for deco in (_named(d, aliases) for d in decorators):
         call = deco if isinstance(deco, ast.Call) else None
         callee = _dotted(call.func if call else deco)
@@ -142,15 +148,15 @@ def _read_marks(decorators: list[ast.expr], rel: str, aliases: dict[str, ast.exp
             continue
         last = callee.split(".")[-1]
         if last == "veridger_case":
-            marks.meta = _sdk_meta(call, rel)
+            meta = _sdk_meta(call, rel)
             continue
         marker = _marker_name(callee)
         if marker is not None:
-            marks.names.append(marker)
-            marks.skipped = marks.skipped or _marker_skips(marker, call)
+            names.append(marker)
+            skipped = skipped or _marker_skips(marker, call)
         else:
-            marks.unittest_skipped = marks.unittest_skipped or _unittest_skips(callee, call)
-    return marks
+            unittest_skipped = unittest_skipped or _unittest_skips(callee, call)
+    return _Marks(names, skipped=skipped, unittest_skipped=unittest_skipped, meta=meta)
 
 
 def _is_pytestmark(target: ast.AST) -> bool:
@@ -179,12 +185,12 @@ def _touches_pytestmark(stmt: ast.AST) -> bool:
     return False
 
 
-@dataclass(frozen=True)
 class _MarkValue:
     """What ``pytestmark`` holds: a list or a tuple of marks, or (``container`` None) one mark."""
 
-    container: type | None
-    items: tuple[ast.expr, ...]
+    def __init__(self, container: type | None, items: tuple[ast.expr, ...]):
+        self.container = container
+        self.items = items
 
 
 class _PytestmarkReader:
@@ -196,7 +202,7 @@ class _PytestmarkReader:
     ``pytestmark`` (a condition, a call, a loop) is something only a run can tell, and what Python or pytest would refuse
     (a mark plus a list, a tuple as the final value) is no set of marks: both stop the discovery with the line."""
 
-    def __init__(self, rel: str, aliases: dict[str, ast.expr]) -> None:
+    def __init__(self, rel: str, aliases: dict[str, ast.expr]):
         self.rel = rel
         self.aliases = aliases
 
@@ -290,13 +296,13 @@ def _sdk_meta(call: ast.Call | None, rel: str) -> dict:
         raise DiscoveryError(f"{rel}:{call.lineno}: @veridger_case: {refused}") from refused
 
 
-@dataclass
 class _Scope:
     """One enclosing class (or the module) with what it gives to the tests inside."""
 
-    names: list[str]
-    marks: _Marks
-    unittest: bool = False
+    def __init__(self, names: list[str], marks: _Marks, *, unittest: bool = False):
+        self.names = names
+        self.marks = marks
+        self.unittest = unittest
 
 
 def _is_unittest(cls: ast.ClassDef) -> bool:
@@ -322,7 +328,7 @@ def _test_methods(lineage: list[ast.ClassDef]) -> list[ast.FunctionDef | ast.Asy
 class _Classes:
     """The classes of a module, each with those of the same module that it inherits from (the others are not known)."""
 
-    def __init__(self, tree: ast.Module) -> None:
+    def __init__(self, tree: ast.Module):
         # by name, the position of the statement and the class; a name that is defined again means the class before it
         self._by_name: dict[str, list[tuple[int, ast.ClassDef]]] = {}
         self.position: dict[ast.ClassDef, int] = {}
@@ -355,7 +361,7 @@ class _Classes:
 
 
 class _FileDiscovery:
-    def __init__(self, rel: str, module: str, framework: str | None, kinds: vp.TestKindMap) -> None:
+    def __init__(self, rel: str, module: str, framework: str | None, kinds: vp.TestKindMap):
         self.rel = rel
         self.module = module
         self.framework = framework
@@ -380,10 +386,10 @@ class _FileDiscovery:
         """What the decorators and ``pytestmark`` of one class say; its body reads the names of the module as they are then."""
         known = self._class_marks.get(cls)
         if known is None:
-            known = _read_marks(cls.decorator_list, self.rel, self.aliases)
+            own = _read_marks(cls.decorator_list, self.rel, self.aliases)
             level = reader.marks(cls.body, lambda: reader.value(module[:classes.position[cls]], lambda: None))
-            known.names.extend(level.names)
-            known.skipped = known.skipped or level.skipped
+            known = _Marks(own.names + level.names, skipped=own.skipped or level.skipped,
+                           unittest_skipped=own.unittest_skipped, meta=own.meta)
             self._class_marks[cls] = known
         return known
 
@@ -395,7 +401,7 @@ class _FileDiscovery:
             return
         # a class has the marks of its bases too, and the metadata of the nearest one that has any
         inherited = [self._marks_of(c, classes, reader, module) for c in lineage]
-        marks = _Marks(names=[name for m in inherited for name in m.names], skipped=any(m.skipped for m in inherited),
+        marks = _Marks((name for m in inherited for name in m.names), skipped=any(m.skipped for m in inherited),
                        unittest_skipped=any(m.unittest_skipped for m in inherited),
                        meta=next((m.meta for m in inherited if m.meta is not None), None))
         scope = _Scope(names=[*scopes[-1].names, cls.name], marks=marks, unittest=unittest)
@@ -514,8 +520,7 @@ def discover_files(files: list[Path], root: Path, framework: str | None, kinds: 
                     raise DiscoveryError(f"{rel}: more than {vp.MAX_CASES} test cases")
                 by_ref[case.test_ref] = case
             else:
-                existing.disabled = existing.disabled or case.disabled
-                existing.tags = vp.normalize_tags([*existing.tags, *case.tags])
+                existing.share_with(case.tags, case.disabled)
     return list(by_ref.values())
 
 

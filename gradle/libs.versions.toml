@@ -91,8 +91,11 @@ commonmark-ext-gfm-tables = { module = "org.commonmark:commonmark-ext-gfm-tables
 commonmark-ext-gfm-strikethrough = { module = "org.commonmark:commonmark-ext-gfm-strikethrough", version.ref = "commonmark" }
 # CommonMark GFM task list items extension (BSD-2-Clause).
 commonmark-ext-task-list-items = { module = "org.commonmark:commonmark-ext-task-list-items", version.ref = "commonmark" }
-# The Maven distribution (its bin zip) and the plugins of the Maven profiles (test-only): see the comment above the version of Maven.
+# The Maven distribution (its bin zip), which the process tests of ledger-test-adapter run (Apache-2.0, test-only).
 maven-distribution = { module = "org.apache.maven:apache-maven", version.ref = "maven" }
+# The plugin that runs the tests in the profile veridger-tests of adapters/maven (Apache-2.0, test-only).
 maven-surefire-plugin = { module = "org.apache.maven.plugins:maven-surefire-plugin", version.ref = "mavenSurefire" }
+# The JUnit Platform provider that Surefire loads while it runs, so no POM names it (Apache-2.0, test-only).
 maven-surefire-junit-platform = { module = "org.apache.maven.surefire:surefire-junit-platform", version.ref = "mavenSurefire" }
+# The plugin that runs the discovery in the profile veridger-discover of adapters/maven (Apache-2.0, test-only).
 maven-exec-plugin = { module = "org.codehaus.mojo:exec-maven-plugin", version.ref = "mavenExec" }
