@@ -35,7 +35,7 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.testing.TestOwners;
 
 /**
- * SVC-HKA-01 .. SVC-HKA-12: the check of the host attestation by the real {@link SignedAttestationVerifier}: the form of
+ * SVC-HKA-01 to SVC-HKA-12: the check of the host attestation by the real {@link SignedAttestationVerifier}: the form of
  * the text, the host key that signed it (registered, revoked, unknown, made up), the binding to the call, the time window,
  * and the grant after the signature. The service tests of the other classes run the same verifier through the signing
  * stand-in of the test PC ({@code SigningAttestationVerifier}); here the tokens are made and refused one by one.

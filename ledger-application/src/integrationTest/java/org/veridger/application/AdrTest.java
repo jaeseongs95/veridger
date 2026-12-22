@@ -55,7 +55,7 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.testing.TestOwners;
 
 /**
- * ADR-10 .. ADR-21: architecture decision records through the services, on the database: numbering, editing a proposed
+ * ADR-10 to ADR-21: architecture decision records through the services, on the database: numbering, editing a proposed
  * record, deciding it (server time), the immutability of a decided record, the moves the status allows, superseding in both
  * forms with both ends written in one call, links, grants, the decision of the owner at the console, and the reads (list,
  * detail with the chain, ledger_get, search, history).

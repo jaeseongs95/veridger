@@ -309,7 +309,7 @@ class ConsoleTestServiceTest {
         assertThat(rejectedW2.to()).isEqualTo("REJECTED");
         assertThat(waivers.find(w2.waiverId()).orElseThrow().state()).isEqualTo(TestWaiverState.REJECTED);
 
-        // Retiring s::a at the console expires its approved waiver
+        // Retiring the first case at the console expires its approved waiver
         TestCaseRepository.Case caseA = caseRepo.findCase(s.projectId(), w1.caseId()).orElseThrow();
         console.editCase(TestOwners.OWNER, new EditCaseCommand(s.projectId(), caseA.id(), caseA.version(),
                 caseA.title(), caseA.purpose(), null, null, null, null, caseA.testRef(), caseA.framework(),

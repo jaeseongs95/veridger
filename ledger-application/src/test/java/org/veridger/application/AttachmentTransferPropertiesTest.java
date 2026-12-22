@@ -5,6 +5,7 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.net.URI;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,9 +19,9 @@ import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 
 /**
- * the settings of the transfer of the attachments ({@code ledger.attachments.transfer.*}) bound from a map the way Spring
- * Boot binds them from the environment, without a context: no address and no MCP chunks by default, an https address (or an http
- * address of this machine) reduced to {@code scheme://authority}, and every other address refused at the start.
+ * The settings of the transfer of the attachments ({@code ledger.attachments.transfer.*}) bound from a map the way Spring
+ * Boot binds them from the environment, without a context: no address and no MCP chunks by default, an address with TLS (or one
+ * of this machine without it) reduced to {@code scheme://authority}, and every other address refused at the start.
  */
 class AttachmentTransferPropertiesTest {
 
@@ -58,7 +59,8 @@ class AttachmentTransferPropertiesTest {
     @ValueSource(strings = {"http://localhost:8765", "http://127.0.0.1:8765", "http://[::1]:8765", "HTTP://LOCALHOST"})
     @DisplayName("an http address is accepted for this machine only")
     void httpOfThisMachine(String url) {
-        assertThat(new AttachmentTransferProperties(url, false).url()).startsWith("http://");
+        assertThat(new AttachmentTransferProperties(url, false).url()).isNotNull()
+                .satisfies(accepted -> assertThat(URI.create(accepted)).hasScheme("http"));
     }
 
     @ParameterizedTest

@@ -20,7 +20,7 @@ public final class LedgerTestFixtures {
         return projects.incrementAndGet();
     }
 
-    /** Builds a fixture the first time it is asked for and returns the same one afterwards. */
+    /** Builds a fixture the first time it is asked for and returns the same one afterward. */
     <T> T once(String key, Class<T> type, Supplier<T> build) {
         return type.cast(built.computeIfAbsent(key, _ -> build.get()));
     }

@@ -18,7 +18,6 @@ import org.veridger.application.attachment.AttachmentFlow.TicketedRead;
 import org.veridger.application.attachment.UploadCommands.Begun;
 import org.veridger.application.attachment.UploadCommands.Finished;
 import org.veridger.application.attachment.UploadCommands.Page;
-import org.veridger.application.attachment.UploadCommands.Received;
 import org.veridger.application.attachment.UploadCommands.Status;
 import org.veridger.application.support.AttachmentContext;
 import org.veridger.application.support.Expect;
@@ -32,9 +31,9 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.AuthorId;
 
 /**
- * the checks that the attachment tools made themselves (a missing sequence, the two ids of a status
- * call, the default file of a download, the order of the checks of a read with a ticket) are made by {@link AttachmentFlow},
- * so a tool calls it once (ARC-021).
+ * {@link AttachmentFlow} makes the checks that the attachment tools made themselves, so a tool calls it once (ARC-021): a
+ * missing sequence, the two ids of a status call, the default file of a download, the order of the checks of a read with a
+ * ticket.
  */
 @AttachmentContext
 class AttachmentToolInputsTest {
@@ -56,10 +55,7 @@ class AttachmentToolInputsTest {
 
         assertThat(Expect.firstIssue(missing).path()).isEqualTo("sequence");
         assertThat(Expect.firstIssue(missing).reason()).isEqualTo(ValidationReason.REQUIRED);
-        Received received = flow.chunk(actor, uploadId, 0L, base64(body), Uploads.sha(body));
-        assertThat(received.sequence()).isZero();
-        assertThat(received.received()).isEqualTo(300L);
-        assertThat(flow.chunk(actor, uploadId, 0L, base64(body), Uploads.sha(body))).isEqualTo(received);
+        Uploads.assertReceivedOnce(() -> flow.chunk(actor, uploadId, 0L, base64(body), Uploads.sha(body)), 300L);
         Expect.fails(() -> flow.chunk(actor, uploadId, 1L, base64(body), "bad-sha"),
                 ValidationCode.VALIDATION_FAILED);
     }

@@ -20,6 +20,7 @@ import org.veridger.application.read.ListService;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.support.TestRuns;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.RecordDeliverableCommand;
@@ -28,8 +29,6 @@ import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TestCaseSaveCommand;
-import org.veridger.application.write.TestResultsCommand;
-import org.veridger.application.write.TestResultsCommand.ResultInput;
 import org.veridger.application.write.TestSyncCommand;
 import org.veridger.application.write.TestSyncCommand.CaseInput;
 import org.veridger.application.write.TestSyncService;
@@ -42,9 +41,9 @@ import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.testing.TestOwners;
 
 /**
- * The attention queue of the test gate: an issue or task completed with {@code tests_waived_reason} stays in the queue until a
- * reviewer verifies it or it moves again, and one whose scope has a case that failed in a result published after the completion
- * stays there until a later result meets the case or a reviewer waives it. The history of a milestone holds the rows of its
+ * The attention queue of the test gate. An issue or task completed with {@code tests_waived_reason} stays in the queue until a
+ * reviewer verifies it, or until it moves again. One whose scope has a case that failed in a result published after the
+ * completion stays there until the case is met by a later result or waived. The history of a milestone holds the rows of its
  * test cases.
  */
 @LedgerServiceTest
@@ -79,10 +78,7 @@ class TestAttentionTest {
 
     private static void publish(Scenario s, String outcome, String... keys) {
         later(s);
-        List<ResultInput> results = Stream.of(keys)
-                .map(k -> new ResultInput(null, k, outcome, null, null, 5L, null)).toList();
-        s.bean(TestSyncService.class).results(Scenario.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(),
-                s.projectId(), null, MILESTONE, null, "linux", results, Scenario.REASON));
+        TestRuns.publish(s, MILESTONE, outcome, keys);
     }
 
     private static void scope(Scenario s, String kind, String id, String prefix) {

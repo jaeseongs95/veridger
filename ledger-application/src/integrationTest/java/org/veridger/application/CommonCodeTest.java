@@ -52,7 +52,7 @@ import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.testing.TestOwners;
 
-/** SVC-CC-01 .. SVC-CC-11, SVC-CC-14, SVC-CC-17 and SVC-CC-18: extensible common codes. */
+/** SVC-CC-01 to SVC-CC-11, SVC-CC-14, SVC-CC-17 and SVC-CC-18: extensible common codes. */
 @LedgerServiceTest
 class CommonCodeTest {
 

@@ -13,6 +13,8 @@ import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.attachment.UploadCommands.Begin;
 import org.veridger.application.attachment.UploadCommands.BeginFile;
 import org.veridger.application.attachment.UploadCommands.Begun;
+import org.veridger.application.attachment.UploadCommands.Received;
+import org.veridger.application.attachment.UploadCommands.Status;
 import org.veridger.application.attachment.UploadCommands.TicketBinding;
 import org.veridger.application.support.AttachmentContext;
 import org.veridger.application.support.Expect;
@@ -43,8 +45,38 @@ class UploadTicketChunkTest {
         return new TicketBinding(begun.attachmentId(), file.size(), file.sha256());
     }
 
-    private static Begun begin(AttachmentFlow flow, String actor) {
-        return flow.begin(actor, command());
+    /** An upload that an author with a grant began, used through its ticket: by default as the owner and with the right binding. */
+    private record Ticketed(AttachmentFlow flow, String author, Begun begun) {
+
+        static Ticketed begin(Scenario s) {
+            AttachmentFlow flow = s.bean(AttachmentFlow.class);
+            String author = s.actorWith("issue");
+            return new Ticketed(flow, author, flow.begin(author, command()));
+        }
+
+        AuthorId owner() {
+            return AuthorId.of(begun.owner());
+        }
+
+        String uploadId() {
+            return begun.files().getFirst().uploadId();
+        }
+
+        Received chunk(AuthorId actor, TicketBinding ticket) {
+            return flow.ticketChunk(actor, ticket, uploadId(), 0, BODY, Sha256.ofBytes(BODY).hex());
+        }
+
+        Received chunk() {
+            return chunk(owner(), binding(begun));
+        }
+
+        Status status(AuthorId actor, TicketBinding ticket) {
+            return flow.ticketUploadStatus(actor, ticket, uploadId());
+        }
+
+        Status status() {
+            return status(owner(), binding(begun));
+        }
     }
 
     @Test
@@ -66,74 +98,58 @@ class UploadTicketChunkTest {
     @Test
     @DisplayName("a ticket chunk is received for the owner, repeated chunks are idempotent and the file seals")
     void theOwnerUploadsThroughTheTicketPath(Scenario s) {
-        AttachmentFlow flow = s.bean(AttachmentFlow.class);
-        String author = s.actorWith("issue");
-        Begun begun = begin(flow, author);
-        AuthorId owner = AuthorId.of(begun.owner());
-        String uploadId = begun.files().getFirst().uploadId();
-        String sha = Sha256.ofBytes(BODY).hex();
+        Ticketed upload = Ticketed.begin(s);
+        String attachmentId = upload.begun().attachmentId();
 
-        var first = flow.ticketChunk(owner, binding(begun), uploadId, 0, BODY, sha);
+        Received first = upload.chunk();
         assertThat(first.received()).isEqualTo(BODY.length);
-        assertThat(flow.ticketChunk(owner, binding(begun), uploadId, 0, BODY, sha)).isEqualTo(first);
+        assertThat(upload.chunk()).isEqualTo(first);
 
-        var status = flow.ticketUploadStatus(owner, binding(begun), uploadId);
+        Status status = upload.status();
         assertThat(status.received()).isEqualTo(BODY.length);
         assertThat(status.sequence()).isEqualTo(1L);
-        assertThat(status.attachmentId()).isEqualTo(begun.attachmentId());
-        assertThat(flow.finish(author, begun.attachmentId()).files()).hasSize(1);
+        assertThat(status.attachmentId()).isEqualTo(attachmentId);
+        assertThat(upload.flow().finish(upload.author(), attachmentId).files()).hasSize(1);
     }
 
     @Test
     @DisplayName("an author that does not own the upload gets ARTIFACT_NOT_FOUND, never a hint that it exists")
     void anotherAuthorCannotUseSomeoneElsesUpload(Scenario s) {
-        AttachmentFlow flow = s.bean(AttachmentFlow.class);
-        Begun begun = begin(flow, s.actorWith("issue"));
-        String stranger = s.actorWith("issue");
-        String uploadId = begun.files().getFirst().uploadId();
-        String sha = Sha256.ofBytes(BODY).hex();
+        Ticketed upload = Ticketed.begin(s);
+        AuthorId stranger = AuthorId.of(s.actorWith("issue"));
 
-        Expect.fails(() -> flow.ticketChunk(AuthorId.of(stranger), binding(begun), uploadId, 0, BODY, sha),
-                LookupCode.ARTIFACT_NOT_FOUND);
-        Expect.fails(() -> flow.ticketUploadStatus(AuthorId.of(stranger), binding(begun), uploadId), LookupCode.ARTIFACT_NOT_FOUND);
+        Expect.fails(() -> upload.chunk(stranger, binding(upload.begun())), LookupCode.ARTIFACT_NOT_FOUND);
+        Expect.fails(() -> upload.status(stranger, binding(upload.begun())), LookupCode.ARTIFACT_NOT_FOUND);
     }
 
     @Test
     @DisplayName("the chunk checks still apply on the ticket path: hash mismatch, order, and the live grant of the author")
     void theChecksOfTheUploadStillApply(Scenario s) {
-        AttachmentFlow flow = s.bean(AttachmentFlow.class);
-        String author = s.actorWith("issue");
-        Begun begun = begin(flow, author);
-        AuthorId owner = AuthorId.of(begun.owner());
-        String uploadId = begun.files().getFirst().uploadId();
-        String sha = Sha256.ofBytes(BODY).hex();
+        Ticketed upload = Ticketed.begin(s);
+        TicketBinding ticket = binding(upload.begun());
 
-        Expect.fails(() -> flow.ticketChunk(owner, binding(begun), uploadId, 0, BODY, Sha256.ofBytes(new byte[] {1}).hex()),
-                ConflictCode.CHUNK_HASH_MISMATCH);
-        Expect.fails(() -> flow.ticketChunk(owner, binding(begun), uploadId, 3, BODY, sha), ConflictCode.ARTIFACT_CHUNK_CONFLICT);
+        Expect.fails(() -> upload.flow().ticketChunk(upload.owner(), ticket, upload.uploadId(), 0, BODY,
+                Sha256.ofBytes(new byte[] {1}).hex()), ConflictCode.CHUNK_HASH_MISMATCH);
+        Expect.fails(() -> upload.flow().ticketChunk(upload.owner(), ticket, upload.uploadId(), 3, BODY,
+                Sha256.ofBytes(BODY).hex()), ConflictCode.ARTIFACT_CHUNK_CONFLICT);
 
-        s.bean(GrantService.class).revoke(new RevokeCommand(author, s.projectId(), null), TestOwners.OWNER);
-        Expect.fails(() -> flow.ticketChunk(owner, binding(begun), uploadId, 0, BODY, sha), TrustCode.SESSION_NOT_GRANTED);
-        Expect.fails(() -> flow.ticketUploadStatus(owner, binding(begun), uploadId), TrustCode.SESSION_NOT_GRANTED);
+        s.bean(GrantService.class).revoke(new RevokeCommand(upload.author(), s.projectId(), null), TestOwners.OWNER);
+        Expect.fails(upload::chunk, TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(upload::status, TrustCode.SESSION_NOT_GRANTED);
     }
 
     @Test
     @DisplayName("a ticket whose attachment, size or SHA-256 is not what the upload declares finds no upload, so what the docs promise is checked")
     void theTicketBindingIsCheckedAgainstTheUploadRow(Scenario s) {
-        AttachmentFlow flow = s.bean(AttachmentFlow.class);
-        String author = s.actorWith("issue");
-        Begun begun = begin(flow, author);
-        AuthorId owner = AuthorId.of(begun.owner());
-        String uploadId = begun.files().getFirst().uploadId();
-        String sha = Sha256.ofBytes(BODY).hex();
-        var good = binding(begun);
+        Ticketed upload = Ticketed.begin(s);
+        TicketBinding good = binding(upload.begun());
 
         for (TicketBinding wrong : List.of(new TicketBinding(Scenario.uuid(), good.size(), good.sha256()),
                 new TicketBinding(good.attachmentId(), good.size() + 1, good.sha256()),
                 new TicketBinding(good.attachmentId(), good.size(), Sha256.ofBytes(new byte[] {9}).hex()))) {
-            Expect.fails(() -> flow.ticketChunk(owner, wrong, uploadId, 0, BODY, sha), LookupCode.ARTIFACT_NOT_FOUND);
-            Expect.fails(() -> flow.ticketUploadStatus(owner, wrong, uploadId), LookupCode.ARTIFACT_NOT_FOUND);
+            Expect.fails(() -> upload.chunk(upload.owner(), wrong), LookupCode.ARTIFACT_NOT_FOUND);
+            Expect.fails(() -> upload.status(upload.owner(), wrong), LookupCode.ARTIFACT_NOT_FOUND);
         }
-        assertThat(flow.ticketUploadStatus(owner, good, uploadId).received()).isZero();
+        assertThat(upload.status().received()).isZero();
     }
 }

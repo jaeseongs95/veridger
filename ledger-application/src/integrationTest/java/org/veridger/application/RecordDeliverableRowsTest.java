@@ -33,9 +33,9 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
 
 /**
- * SVC-FIX-05 .. SVC-FIX-16: the rows of the recording of a deliverable of an issue ({@code record_deliverable}: its
+ * SVC-FIX-05 to SVC-FIX-16: the rows of the recording of a deliverable of an issue ({@code record_deliverable}: its
  * {@code deliverable_ref}, and the external check {@code check_ref}/{@code check_result}/{@code checked_at}). The
- * cases {@code DLV-04 .. DLV-08} of {@code DeliverableTest} assert the same behaviour under their own ids; the rows are
+ * cases DLV-04 to DLV-08 of {@code DeliverableTest} assert the same behavior under their own ids; the rows are
  * asserted here one by one with all the facts they name.
  */
 @LedgerServiceTest

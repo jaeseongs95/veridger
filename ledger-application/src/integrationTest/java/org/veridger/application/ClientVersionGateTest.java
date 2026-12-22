@@ -24,7 +24,7 @@ import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.value.AuthorId;
 
 /**
- * CMP-05 .. CMP-07: the server works with a client hook of its own major version only (docs/compatibility.md): a hook of
+ * CMP-05 to CMP-07: the server works with a client hook of its own major version only (docs/compatibility.md): a hook of
  * another major version, or of a release before the first one that names its version, is refused with
  * {@code CLIENT_VERSION_UNSUPPORTED}, which names the version of the hook and the major version of the server; a hook of the
  * same major version and any minor or patch version is accepted. The versions are relative to the version of the build, so

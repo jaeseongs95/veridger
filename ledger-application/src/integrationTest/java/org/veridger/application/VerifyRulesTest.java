@@ -43,7 +43,7 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CriterionId;
 
 /**
- * VRF-002 .. VRF-050, VRF-052, F6: verified items (issue, spec, task, criterion) refuse edits, deliverables,
+ * VRF-002 to VRF-050, VRF-052, F6: verified items (issue, spec, task, criterion) refuse edits, deliverables,
  * cases, and merges until reopened by a reviewer, and independent verification blocks every contributor/amender/owner.
  */
 @LedgerServiceTest
@@ -485,33 +485,43 @@ class VerifyRulesTest {
                 .isPositive();
     }
 
+    /**
+     * The sessions of a test that follows an issue, a spec and a task to their review: one that has a hand in each item and may
+     * also verify, the one that records the work, and an independent reviewer.
+     */
+    private record Parties(String ofIssue, String ofSpec, String ofTask, String recorder, String independent) {
+
+        static Parties create(Scenario s) {
+            return new Parties(s.actorWith("issue", "verify"), s.actorWith("spec", "verify"), s.actorWith("task", "verify"),
+                    s.actorWith("deliverable", "issue", "spec", "task"), s.actorWith("verify"));
+        }
+    }
+
     @Test
     @DisplayName("AUDIT-F1: literal \"owner_actor_id\" in title/summary/purpose does not bypass prior-owner SAME_SESSION blocking")
     void auditF1_literalOwnerActorIdInTextDoesNotBypassPriorOwnerBlocking(Scenario s) {
-        String priorIssueOwner = s.actorWith("issue", "verify");
-        String priorSpecOwner = s.actorWith("spec", "verify");
-        String priorTaskOwner = s.actorWith("task", "verify");
-        String recorder = s.actorWith("deliverable", "issue", "spec", "task");
-        String independent = s.actorWith("verify");
+        Parties parties = Parties.create(s);
+        String recorder = parties.recorder();
+        String independent = parties.independent();
 
         var issueFields = s.issueFields("literal \"owner_actor_id\": \"fake\" in title");
-        issueFields.put("owner_actor_id", priorIssueOwner);
+        issueFields.put("owner_actor_id", parties.ofIssue());
         SaveResult issue = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null, issueFields));
         s.deliver(recorder, issue.id(), Scenario.ref('a'));
 
         long issueVersion = s.issue(issue.id()).version();
-        Expect.fails(() -> review(s, priorIssueOwner, "issue", issue.id(), issueVersion, "VERIFIED"),
+        Expect.fails(() -> review(s, parties.ofIssue(), "issue", issue.id(), issueVersion, "VERIFIED"),
                 TransitionCode.SAME_SESSION);
         assertThat(review(s, independent, "issue", issue.id(), issueVersion, "VERIFIED").to()).isEqualTo("VERIFIED");
 
         SaveResult spec = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("spec", null,
                 Map.of("project_id", s.projectId(), "title", "spec title",
                         "summary", "text with \"owner_actor_id\": \"fake\"",
-                        "owner_actor_id", priorSpecOwner)));
+                        "owner_actor_id", parties.ofSpec())));
         s.bean(RecordDeliverableService.class).recordDeliverable(recorder,
                 s.withEvidence(recorder, deliverable("spec", spec.id(), Scenario.ref('b'), null, null, true)));
         long specVersion = s.spec(spec.id()).version();
-        Expect.fails(() -> review(s, priorSpecOwner, "spec", spec.id(), specVersion, "VERIFIED"),
+        Expect.fails(() -> review(s, parties.ofSpec(), "spec", spec.id(), specVersion, "VERIFIED"),
                 TransitionCode.SAME_SESSION);
         assertThat(review(s, independent, "spec", spec.id(), specVersion, "VERIFIED").to()).isEqualTo("VERIFIED");
 
@@ -519,13 +529,13 @@ class VerifyRulesTest {
                 Map.of("project_id", s.projectId(), "title", "task title",
                         "purpose", "text with \"owner_actor_id\": \"fake\"",
                         "success_condition", "done",
-                        "owner_actor_id", priorTaskOwner)));
+                        "owner_actor_id", parties.ofTask())));
         s.bean(RecordDeliverableService.class).recordDeliverable(recorder,
                 s.withEvidence(recorder, deliverable("task", task.id(), Scenario.ref('c'), null, null, false)));
         s.bean(TransitionService.class).transition(recorder,
                 s.withEvidence(recorder, s.move("task", task.id(), s.task(task.id()).version(), "COMPLETED", Scenario.EVIDENCE)));
         long taskVersion = s.task(task.id()).version();
-        Expect.fails(() -> review(s, priorTaskOwner, "task", task.id(), taskVersion, "VERIFIED"),
+        Expect.fails(() -> review(s, parties.ofTask(), "task", task.id(), taskVersion, "VERIFIED"),
                 TransitionCode.SAME_SESSION);
         assertThat(review(s, independent, "task", task.id(), taskVersion, "VERIFIED").to()).isEqualTo("VERIFIED");
     }
@@ -554,41 +564,40 @@ class VerifyRulesTest {
     @Test
     @DisplayName("HistoryOp.EDIT authors on issue/spec/task and OPEN->RESOLVED transition authors on issue cannot self-verify")
     void r2Blocking1_editAuthorsAndIssueResolveReporterCannotSelfVerify(Scenario s) {
-        String issueEditor = s.actorWith("issue", "verify");
+        Parties parties = Parties.create(s);
         String issueResolver = s.actorWith("issue", "verify");
-        String specEditor = s.actorWith("spec", "verify");
-        String taskEditor = s.actorWith("task", "verify");
-        String recorder = s.actorWith("deliverable", "issue", "spec", "task");
-        String independent = s.actorWith("verify");
+        String recorder = parties.recorder();
+        String independent = parties.independent();
 
         SaveResult issue = s.newIssue("verify-issue");
-        s.bean(SaveService.class).save(issueEditor, s.edit("issue", issue.id(), 1, Map.of("title", "edited issue")));
+        s.bean(SaveService.class).save(parties.ofIssue(),
+                s.edit("issue", issue.id(), 1, Map.of("title", "edited issue")));
         s.bean(RecordDeliverableService.class).recordDeliverable(recorder,
                 s.withEvidence(recorder, deliverable("issue", issue.id(), Scenario.ref('a'), null, null, false)));
         long openVersion = s.issue(issue.id()).version();
         s.bean(TransitionService.class).transition(issueResolver,
                 s.move("issue", issue.id(), openVersion, "RESOLVED", null));
         long resolvedVersion = s.issue(issue.id()).version();
-        Expect.fails(() -> review(s, issueEditor, "issue", issue.id(), resolvedVersion, "VERIFIED"),
+        Expect.fails(() -> review(s, parties.ofIssue(), "issue", issue.id(), resolvedVersion, "VERIFIED"),
                 TransitionCode.SAME_SESSION);
         Expect.fails(() -> review(s, issueResolver, "issue", issue.id(), resolvedVersion, "VERIFIED"),
                 TransitionCode.SAME_SESSION);
         assertThat(review(s, independent, "issue", issue.id(), resolvedVersion, "VERIFIED").to()).isEqualTo("VERIFIED");
 
         SaveResult spec = s.newSpec("verify-spec");
-        s.bean(SaveService.class).save(specEditor,
+        s.bean(SaveService.class).save(parties.ofSpec(),
                 s.edit("spec", spec.id(), 1, Map.of("acceptance_criteria", "tampered criteria")));
         s.bean(TransitionService.class).transition(recorder,
                 s.withEvidence(recorder, s.move("spec", spec.id(), 2, "COMPLETED", Scenario.EVIDENCE)));
-        Expect.fails(() -> review(s, specEditor, "spec", spec.id(), 3, "VERIFIED"), TransitionCode.SAME_SESSION);
+        Expect.fails(() -> review(s, parties.ofSpec(), "spec", spec.id(), 3, "VERIFIED"), TransitionCode.SAME_SESSION);
         assertThat(review(s, independent, "spec", spec.id(), 3, "VERIFIED").to()).isEqualTo("VERIFIED");
 
         SaveResult task = s.newTask("verify-task");
-        s.bean(SaveService.class).save(taskEditor,
+        s.bean(SaveService.class).save(parties.ofTask(),
                 s.edit("task", task.id(), 1, Map.of("success_condition", "tampered condition")));
         s.bean(TransitionService.class).transition(recorder,
                 s.withEvidence(recorder, s.move("task", task.id(), 2, "COMPLETED", Scenario.EVIDENCE)));
-        Expect.fails(() -> review(s, taskEditor, "task", task.id(), 3, "VERIFIED"), TransitionCode.SAME_SESSION);
+        Expect.fails(() -> review(s, parties.ofTask(), "task", task.id(), 3, "VERIFIED"), TransitionCode.SAME_SESSION);
         assertThat(review(s, independent, "task", task.id(), 3, "VERIFIED").to()).isEqualTo("VERIFIED");
     }
 

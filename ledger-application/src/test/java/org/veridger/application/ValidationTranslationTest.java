@@ -12,6 +12,7 @@ import jakarta.validation.constraints.Size;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.hibernate.validator.messageinterpolation.ParameterMessageInterpolator;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -38,7 +39,7 @@ class ValidationTranslationTest {
     }
 
     record Probe(@Size(max = 3, message = "{reason.MUST_BE_AT_MOST_CHARS}") String maxRows,
-            @NotNull(message = "{reason.REQUIRED}") String title) {
+            @NotNull(message = "{reason.REQUIRED}") @Nullable String title) {
     }
 
     @Test
@@ -47,6 +48,7 @@ class ValidationTranslationTest {
         final ValidationException failure;
         try (ValidatorFactory factory = newValidatorFactory()) {
             Validator validator = factory.getValidator();
+            assertThat(validator.validate(new Probe("abc", "a title"))).as("at the limit and complete").isEmpty();
             var violations = validator.validate(new Probe("abcd", null));
             failure = new ViolationTranslator().translate(violations);
         }

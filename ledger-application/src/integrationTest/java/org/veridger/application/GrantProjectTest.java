@@ -33,7 +33,7 @@ import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Channel;
 
-/** SVC-GRT-01 .. SVC-GRT-05, 11 .. 15 (SVC-GRT-06 needs both databases and is in the race test). */
+/** SVC-GRT-01 to SVC-GRT-05 and SVC-GRT-11 to SVC-GRT-15 (SVC-GRT-06 needs both databases and is in the race test). */
 @LedgerServiceTest
 class GrantProjectTest {
 
@@ -41,7 +41,6 @@ class GrantProjectTest {
     @DisplayName("SVC-GRT-01: one row per scope, an earlier live grant of the same key is closed, nothing is deleted")
     void grt01_grant(Scenario s) {
         String author = "claude:grt01";
-        s.ctx().enroll(author);
         s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("issue"), null, "first"),
                 TestOwners.OWNER);
         List<Long> ids = s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(),
@@ -110,9 +109,6 @@ class GrantProjectTest {
     @DisplayName("SVC-GRT-02: invalid grants are refused")
     void grt02_validation(Bad bad, Scenario s) {
         GrantCommand c = bad.command();
-        if ("claude:x".equals(c.author())) {
-            s.ctx().enroll(c.author());
-        }
         GrantCommand onProject = new GrantCommand(c.author(), "P".equals(c.project()) ? s.projectId() : c.project(),
                 c.scopes(), c.expiresAt(), c.note());
         assertThat(Expect.outcome(() -> s.bean(GrantService.class).grant(onProject, TestOwners.OWNER)))
@@ -123,7 +119,6 @@ class GrantProjectTest {
     @DisplayName("SVC-GRT-03: a revoke closes exactly the matching live grants and counts them")
     void grt03_revoke(Scenario s) {
         String author = "claude:grt03";
-        s.ctx().enroll(author);
         String other = s.otherProject();
         s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("issue", "task"), null,
                 null), TestOwners.OWNER);
@@ -148,7 +143,6 @@ class GrantProjectTest {
     @DisplayName("SVC-GRT-04: whoami lists the live grants only, by project and scope")
     void grt04_whoami(Scenario s) {
         String author = "claude:grt04";
-        s.ctx().enroll(author);
         String other = s.otherProject();
         s.bean(GrantService.class).grant(new GrantCommand(author, other, List.of("task"), null, null), TestOwners.OWNER);
         s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("task", "issue"),

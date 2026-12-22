@@ -88,7 +88,7 @@ class MilestoneEditLockOrderTest {
         assertThat(criterionTaskLinks(s, unlinked.id())).isOne();
         BatchService batch = s.bean(BatchService.class);
 
-        // the unlink: its own first step (the lock of its criterion), held until the batch has run against it, then the unlink
+        // removing the link: first the lock of its criterion, held until the batch has run against it, then the removal itself
         CountDownLatch pinned = new CountDownLatch(1);
         CountDownLatch go = new CountDownLatch(1);
         AtomicInteger unlinkPid = new AtomicInteger();

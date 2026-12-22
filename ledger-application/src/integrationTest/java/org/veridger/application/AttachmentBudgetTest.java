@@ -18,8 +18,8 @@ import org.veridger.domain.error.LedgerException;
 import org.springframework.test.context.TestPropertySource;
 
 /**
- * ATA-030: {@code attachment-budget-bytes} 4 KiB (and {@code max-file-bytes} 2 KiB, so that a begin of 2 KiB is under the file limit) with
- * kept attachments of 3 KiB. A begin that would pass the budget is refused with ARTIFACT_LIMIT and no row; what is kept is neither deleted nor
+ * ATA-030: {@code attachment-budget-bytes} 4 KiB (and {@code max-file-bytes} 2 KiB, so that an upload of 2 KiB is under the file limit) with
+ * kept attachments of 3 KiB. An upload that would pass the budget is refused with ARTIFACT_LIMIT and no row; what is kept is neither deleted nor
  * made unreadable.
  */
 @AttachmentContext

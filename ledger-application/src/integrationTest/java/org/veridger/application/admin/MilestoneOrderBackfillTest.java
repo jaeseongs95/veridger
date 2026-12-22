@@ -4,12 +4,16 @@ package org.veridger.application.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -151,26 +155,9 @@ class MilestoneOrderBackfillTest {
      * database failure would.
      */
     private static MilestoneOrderBackfill stoppingAt(Scenario s, String stopAt) {
-        MilestoneOrderNumbering real = s.bean(MilestoneOrderNumbering.class);
-        MilestoneOrderNumbering failing = new MilestoneOrderNumbering(null, null, null, null) {
-            @Override
-            public List<String> projectsToNumber() {
-                return real.projectsToNumber();
-            }
-
-            @Override
-            public Map<String, Instant> createdByReceipts() {
-                return real.createdByReceipts();
-            }
-
-            @Override
-            public Numbered number(String project, Map<String, Instant> createdByReceipts) {
-                if (project.equals(stopAt)) {
-                    throw new IllegalStateException("stopped at the second project");
-                }
-                return Objects.requireNonNull(real.number(project, createdByReceipts));
-            }
-        };
+        MilestoneOrderNumbering failing = mock(MilestoneOrderNumbering.class,
+                delegatesTo(s.bean(MilestoneOrderNumbering.class)));
+        doThrow(new IllegalStateException("stopped at the second project")).when(failing).number(eq(stopAt), any());
         return new MilestoneOrderBackfill(failing);
     }
 }

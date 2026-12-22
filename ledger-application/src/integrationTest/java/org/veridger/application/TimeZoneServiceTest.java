@@ -44,7 +44,7 @@ import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.IssueId;
 import org.veridger.testing.TestOwners;
 
-/** SVC-TZ-02 .. SVC-TZ-05: UTC instant handling across time zones. */
+/** SVC-TZ-02 to SVC-TZ-05: UTC instant handling across time zones. */
 @LedgerServiceTest
 class TimeZoneServiceTest {
 
@@ -100,7 +100,6 @@ class TimeZoneServiceTest {
     @DisplayName("SVC-TZ-03: grant expiry at exact clock reading")
     void tz03_grantExpiry(String reading, Scenario s) {
         String actor = "claude:tz03";
-        s.ctx().enroll(actor);
         s.ctx().clock().set(Instant.parse(reading).minusSeconds(1));
         s.bean(GrantService.class).grant(new GrantCommand(actor, s.projectId(), List.of("issue"), reading, null),
                 TestOwners.OWNER);

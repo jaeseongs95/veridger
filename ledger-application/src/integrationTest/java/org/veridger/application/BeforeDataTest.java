@@ -43,7 +43,7 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.CriterionId;
 
-/** SVC-BEF-01 .. SVC-BEF-11: {@code before_data}, the full row as it was replaced (SVC-BEF-12 is in the read test). */
+/** SVC-BEF-01 to SVC-BEF-11: {@code before_data}, the full row as it was replaced (SVC-BEF-12 is in the read test). */
 @LedgerServiceTest
 class BeforeDataTest {
 

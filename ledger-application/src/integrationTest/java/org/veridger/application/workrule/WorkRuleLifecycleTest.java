@@ -10,6 +10,7 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.support.LedgerServiceTest;
@@ -45,6 +46,21 @@ class WorkRuleLifecycleTest {
 
     private static final String PUBLISH_REASON = "publish work rules for integration test";
 
+    @Autowired
+    private WorkRuleReadService read;
+
+    @Autowired
+    private WorkRuleSetService sets;
+
+    @Autowired
+    private WorkRuleDraftService drafts;
+
+    @Autowired
+    private WorkRulePublishService publish;
+
+    @Autowired
+    private ProjectService projects;
+
     private static DraftInput addDraft(String title, String body, String level, List<String> phases,
             @Nullable String adrRef, @Nullable String overrides, @Nullable Integer sortOrder) {
         return new DraftInput(null, WorkRuleDraftAction.ADD, level, phases, "ALL", "PROCESS",
@@ -66,12 +82,6 @@ class WorkRuleLifecycleTest {
     @Test
     @DisplayName("Namespace uniqueness, draft isolation before publish, NO_CHANGE vs source_quote change, and revive ver_no")
     void lifecycleDraftsPublishNoChangeSourceQuoteAndRevive(Scenario s) {
-        WorkRuleReadService read = s.bean(WorkRuleReadService.class);
-        WorkRuleSetService sets = s.bean(WorkRuleSetService.class);
-        WorkRuleDraftService drafts = s.bean(WorkRuleDraftService.class);
-        WorkRulePublishService publish = s.bean(WorkRulePublishService.class);
-        ProjectService projects = s.bean(ProjectService.class);
-
         // New project starts at rev 0, sha256 null, 0 rules, NONE enforce
         RulesSnapshot initial = read.readRules(s.projectId(), null, null, true, null, "json", null, null);
         assertThat(initial.rulesRev()).isZero();
@@ -165,12 +175,6 @@ class WorkRuleLifecycleTest {
     @Test
     @DisplayName("Rev monotonicity on unlink/relink, exact empty composition hash, set link constraints, and reorder")
     void revMonotonicityAndSharedSetLinking(Scenario s) {
-        WorkRuleReadService read = s.bean(WorkRuleReadService.class);
-        WorkRuleSetService sets = s.bean(WorkRuleSetService.class);
-        WorkRuleDraftService drafts = s.bean(WorkRuleDraftService.class);
-        WorkRulePublishService publish = s.bean(WorkRulePublishService.class);
-        ProjectService projects = s.bean(ProjectService.class);
-
         // Create dedicated project BETA so we can assert the exact empty-composition hash vector
         String betaId = "BETA";
         String betaCode = "BETA";
@@ -251,10 +255,6 @@ class WorkRuleLifecycleTest {
     @Test
     @DisplayName("Overrides validation (missing, same-set, cycle), ADR reference validation, revert, and markdown import")
     void overridesAdrRevertAndMarkdownImport(Scenario s) {
-        WorkRuleSetService sets = s.bean(WorkRuleSetService.class);
-        WorkRuleDraftService drafts = s.bean(WorkRuleDraftService.class);
-        WorkRulePublishService publish = s.bean(WorkRulePublishService.class);
-        WorkRuleReadService read = s.bean(WorkRuleReadService.class);
         AdrService adrs = s.bean(AdrService.class);
 
         // Create an ADR in s's project and another project's ADR
@@ -263,7 +263,7 @@ class WorkRuleLifecycleTest {
                 List.of(), null, null, Scenario.REASON));
         String otherProj = "other-" + s.code().toLowerCase();
         String otherCode = "OTH" + s.code();
-        s.bean(ProjectService.class).add(new ProjectCommand(otherProj, otherCode, "Other"), TestOwners.OWNER);
+        projects.add(new ProjectCommand(otherProj, otherCode, "Other"), TestOwners.OWNER);
         s.ctx().bean(org.veridger.application.admin.GrantService.class).grant(
                 new org.veridger.application.admin.GrantService.GrantCommand(Scenario.AUTHOR, otherProj,
                         List.of("spec"), null, null),
@@ -375,10 +375,6 @@ class WorkRuleLifecycleTest {
     @Test
     @DisplayName("RULES_LIMIT enforces 200 active rules per set and 65536 canonical bytes")
     void rulesLimitsEnforced(Scenario s) {
-        WorkRuleSetService sets = s.bean(WorkRuleSetService.class);
-        WorkRuleDraftService drafts = s.bean(WorkRuleDraftService.class);
-        WorkRulePublishService publish = s.bean(WorkRulePublishService.class);
-
         String bigByteSet = "BIGB" + s.code();
         sets.addSharedSet(bigByteSet, "Big Bytes", TestOwners.OWNER);
         sets.linkSharedSet(s.projectId(), bigByteSet, null, TestOwners.OWNER);

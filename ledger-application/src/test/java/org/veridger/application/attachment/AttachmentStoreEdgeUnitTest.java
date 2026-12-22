@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -59,15 +60,9 @@ class AttachmentStoreEdgeUnitTest {
         Page diffTotal = new Page(new byte[] {1, 2, 3}, 10L, 101L);
         Page diffData = new Page(new byte[] {1, 2, 4}, 10L, 100L);
 
-        boolean reflexive = a.equals(a);
-        assertThat(reflexive).isTrue();
-        assertThat(a)
-                .isEqualTo(b)
-                .hasSameHashCodeAs(b)
-                .isNotEqualTo(diffOffset)
-                .isNotEqualTo(diffTotal)
-                .isNotEqualTo(diffData)
-                .isNotEqualTo("not-a-page");
+        assertThat(List.of(a, b)).as("itself and a page of the same values").allMatch(a::equals);
+        assertThat(a).hasSameHashCodeAs(b);
+        assertThat(List.of(diffOffset, diffTotal, diffData, "not-a-page")).noneMatch(a::equals);
         assertThat(a.toString()).contains("offset=10").contains("totalSize=100");
         assertThat(new Page(new byte[] {83, 69, 67, 82, 69, 84}, 0L, 6L).toString())
                 .as("the text of a page names how many bytes it holds and never what they are")
@@ -351,7 +346,7 @@ class AttachmentStoreEdgeUnitTest {
         // No-op quarantine when source does not exist
         store.quarantine(a.key());
 
-        // Restore a, then create duplicate in quarantine and confirm move refuses overwrite
+        // Restore the first file, then plant a file of its name in the quarantine: the move refuses to overwrite it
         store.restore(a.key());
         assertThat(store.exists(a.key())).isTrue();
         Path dupQ = fixture.properties().directory().resolve("orphans").resolve(a.key().hex());

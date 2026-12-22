@@ -8,7 +8,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -28,7 +27,6 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.UserPrincipal;
-import org.jspecify.annotations.Nullable;
 import java.nio.file.attribute.UserPrincipalLookupService;
 import java.nio.file.attribute.UserPrincipalNotFoundException;
 import java.nio.file.spi.FileSystemProvider;
@@ -38,6 +36,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.stubbing.Answer;
 import org.veridger.application.attachment.AttachmentStore.Content;
 import org.veridger.application.attachment.AttachmentStore.Page;
 import org.veridger.application.support.StoreFixture;
@@ -203,7 +202,7 @@ class AttachmentStoreBranchTest {
                 "0123456789".getBytes(StandardCharsets.UTF_8),
                 "abcdefghij".getBytes(StandardCharsets.UTF_8),
                 "klmnopqrst".getBytes(StandardCharsets.UTF_8));
-        // Read window that skips segment 0, spans segment 1..2, and skips trailing bytes
+        // Read window that skips segment 0, spans the segments 1 and 2, and skips trailing bytes
         Page middle = store.read(multi.key(), fixture.keyId(), 12L, 12);
         assertThat(middle.data()).isEqualTo("cdefghijklmn".getBytes(StandardCharsets.UTF_8));
         assertThat(middle.totalSize()).isEqualTo(30L);
@@ -239,12 +238,10 @@ class AttachmentStoreBranchTest {
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_CORRUPTED));
 
         // Mocked PrivateFiles IOException on openRead, channel.size, and channel.read
-        PrivateFiles failingFiles = mock(PrivateFiles.class);
-        AttachmentStore failingStore = new AttachmentStore(fixture.properties(), failingFiles, fixture.keys(),
-                fixture.cipher());
         Path realPath = fixture.fileOf(multi.key());
-
-        doThrow(new IOException("open failed")).when(failingFiles).openRead(realPath);
+        AttachmentStore failingStore = storeOpening(realPath, _ -> {
+            throw new IOException("open failed");
+        });
         assertThatThrownBy(() -> failingStore.stream(multi.key(), fixture.keyId(), new ByteArrayOutputStream()))
                 .isInstanceOfSatisfying(InfrastructureException.class,
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
@@ -256,34 +253,35 @@ class AttachmentStoreBranchTest {
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
 
         // stream channel.size() IOException and readBody IOException and EOF (-1) during readFully
-        FileChannel badSizeCh = mock(FileChannel.class);
-        when(badSizeCh.size()).thenThrow(new IOException("size failed"));
-        doReturn(badSizeCh).when(failingFiles).openRead(realPath);
-        assertThatThrownBy(() -> failingStore.stream(multi.key(), fixture.keyId(), new ByteArrayOutputStream()))
-                .isInstanceOfSatisfying(InfrastructureException.class,
-                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
+        try (FileChannel badSizeCh = mock(FileChannel.class)) {
+            when(badSizeCh.size()).thenThrow(new IOException("size failed"));
+            AttachmentStore withoutSize = storeOpening(realPath, _ -> badSizeCh);
+            assertThatThrownBy(() -> withoutSize.stream(multi.key(), fixture.keyId(), new ByteArrayOutputStream()))
+                    .isInstanceOfSatisfying(InfrastructureException.class,
+                            e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
+        }
 
-        FileChannel badReadCh = mock(FileChannel.class);
-        when(badReadCh.size()).thenReturn(100L);
-        when(badReadCh.read(any(ByteBuffer.class), anyLong())).thenThrow(new IOException("read failed"));
-        doReturn(badReadCh).when(failingFiles).openRead(realPath);
-        assertThatThrownBy(() -> failingStore.stream(multi.key(), fixture.keyId(), new ByteArrayOutputStream()))
-                .isInstanceOfSatisfying(InfrastructureException.class,
-                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
+        try (FileChannel badReadCh = mock(FileChannel.class)) {
+            when(badReadCh.size()).thenReturn(100L);
+            when(badReadCh.read(any(ByteBuffer.class), anyLong())).thenThrow(new IOException("read failed"));
+            AttachmentStore unreadable = storeOpening(realPath, _ -> badReadCh);
+            assertThatThrownBy(() -> unreadable.stream(multi.key(), fixture.keyId(), new ByteArrayOutputStream()))
+                    .isInstanceOfSatisfying(InfrastructureException.class,
+                            e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
+        }
 
-        FileChannel eofCh = mock(FileChannel.class);
-        when(eofCh.size()).thenReturn(100L);
-        when(eofCh.read(any(ByteBuffer.class), anyLong())).thenReturn(-1);
-        doReturn(eofCh).when(failingFiles).openRead(realPath);
-        assertThatThrownBy(() -> failingStore.stream(multi.key(), fixture.keyId(), new ByteArrayOutputStream()))
-                .isInstanceOfSatisfying(InfrastructureException.class,
-                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_CORRUPTED));
+        try (FileChannel eofCh = mock(FileChannel.class)) {
+            when(eofCh.size()).thenReturn(100L);
+            when(eofCh.read(any(ByteBuffer.class), anyLong())).thenReturn(-1);
+            AttachmentStore cutShort = storeOpening(realPath, _ -> eofCh);
+            assertThatThrownBy(() -> cutShort.stream(multi.key(), fixture.keyId(), new ByteArrayOutputStream()))
+                    .isInstanceOfSatisfying(InfrastructureException.class,
+                            e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_CORRUPTED));
+        }
 
         // rekey IOException during openRead cleans up target and throws ARTIFACT_STORAGE_IO_ERROR
         String newKeyId = fixture.newKey();
         StorageKey rekeyTarget = fixture.storageKeys().next();
-        doNothing().when(failingFiles).createFile(any());
-        doThrow(new IOException("source read fail")).when(failingFiles).openRead(realPath);
         assertThatThrownBy(() -> failingStore.rekey(multi.key(), fixture.keyId(), rekeyTarget, newKeyId))
                 .isInstanceOfSatisfying(InfrastructureException.class,
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
@@ -389,26 +387,19 @@ class AttachmentStoreBranchTest {
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
 
         // attributesFor on a volume with neither POSIX permissions nor ACLs -> ARTIFACT_STORAGE_UNSAFE
-        Path otherPath = folderOn(Set.of("basic"), null);
-        assertThatThrownBy(() -> pf.attributesFor(otherPath, true))
-                .isInstanceOfSatisfying(InfrastructureException.class,
-                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
+        try (InMemoryFileSystem other = new InMemoryFileSystem(Set.of("basic"))) {
+            Path otherPath = folderOn(other);
+            assertThatThrownBy(() -> pf.attributesFor(otherPath, true))
+                    .isInstanceOfSatisfying(InfrastructureException.class,
+                            e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
+        }
 
         // attributesFor on a POSIX volume returns attributes for both directory and file
-        Path posixPath = folderOn(Set.of("posix"), null);
-        assertThat(pf.attributesFor(posixPath, true)).isNotEmpty();
-        assertThat(pf.attributesFor(posixPath, false)).isNotEmpty();
-
-        // attributesFor on an ACL volume: processUser principal not found and IO failure
-        UserPrincipalLookupService lookup = mock(UserPrincipalLookupService.class);
-        Path aclPath = folderOn(Set.of("acl"), lookup);
-
-        doThrow(new UserPrincipalNotFoundException("nobody")).when(lookup).lookupPrincipalByName(anyString());
-        assertThatThrownBy(() -> pf.attributesFor(aclPath, false))
-                .isInstanceOfSatisfying(InfrastructureException.class, e -> {
-                    assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE);
-                    assertThat(e.getCause()).isInstanceOf(UserPrincipalNotFoundException.class);
-                });
+        try (InMemoryFileSystem posix = new InMemoryFileSystem(Set.of("posix"))) {
+            Path posixPath = folderOn(posix);
+            assertThat(pf.attributesFor(posixPath, true)).isNotEmpty();
+            assertThat(pf.attributesFor(posixPath, false)).isNotEmpty();
+        }
 
         // requireDirectory on missing path preserves NoSuchFileException cause
         Path missingDir = temp.resolve("does-not-exist-dir");
@@ -418,41 +409,56 @@ class AttachmentStoreBranchTest {
                     assertThat(e.getCause()).isInstanceOf(NoSuchFileException.class);
                 });
 
-        doThrow(new IOException("lookup io error")).when(lookup).lookupPrincipalByName(anyString());
-        assertThatThrownBy(() -> pf.attributesFor(aclPath, false))
-                .isInstanceOfSatisfying(InfrastructureException.class,
-                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
+        // attributesFor on an ACL volume: processUser principal not found and IO failure
+        UserPrincipalLookupService lookup = mock(UserPrincipalLookupService.class);
+        try (InMemoryFileSystem acl = new InMemoryFileSystem(Set.of("acl")).withUserLookup(lookup)) {
+            Path aclPath = folderOn(acl);
+            doThrow(new UserPrincipalNotFoundException("nobody")).when(lookup).lookupPrincipalByName(anyString());
+            assertAccountNotFound(pf, aclPath, false);
+            doThrow(new IOException("lookup io error")).when(lookup).lookupPrincipalByName(anyString());
+            assertAccountLookupFailed(pf, aclPath, false);
 
-        // On ACL-capable host file systems, exercise serviceAccount principal lookup failures too
-        if (FileKind.of(temp) == FileKind.ACL) {
-            UserPrincipal processPrincipal = mock(UserPrincipal.class);
-            doReturn(processPrincipal)
-                    .doThrow(new UserPrincipalNotFoundException("service"))
-                    .when(lookup).lookupPrincipalByName(anyString());
-            assertThatThrownBy(() -> pf.attributesFor(aclPath, true))
-                    .isInstanceOfSatisfying(InfrastructureException.class, e -> {
-                        assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE);
-                        assertThat(e.getCause()).isInstanceOf(UserPrincipalNotFoundException.class);
-                    });
-
-            doReturn(processPrincipal)
-                    .doThrow(new IOException("service lookup error"))
-                    .when(lookup).lookupPrincipalByName(anyString());
-            assertThatThrownBy(() -> pf.attributesFor(aclPath, true))
-                    .isInstanceOfSatisfying(InfrastructureException.class,
-                            e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
+            // On ACL-capable host file systems, exercise serviceAccount principal lookup failures too
+            if (FileKind.of(temp) == FileKind.ACL) {
+                UserPrincipal processPrincipal = mock(UserPrincipal.class);
+                doReturn(processPrincipal)
+                        .doThrow(new UserPrincipalNotFoundException("service"))
+                        .when(lookup).lookupPrincipalByName(anyString());
+                assertAccountNotFound(pf, aclPath, true);
+                doReturn(processPrincipal)
+                        .doThrow(new IOException("service lookup error"))
+                        .when(lookup).lookupPrincipalByName(anyString());
+                assertAccountLookupFailed(pf, aclPath, true);
+            }
         }
 
         // Verify mockFiles interaction from mock usage
         verify(badIoProvider).readAttributes(badIoPath, BasicFileAttributes.class);
     }
 
-    /** A folder on an in-memory volume with {@code views}, whose accounts are looked up with {@code lookup} when one is given. */
-    private static Path folderOn(Set<String> views, @Nullable UserPrincipalLookupService lookup) {
-        InMemoryFileSystem files = new InMemoryFileSystem(views).withStoreViews(views);
-        if (lookup != null) {
-            files.withUserLookup(lookup);
-        }
+    private static void assertAccountNotFound(PrivateFiles files, Path path, boolean directory) {
+        assertThatThrownBy(() -> files.attributesFor(path, directory))
+                .isInstanceOfSatisfying(InfrastructureException.class, e -> {
+                    assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE);
+                    assertThat(e.getCause()).isInstanceOf(UserPrincipalNotFoundException.class);
+                });
+    }
+
+    private static void assertAccountLookupFailed(PrivateFiles files, Path path, boolean directory) {
+        assertThatThrownBy(() -> files.attributesFor(path, directory))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
+    }
+
+    /** A store over the files of the fixture whose opening of {@code path} for reading is answered by {@code opening}. */
+    private AttachmentStore storeOpening(Path path, Answer<FileChannel> opening) throws IOException {
+        PrivateFiles files = mock(PrivateFiles.class);
+        when(files.openRead(path)).thenAnswer(opening);
+        return new AttachmentStore(fixture.properties(), files, fixture.keys(), fixture.cipher());
+    }
+
+    /** A folder on the in-memory volume. */
+    private static Path folderOn(InMemoryFileSystem files) {
         Path folder = files.path("/attachments");
         files.add(folder, true);
         return folder;

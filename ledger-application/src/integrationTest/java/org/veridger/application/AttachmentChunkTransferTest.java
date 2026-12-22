@@ -67,11 +67,7 @@ class AttachmentChunkTransferTest {
         byte[] body = Uploads.body(300, 35);
         String uploadId = flow.begin(actor, Uploads.begin(body)).files().getFirst().uploadId();
 
-        Received received = transfer.chunk(actor, uploadId, 0L, base64(body), Uploads.sha(body));
-
-        assertThat(received.sequence()).isZero();
-        assertThat(received.received()).isEqualTo(300L);
-        assertThat(transfer.chunk(actor, uploadId, 0L, base64(body), Uploads.sha(body))).isEqualTo(received);
+        Uploads.assertReceivedOnce(() -> transfer.chunk(actor, uploadId, 0L, base64(body), Uploads.sha(body)), 300L);
         LedgerException missing = Expect.failure(() -> transfer.chunk(actor, uploadId, null, base64(body), Uploads.sha(body)),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(missing).path()).isEqualTo("sequence");

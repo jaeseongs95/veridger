@@ -41,7 +41,7 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import tools.jackson.databind.json.JsonMapper;
 
-/** SVC-COR-01 .. SVC-COR-05, F7, F8: corrections. */
+/** SVC-COR-01 to SVC-COR-05, F7, F8: corrections. */
 @LedgerServiceTest
 class CorrectTest {
 
@@ -204,12 +204,18 @@ class CorrectTest {
 
         for (long id : List.of(issueTaskRow, issueSpecRow, specTaskRow, relationRow, critTaskRow, critIssueRow,
                 critSpecRow, mergeRow, mergedCorrectionRow)) {
-            LedgerException refusal = Expect.failure(() -> s.bean(CorrectService.class).correct(p1Only,
-                    new CorrectCommand(Scenario.uuid(), id, Scenario.REASON)), TrustCode.SESSION_NOT_GRANTED);
-            assertThat(refusal.details()).containsEntry("project", List.of(p2));
-            assertThat(s.bean(CorrectService.class).correct(both, new CorrectCommand(Scenario.uuid(), id,
-                    Scenario.REASON)).corrects()).isEqualTo(id);
+            needsAGrantOn(s, p2, p1Only, both, id);
         }
+    }
+
+    /** Correcting the row needs a grant on {@code project}: {@code without} has none and is refused, {@code with} corrects it. */
+    private static void needsAGrantOn(Scenario s, String project, String without, String with, long historyId) {
+        CorrectService corrections = s.bean(CorrectService.class);
+        LedgerException refusal = Expect.failure(() -> corrections.correct(without,
+                new CorrectCommand(Scenario.uuid(), historyId, Scenario.REASON)), TrustCode.SESSION_NOT_GRANTED);
+        assertThat(refusal.details()).containsEntry("project", List.of(project));
+        assertThat(corrections.correct(with, new CorrectCommand(Scenario.uuid(), historyId, Scenario.REASON)).corrects())
+                .isEqualTo(historyId);
     }
 
     @Test
@@ -258,11 +264,7 @@ class CorrectTest {
                 "spec_task", sp1.id(), t2.id(), Scenario.REASON, true)).historyId();
 
         for (long id : List.of(critLinkHistoryId, specTaskLinkHistoryId, specTaskUnlinkHistoryId)) {
-            LedgerException refusal = Expect.failure(() -> s.bean(CorrectService.class).correct(p1Only,
-                    new CorrectCommand(Scenario.uuid(), id, Scenario.REASON)), TrustCode.SESSION_NOT_GRANTED);
-            assertThat(refusal.details()).containsEntry("project", List.of(p2));
-            assertThat(s.bean(CorrectService.class).correct(both, new CorrectCommand(Scenario.uuid(), id,
-                    Scenario.REASON)).corrects()).isEqualTo(id);
+            needsAGrantOn(s, p2, p1Only, both, id);
         }
     }
 
@@ -294,11 +296,7 @@ class CorrectTest {
                 Fields.of("project_id", p2), Scenario.REASON));
 
         for (long historyId : List.of(freeSpec.historyId(), freeTask.historyId())) {
-            LedgerException refusal = Expect.failure(() -> s.bean(CorrectService.class).correct(p1Only,
-                    new CorrectCommand(Scenario.uuid(), historyId, Scenario.REASON)), TrustCode.SESSION_NOT_GRANTED);
-            assertThat(refusal.details()).containsEntry("project", List.of(p2));
-            assertThat(s.bean(CorrectService.class).correct(both, new CorrectCommand(Scenario.uuid(), historyId,
-                    Scenario.REASON)).corrects()).isEqualTo(historyId);
+            needsAGrantOn(s, p2, p1Only, both, historyId);
         }
     }
 }

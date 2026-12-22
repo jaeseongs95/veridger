@@ -39,7 +39,7 @@ import org.veridger.testing.TestOwners;
 import org.veridger.testing.database.LockWaits;
 
 /**
- * CVL-10 .. CVL-15: the owner's restore of the 12.x links of a release criterion to another version into their read-only
+ * CVL-10 to CVL-15: the owner's restore of the 12.x links of a release criterion to another version into their read-only
  * archive, and the record of the links given up, on the PostgreSQL of the test PC: the links of the history (the rows of the
  * upgrade decision and the 12.x rows), the milestone each link is matched to, the rows and audit rows a run writes, a second run
  * that writes nothing, a run that waits for a project another owner command holds, and the archived links on the criterion
@@ -86,10 +86,6 @@ class CriterionVersionLinkServiceTest {
         return "{\"project_version\":[null,\"" + name + "\"]}";
     }
 
-    private static String unlinkedThreeZero() {
-        return "{\"project_version\":[\"3.0\",null]}";
-    }
-
     private static CriterionVersionLinkService service(Scenario s) {
         return s.bean(CriterionVersionLinkService.class);
     }
@@ -104,7 +100,7 @@ class CriterionVersionLinkServiceTest {
         String c3 = s.criterionId("h3");
         long twoZero = history(s, p, c1, "LINK", linked("2.0"));
         history(s, p, c1, "LINK", linked("3.0"));
-        history(s, p, c1, "UNLINK", unlinkedThreeZero());
+        history(s, p, c1, "UNLINK", "{\"project_version\":[\"3.0\",null]}");
         long kept = history(s, p, c2, "LINK", "{\"project_version\":[null,\"2.0\"],\"project_version_id\":[null,\"ID-2\"],"
                 + "\"criterion_version_link\":[null,\"keep\"]}");
         history(s, p, c3, "LINK", linked("2.0"));

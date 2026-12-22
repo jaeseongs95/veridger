@@ -196,19 +196,15 @@ class TestOperationsBoundaryTest {
         assertValidation(() -> op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null,
                 Collections.singletonList(null), "r")),
                 "results[0]", ValidationReason.REQUIRED);
-        record BadResult(ResultInput input, String path, ValidationReason reason) {
+        record OutOfRange(ResultInput input, String path) {
         }
-        for (BadResult bad : List.of(
-                new BadResult(new ResultInput(null, "k", "PASS", false, 0, 1L, null),
-                        "results[0].attempts", ValidationReason.OUT_OF_RANGE),
-                new BadResult(new ResultInput(null, "k", "PASS", false, 101, 1L, null),
-                        "results[0].attempts", ValidationReason.OUT_OF_RANGE),
-                new BadResult(new ResultInput(null, "k", "PASS", true, 1, 1L, null),
-                        "results[0].attempts", ValidationReason.OUT_OF_RANGE),
-                new BadResult(new ResultInput(null, "k", "PASS", false, 1, -1L, null),
-                        "results[0].duration_ms", ValidationReason.OUT_OF_RANGE))) {
+        for (OutOfRange bad : List.of(
+                new OutOfRange(new ResultInput(null, "k", "PASS", false, 0, 1L, null), "results[0].attempts"),
+                new OutOfRange(new ResultInput(null, "k", "PASS", false, 101, 1L, null), "results[0].attempts"),
+                new OutOfRange(new ResultInput(null, "k", "PASS", true, 1, 1L, null), "results[0].attempts"),
+                new OutOfRange(new ResultInput(null, "k", "PASS", false, 1, -1L, null), "results[0].duration_ms"))) {
             assertValidation(() -> op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null,
-                    List.of(bad.input()), "r")), bad.path(), bad.reason());
+                    List.of(bad.input()), "r")), bad.path(), ValidationReason.OUT_OF_RANGE);
         }
         // a result names its case by case_id or by test_ref, never both and never neither: the rule of a file of results
         for (ResultInput twoWays : List.of(new ResultInput("ACME-TC-UNIT-0001", "pkg.A.t1()", "PASS", false, 1, 1L, null),
@@ -555,7 +551,7 @@ class TestOperationsBoundaryTest {
                     assertThat(e.args()).containsExactly("test_selector", "ACME-I-0001#99");
                 });
 
-        // No milestone on item and none named -> TEST_SCOPE_MILESTONE with "-".
+        // Neither the item nor the command names a milestone: TEST_SCOPE_MILESTONE with a dash in its place.
         when(milestoneRows.milestonesForItem("P1", HistoryEntity.ISSUE, "ACME-I-0001")).thenReturn(List.of());
         var noMs = op.prepare(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null,
                 null, "PREFIX", "pkg.", null, null));

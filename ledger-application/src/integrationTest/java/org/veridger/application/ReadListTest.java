@@ -50,7 +50,7 @@ import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 
 /**
- * SVC side of MCR-002 .. MCR-009: every list of the read tools pages the same way (row limit, truncated, next
+ * SVC side of MCR-002 to MCR-009: every list of the read tools pages the same way (row limit, truncated, next
  * cursor, stability, damaged cursors). One fixture of 137 rows per kind is built once for the whole class.
  */
 @LedgerServiceTest
@@ -68,21 +68,24 @@ class ReadListTest {
         GARBAGE, CUT, FOREIGN
     }
 
+    /** Saves {@code rows} issues, specs and tasks, titled "row" and their number, in batches of 100. */
+    private static void saveRows(Scenario s, int rows) {
+        List<BatchOpInput> ops = new ArrayList<>();
+        IntStream.rangeClosed(1, rows).forEach(i -> {
+            ops.add(new BatchOpInput.Save("issue", Fields.of(s.issueFields("row " + i)), Scenario.REASON, null, null));
+            ops.add(new BatchOpInput.Save("spec", Fields.of(s.specFields("row " + i)), Scenario.REASON, null, null));
+            ops.add(new BatchOpInput.Save("task", Fields.of(s.taskFields("row " + i)), Scenario.REASON, null, null));
+        });
+        for (int from = 0; from < ops.size(); from += 100) {
+            s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
+                    ops.subList(from, Math.min(from + 100, ops.size())));
+        }
+    }
+
     private static Scenario fixture(LedgerAppContext ctx) {
         return ctx.once("read-list", Scenario.class, () -> {
             Scenario s = new Scenario(ctx);
-            List<BatchOpInput> ops = new ArrayList<>();
-            IntStream.rangeClosed(1, ROWS).forEach(i -> {
-                ops.add(new BatchOpInput.Save("issue", Fields.of(s.issueFields("row " + i)), Scenario.REASON, null,
-                        null));
-                ops.add(new BatchOpInput.Save("spec", Fields.of(s.specFields("row " + i)), Scenario.REASON, null,
-                        null));
-                ops.add(new BatchOpInput.Save("task", Fields.of(s.taskFields("row " + i)), Scenario.REASON, null, null));
-            });
-            for (int from = 0; from < ops.size(); from += 100) {
-                s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), ops.subList(from, Math.min(from + 100,
-                        ops.size())));
-            }
+            saveRows(s, ROWS);
             s.ensureMilestone("r1");
             List<BatchOpInput> criteria = IntStream.rangeClosed(1, ROWS).mapToObj(i -> (BatchOpInput)
                     new BatchOpInput.Save("criterion", Fields.of(s.criterionFields("r1", "c" + i)), Scenario.REASON,
@@ -217,18 +220,7 @@ class ReadListTest {
     void mcr008_cursorStability(Tool tool, LedgerAppContext ctx) {
         Scenario s = ctx.once("read-list-stability", Scenario.class, () -> {
             Scenario own = new Scenario(ctx);
-            List<BatchOpInput> ops = new ArrayList<>();
-            IntStream.rangeClosed(1, 40).forEach(i -> {
-                ops.add(new BatchOpInput.Save("issue", Fields.of(own.issueFields("row " + i)), Scenario.REASON, null,
-                        null));
-                ops.add(new BatchOpInput.Save("spec", Fields.of(own.specFields("row " + i)), Scenario.REASON, null,
-                        null));
-                ops.add(new BatchOpInput.Save("task", Fields.of(own.taskFields("row " + i)), Scenario.REASON, null, null));
-            });
-            for (int from = 0; from < ops.size(); from += 100) {
-                own.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), ops.subList(from, Math.min(
-                        from + 100, ops.size())));
-            }
+            saveRows(own, 40);
             return own;
         });
         Page<?> first = call(s, tool, 10, null, false);

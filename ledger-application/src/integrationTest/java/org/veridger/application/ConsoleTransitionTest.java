@@ -18,7 +18,6 @@ import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.SaveService;
-import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.domain.error.ConflictCode;
@@ -34,7 +33,7 @@ import org.veridger.domain.value.OwnerIdentity;
 /**
  * the owner signed in at the admin console moves an issue, specification, task or criterion to another state.
  * It is the transition of the review tools with the rules of the states, recorded with the owner and the reason; the
- * owner is the exception of the independent-session rule, an agent session is not.
+ * owner is the exception to the independent-session rule, an agent session is not.
  */
 @LedgerServiceTest
 class ConsoleTransitionTest {
@@ -55,31 +54,6 @@ class ConsoleTransitionTest {
 
     private String reported(HistoryEntity kind) {
         return kind == HistoryEntity.ISSUE ? "RESOLVED" : "COMPLETED";
-    }
-
-    /** A record in its reported state at version 2 (an issue with a deliverable). */
-    private SaveResult reportedRecord(Scenario s, HistoryEntity kind) {
-        SaveResult record = switch (kind) {
-            case ISSUE -> s.resolvedIssue("issue");
-            case SPEC -> s.newSpec("spec");
-            case TASK -> s.newTask("task");
-            default -> throw new IllegalArgumentException(kind.name());
-        };
-        if (kind != HistoryEntity.ISSUE) {
-            s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
-                    s.move(kind.token(), record.id(), 1, "COMPLETED", Scenario.EVIDENCE)));
-        }
-        return record;
-    }
-
-    private String state(Scenario s, HistoryEntity kind, String id) {
-        return switch (kind) {
-            case ISSUE -> s.issue(id).status().name();
-            case SPEC -> s.spec(id).status().name();
-            case TASK -> s.task(id).state().name();
-            case CRITERION -> s.criterion(id).state().name();
-            default -> throw new IllegalArgumentException(kind.name());
-        };
     }
 
     @Test
@@ -115,7 +89,7 @@ class ConsoleTransitionTest {
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("the owner verifies what is reported, recorded as the reviewer with the owner and the reason")
     void ownerVerifies(HistoryEntity kind, Scenario s) {
-        SaveResult record = reportedRecord(s, kind);
+        SaveResult record = s.reported(kind);
         assertThat(console(s).choices(kind.token(), record.id()).targets()).contains("VERIFIED");
 
         TransitionResult verified = move(s, kind, record.id(), 2, "VERIFIED");
@@ -125,7 +99,7 @@ class ConsoleTransitionTest {
         assertThat(verified.version()).isEqualTo(3);
         assertThat(verified.author()).isEqualTo(AuthorId.OWNER.value());
         assertThat(verified.login()).isEqualTo(Channel.REVIEWER.login());
-        assertThat(state(s, kind, record.id())).isEqualTo("VERIFIED");
+        assertThat(s.stateOf(kind, record.id())).isEqualTo("VERIFIED");
         HistoryEntry row = s.historyRow(verified.historyId());
         assertThat(row.login()).isEqualTo(Channel.REVIEWER.login());
         assertThat(row.authorId().value()).isEqualTo(AuthorId.OWNER.value());
@@ -138,13 +112,13 @@ class ConsoleTransitionTest {
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("the same verification by the session that did the work, over MCP, is refused as before")
     void anAgentSessionKeepsTheRule(HistoryEntity kind, Scenario s) {
-        SaveResult record = reportedRecord(s, kind);
+        SaveResult record = s.reported(kind);
         s.grant(Scenario.AUTHOR, s.projectId(), "verify");
 
         Expect.fails(() -> s.bean(ReviewService.class).review(Scenario.AUTHOR,
                 s.withEvidence(Scenario.AUTHOR, s.move(kind.token(), record.id(), 2, "VERIFIED", Scenario.EVIDENCE))),
                 TransitionCode.SAME_SESSION);
-        assertThat(state(s, kind, record.id())).isEqualTo(reported(kind));
+        assertThat(s.stateOf(kind, record.id())).isEqualTo(reported(kind));
         // the owner is no session of the work: the console verifies where the agent was refused
         assertThat(move(s, kind, record.id(), 2, "VERIFIED").to()).isEqualTo("VERIFIED");
     }
@@ -166,7 +140,7 @@ class ConsoleTransitionTest {
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("the owner opens a verified record again, and the worker can write and report it again")
     void reopen(HistoryEntity kind, Scenario s) {
-        SaveResult record = reportedRecord(s, kind);
+        SaveResult record = s.reported(kind);
         move(s, kind, record.id(), 2, "VERIFIED");
         var choices = console(s).choices(kind.token(), record.id());
         assertThat(choices.reopen()).isEqualTo(working(kind));
@@ -196,7 +170,7 @@ class ConsoleTransitionTest {
                     new RecordDeliverableCommand(Scenario.uuid(), "issue", record.id(), "code_change",
                             Scenario.ref('c'), Scenario.REASON, "repo/e2e", "more", null, null, null, Boolean.TRUE,
                             null)));
-            assertThat(state(s, kind, record.id())).isEqualTo("RESOLVED");
+            assertThat(s.stateOf(kind, record.id())).isEqualTo("RESOLVED");
         }
     }
 

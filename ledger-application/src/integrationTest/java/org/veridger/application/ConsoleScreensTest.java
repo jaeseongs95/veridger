@@ -4,6 +4,10 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 import static org.veridger.apptest.Refusals.failedWith;
 import static org.veridger.apptest.Refusals.refusal;
 
@@ -43,6 +47,7 @@ import org.veridger.application.admin.ListScreens.TaskRequest;
 import org.veridger.application.admin.MilestoneScreens;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.PageModel;
+import org.veridger.application.admin.PageSessions;
 import org.veridger.application.admin.ProjectScreens;
 import org.veridger.application.admin.ProjectService.EditCommand;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
@@ -51,7 +56,9 @@ import org.veridger.application.read.CatalogService.CodeView;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.read.DateRange;
 import org.veridger.application.read.DetailService;
+import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.HistoryService.HistoryView;
+import org.veridger.application.read.ListService;
 import org.veridger.application.read.ListService.CriterionItem;
 import org.veridger.application.read.ListService.IssueItem;
 import org.veridger.application.read.ListService.MilestoneRollup;
@@ -415,18 +422,12 @@ class ConsoleScreensTest {
     @Test
     @DisplayName("without a selected project (no project in the ledger) each list screen answers no page and no milestone list, and does not read the rows")
     void noProject() {
-        ChoiceLists none = new ChoiceLists(null, null) {
-            @Override
-            public ProjectChoice project(@Nullable String requested) {
-                return new ProjectChoice(List.of(), null);
-            }
-
-            @Override
-            public List<CodeView> codes(CodeGroup group) {
-                return List.of();
-            }
-        };
-        ListScreens screens = new ListScreens(none, null, null, null);
+        ChoiceLists none = mock(ChoiceLists.class);
+        when(none.project(any())).thenReturn(new ProjectChoice(List.of(), null));
+        ListService lists = mock(ListService.class);
+        HistoryService history = mock(HistoryService.class);
+        PageSessions sessions = mock(PageSessions.class);
+        ListScreens screens = new ListScreens(none, lists, history, sessions);
 
         ListScreen<IssueItem> issues = screens.issues(new IssueRequest(null, null, null, null, null, null, null, null, 50,
                 null), NO_DATES);
@@ -437,6 +438,7 @@ class ConsoleScreensTest {
         assertThat(screens.tasks(new TaskRequest(null, null, null, null, null, 50, null), NO_DATES).data()).isEmpty();
         assertThat(screens.criteria(new CriterionRequest(null, null, null, 50, null, false), NO_DATES).page())
                 .isNull();
+        verifyNoInteractions(lists, history, sessions);
     }
 
     @Test

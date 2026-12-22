@@ -3,6 +3,7 @@
 package org.veridger.application.support;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -21,6 +22,11 @@ public final class TestClock extends Clock {
 
     public void set(Instant instant) {
         this.now = instant;
+    }
+
+    /** Lets {@code delta} pass; called by the one thread of the test. */
+    public void advance(Duration delta) {
+        set(now.plus(delta));
     }
 
     @Override

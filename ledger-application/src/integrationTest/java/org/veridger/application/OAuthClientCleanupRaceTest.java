@@ -33,7 +33,7 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.testing.database.LockWaits;
 
 /**
- * LKO-04 .. LKO-06: the retention cleanup of the unused dynamically registered clients meets a consent for the same client
+ * LKO-04 to LKO-06: the retention cleanup of the unused dynamically registered clients meets a consent for the same client
  * and the revocation of the client. The meetings are made deterministic by the locks of the database (a connection holds
  * a transaction open, the operation under test is waited for in {@code pg_stat_activity}), not by the clock. No test
  * retries a deadlock or a failed statement.

@@ -42,7 +42,7 @@ import org.veridger.files.FileKind;
 import org.veridger.files.ProcessAccount;
 
 /**
- * OCV-12 .. OCV-20: what the signing key store does when the file system fails it or is not private, with the faults put
+ * OCV-12 to OCV-20: what the signing key store does when the file system fails it or is not private, with the faults put
  * into the host's own file system ({@link FaultFileSystem}): each failure is an {@code OAUTH_KEY_STORAGE_*} refusal that
  * names the kind of failure or what is unsafe, never a stack trace or a half-written key, and nothing signs after it.
  * Where the host's kind of file system decides (POSIX modes or ACLs), the test states what each kind does.

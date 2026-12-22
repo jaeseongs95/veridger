@@ -56,7 +56,7 @@ class OAuthSettingsBoundsTest {
         List<Duration> lifetimes = s.ctx().jdbc()
                 .sql("SELECT issued_at, expires_at FROM oauth_auth_code WHERE client_id = :client")
                 .param("client", clientId)
-                .query((rs, n) -> {
+                .query((rs, _) -> {
                     Instant issued = Objects.requireNonNull(UtcTime.read(rs, "issued_at"));
                     Instant expires = Objects.requireNonNull(UtcTime.read(rs, "expires_at"));
                     return Duration.between(issued, expires);

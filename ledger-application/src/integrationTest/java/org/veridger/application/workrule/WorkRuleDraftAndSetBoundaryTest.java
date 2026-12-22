@@ -515,8 +515,6 @@ class WorkRuleDraftAndSetBoundaryTest {
     @Test
     @DisplayName("Delegated rule write operations validate inputs, optional field clearing, global proposals, rejects, and self-authored pre-check")
     void delegatedOperationsBoundaryPaths(Scenario s) {
-        s.ctx().enroll(PROPOSER);
-        s.ctx().enroll(PUBLISHER);
         GrantService grants = s.bean(GrantService.class);
         WorkRuleWriteService writes = s.bean(WorkRuleWriteService.class);
         WorkRuleDraftService drafts = s.bean(WorkRuleDraftService.class);
@@ -708,7 +706,7 @@ class WorkRuleDraftAndSetBoundaryTest {
                             e -> assertThat(e.code()).isEqualTo(TransitionCode.SAME_SESSION));
             // Also verify WorkRulePublishService.publishDelegatedProjectSet enforces SAME_SESSION directly under lock
             assertThatThrownBy(() -> publish.publishDelegatedProjectSet(s.projectId(), s.code(), draftRevWithSelf,
-                    PUBLISH_REASON, PUBLISHER, (rev, sha) -> {
+                    PUBLISH_REASON, PUBLISHER, (_, _) -> {
                     }))
                     .isInstanceOfSatisfying(TransitionException.class,
                             e -> assertThat(e.code()).isEqualTo(TransitionCode.SAME_SESSION));
@@ -716,7 +714,7 @@ class WorkRuleDraftAndSetBoundaryTest {
             // Direct publishDelegatedProjectSet boundaries: non-PROJECT set -> SESSION_NOT_GRANTED; NO_CHANGE
             long globalDraftRev = read.findSet(globalSet).draftRev();
             assertThatThrownBy(() -> publish.publishDelegatedProjectSet(s.projectId(), globalSet, globalDraftRev,
-                    PUBLISH_REASON, PUBLISHER, (rev, sha) -> {
+                    PUBLISH_REASON, PUBLISHER, (_, _) -> {
                     }))
                     .isInstanceOfSatisfying(TrustException.class,
                             e -> assertThat(e.code()).isEqualTo(TrustCode.SESSION_NOT_GRANTED));
@@ -724,7 +722,7 @@ class WorkRuleDraftAndSetBoundaryTest {
             drafts.deleteDraftAsOwner(s.code(), read.draftsOfSet(s.code()).getFirst().ruleId(), TestOwners.OWNER);
             long cleanDraftRev = read.findProjectSet(s.projectId()).draftRev();
             assertThatThrownBy(() -> publish.publishDelegatedProjectSet(s.projectId(), s.code(), cleanDraftRev,
-                    PUBLISH_REASON, PUBLISHER, (rev, sha) -> {
+                    PUBLISH_REASON, PUBLISHER, (_, _) -> {
                     }))
                     .isInstanceOfSatisfying(TransitionException.class,
                             e -> assertThat(e.code()).isEqualTo(TransitionCode.NO_CHANGE));

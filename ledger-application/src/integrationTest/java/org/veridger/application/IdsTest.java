@@ -49,7 +49,7 @@ import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.TaskId;
 
-/** SVC-IDS-01 .. SVC-IDS-15: server-assigned ids (PostgreSQL of the test PC). */
+/** SVC-IDS-01 to SVC-IDS-15: server-assigned ids (PostgreSQL of the test PC). */
 @LedgerServiceTest
 class IdsTest {
 
@@ -483,7 +483,6 @@ class IdsTest {
                 return Boolean.TRUE;
             });
             String author = "claude:grant" + i;
-            s.ctx().enroll(author);
             calls.add(() -> {
                 s.bean(GrantService.class).grant(new GrantService.GrantCommand(author, s.projectId(),
                         List.of("issue"), null, null), TestOwners.OWNER);

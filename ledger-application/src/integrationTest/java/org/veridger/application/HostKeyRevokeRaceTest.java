@@ -33,9 +33,9 @@ import org.veridger.domain.error.TrustCode;
 import org.veridger.testing.TestOwners;
 
 /**
- * SVC-RACE-10 (F9): a write and the revocation of the host key that signed it, at the same time. The key is read by the
- * write and not locked (principle 4.4), so the close of the key never waits for the transaction of a write that verified
- * before it, and a write that verifies after the close is refused.
+ * SVC-RACE-10 (F9): a save and the revocation of the host key that signed it, at the same time. The key is read by the
+ * save and not locked (principle 4.4), so the close of the key never waits for the transaction of a save that verified
+ * before it, and a save that verifies after the close is refused.
  */
 @LedgerServiceTest
 class HostKeyRevokeRaceTest {
@@ -87,7 +87,7 @@ class HostKeyRevokeRaceTest {
         String key = newKey();
         String token = host.token(author, key, s.ctx().clock().instant());
 
-        // tx A: the write has passed the gate (the key was live) and holds its transaction open
+        // tx A: the save has passed the gate (the key was live) and holds its transaction open
         HeldTransaction<SaveResult> writing = HeldTransaction.start(s.ctx(), () -> save(s, token, key, "in flight"));
         writing.awaitHeld();
 
@@ -96,7 +96,7 @@ class HostKeyRevokeRaceTest {
                 .start(() -> s.bean(HostKeyService.class).revoke(host.label(), TestOwners.OWNER));
         assertThat(closing.get(60, TimeUnit.SECONDS).label()).isEqualTo(host.label());
 
-        // A commits afterwards: the window is the time of the transaction of the write
+        // A commits afterward: the window is the time of the transaction of the save
         SaveResult written = writing.release();
         assertThat(written.author()).isEqualTo(author);
         assertThat(issues(s)).isEqualTo(1);

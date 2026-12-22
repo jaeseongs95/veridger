@@ -40,6 +40,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.json.LedgerJson;
+import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.OidcTrustRepository;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
@@ -99,31 +100,10 @@ class HttpOidcKeySourceBoundaryTest {
         return B64.encodeToString(raw);
     }
 
-    private static final class MutableClock extends Clock {
-        private Instant current;
-
-        MutableClock(Instant start) {
-            this.current = start;
-        }
-
-        void advance(Duration delta) {
-            this.current = this.current.plus(delta);
-        }
-
-        @Override
-        public ZoneOffset getZone() {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(java.time.ZoneId zone) {
-            return this;
-        }
-
-        @Override
-        public Instant instant() {
-            return current;
-        }
+    /** A transport that answers {@code discovery} for the discovery document and {@code jwks} for every other address. */
+    private static OidcHttpTransport documents(String discovery, String jwks) {
+        return (uri, _, _, _) -> new OidcHttpTransport.Response(200,
+                uri.getPath().endsWith("openid-configuration") ? discovery : jwks, "");
     }
 
     private static OidcTrustRepository activeTrustRepo() {
@@ -173,7 +153,7 @@ class HttpOidcKeySourceBoundaryTest {
 
     @Test
     @DisplayName("Enforces SSRF IP filtering for IPv4 private/CGNAT/link-local/reserved, IPv6 ULA, and IPv4-mapped IPv6")
-    void enforcesSsrfAddressFiltering() throws Exception {
+    void enforcesSsrfAddressFiltering() throws UnknownHostException {
         // Public addresses allowed
         assertThat(HttpOidcKeySource.isNonPublicAddress(InetAddress.getByAddress(new byte[] { 8, 8, 8, 8 }))).isFalse();
         assertThat(HttpOidcKeySource.isNonPublicAddress(InetAddress.getByAddress(new byte[] { 100, 63, (byte) 255, (byte) 255 }))).isFalse();
@@ -249,9 +229,9 @@ class HttpOidcKeySourceBoundaryTest {
 
         // DNS failures: UnknownHostException, empty array, and private address rejected unless allowPrivateJwks
         OidcTrustRepository repo = activeTrustRepo();
-        OidcHttpTransport okTransport = (uri, _, _, _) -> uri.getPath().endsWith("openid-configuration")
-                ? new OidcHttpTransport.Response(200, "{\"issuer\":\"https://priv.example\",\"jwks_uri\":\"https://priv.example/jwks\"}", "")
-                : new OidcHttpTransport.Response(200, "{\"keys\":[" + rsa2048Jwk + "]}", "");
+        OidcHttpTransport okTransport = documents(
+                "{\"issuer\":\"https://priv.example\",\"jwks_uri\":\"https://priv.example/jwks\"}",
+                "{\"keys\":[" + rsa2048Jwk + "]}");
 
         HttpOidcKeySource unknownHost = new HttpOidcKeySource(repo, JSON, Clock.fixed(START, ZoneOffset.UTC),
                 okTransport, host -> {
@@ -345,30 +325,23 @@ class HttpOidcKeySourceBoundaryTest {
                         + "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"a\"},"
                         + "{\"kty\":\"oct\",\"kid\":\"sym\"}]}")) {
             assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
-                    (u, _, _, _) -> u.getPath().endsWith("openid-configuration")
-                            ? new OidcHttpTransport.Response(200,
-                                    "{\"jwks_uri\":\"https://idp.example:443/jwks\"}", "")
-                            : new OidcHttpTransport.Response(200, badJwks, ""),
-                    publicDns()).resolveKeys("https://idp.example/", "k1", false));
+                    documents("{\"jwks_uri\":\"https://idp.example:443/jwks\"}", badJwks), publicDns())
+                    .resolveKeys("https://idp.example/", "k1", false));
         }
 
         // Valid mixed JWKS parses RSA-2048 and EC P-256 while skipping invalid entries, supports trailing slash + :443 port + blank issuer in discovery
-        String mixedJwks = "{\"keys\":[null,{\"kty\":\"RSA\",\"use\":\"enc\"}," + rsa1024Jwk + "," + rsa2048Jwk + "," + ecP256Jwk + "]}";
-        HttpOidcKeySource mixedSource = new HttpOidcKeySource(repo, JSON, clock,
-                (u, _, _, _) -> u.getPath().endsWith("openid-configuration")
-                        ? new OidcHttpTransport.Response(200,
-                                "{\"issuer\":\" \",\"jwks_uri\":\"https://IDP.EXAMPLE:443/jwks\"}", "")
-                        : new OidcHttpTransport.Response(200, mixedJwks, ""),
-                publicDns());
-        List<OidcKeySource.VerificationKey> keys = mixedSource.resolveKeys("https://idp.example:443/", "rsa-k1", false);
-        assertThat(keys).extracting(OidcKeySource.VerificationKey::kid).containsExactly("rsa-k1", "ec-k1");
+        OidcHttpTransport mixed = documents("{\"issuer\":\" \",\"jwks_uri\":\"https://IDP.EXAMPLE:443/jwks\"}",
+                "{\"keys\":[null,{\"kty\":\"RSA\",\"use\":\"enc\"}," + rsa1024Jwk + "," + rsa2048Jwk + "," + ecP256Jwk + "]}");
+        assertThat(new HttpOidcKeySource(repo, JSON, clock, mixed, publicDns())
+                .resolveKeys("https://idp.example:443/", "rsa-k1", false))
+                .extracting(OidcKeySource.VerificationKey::kid).containsExactly("rsa-k1", "ec-k1");
     }
 
     @Test
     @DisplayName("Applies Cache-Control TTLs, kid-miss 30s cooldown, blank-kid hits, and 256-issuer cache bound")
     void enforcesCacheTtlKidMissCooldownAndCacheEviction() {
         OidcTrustRepository repo = activeTrustRepo();
-        MutableClock clock = new MutableClock(START);
+        TestClock clock = new TestClock(START);
         AtomicInteger jwksFetches = new AtomicInteger();
         AtomicReference<@Nullable String> cacheControl = new AtomicReference<>("public, max-age=120");
 
@@ -421,7 +394,7 @@ class HttpOidcKeySourceBoundaryTest {
             bounded.resolveKeys("https://iss-" + i + ".example", "rsa-k1", false);
         }
         int beforeEvictedRefetch = jwksFetches.get();
-        // iss-1 .. iss-256 are still cached; iss-0 left when the 257th issuer arrived, so resolving iss-0 refetches
+        // iss-1 to iss-256 are still cached; iss-0 left when the 257th issuer arrived, so resolving iss-0 refetches
         for (int i = 1; i < 257; i++) {
             bounded.resolveKeys("https://iss-" + i + ".example", "rsa-k1", false);
         }

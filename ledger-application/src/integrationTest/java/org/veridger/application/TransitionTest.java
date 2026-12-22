@@ -41,7 +41,7 @@ import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
 import tools.jackson.databind.json.JsonMapper;
 
-/** SVC-TRN-01 .. SVC-TRN-18: transitions and review across issues, specs, tasks and criteria. */
+/** SVC-TRN-01 to SVC-TRN-18: transitions and review across issues, specs, tasks and criteria. */
 @LedgerServiceTest
 class TransitionTest {
 
@@ -264,18 +264,9 @@ class TransitionTest {
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK", "CRITERION"})
     void independentReviewerCanReturnReportedWork(HistoryEntity kind, Scenario s) {
-        SaveResult reported = switch (kind) {
-            case ISSUE -> s.resolvedIssue("issue");
-            case SPEC -> s.newSpec("spec");
-            case TASK -> s.newTask("task");
-            case CRITERION -> s.newCriterion("1", "milestone", "criterion");
-            default -> throw new IllegalArgumentException(kind.name());
-        };
+        SaveResult reported = s.reported(kind);
         String entity = kind.token();
         boolean issue = kind == HistoryEntity.ISSUE;
-        if (!issue) {
-            author(s, entity, reported.id(), 1, "COMPLETED", Scenario.EVIDENCE);
-        }
         String reviewer = s.actorWith("verify");
         String target = issue ? "OPEN" : "ACTIVE";
         String from = issue ? "RESOLVED" : "COMPLETED";
@@ -315,6 +306,16 @@ class TransitionTest {
                 TrustCode.SESSION_NOT_GRANTED);
     }
 
+    /** The reviewer is refused {@code command} without {@code scope} on the project, and makes it once that is granted. */
+    private static void needsScopeOfTheProject(Scenario s, String reviewer, String scope, TransitionCommand command) {
+        var reviews = s.bean(ReviewService.class);
+        var refused = Expect.failure(() -> reviews.review(reviewer, s.withEvidence(reviewer, command)),
+                TrustCode.SESSION_NOT_GRANTED);
+        assertThat(refused.args()).containsExactly(reviewer, scope, s.projectId());
+        s.grant(reviewer, s.projectId(), scope);
+        assertThat(reviews.review(reviewer, s.withEvidence(reviewer, command)).to()).isEqualTo(command.to());
+    }
+
     @Test
     void mergingVerifiedIssueStillRequiresUpdatePermissionOnBothProjects(Scenario s) {
         SaveResult source = s.verifiedIssue("source");
@@ -327,11 +328,7 @@ class TransitionTest {
         s.grant(reviewer, destinationProject, "issue_update");
         var merge = new TransitionCommand(Scenario.uuid(), "issue", source.id(), 3L, "MERGED", Scenario.REASON,
                 Scenario.EVIDENCE, null, destination.id());
-        var reviews = s.bean(ReviewService.class);
-        var failure = Expect.failure(() -> reviews.review(reviewer, s.withEvidence(reviewer, merge)), TrustCode.SESSION_NOT_GRANTED);
-        assertThat(failure.args()).containsExactly(reviewer, "issue_update", s.projectId());
-        s.grant(reviewer, s.projectId(), "issue_update");
-        assertThat(reviews.review(reviewer, s.withEvidence(reviewer, merge)).to()).isEqualTo("MERGED");
+        needsScopeOfTheProject(s, reviewer, "issue_update", merge);
     }
 
     @ParameterizedTest
@@ -342,12 +339,8 @@ class TransitionTest {
         author(s, entity, record.id(), 1, "COMPLETED", Scenario.EVIDENCE);
         String reviewer = s.actorWith("verify");
         review(s, reviewer, entity, record.id(), 2, "VERIFIED", Scenario.EVIDENCE);
-        var cancel = s.move(entity, record.id(), 3, "CANCELLED", Scenario.EVIDENCE);
-        var reviews = s.bean(ReviewService.class);
-        var refused = Expect.failure(() -> reviews.review(reviewer, s.withEvidence(reviewer, cancel)), TrustCode.SESSION_NOT_GRANTED);
-        assertThat(refused.args()).containsExactly(reviewer, entity + "_update", s.projectId());
-        s.grant(reviewer, s.projectId(), entity + "_update");
-        assertThat(reviews.review(reviewer, s.withEvidence(reviewer, cancel)).to()).isEqualTo("CANCELLED");
+        needsScopeOfTheProject(s, reviewer, entity + "_update",
+                s.move(entity, record.id(), 3, "CANCELLED", Scenario.EVIDENCE));
     }
 
     @EnumSource(value = IssueStatus.class, names = {"NOT_AN_ISSUE", "DISPUTED"})
@@ -355,12 +348,8 @@ class TransitionTest {
     void withdrawingIssueVerdictAndChangingDispositionRequiresIssueUpdate(IssueStatus to, Scenario s) {
         SaveResult issue = s.verifiedIssue("issue");
         String reviewer = s.actorWith("verify");
-        var disposition = s.move("issue", issue.id(), 3, to.name(), Scenario.EVIDENCE);
-        var reviews = s.bean(ReviewService.class);
-        var refused = Expect.failure(() -> reviews.review(reviewer, s.withEvidence(reviewer, disposition)), TrustCode.SESSION_NOT_GRANTED);
-        assertThat(refused.args()).containsExactly(reviewer, "issue_update", s.projectId());
-        s.grant(reviewer, s.projectId(), "issue_update");
-        assertThat(reviews.review(reviewer, s.withEvidence(reviewer, disposition)).to()).isEqualTo(to.name());
+        needsScopeOfTheProject(s, reviewer, "issue_update",
+                s.move("issue", issue.id(), 3, to.name(), Scenario.EVIDENCE));
     }
 
     @Test

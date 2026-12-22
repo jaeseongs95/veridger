@@ -43,7 +43,7 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.IssueId;
 import tools.jackson.databind.json.JsonMapper;
 
-/** SVC-CAS-01 .. SVC-CAS-16: observed cases under an issue. */
+/** SVC-CAS-01 to SVC-CAS-16: observed cases under an issue. */
 @LedgerServiceTest
 class CaseTest {
 

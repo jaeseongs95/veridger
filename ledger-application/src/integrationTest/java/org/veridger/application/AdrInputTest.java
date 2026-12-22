@@ -42,7 +42,7 @@ import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 
 /**
- * ADR-41 .. ADR-43: the input of a decision record write that is refused before anything is written (each refusal names its
+ * ADR-41 to ADR-43: the input of a decision record write that is refused before anything is written (each refusal names its
  * path and reason), a number the counter would issue twice (an integrity failure), the inputs of the reads that fall back to
  * a default, and the inputs of the console.
  */

@@ -70,7 +70,7 @@ class CommonCodeSeedAndRaceTest {
         long before = revision(s);
 
         List<Callable<Optional<CodeResult>>> calls = IntStream.range(0, CALLS)
-                .<Callable<Optional<CodeResult>>>mapToObj(i -> () -> service.addIfAbsent(seed, TestOwners.OWNER))
+                .<Callable<Optional<CodeResult>>>mapToObj(_ -> () -> service.addIfAbsent(seed, TestOwners.OWNER))
                 .toList();
         List<Parallel.Outcome<Optional<CodeResult>>> outcomes = Parallel.all(calls);
 

@@ -82,6 +82,29 @@ class AttachmentRaceTest {
         return s.bean(AttachmentStore.class).append(row.storageKey(), row.keyId(), row.storedBytes(), 1, part, sha);
     }
 
+    /** The request of the second chunk: its segment is in the file and its conditional UPDATE has moved the row, not committed yet. */
+    private static HeldTransaction<Boolean> recording(Scenario s, Upload u) {
+        byte[] part = u.parts().get(1);
+        long stored = appended(s, u, part);
+        Instant now = s.ctx().clock().instant();
+        return HeldTransaction.start(s.ctx(), () -> s.bean(UploadStagingRepository.class).advance(u.id(), 1, stored,
+                2 * CHUNK, Sha256.ofBytes(part), now.plus(Duration.ofMinutes(10)), now));
+    }
+
+    /** Finishes the upload, whose file has the SHA-256 that was declared for it. */
+    private static Finished finishedAsDeclared(Scenario s, Upload u) {
+        Finished finished = s.bean(AttachmentFlow.class).finish(u.actor(), Uploads.row(s.ctx(), u.id()).attachmentId());
+        assertThat(finished.files().getFirst().sha256()).isEqualTo(Uploads.sha(u.body()));
+        return finished;
+    }
+
+    /** Two requests for the second chunk at one barrier. */
+    private static List<Outcome<Received>> atOneBarrier(Scenario s, Upload u, byte[] one, byte[] other) {
+        AttachmentFlow flow = s.bean(AttachmentFlow.class);
+        return Parallel.all(List.of(() -> Uploads.send(flow, u.actor(), u.id(), 1, one),
+                () -> Uploads.send(flow, u.actor(), u.id(), 1, other)));
+    }
+
     private static void assertAppliedOnce(Scenario s, Upload u) throws IOException {
         UploadStaging row = Uploads.row(s.ctx(), u.id());
         assertThat(row.nextSequence()).as("chunk 1 is applied once").isEqualTo(2);
@@ -95,29 +118,19 @@ class AttachmentRaceTest {
     @Test
     @DisplayName("ATA-009 (a): the same chunk twice, the first not committed yet: the second waits for it and answers idempotently with the current state; the chunk is applied once and the finish gives the declared SHA-256")
     void ata009_theSameChunkTwice(Scenario s) throws Exception {
-        LedgerAppContext ctx = s.ctx();
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
-        UploadStagingRepository uploads = s.bean(UploadStagingRepository.class);
         for (int round = 0; round < ROUNDS; round++) {
             Upload u = started(s, 100L + round);
             byte[] part = u.parts().get(1);
-            long stored = appended(s, u, part);
-            Sha256 sha = Sha256.ofBytes(part);
-            Instant now = ctx.clock().instant();
+            HeldTransaction<Boolean> first = recording(s, u);
 
-            // the first request: its segment is in the file and its conditional UPDATE has moved the row, not committed yet
-            HeldTransaction<Boolean> first = HeldTransaction.start(ctx,
-                    () -> uploads.advance(u.id(), 1, stored, 2 * CHUNK, sha, now.plus(Duration.ofMinutes(10)), now));
-            int holder = first.awaitHeld();
-            Future<Received> second = Parallel.start(() -> Uploads.send(flow, u.actor(), u.id(), 1, part));
-            LockWaits.awaitWaitingFor(ctx.jdbc(), holder);
+            Received second = first.commitBefore(() -> Uploads.send(flow, u.actor(), u.id(), 1, part));
             assertThat(first.release()).as("the first request moved the row").isTrue();
 
             Received applied = new Received(1, 2 * CHUNK);
-            assertThat(second.get(60, TimeUnit.SECONDS)).as("the loser answers with the state (round %d)", round).isEqualTo(applied);
+            assertThat(second).as("the loser answers with the state (round %d)", round).isEqualTo(applied);
             assertAppliedOnce(s, u);
-            Finished finished = flow.finish(u.actor(), Uploads.row(ctx, u.id()).attachmentId());
-            assertThat(finished.files().getFirst().sha256()).isEqualTo(Uploads.sha(u.body()));
+            Finished finished = finishedAsDeclared(s, u);
             assertThat(Uploads.readAll(flow, u.actor(), finished.attachmentId(), 150)).isEqualTo(u.body());
         }
     }
@@ -125,27 +138,18 @@ class AttachmentRaceTest {
     @Test
     @DisplayName("ATA-009 (b): another content for the chunk that another request has appended and not recorded yet: ARTIFACT_CHUNK_CONFLICT, and the winner's chunk is applied and finishes with the declared SHA-256")
     void ata009_anotherContentForTheSameChunk(Scenario s) throws Exception {
-        LedgerAppContext ctx = s.ctx();
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
-        UploadStagingRepository uploads = s.bean(UploadStagingRepository.class);
         for (int round = 0; round < ROUNDS; round++) {
             Upload u = started(s, 200L + round);
-            byte[] part = u.parts().get(1);
             byte[] other = Uploads.body(CHUNK, 300L + round);
-            long stored = appended(s, u, part);
-            Sha256 sha = Sha256.ofBytes(part);
-            Instant now = ctx.clock().instant();
-
-            HeldTransaction<Boolean> first = HeldTransaction.start(ctx,
-                    () -> uploads.advance(u.id(), 1, stored, 2 * CHUNK, sha, now.plus(Duration.ofMinutes(10)), now));
+            HeldTransaction<Boolean> first = recording(s, u);
             first.awaitHeld();
             Expect.fails(() -> Uploads.send(flow, u.actor(), u.id(), 1, other), ConflictCode.ARTIFACT_CHUNK_CONFLICT);
             assertThat(first.release()).isTrue();
 
             Expect.fails(() -> Uploads.send(flow, u.actor(), u.id(), 1, other), ConflictCode.ARTIFACT_CHUNK_CONFLICT);
             assertAppliedOnce(s, u);
-            Finished finished = flow.finish(u.actor(), Uploads.row(ctx, u.id()).attachmentId());
-            assertThat(finished.files().getFirst().sha256()).isEqualTo(Uploads.sha(u.body()));
+            finishedAsDeclared(s, u);
         }
     }
 
@@ -157,8 +161,7 @@ class AttachmentRaceTest {
             Upload u = started(s, 400L + round);
             byte[] part = u.parts().get(1);
 
-            List<Outcome<Received>> outcomes = Parallel.all(List.of(() -> Uploads.send(flow, u.actor(), u.id(), 1, part),
-                    () -> Uploads.send(flow, u.actor(), u.id(), 1, part)));
+            List<Outcome<Received>> outcomes = atOneBarrier(s, u, part, part);
 
             long successes = outcomes.stream().filter(Outcome::succeeded).count();
             assertThat(successes).as("at least one request applied or found the chunk (round %d)", round).isGreaterThanOrEqualTo(1);
@@ -175,8 +178,7 @@ class AttachmentRaceTest {
                         .isEqualTo(new Received(1, 2 * CHUNK));
             }
             assertAppliedOnce(s, u);
-            Finished finished = flow.finish(u.actor(), Uploads.row(s.ctx(), u.id()).attachmentId());
-            assertThat(finished.files().getFirst().sha256()).isEqualTo(Uploads.sha(u.body()));
+            finishedAsDeclared(s, u);
         }
     }
 
@@ -189,8 +191,7 @@ class AttachmentRaceTest {
             byte[] declared = u.parts().get(1);
             byte[] other = Uploads.body(CHUNK, 600L + round);
 
-            List<Outcome<Received>> outcomes = Parallel.all(List.of(() -> Uploads.send(flow, u.actor(), u.id(), 1, declared),
-                    () -> Uploads.send(flow, u.actor(), u.id(), 1, other)));
+            List<Outcome<Received>> outcomes = atOneBarrier(s, u, declared, other);
 
             long successes = outcomes.stream().filter(Outcome::succeeded).count();
             assertThat(successes).as("exactly one chunk is applied (round %d)", round).isEqualTo(1);
@@ -198,11 +199,10 @@ class AttachmentRaceTest {
             assertThat(loser.failure()).isInstanceOfSatisfying(ConflictException.class,
                     failure -> assertThat(failure.code()).isIn(ConflictCode.ARTIFACT_CHUNK_CONFLICT, ConflictCode.ARTIFACT_BUSY));
             assertAppliedOnce(s, u);
-            String attachmentId = Uploads.row(s.ctx(), u.id()).attachmentId();
             if (outcomes.getFirst().succeeded()) {
-                Finished finished = flow.finish(u.actor(), attachmentId);
-                assertThat(finished.files().getFirst().sha256()).as("the declared content won").isEqualTo(Uploads.sha(u.body()));
+                finishedAsDeclared(s, u);
             } else {
+                String attachmentId = Uploads.row(s.ctx(), u.id()).attachmentId();
                 Expect.fails(() -> flow.finish(u.actor(), attachmentId), ConflictCode.ARTIFACT_HASH_MISMATCH);
             }
         }

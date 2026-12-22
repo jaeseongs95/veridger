@@ -26,6 +26,7 @@ import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.support.TestRuns;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
@@ -37,8 +38,6 @@ import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TestCaseSaveCommand;
-import org.veridger.application.write.TestResultsCommand;
-import org.veridger.application.write.TestResultsCommand.ResultInput;
 import org.veridger.application.write.TestSyncCommand;
 import org.veridger.application.write.TestSyncCommand.CaseInput;
 import org.veridger.application.write.TestSyncService;
@@ -103,10 +102,7 @@ class TestGateTest {
     }
 
     private static void publish(Scenario s, String outcome, String... keys) {
-        List<ResultInput> results = Stream.of(keys)
-                .map(k -> new ResultInput(null, k, outcome, null, null, 5L, null)).toList();
-        s.bean(TestSyncService.class).results(Scenario.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(),
-                s.projectId(), null, MILESTONE, null, "linux", results, Scenario.REASON));
+        TestRuns.publish(s, MILESTONE, outcome, keys);
     }
 
     private static void scope(Scenario s, String task, String prefix) {

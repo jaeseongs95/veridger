@@ -31,7 +31,7 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.testing.TestOwners;
 
 /**
- * SVC-HK-01 .. SVC-HK-10: the owner's registration, revocation and listing of host keys ({@link HostKeyService}): the label,
+ * SVC-HK-01 to SVC-HK-10: the owner's registration, revocation and listing of host keys ({@link HostKeyService}): the label,
  * the idempotent registration, the two uniqueness rules, the audit trail, and what the owner pastes.
  */
 @LedgerServiceTest

@@ -295,7 +295,7 @@ class MilestoneUnificationTest {
                 () -> attentionService.counts(" ", "REL-1", 10, criterionKinds), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(countErr).reason()).isEqualTo(ValidationReason.REQUIRED_WHEN_SET);
         assertThat(attentionService.counts(s.projectId(), "UNREGISTERED", 10, criterionKinds))
-                .allSatisfy((k, v) -> assertThat(v.count()).isZero());
+                .allSatisfy((_, v) -> assertThat(v.count()).isZero());
 
         // HistoryService & SearchService milestone filters
         assertThat(s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null,

@@ -157,16 +157,16 @@ class TransitionLinkDeliverableEdgeTest {
                 ValidationCode.VALIDATION_FAILED);
 
         // Duplicate link add -> NOTHING_CHANGES across all link kinds
-        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_task", i1.id(), t1.id(), Scenario.REASON, false));
-        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_task", i1.id(), t2.id(), Scenario.REASON, false));
-        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_spec", i1.id(), sp1.id(), Scenario.REASON, false));
-        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "spec_task", sp1.id(), t1.id(), Scenario.REASON, false));
-        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "criterion_task", crit.id(), t1.id(), Scenario.REASON, false));
-        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "criterion_issue", crit.id(), i1.id(), Scenario.REASON, false));
-        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "criterion_spec", crit.id(), sp1.id(), Scenario.REASON, false));
-        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "blocks", i1.id(), i2.id(), Scenario.REASON, false));
-        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "blocks", i1.id(), i3.id(), Scenario.REASON, false));
-        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "caused_by", i1.id(), i2.id(), Scenario.REASON, false));
+        s.link("issue_task", i1.id(), t1.id());
+        s.link("issue_task", i1.id(), t2.id());
+        s.link("issue_spec", i1.id(), sp1.id());
+        s.link("spec_task", sp1.id(), t1.id());
+        s.link("criterion_task", crit.id(), t1.id());
+        s.link("criterion_issue", crit.id(), i1.id());
+        s.link("criterion_spec", crit.id(), sp1.id());
+        s.link("blocks", i1.id(), i2.id());
+        s.link("blocks", i1.id(), i3.id());
+        s.link("caused_by", i1.id(), i2.id());
 
         Expect.fails(() -> links.link(Scenario.AUTHOR,
                 new LinkCommand(Scenario.uuid(), "issue_task", i1.id(), t1.id(), Scenario.REASON, false)),

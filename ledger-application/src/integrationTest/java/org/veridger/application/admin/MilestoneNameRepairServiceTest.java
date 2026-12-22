@@ -85,7 +85,7 @@ class MilestoneNameRepairServiceTest {
         insertMilestone(s, "ms-ws-lead", " 1.0", null, "ACTIVE");
         String carried = s.criterionId("carried");
         insertCriterion(s, carried);
-        // before the repair a lookup by the normalised name reaches another milestone than the carried one
+        // before the repair a lookup by the normalized name reaches another milestone than the carried one
         assertThat(milestones.find(project, TextRule.MILESTONE_NAME.required(" 1.0")).orElseThrow().id()).isEqualTo(current);
 
         List<Renamed> renamed = s.bean(MilestoneNameRepairService.class).repair(TestOwners.OWNER);

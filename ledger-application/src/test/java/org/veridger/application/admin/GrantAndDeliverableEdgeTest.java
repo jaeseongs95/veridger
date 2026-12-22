@@ -50,7 +50,7 @@ class GrantAndDeliverableEdgeTest {
     private static final OwnerIdentity OWNER = TestOwners.OWNER;
 
     /** A failure page that keeps the page it is given and never reads it (the operation is refused before). */
-    private static final FailurePage<GrantScreens.Access> UNREAD = page -> { };
+    private static final FailurePage<GrantScreens.Access> UNREAD = _ -> { };
 
     @Test
     @DisplayName("FUP-27: a revocation with a blank project and a blank permission revokes every live grant of the session, "
@@ -128,7 +128,7 @@ class GrantAndDeliverableEdgeTest {
         PageSessions pageSessions = mock(PageSessions.class);
         AttachmentPanels panels = mock(AttachmentPanels.class);
         DeliverableScreens screens = new DeliverableScreens(choices, deliverables, pageSessions, panels);
-        DeliverableView view = new DeliverableView(5L, "TEST", null, null, "ran", null, null, null, null, "claude:a", NOW);
+        DeliverableView view = new DeliverableView(5L, "TEST", "ref-1", null, "ran", null, null, null, null, "claude:a", NOW);
         when(deliverables.deliverable("5")).thenReturn(new DeliverableDetail("task", "PRJ-T-0001", null, "t", view));
         when(pageSessions.of(any())).thenReturn(List.of());
 

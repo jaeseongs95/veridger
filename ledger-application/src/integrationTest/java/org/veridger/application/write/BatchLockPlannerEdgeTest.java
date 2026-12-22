@@ -4,12 +4,14 @@ package org.veridger.application.write;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.MilestoneService;
@@ -34,10 +36,6 @@ import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
-import org.veridger.domain.model.Criterion;
-import org.veridger.domain.model.Issue;
-import org.veridger.domain.model.Spec;
-import org.veridger.domain.model.Task;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
@@ -52,71 +50,6 @@ import org.veridger.domain.value.TaskId;
  */
 @LedgerServiceTest
 class BatchLockPlannerEdgeTest {
-
-    private static class DelegatingRows extends Rows {
-
-        private final Rows delegate;
-
-        DelegatingRows(Rows delegate) {
-            super(null, null, null, null, null, null);
-            this.delegate = delegate;
-        }
-
-        @Override
-        public Optional<Issue> findIssue(IssueId id) {
-            return delegate.findIssue(id);
-        }
-
-        @Override
-        public Optional<Spec> findSpec(SpecId id) {
-            return delegate.findSpec(id);
-        }
-
-        @Override
-        public Optional<Task> findTask(TaskId id) {
-            return delegate.findTask(id);
-        }
-
-        @Override
-        public Optional<Criterion> findCriterion(CriterionId id) {
-            return delegate.findCriterion(id);
-        }
-
-        @Override
-        public Spec spec(SpecId id) {
-            return delegate.spec(id);
-        }
-
-        @Override
-        public void pinProject(ProjectId id) {
-            delegate.pinProject(id);
-        }
-
-        @Override
-        public boolean pinIssue(IssueId id) {
-            return delegate.pinIssue(id);
-        }
-
-        @Override
-        public ProjectId pinSpec(SpecId id) {
-            return delegate.pinSpec(id);
-        }
-
-        @Override
-        public boolean pinSpecInProject(SpecId id, ProjectId project) {
-            return delegate.pinSpecInProject(id, project);
-        }
-
-        @Override
-        public ProjectId pinTask(TaskId id) {
-            return delegate.pinTask(id);
-        }
-
-        @Override
-        public ProjectId pinCriterion(CriterionId id) {
-            return delegate.pinCriterion(id);
-        }
-    }
 
     private BatchLockPlanner plannerWith(Scenario s, Rows customRows) {
         return planner(s, customRows, s.bean(TestMilestonePin.class));
@@ -135,17 +68,9 @@ class BatchLockPlannerEdgeTest {
 
     private void assertSpecMoveConflict(Scenario s, Rows realRows, AuthorId author, SpecId movedId, SpecId readAs,
             String targetProject) {
-        Rows rows = new DelegatingRows(realRows) {
-            @Override
-            public boolean pinSpecInProject(SpecId id, ProjectId project) {
-                return false;
-            }
-
-            @Override
-            public Spec spec(SpecId id) {
-                return Objects.equals(movedId, id) ? super.spec(readAs) : super.spec(id);
-            }
-        };
+        Rows rows = mock(Rows.class, delegatesTo(realRows));
+        doReturn(false).when(rows).pinSpecInProject(any(), any());
+        doAnswer(_ -> realRows.spec(readAs)).when(rows).spec(movedId);
         assertThatThrownBy(() -> s.ctx().tx(() -> plannerWith(s, rows).acquireLocks(author, List.of(
                 new BatchOpInput.Save("spec", Fields.of("project_id", targetProject), Scenario.REASON, movedId.value(), 1L)))))
                 .isInstanceOfSatisfying(ConflictException.class, e -> {
@@ -562,29 +487,16 @@ class BatchLockPlannerEdgeTest {
         SpecId specP3Id = SpecId.of(specP3.id());
 
         // 1. pinIssue returns false -> issue is skipped from issueProjects without crashing
-        Rows missingPinIssueRows = new DelegatingRows(realRows) {
-            @Override
-            public boolean pinIssue(IssueId id) {
-                return false;
-            }
-        };
+        Rows missingPinIssueRows = mock(Rows.class, delegatesTo(realRows));
+        doReturn(false).when(missingPinIssueRows).pinIssue(any());
         BatchBuffer missBuf = s.ctx().tx(() -> plannerWith(s, missingPinIssueRows).acquireLocks(author, List.of(
                 new BatchOpInput.RecordCase(issue.id(), "obs", Scenario.REASON, null, null, null, null))));
         assertThat(missBuf.hasPinnedIssue(IssueId.of(issue.id()))).isTrue();
 
         // 2. Hierarchy spec moved to p2 which IS in projectIds, and second pinSpecInProject(s, p2) succeeds
-        AtomicInteger calls = new AtomicInteger();
-        Rows movedToLockedProjectRows = new DelegatingRows(realRows) {
-            @Override
-            public boolean pinSpecInProject(SpecId id, ProjectId project) {
-                return calls.incrementAndGet() > 1;
-            }
-
-            @Override
-            public Spec spec(SpecId id) {
-                return Objects.equals(specP1Id, id) ? super.spec(specP2Id) : super.spec(id);
-            }
-        };
+        Rows movedToLockedProjectRows = mock(Rows.class, delegatesTo(realRows));
+        doReturn(false, true).when(movedToLockedProjectRows).pinSpecInProject(any(), any());
+        doAnswer(_ -> realRows.spec(specP2Id)).when(movedToLockedProjectRows).spec(specP1Id);
         BatchBuffer retryOk = s.ctx().tx(() -> plannerWith(s, movedToLockedProjectRows).acquireLocks(author, List.of(
                 new BatchOpInput.Save("spec", Fields.of("project_id", p2), Scenario.REASON, specP1.id(), 1L))));
         assertThat(retryOk.hasPinnedSpec(specP1Id)).isTrue();

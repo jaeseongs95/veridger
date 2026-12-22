@@ -55,9 +55,9 @@ import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 
 /**
- * the details of several ids are read by kind, one statement for each kind of row, and the result is
- * the one that the detail of each id alone gives (input order, repeated ids, the id that is not found, the last change
- * that skips imports, the cases of a merge chain in their order).
+ * The details of several ids are read by kind, one statement for each kind of row. The result is the one that the detail of
+ * each id alone gives: input order, repeated ids, the id that is not found, the last change that skips imports, the cases of
+ * a merge chain in their order.
  */
 @LedgerServiceTest
 class DetailBatchTest {
@@ -413,24 +413,30 @@ class DetailBatchTest {
         return cases.stream().map(c -> c.source() + ":" + c.issue()).toList();
     }
 
+    /** The cases of the root of {@link #chain}: those of its own chain in the order of their instants. */
+    private static void assertCasesOfTheRoot(List<CaseView> cases, List<String> ids) {
+        String a = ids.get(0);
+        String b = ids.get(1);
+        String c = ids.get(2);
+        String d = ids.get(3);
+        assertThat(order(cases)).containsExactly("case:" + b, "case:" + c, "case:" + a, "merged_symptom:" + b,
+                "merged_symptom:" + c, "merged_symptom:" + d, "case:" + d);
+        assertThat(cases).filteredOn(v -> "case".equals(v.source())).extracting(CaseView::observation)
+                .containsExactly("x b1", "x c1", "x a1", "x d1");
+        assertThat(cases).filteredOn(v -> "merged_symptom".equals(v.source())).extracting(CaseView::caseId)
+                .containsOnlyNulls();
+    }
+
     @Test
     @DisplayName("the cases of an issue and of the issues merged into it, down a chain of depth three, are in the order of the observed instant, the case id and the issue, and a merged symptom has its own place")
     void casesOfAMergeChain(Scenario s) {
         List<String> ids = chain(s, "x");
-        String a = ids.get(0);
         String b = ids.get(1);
         String c = ids.get(2);
         String d = ids.get(3);
         DetailService service = s.bean(DetailService.class);
 
-        List<CaseView> ofA = service.issue(a).cases();
-
-        assertThat(order(ofA)).containsExactly("case:" + b, "case:" + c, "case:" + a, "merged_symptom:" + b,
-                "merged_symptom:" + c, "merged_symptom:" + d, "case:" + d);
-        assertThat(ofA).filteredOn(v -> "case".equals(v.source())).extracting(CaseView::observation)
-                .containsExactly("x b1", "x c1", "x a1", "x d1");
-        assertThat(ofA).filteredOn(v -> "merged_symptom".equals(v.source())).extracting(CaseView::caseId)
-                .containsOnlyNulls();
+        assertCasesOfTheRoot(service.issue(ids.getFirst()).cases(), ids);
         assertThat(order(service.issue(b).cases())).containsExactly("case:" + b, "case:" + c,
                 "merged_symptom:" + c, "merged_symptom:" + d, "case:" + d);
         assertThat(service.issue(d).cases()).extracting(CaseView::observation).containsExactly("x d1");
@@ -479,12 +485,7 @@ class DetailBatchTest {
         Details details = s.bean(DetailService.class).details(items(s, a, b));
 
         List<CaseView> ofA = details.issues().getFirst().cases();
-        assertThat(order(ofA)).containsExactly("case:" + b, "case:" + c, "case:" + a, "merged_symptom:" + b,
-                "merged_symptom:" + c, "merged_symptom:" + d, "case:" + d);
-        assertThat(ofA).filteredOn(v -> "case".equals(v.source())).extracting(CaseView::observation)
-                .containsExactly("x b1", "x c1", "x a1", "x d1");
-        assertThat(ofA).filteredOn(v -> "merged_symptom".equals(v.source())).extracting(CaseView::caseId)
-                .containsOnlyNulls();
+        assertCasesOfTheRoot(ofA, ids);
         List<CaseView> ofB = details.issues().get(1).cases();
         assertThat(order(ofB)).containsExactly("case:" + b, "case:" + c, "merged_symptom:" + c,
                 "merged_symptom:" + d, "case:" + d);

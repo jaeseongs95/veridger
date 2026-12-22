@@ -53,6 +53,12 @@ import org.veridger.testing.TestOwners;
 @LedgerServiceTest
 class GrantPresetServiceTest {
 
+    /** U+0130, a capital I with a dot: one character that is two in lower case ({@code Locale.ROOT}). */
+    private static final String GROWS_IN_LOWER_CASE = Character.toString(0x0130);
+
+    /** U+3164, the filler of Hangul: a letter by its category that shows nothing. */
+    private static final String HANGUL_FILLER = Character.toString(0x3164);
+
     /** The call is refused with exactly one issue of {@code path}, {@code reason} and {@code reasonArgs}. */
     private static void refused(ThrowingCallable call, String path, ValidationReason reason, String... reasonArgs) {
         assertThatThrownBy(call).isInstanceOfSatisfying(ValidationException.class, e -> {
@@ -158,7 +164,8 @@ class GrantPresetServiceTest {
         refused(() -> presets.create(new CreateCommand("a".repeat(81), null, List.of("read"), null), TestOwners.OWNER),
                 "name", ValidationReason.MUST_BE_AT_MOST_CHARS, "80");
         // 80 chars of U+0130 expand to 160 chars under Locale.ROOT lowercasing (> 120-char name_key column)
-        refused(() -> presets.create(new CreateCommand("\u0130".repeat(80), null, List.of("read"), null), TestOwners.OWNER),
+        refused(() -> presets.create(new CreateCommand(GROWS_IN_LOWER_CASE.repeat(80), null, List.of("read"), null),
+                TestOwners.OWNER),
                 "name", ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(GrantPreset.NAME_KEY_MAX));
         // a lone control character is refused as such, never trimmed into a blank name or a silently absent description
         refused(() -> presets.create(new CreateCommand("\t", null, List.of("read"), null), TestOwners.OWNER),
@@ -169,7 +176,8 @@ class GrantPresetServiceTest {
                 "name", ValidationReason.CONTAINS_CONTROL_CHAR, "U+000A");
         refused(() -> presets.create(new CreateCommand("valid", "\t", List.of("read"), null), TestOwners.OWNER),
                 "description", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009");
-        refused(() -> presets.create(new CreateCommand("\u3164\u3164", null, List.of("read"), null), TestOwners.OWNER),
+        refused(() -> presets.create(new CreateCommand(HANGUL_FILLER.repeat(2), null, List.of("read"), null),
+                TestOwners.OWNER),
                 "name", ValidationReason.REQUIRED);
         assertThatThrownBy(() -> presets.create(new CreateCommand("bad\nname", null, List.of("read"), null),
                 TestOwners.OWNER))

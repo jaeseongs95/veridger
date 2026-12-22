@@ -23,8 +23,8 @@ import org.veridger.domain.rule.OAuthKeyState;
 
 /**
  * OAP-08: the reconciliation of the signing keys at startup never brings a {@code RETIRED} key back. A key directory
- * that holds only retired keys is refused (the startup prepares a new key instead, see OAP-09), the retired row keeps
- * its state and its time, and it stays out of the verifying keys.
+ * that holds only retired keys is refused (the startup prepares a new key instead, see OAP-09). The state and the time of
+ * the retired row do not change, and it stays out of the verifying keys.
  */
 @LedgerServiceTest
 class OAuthKeyBootstrapRetiredTest {

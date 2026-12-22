@@ -24,7 +24,7 @@ import org.veridger.application.write.BatchService;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.WriteResult.SaveResult;
 
-/** SVC-PRV-01 .. SVC-PRV-03: who created what. */
+/** SVC-PRV-01 to SVC-PRV-03: who created what. */
 @LedgerServiceTest
 class ProvenanceTest {
 

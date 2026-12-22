@@ -33,7 +33,7 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.testing.database.LockWaits;
 
 /**
- * FUP-06 .. FUP-08: the server revokes the admin session families that the configured sign-in no longer admits, when it
+ * FUP-06 to FUP-08: the server revokes the admin session families that the configured sign-in no longer admits, when it
  * starts and when one of them is restored, and records it in the owner's audit trail. The schema is shared with the other
  * service tests, so each test first revokes every live family (as the lock order tests do after each test).
  */
@@ -87,8 +87,8 @@ class SignInChangeSweepTest {
     void fup06_familiesOfAnotherSignInAreRevokedOnceWithOneAuditRow(Scenario s) {
         AdminSessionService service = sessions(s);
         service.revokeAll(OWNER);
-        // the expired family is made at the time of the test and the clock then moves past its end (a family made before
-        // the time of the test would be older than what the pruning test of the shared schema expects to find)
+        // the expired family is made at the time of the test, and the clock then moves past its end: a family made earlier
+        // would be older than what the pruning test of the shared schema expects to find
         TestClock clock = s.bean(TestClock.class);
         String expired = family(s, OwnerIdentity.of("oidc:https://idp.example#s"), OIDC).familyId();
         Instant now = clock.instant().plus(Duration.ofDays(1)).plus(Duration.ofMinutes(1));

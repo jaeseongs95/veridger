@@ -19,9 +19,9 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
 
 /**
- * the file of an upload that has recorded chunks is never made again. A chunk or a finish that arrives after the reaper has
- * removed the row and the file finds no file and says so (ARTIFACT_CORRUPTED, the answer for a file that is missing), and leaves no
- * new empty file without a row. The first chunk of an upload, and the finish of an upload with no chunk, make the file.
+ * The file of an upload that has recorded chunks is never made again. When a chunk or a finish arrives after the reaper has
+ * removed the row and the file, it finds no file and says so (ARTIFACT_CORRUPTED, the answer for a file that is missing). It
+ * leaves no new empty file without a row. The first chunk of an upload, and the finish of an upload with no chunk, make the file.
  */
 class AttachmentStoreMissingFileTest {
 

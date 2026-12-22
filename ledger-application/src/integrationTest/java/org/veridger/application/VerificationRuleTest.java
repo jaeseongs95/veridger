@@ -938,7 +938,7 @@ class VerificationRuleTest {
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM deliverable WHERE target_id = ?").param(taskForDeliverable).query(Long.class).single()).isZero();
         assertThat(repo(s).retraction(taskPass.id())).isEmpty();
 
-        // 3. Retracting a latest FAIL record after an earlier PASS allows completion in the same batch atomically
+        // 3. Retracting the latest FAIL record after an earlier PASS allows completion in the same batch atomically
         String recovered = target(s, HistoryEntity.ISSUE);
         verify(s, "PASS", HistoryEntity.ISSUE, recovered);
         RecordVerificationResult latestFail = verify(s, "FAIL", HistoryEntity.ISSUE, recovered);

@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -19,6 +18,7 @@ import org.veridger.application.read.AttentionService.AttentionQuery;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.support.TestRuns;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
@@ -37,7 +37,7 @@ import org.veridger.testing.TestOwners;
 
 /**
  * A link counts only the results published after its {@code linked_seq}. A case that a sync disables and enables again keeps
- * its last result, and its link starts again at the newest publish sequence: when that last result is the newest published one,
+ * its last result, and its link starts again at the newest published sequence: when that last result is the newest published one,
  * the two sequences are equal, and the result is not counted. Every count of the standings is checked on that edge, with the CI
  * gate on and off: the standings of the milestone, the standings of a scope, the unmet preview, and the attention queue of a
  * failure after a completion. A disabled link is never a member of the count of a scope.
@@ -195,9 +195,7 @@ class LinkedSeqBoundaryTest {
 
     private static void publish(Scenario s, String outcome, String... keys) {
         later(s);
-        List<ResultInput> results = Stream.of(keys).map(k -> new ResultInput(null, k, outcome, null, null, 5L, null)).toList();
-        s.bean(TestSyncService.class).results(Scenario.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(),
-                s.projectId(), null, MILESTONE, null, "linux", results, Scenario.REASON));
+        TestRuns.publish(s, MILESTONE, outcome, keys);
     }
 
     private static String caseId(Scenario s, String testRef) {

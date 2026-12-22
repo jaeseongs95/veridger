@@ -35,6 +35,7 @@ import org.veridger.application.workrule.WorkRuleModels.MissingRule;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
 import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.workrule.WorkRuleSetService;
+import org.veridger.application.write.ConsoleRetractionService;
 import org.veridger.application.write.ConsoleTransitionService;
 import org.veridger.application.write.TestGate;
 import org.veridger.database.repository.CodeRevisionRepository;
@@ -255,7 +256,7 @@ class AdminScreensAndServicesBoundaryTest {
         when(pageSessions.of(any())).thenReturn(List.of());
 
         VerificationScreens screens = new VerificationScreens(choices, verifications, pageSessions, attachmentPanels,
-                null, FIXED_CLOCK);
+                mock(ConsoleRetractionService.class), FIXED_CLOCK);
 
         ProjectView enabledProj = new ProjectView("P1", "P1", "One", "One", true, 1L, true, Map.of(), true, true);
         ProjectView disabledProj = new ProjectView("P2", "P2", "Two", "Two", true, 1L, true, Map.of(), false, false);

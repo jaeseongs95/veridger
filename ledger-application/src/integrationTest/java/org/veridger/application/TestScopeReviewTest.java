@@ -473,17 +473,8 @@ class TestScopeReviewTest {
         scope(s, add(s, task, null, "TAG", "core"));
         pass(s, "a::one", "a::two");
 
-        TransitionService transitions = s.bean(TransitionService.class);
-        TransitionResult completed = transitions.transition(Scenario.AUTHOR,
-                new TransitionCommand(Scenario.uuid(), "task", task, s.task(task).version(), "COMPLETED",
-                        Scenario.REASON, Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), null,
-                        null));
         // Reviewer returns the task to ACTIVE at a later instant: pre-return PASS results no longer satisfy the scope
-        s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
-        TransitionResult returned = s.bean(ReviewService.class).review(Scenario.REVIEWER,
-                new TransitionCommand(Scenario.uuid(), "task", task, completed.version(), "ACTIVE", Scenario.REASON,
-                        Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.REVIEWER), null, null));
-        assertThat(returned.to()).isEqualTo("ACTIVE");
+        completedThenReturned(s, task);
 
         // 1) test_scope EXCLUDE of a::two must be refused (TEST_SCOPE_REDUCED)
         var excludeBlocked = Expect.failure(() -> scope(s, add(s, task, "EXCLUDE", "KEY", "a::two")),
@@ -527,6 +518,20 @@ class TestScopeReviewTest {
         assertThat(allowed.members()).isEqualTo(1);
     }
 
+    /** Completes the task with its author; a minute later the reviewer returns it to work. */
+    private static TransitionResult completedThenReturned(Scenario s, String task) {
+        TransitionResult completed = s.bean(TransitionService.class).transition(Scenario.AUTHOR,
+                new TransitionCommand(Scenario.uuid(), "task", task, s.task(task).version(), "COMPLETED",
+                        Scenario.REASON, Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), null,
+                        null));
+        s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
+        TransitionResult returned = s.bean(ReviewService.class).review(Scenario.REVIEWER,
+                new TransitionCommand(Scenario.uuid(), "task", task, completed.version(), "ACTIVE", Scenario.REASON,
+                        Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.REVIEWER), null, null));
+        assertThat(returned.to()).isEqualTo("ACTIVE");
+        return returned;
+    }
+
     @Test
     @DisplayName("COMPLETED task test scope remains protected against narrowing before reviewer decision")
     void completedOwnerScopeRemainsProtectedAgainstNarrowing(Scenario s) {
@@ -568,17 +573,9 @@ class TestScopeReviewTest {
         scope(s, add(s, task, null, "PREFIX", "r::"));
         pass(s, "r::one", "r::two");
 
-        TransitionService transitions = s.bean(TransitionService.class);
-        TransitionResult completed = transitions.transition(Scenario.AUTHOR,
-                new TransitionCommand(Scenario.uuid(), "task", task, s.task(task).version(), "COMPLETED",
-                        Scenario.REASON, Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), null,
-                        null));
+        TransitionResult returned = completedThenReturned(s, task);
         s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
-        TransitionResult returned = s.bean(ReviewService.class).review(Scenario.REVIEWER,
-                new TransitionCommand(Scenario.uuid(), "task", task, completed.version(), "ACTIVE", Scenario.REASON,
-                        Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.REVIEWER), null, null));
-        s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
-        TransitionResult cancelled = transitions.transition(Scenario.AUTHOR,
+        TransitionResult cancelled = s.bean(TransitionService.class).transition(Scenario.AUTHOR,
                 new TransitionCommand(Scenario.uuid(), "task", task, returned.version(), "CANCELLED", Scenario.REASON,
                         Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), null, null));
         assertThat(cancelled.to()).isEqualTo("CANCELLED");

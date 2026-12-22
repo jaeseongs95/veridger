@@ -12,6 +12,7 @@ import java.security.Signature;
 import java.security.spec.ECGenParameterSpec;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -232,12 +233,10 @@ class CiAuthAndGateIntegrationTest {
                     new OidcKeySource.VerificationKey("rsa-1", "RS256", rsaPair.getPublic()),
                     new OidcKeySource.VerificationKey("ec-1", "ES256", ecPair.getPublic()));
         };
-        Clock clock = s.bean(Clock.class);
         LedgerJson json = s.bean(LedgerJson.class);
-        OidcJwtVerifier verifier = new OidcJwtVerifier(stubKeys, json, clock);
-        CiOidcExchangeService exchange = s.bean(CiOidcExchangeService.class).withVerifier(verifier);
+        CiOidcExchangeService exchange = exchangeWith(s, stubKeys);
 
-        Instant now = clock.instant();
+        Instant now = s.bean(Clock.class).instant();
         // Reject alg=none
         String noneJwt = unsignedJwt(json, Map.of("alg", "none"), Map.of("iss", issuer, "aud", aud,
                 "sub", "job:release-1", "branch", "main", "iat", now.getEpochSecond(),
@@ -332,18 +331,24 @@ class CiAuthAndGateIntegrationTest {
         // Re-activate and verify 60/min per-policy rate limit (no IP limit)
         OidcTrustPolicy reactivated = trustService.setState(policy.id(), OidcTrustState.ACTIVE,
                 policy.version() + 1, TestOwners.OWNER);
-        CiOidcExchangeService freshExchange = s.bean(CiOidcExchangeService.class).withVerifier(verifier);
-        for (int i = 0; i < CiOidcExchangeService.RATE_LIMIT_PER_MINUTE; i++) {
-            String jwt = signJwt(json, "ES256", "ec-1", ecPair.getPrivate(), Map.of("iss", issuer, "aud", aud,
+        CiOidcExchangeService freshExchange = exchangeWith(s, stubKeys);
+        List<String> jwts = new ArrayList<>();
+        while (jwts.size() <= CiOidcExchangeService.RATE_LIMIT_PER_MINUTE) {
+            jwts.add(signJwt(json, "ES256", "ec-1", ecPair.getPrivate(), Map.of("iss", issuer, "aud", aud,
                     "sub", "job:release-rl", "branch", "main", "iat", now.getEpochSecond(),
-                    "exp", now.plusSeconds(300).getEpochSecond(), "jti", "j-rl-" + i));
-            assertThat(freshExchange.exchange(s.projectId(), jwt, null).accessToken()).startsWith("vdc_");
+                    "exp", now.plusSeconds(300).getEpochSecond(), "jti", "j-rl-" + jwts.size())));
         }
-        String jwt61 = signJwt(json, "ES256", "ec-1", ecPair.getPrivate(), Map.of("iss", issuer, "aud", aud,
-                "sub", "job:release-rl", "branch", "main", "iat", now.getEpochSecond(),
-                "exp", now.plusSeconds(300).getEpochSecond(), "jti", "j-rl-61"));
-        Expect.fails(() -> freshExchange.exchange(s.projectId(), jwt61, null), TrustCode.CI_OIDC_RATE_LIMITED);
+        String overTheLimit = jwts.removeLast();
+        assertThat(jwts).hasSize(CiOidcExchangeService.RATE_LIMIT_PER_MINUTE).allSatisfy(jwt -> assertThat(
+                freshExchange.exchange(s.projectId(), jwt, null).accessToken()).startsWith("vdc_"));
+        Expect.fails(() -> freshExchange.exchange(s.projectId(), overTheLimit, null), TrustCode.CI_OIDC_RATE_LIMITED);
         assertThat(reactivated.state()).isEqualTo(OidcTrustState.ACTIVE);
+    }
+
+    /** The exchange service with a verifier that takes its keys from {@code keys}. */
+    private static CiOidcExchangeService exchangeWith(Scenario s, OidcKeySource keys) {
+        return s.bean(CiOidcExchangeService.class).withVerifier(
+                new OidcJwtVerifier(keys, s.bean(LedgerJson.class), s.bean(Clock.class)));
     }
 
     @Test
@@ -362,12 +367,10 @@ class CiAuthAndGateIntegrationTest {
 
         OidcKeySource stubKeys = (_, _, _) -> List.of(
                 new OidcKeySource.VerificationKey("ec-r1", "ES256", ecPair.getPublic()));
-        Clock clock = s.bean(Clock.class);
         LedgerJson json = s.bean(LedgerJson.class);
-        OidcJwtVerifier verifier = new OidcJwtVerifier(stubKeys, json, clock);
-        CiOidcExchangeService exchange = s.bean(CiOidcExchangeService.class).withVerifier(verifier);
+        CiOidcExchangeService exchange = exchangeWith(s, stubKeys);
 
-        Instant now = clock.instant();
+        Instant now = s.bean(Clock.class).instant();
         // jti-less ES256 JWT: 64-byte signature encodes to 86 Base64URL chars with 4 unused low bits
         String canonicalJwt = signJwt(json, "ES256", "ec-r1", ecPair.getPrivate(), Map.of(
                 "iss", issuer, "aud", aud, "sub", "job:build-1",

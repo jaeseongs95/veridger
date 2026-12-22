@@ -57,7 +57,7 @@ import org.veridger.domain.value.ProjectId;
 import org.veridger.testing.TestOwners;
 
 /**
- * DLM-01 .. DLM-07: the deliverables of every project as the console lists them and shows one of them; the project of a row is the
+ * DLM-01 to DLM-07: the deliverables of every project as the console lists them and shows one of them; the project of a row is the
  * project of its target, and the list reads no attachment file.
  */
 @LedgerServiceTest

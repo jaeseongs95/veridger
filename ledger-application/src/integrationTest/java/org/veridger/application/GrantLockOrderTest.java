@@ -36,7 +36,7 @@ import org.veridger.testing.TestOwners;
 import org.veridger.testing.database.LockWaits;
 
 /**
- * SVC-LOCK-01 .. SVC-LOCK-03: the order of the locks of the session grants, made deterministic by the lock of the database
+ * SVC-LOCK-01 to SVC-LOCK-03: the order of the locks of the session grants, made deterministic by the lock of the database
  * (a second connection holds one row, the statement under test is waited for, and the rows it holds are read from a third
  * connection) and not by the clock. No test mocks a lock order and none retries a deadlock.
  */
@@ -76,7 +76,6 @@ class GrantLockOrderTest {
 
     private static Grants granted(Scenario s, List<String> projects) {
         String author = "claude:lo" + suffix();
-        s.ctx().enroll(author);
         GrantService grants = s.bean(GrantService.class);
         List<String> shuffled = new ArrayList<>(projects);
         Collections.reverse(shuffled);

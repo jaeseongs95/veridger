@@ -43,6 +43,7 @@ import org.veridger.application.ci.ProjectCiScreens.CreatedCiToken;
 import org.veridger.application.ci.ProjectCiScreens.IssueTokenInput;
 import org.veridger.application.ci.ProjectCiScreens.TrustPolicyInput;
 import org.veridger.application.read.CatalogService;
+import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.CiExchangeTokenRepository;
 import org.veridger.database.repository.CiTokenRepository;
 import org.veridger.database.repository.Counter;
@@ -86,33 +87,6 @@ class CiServicesAndScreensBoundaryTest {
     private static final StepUpState VERIFIED = StepUpState.verified(StepUpState.METHOD_PASSKEY, NOW, () -> true);
     private static final StepUpState UNVERIFIED = StepUpState.unverified(StepUpState.METHOD_PASSKEY);
 
-    private static final class MutableClock extends Clock {
-        private Instant current;
-
-        MutableClock(Instant start) {
-            this.current = start;
-        }
-
-        void advance(Duration delta) {
-            this.current = this.current.plus(delta);
-        }
-
-        @Override
-        public ZoneOffset getZone() {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(java.time.ZoneId zone) {
-            return this;
-        }
-
-        @Override
-        public Instant instant() {
-            return current;
-        }
-    }
-
     @Test
     @DisplayName("ProjectCiScreens enforces step-up, cross-project isolation, claim-rule syntax, and form validation")
     void projectCiScreensBoundaries() {
@@ -149,7 +123,7 @@ class CiServicesAndScreensBoundaryTest {
         assertThat(page.attributes().get("policyRulesText"))
                 .isEqualTo(Map.of("tp_1", "protected:ref=refs/heads/main\nenv~=prod-*"));
 
-        // issueToken: null form, null fields, non-integer ttl, valid ttl, failure recovery invoked
+        // issueToken: null form, null fields, a ttl that is no integer, valid ttl, failure recovery invoked
         AtomicReference<@Nullable Supplier<PageModel>> lastRecovery = new AtomicReference<>();
         FailurePage<PageModel> captureFailure = lastRecovery::set;
 
@@ -471,7 +445,7 @@ class CiServicesAndScreensBoundaryTest {
         OidcJwtVerifier verifier = mock(OidcJwtVerifier.class);
         OidcJtiRepository jtis = mock(OidcJtiRepository.class);
         CiExchangeTokenRepository exchanges = mock(CiExchangeTokenRepository.class);
-        MutableClock clock = new MutableClock(NOW);
+        TestClock clock = new TestClock(NOW);
         CiOidcExchangeSteps steps = new CiOidcExchangeSteps(trustService, trusts, jtis, exchanges);
         CiOidcExchangeService service = new CiOidcExchangeService(steps, verifier, clock);
 

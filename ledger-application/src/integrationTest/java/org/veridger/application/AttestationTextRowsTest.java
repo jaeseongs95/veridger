@@ -31,7 +31,7 @@ import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TrustCode;
 
 /**
- * SVC-GATE-21, SVC-GATE-22 and PCS-041: what the real verifier (and a write through the gate) answers for a value that is not
+ * SVC-GATE-21, SVC-GATE-22 and PCS-041: what the real verifier (and a save through the gate) answers for a value that is not
  * a token of the format: the old unsigned form, text that is no author, and text that is a token with a part that is not
  * canonical. No answer echoes the text, and nothing is written.
  */

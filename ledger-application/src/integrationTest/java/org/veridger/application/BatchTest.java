@@ -41,7 +41,7 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.OperationKey;
 
-/** SVC-BAT-01, -02, -04 .. -12: batch execution, derived keys, receipts, and per-operation gate checks. */
+/** SVC-BAT-01, SVC-BAT-02 and SVC-BAT-04 to SVC-BAT-12: batch execution, derived keys, receipts, and per-operation gate checks. */
 @LedgerServiceTest
 class BatchTest {
 

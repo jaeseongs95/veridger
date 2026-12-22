@@ -34,7 +34,6 @@ import org.veridger.database.repository.OAuthTokenRepository;
 import org.veridger.domain.model.OAuthRefreshToken;
 import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.rule.OAuthRevocationReason;
-import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.database.LockWaits;
 
@@ -58,12 +57,6 @@ class OAuthConcurrencyTest {
     private static final String REDIRECT = "https://client.example.test/cb";
     private static final Duration DEADLINE = Duration.ofSeconds(30);
 
-    private static int waiterFor(Scenario s, int holder) {
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
-        return s.ctx().jdbc().sql("SELECT pid FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
-                + "AND :holder = ANY (pg_blocking_pids(pid))").param("holder", holder).query(Integer.class).single();
-    }
-
     /** Waits until the operation ended or waits for a lock that {@code holder} holds. */
     private static void awaitDoneOrWaitingFor(Scenario s, Future<?> operation, int holder) {
         await().atMost(DEADLINE).pollInterval(Duration.ofMillis(10))
@@ -86,26 +79,16 @@ class OAuthConcurrencyTest {
     @Test
     @DisplayName("OAP-11: a client revocation that runs while a code exchange of the client is under way leaves no live family: the revocation waits for the exchange and revokes the family it made")
     void revocationDuringExchangeRevokesTheNewFamily(Scenario s, @TempDir Path keys) throws Exception {
-        OAuthFlows.installKey(s, keys);
-        String clientId = OAuthFlows.publicClient(s, REDIRECT);
-        String code = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, REDIRECT, null));
+        OAuthFlows.Approved approved = OAuthFlows.approved(s, keys, REDIRECT, null);
 
-        HeldTransaction<Integer> codeRow = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
-                .sql("SELECT id FROM oauth_auth_code WHERE code_hash = :hash FOR UPDATE")
-                .param("hash", Sha256.ofText(code).hex()).query(Long.class).list().size());
-        int holder = codeRow.awaitHeld();
-        Future<TokenOutcome> exchange = Parallel.start(() -> OAuthFlows.exchange(s, clientId, code, REDIRECT,
-                OAuthFlows.VERIFIER, null));
-        int exchanging = waiterFor(s, holder);
-        Future<Integer> revocation = Parallel.start(() -> s.bean(OAuthAdminService.class)
-                .revokeClient(clientId, OAuthFlows.OWNER));
-        awaitDoneOrWaitingFor(s, revocation, exchanging);
-        codeRow.release();
+        HeldTransaction.Met<TokenOutcome, Integer> met = OAuthFlows.holdCode(s, approved.code()).commitBeforeBoth(
+                () -> approved.exchange(s, null),
+                () -> s.bean(OAuthAdminService.class).revokeClient(approved.clientId(), OAuthFlows.OWNER));
 
-        TokenOutcome exchanged = outcome(exchange);
-        assertThat(outcome(revocation)).as("families the revocation revoked").isEqualTo(1);
+        TokenOutcome exchanged = met.first();
+        assertThat(met.second()).as("families the revocation revoked").isEqualTo(1);
         assertThat(exchanged).isInstanceOf(TokenOutcome.Issued.class);
-        assertThat(liveFamiliesOf(s, clientId)).isEmpty();
+        assertThat(liveFamiliesOf(s, approved.clientId())).isEmpty();
         assertThat(s.bean(OAuthTokenService.class).authenticateAccessToken(
                 ((TokenOutcome.Issued) exchanged).accessToken(), OAuthFlows.ISSUER, OAuthFlows.RESOURCE_URI))
                 .isEmpty();
@@ -114,37 +97,20 @@ class OAuthConcurrencyTest {
     @Test
     @DisplayName("OAP-11: a code exchange that starts while a client revocation is under way waits for it and is refused as invalid_client; its code stays unused and no family is made")
     void exchangeDuringRevocationIsRefused(Scenario s, @TempDir Path keys) throws Exception {
-        OAuthFlows.installKey(s, keys);
-        String clientId = OAuthFlows.publicClient(s, REDIRECT);
-        String first = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, REDIRECT, null));
-        OAuthFlows.exchange(s, clientId, first, REDIRECT, OAuthFlows.VERIFIER, null);
-        String existingFamily = liveFamiliesOf(s, clientId).getFirst().familyId();
+        OAuthFlows.Connection existing = OAuthFlows.connected(s, keys, REDIRECT);
+        String clientId = existing.clientId();
         String code = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, REDIRECT, null));
 
-        HeldTransaction<Integer> familyRow = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
-                .sql("SELECT family_id FROM oauth_token_family WHERE family_id = :id FOR UPDATE")
-                .param("id", existingFamily).query(String.class).list().size());
-        int holder = familyRow.awaitHeld();
-        Future<Integer> revocation = Parallel.start(() -> s.bean(OAuthAdminService.class)
-                .revokeClient(clientId, OAuthFlows.OWNER));
-        int revoking = waiterFor(s, holder);
-        Future<TokenOutcome> exchange = Parallel.start(() -> OAuthFlows.exchange(s, clientId, code, REDIRECT,
-                OAuthFlows.VERIFIER, null));
-        awaitDoneOrWaitingFor(s, exchange, revoking);
-        familyRow.release();
+        HeldTransaction.Met<Integer, TokenOutcome> met = OAuthFlows.holdFamily(s, existing.familyId()).commitBeforeBoth(
+                () -> s.bean(OAuthAdminService.class).revokeClient(clientId, OAuthFlows.OWNER),
+                () -> OAuthFlows.exchange(s, clientId, code, REDIRECT, OAuthFlows.VERIFIER, null));
 
-        assertThat(outcome(revocation)).isEqualTo(1);
-        assertThat(outcome(exchange)).isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_CLIENT));
+        assertThat(met.first()).isEqualTo(1);
+        assertThat(met.second()).isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_CLIENT));
         assertThat(liveFamiliesOf(s, clientId)).isEmpty();
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM oauth_auth_code WHERE code_hash = :hash "
                 + "AND consumed_at IS NULL AND family_id IS NULL").param("hash", Sha256.ofText(code).hex())
                 .query(Long.class).single()).isEqualTo(1L);
-    }
-
-    private static OAuthTokenFamily expiredFamily(String familyId, String clientId, Instant expiresAt) {
-        return new OAuthTokenFamily(familyId, clientId, AuthorId.of("oauth:prune-race"), OAuthFlows.RESOURCE_URI,
-                "mcp:tools offline_access", OAuthFlows.OWNER.value(), expiresAt.minus(Duration.ofDays(30)),
-                expiresAt.minus(Duration.ofDays(30)), expiresAt, null, null, null);
     }
 
     @Test
@@ -152,41 +118,18 @@ class OAuthConcurrencyTest {
     void pruneAndClientRevocationNeverDeadlock(Scenario s) throws Exception {
         String clientId = OAuthFlows.publicClient(s, REDIRECT);
         OAuthTokenRepository families = s.bean(OAuthTokenRepository.class);
-        String suffix = UUID.randomUUID().toString().substring(1);
-        String low = "a" + suffix;
-        String middle = "b" + suffix;
-        String high = "c" + suffix;
-        Instant longAgo = Instant.parse("2001-01-01T00:00:00Z");
-        // ids in the order low, middle, high; expiry in the order high, middle, low
-        families.insertFamily(expiredFamily(high, clientId, longAgo));
-        families.insertFamily(expiredFamily(middle, clientId, longAgo.plus(Duration.ofDays(1))));
-        families.insertFamily(expiredFamily(low, clientId, longAgo.plus(Duration.ofDays(2))));
-        Instant cutoff = longAgo.plus(Duration.ofDays(10));
+        OAuthFlows.ExpiredFamilies expired = OAuthFlows.ExpiredFamilies.insert(s, clientId);
 
-        HeldTransaction<Integer> middleRow = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
-                .sql("SELECT family_id FROM oauth_token_family WHERE family_id = :id FOR UPDATE")
-                .param("id", middle).query(String.class).list().size());
-        int holder = middleRow.awaitHeld();
         // index plans: the pruning reads the rows by their id (primary key), the revocation by their expiry
-        Future<OAuthTokenRepository.PruneResult> prune = Parallel.start(() -> s.ctx().tx(() -> {
-            s.ctx().jdbc().sql("SET LOCAL enable_seqscan = off").update();
-            s.ctx().jdbc().sql("SET LOCAL enable_bitmapscan = off").update();
-            return families.pruneExpiredAndRevoked(cutoff, 200);
-        }));
-        int pruning = waiterFor(s, holder);
-        Future<Integer> revocation = Parallel.start(() -> s.ctx().tx(() -> {
-            s.ctx().jdbc().sql("SET LOCAL enable_seqscan = off").update();
-            s.ctx().jdbc().sql("SET LOCAL enable_bitmapscan = off").update();
-            return s.bean(OAuthAdminService.class).revokeClient(clientId, OAuthFlows.OWNER);
-        }));
-        awaitDoneOrWaitingFor(s, revocation, pruning);
-        middleRow.release();
+        HeldTransaction.Met<OAuthTokenRepository.PruneResult, Integer> met = OAuthFlows.holdFamily(s, expired.middle())
+                .commitBeforeBoth(
+                        () -> OAuthFlows.withIndexPlans(s, () -> families.pruneExpiredAndRevoked(expired.cutoff(), 200)),
+                        () -> OAuthFlows.withIndexPlans(s, () -> s.bean(OAuthAdminService.class)
+                                .revokeClient(clientId, OAuthFlows.OWNER)));
 
-        assertThat(outcome(prune).deletedFamilies()).isEqualTo(3);
-        assertThat(outcome(revocation)).as("the pruning removed the families first").isZero();
-        assertThat(families.findFamily(low)).isEmpty();
-        assertThat(families.findFamily(middle)).isEmpty();
-        assertThat(families.findFamily(high)).isEmpty();
+        assertThat(met.first().deletedFamilies()).isEqualTo(3);
+        assertThat(met.second()).as("the pruning removed the families first").isZero();
+        assertThat(expired.ids()).allSatisfy(id -> assertThat(families.findFamily(id)).isEmpty());
     }
 
     @Test
@@ -199,20 +142,15 @@ class OAuthConcurrencyTest {
         Instant cutoff = longAgo.plus(Duration.ofDays(10));
         String tokenHash = Sha256.ofText("refresh-retention-" + familyId).hex();
         s.bean(TransactionTemplate.class).executeWithoutResult(_ -> {
-            families.insertFamily(expiredFamily(familyId, clientId, longAgo));
+            families.insertFamily(OAuthFlows.expiredFamily(familyId, clientId, longAgo));
             families.insertRefreshToken(new OAuthRefreshToken(tokenHash, familyId, longAgo.minus(Duration.ofDays(1)), null));
         });
 
         try {
             HeldTransaction<Boolean> revoking = HeldTransaction.start(s.ctx(), () -> families.revokeFamily(
                     familyId, cutoff.plusSeconds(60), OAuthFlows.OWNER.value(), OAuthRevocationReason.OWNER_REVOKED));
-            int holder = revoking.awaitHeld();
-            Future<OAuthTokenRepository.PruneResult> prune = Parallel.start(() -> s.ctx().tx(() ->
+            OAuthTokenRepository.PruneResult result = revoking.commitBefore(() -> s.ctx().tx(() ->
                     families.pruneExpiredAndRevoked(cutoff, 200)));
-            LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
-            revoking.release();
-
-            OAuthTokenRepository.PruneResult result = outcome(prune);
             assertThat(result.deletedFamilies()).isZero();
             assertThat(result.deletedTokens()).isZero();
             assertThat(families.findFamily(familyId)).isPresent().get()
@@ -269,24 +207,17 @@ class OAuthConcurrencyTest {
     @Test
     @DisplayName("refresh token exchange acquires the parent token family lock before rotating the child refresh token so concurrent pruning and refresh never invert locks or deadlock")
     void refreshAndPruneShareFamilyBeforeTokenLockOrder(Scenario s, @TempDir Path keys) throws Exception {
-        OAuthFlows.installKey(s, keys);
-        String clientId = OAuthFlows.publicClient(s, REDIRECT);
-        String code = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, REDIRECT, null));
-        TokenOutcome.Issued issued = (TokenOutcome.Issued) OAuthFlows.exchange(s, clientId, code, REDIRECT,
-                OAuthFlows.VERIFIER, null);
-        String familyId = liveFamiliesOf(s, clientId).getFirst().familyId();
-        String tokenHash = Sha256.ofText(Objects.requireNonNull(issued.refreshToken())).hex();
+        OAuthFlows.Connection connection = OAuthFlows.connected(s, keys, REDIRECT);
+        String familyId = connection.familyId();
+        String refreshToken = Objects.requireNonNull(connection.issued().refreshToken());
+        String tokenHash = Sha256.ofText(refreshToken).hex();
         OAuthTokenRepository families = s.bean(OAuthTokenRepository.class);
         Instant futureCutoff = s.bean(TestClock.class).instant().plus(Duration.ofDays(60));
 
         // Hold the family row while a refresh starts; refresh must wait on the family without holding the refresh token.
-        HeldTransaction<Boolean> pruning = HeldTransaction.start(s.ctx(), () -> {
-            s.ctx().jdbc().sql("SELECT family_id FROM oauth_token_family WHERE family_id = :id FOR UPDATE")
-                    .param("id", familyId).query(String.class).list();
-            return Boolean.TRUE;
-        });
+        HeldTransaction<Integer> pruning = OAuthFlows.holdFamily(s, familyId);
         int holder = pruning.awaitHeld();
-        Future<TokenOutcome> refresh = Parallel.start(() -> OAuthFlows.refresh(s, clientId, issued.refreshToken(), null));
+        Future<TokenOutcome> refresh = Parallel.start(() -> OAuthFlows.refresh(s, connection.clientId(), refreshToken, null));
         LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
 
         boolean tokenUnlockedWhileRefreshWaitsOnFamily = s.ctx().tx(() -> !s.ctx().jdbc()

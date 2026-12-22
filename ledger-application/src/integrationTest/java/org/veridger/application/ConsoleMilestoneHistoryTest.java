@@ -48,7 +48,7 @@ class ConsoleMilestoneHistoryTest {
         batchWorkspace(s, null, List.of(reference));
         MilestoneScreens screens = s.bean(MilestoneScreens.class);
 
-        // remove=false links, remove=true unlinks; the second of each changes nothing
+        // remove=false links, remove=true unlinks; repeating either call changes nothing
         screens.changeItemLink(s.projectId(), milestoneId, HistoryEntity.TASK, task, false, NO_PAGE);
         screens.changeItemLink(s.projectId(), milestoneId, HistoryEntity.TASK, task, false, NO_PAGE);
         screens.changeItemLink(s.projectId(), milestoneId, HistoryEntity.TASK, task, true, NO_PAGE);

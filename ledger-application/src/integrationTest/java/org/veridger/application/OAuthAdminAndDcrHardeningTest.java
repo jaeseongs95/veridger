@@ -183,7 +183,7 @@ class OAuthAdminAndDcrHardeningTest {
                     .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
                             .isEqualTo(ValidationReason.OAUTH_DCR_HOST_NOT_ALLOWED));
 
-            // PAUSED refuses authorize with OAUTH_PAUSED; OFF refuses with NOT_FOUND
+            // PAUSED refuses the authorization request with OAUTH_PAUSED; OFF refuses it with NOT_FOUND
             settings.narrowOperationalState(OAuthOperationalState.PAUSED, OWNER);
             assertThatThrownBy(() -> consent.validateAuthorizeRequest(OAuthFlows.query(manualId, remoteCallback, null)))
                     .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())

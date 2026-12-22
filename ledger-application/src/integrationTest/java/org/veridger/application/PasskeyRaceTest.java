@@ -32,7 +32,7 @@ import org.veridger.domain.error.LookupException;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
- *, PSK-RACE-01 and PSK-RACE-02: two owner operations on the passkeys that run at the same time (two revocations, two codes, two
+ * PSK-RACE-01 and PSK-RACE-02: two owner operations on the passkeys that run at the same time (two revocations, two codes, two
  * registrations). The two meet deterministically, with
  * the lock of the database and not the clock: a second connection holds the row of the counter {@code OWNER_AUDIT}, which
  * every one of these operations needs (for its audit row), the two operations are started and waited for in

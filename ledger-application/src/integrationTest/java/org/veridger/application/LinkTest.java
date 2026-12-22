@@ -35,7 +35,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.HistoryOp;
 
-/** SVC-LNK-01 .. SVC-LNK-11: links and unlinks across issues, specs, tasks, criteria and relations. */
+/** SVC-LNK-01 to SVC-LNK-11: links and unlinks across issues, specs, tasks, criteria and relations. */
 @LedgerServiceTest
 class LinkTest {
 

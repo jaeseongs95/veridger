@@ -20,6 +20,7 @@ import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.SavedItems;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.WriteResult.CorrectResult;
 import org.veridger.application.write.WriteResult.LinkResult;
@@ -69,16 +70,12 @@ class WriteContextAndBatchBufferTest {
     @Test
     @DisplayName("Non-batched WriteContext pins entities, checks relation direction, and appends history immediately")
     void nonBatchedWriteContextBehavior(Scenario s) {
-        SaveResult issue = s.newIssue("ctx-issue");
-        SaveResult spec = s.newSpec("ctx-spec");
-        SaveResult task = s.newTask("ctx-task");
-        SaveResult crit = s.newCriterion("ctx-1", "M1", "C1");
-
+        SavedItems items = SavedItems.create(s, "ctx");
         Rows rows = s.bean(Rows.class);
         WriteGate gate = s.bean(WriteGate.class);
         CommonCodeRepository codes = s.bean(CommonCodeRepository.class);
         HistoryWriter writer = s.bean(HistoryWriter.class);
-        ProjectId project = ProjectId.of(s.projectId());
+        ProjectId project = items.project();
 
         WriteContext ctx = new WriteContext(new GateSession(AuthorId.of(Scenario.AUTHOR), Channel.AUTHOR),
                 Reason.of(Scenario.REASON), OperationKey.parse(Scenario.uuid()));
@@ -88,16 +85,16 @@ class WriteContextAndBatchBufferTest {
 
         s.ctx().tx(() -> ctx.session().bind(() -> {
             ctx.pinProject(rows, project);
-            ctx.requirePinnedIssue(IssueId.of(issue.id()));
-            assertThat(ctx.pinSpec(rows, SpecId.of(spec.id()))).isEqualTo(project);
-            assertThat(ctx.pinTask(rows, TaskId.of(task.id()))).isEqualTo(project);
-            assertThat(ctx.pinCriterion(rows, CriterionId.of(crit.id()))).isEqualTo(project);
+            ctx.requirePinnedIssue(items.issue());
+            assertThat(ctx.pinSpec(rows, items.spec())).isEqualTo(project);
+            assertThat(ctx.pinTask(rows, items.task())).isEqualTo(project);
+            assertThat(ctx.pinCriterion(rows, items.criterion())).isEqualTo(project);
 
             // markCreated* are safe no-ops outside a batch
-            ctx.markCreatedIssue(IssueId.of(issue.id()));
-            ctx.markCreatedSpec(SpecId.of(spec.id()));
-            ctx.markCreatedTask(TaskId.of(task.id()));
-            ctx.markCreatedCriterion(CriterionId.of(crit.id()));
+            ctx.markCreatedIssue(items.issue());
+            ctx.markCreatedSpec(items.spec());
+            ctx.markCreatedTask(items.task());
+            ctx.markCreatedCriterion(items.criterion());
 
             ctx.authorize(gate, List.of(new Target(project, Scope.ISSUE_UPDATE)));
             ctx.holdRelationDirection(codes, "same_family", CodeDirection.CANONICAL);
@@ -109,7 +106,7 @@ class WriteContextAndBatchBufferTest {
                     });
 
             long historyId = ctx.appendHistory(writer,
-                    HistoryWriter.Entry.of(HistoryEntity.ISSUE, issue.id(), HistoryOp.EDIT, ChangeSet.empty()));
+                    HistoryWriter.Entry.of(HistoryEntity.ISSUE, items.issue().value(), HistoryOp.EDIT, ChangeSet.empty()));
             assertThat(historyId).isPositive();
             return Boolean.TRUE;
         }));
@@ -118,16 +115,12 @@ class WriteContextAndBatchBufferTest {
     @Test
     @DisplayName("Batched WriteContext rejects unpinned entities, unauthorized targets, and unheld relation directions")
     void batchedWriteContextGuardsAndMarkCreated(Scenario s) {
-        SaveResult issue = s.newIssue("batch-ctx-issue");
-        SaveResult spec = s.newSpec("batch-ctx-spec");
-        SaveResult task = s.newTask("batch-ctx-task");
-        SaveResult crit = s.newCriterion("bctx-1", "M1", "C1");
-
-        ProjectId project = ProjectId.of(s.projectId());
-        IssueId issueId = IssueId.of(issue.id());
-        SpecId specId = SpecId.of(spec.id());
-        TaskId taskId = TaskId.of(task.id());
-        CriterionId critId = CriterionId.of(crit.id());
+        SavedItems items = SavedItems.create(s, "batch-ctx");
+        ProjectId project = items.project();
+        IssueId issueId = items.issue();
+        SpecId specId = items.spec();
+        TaskId taskId = items.task();
+        CriterionId critId = items.criterion();
 
         Rows rows = s.bean(Rows.class);
         WriteGate gate = s.bean(WriteGate.class);

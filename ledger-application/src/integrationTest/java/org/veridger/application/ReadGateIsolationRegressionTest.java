@@ -57,26 +57,6 @@ import org.veridger.testing.TestOwners;
 @LedgerServiceTest
 class ReadGateIsolationRegressionTest {
 
-    private static Map<String, String> issueFieldsIn(String projectId, String title) {
-        Map<String, String> fields = new LinkedHashMap<>();
-        fields.put("project_id", projectId);
-        fields.put("title", title);
-        fields.put("category", "ARC");
-        fields.put("severity", "P2");
-        fields.put("symptom", "symptom of " + title);
-        fields.put("root_cause", "cause of " + title);
-        return fields;
-    }
-
-    private static Map<String, String> taskFieldsIn(String projectId, String title) {
-        Map<String, String> fields = new LinkedHashMap<>();
-        fields.put("project_id", projectId);
-        fields.put("title", title);
-        fields.put("purpose", "purpose of " + title);
-        fields.put("success_condition", "success of " + title);
-        return fields;
-    }
-
     @Test
     @DisplayName("GetService, ListService, and DetailService mask cross-project mergedInto and block cross-project taskId oracles")
     void crossProjectMergedIntoAndTaskIdOracleBlocked(Scenario s) {
@@ -89,26 +69,26 @@ class ReadGateIsolationRegressionTest {
         LinkService links = s.bean(LinkService.class);
 
         String issueA1 = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(issueFieldsIn(projA, "A merged to B")),
+                new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(Scenario.issueFieldsIn(projA, "A merged to B")),
                         Scenario.REASON)).id();
         String issueA2 = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(issueFieldsIn(projA, "A linked to B task")),
+                new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(Scenario.issueFieldsIn(projA, "A linked to B task")),
                         Scenario.REASON)).id();
         String issueA3 = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(issueFieldsIn(projA, "A same-proj target")),
+                new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(Scenario.issueFieldsIn(projA, "A same-proj target")),
                         Scenario.REASON)).id();
         String issueA4 = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(issueFieldsIn(projA, "A merged to A")),
+                new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(Scenario.issueFieldsIn(projA, "A merged to A")),
                         Scenario.REASON)).id();
         String taskA1 = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "task", null, 0L, Fields.of(taskFieldsIn(projA, "A local task")),
+                new SaveCommand(Scenario.uuid(), "task", null, 0L, Fields.of(Scenario.taskFieldsIn(projA, "A local task")),
                         Scenario.REASON)).id();
 
         String issueB1 = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(issueFieldsIn(projB, "B secret target")),
+                new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(Scenario.issueFieldsIn(projB, "B secret target")),
                         Scenario.REASON)).id();
         String taskB1 = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "task", null, 0L, Fields.of(taskFieldsIn(projB, "B secret task")),
+                new SaveCommand(Scenario.uuid(), "task", null, 0L, Fields.of(Scenario.taskFieldsIn(projB, "B secret task")),
                         Scenario.REASON)).id();
 
         // Cross-project merge (A1 -> B1), same-project merge (A4 -> A3), cross-project link (A2 <-> B-T1), local link (A3 <-> A-T1)

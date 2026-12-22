@@ -4,6 +4,9 @@ package org.veridger.application.gate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
@@ -15,7 +18,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -32,8 +34,8 @@ import org.veridger.domain.model.HostKey;
 /**
  * SVC-GATE-41 (audit2 S6): a token whose key id is not live is answered after the same work as one for a live key, so the time
  * of the answer does not tell which keys exist: its signature is checked with Ed25519 against the dummy key of the verifier.
- * The test gives the verifier a dummy key whose private half it holds, so which check ran is a fact the test can see (a token
- * signed with that private half passes the check and is still refused) instead of a measurement of time.
+ * The test gives the verifier a dummy key whose private half it holds. Which check ran is then a fact the test can see, not a
+ * measurement of time: a token signed with that private half passes the check and is still refused.
  */
 @ResourceLock(value = SignedAttestationVerifierDummyKeyTest.VERIFIER_LOG, mode = ResourceAccessMode.READ_WRITE)
 class SignedAttestationVerifierDummyKeyTest {
@@ -49,20 +51,12 @@ class SignedAttestationVerifierDummyKeyTest {
     private static final String KEY = "op-key-1";
     private static final String AUTHOR = "claude:s-1";
 
-    /** The lookup of the host keys in memory: the one live key, nothing else. */
-    private static final class InMemoryKeys extends HostKeyStateRepository {
-
-        private final HostKey live;
-
-        InMemoryKeys(HostKey live) {
-            super(null);
-            this.live = live;
-        }
-
-        @Override
-        public Optional<HostKey> findLiveByFingerprint(String fingerprint) {
-            return Objects.equals(live.fingerprint(), fingerprint) ? Optional.of(live) : Optional.empty();
-        }
+    /** The lookup of the host keys: the one live key, nothing else. */
+    private static HostKeyStateRepository onlyKey(HostKey live) {
+        HostKeyStateRepository keys = mock(HostKeyStateRepository.class);
+        when(keys.findLiveByFingerprint(anyString())).thenReturn(Optional.empty());
+        when(keys.findLiveByFingerprint(live.fingerprint())).thenReturn(Optional.of(live));
+        return keys;
     }
 
     /** The lines the verifier logged while {@code token} was refused, after checking that it was refused as a bad signature. */
@@ -95,7 +89,7 @@ class SignedAttestationVerifierDummyKeyTest {
         String liveId = PublicKeys.fingerprint(live.getPublic());
         HostKey row = HostKey.register(1L, "pc-dummy", PublicKeys.encode(live.getPublic()), liveId, "cli:tester", NOW, null);
         KeyPair dummy = TestKeyRing.newPair();
-        SignedAttestationVerifier verifier = new SignedAttestationVerifier(new InMemoryKeys(row),
+        SignedAttestationVerifier verifier = new SignedAttestationVerifier(onlyKey(row),
                 new AttestationProperties(Duration.ofMinutes(5)), Clock.fixed(NOW, ZoneOffset.UTC),
                 PublicKeys.encode(dummy.getPublic()));
         KeyPair stranger = TestKeyRing.newPair();

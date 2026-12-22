@@ -48,7 +48,6 @@ class OwnerAuditTest {
     void grt07_grantAndRevokeAreAudited(Scenario s) {
         GrantService grants = s.bean(GrantService.class);
         String author = newAuthor();
-        s.ctx().enroll(author);
         List<Long> ids = grants.grant(new GrantCommand(author, s.projectId(), List.of("issue", "task"), null, null), OWNER);
 
         assertThat(audit(s, author + "|" + s.projectId())).singleElement().satisfies(row -> assertThat(row)
@@ -68,7 +67,6 @@ class OwnerAuditTest {
     void grt07_otherOwnerAndRefused(Scenario s) {
         GrantService grants = s.bean(GrantService.class);
         String author = newAuthor();
-        s.ctx().enroll(author);
         grants.grant(new GrantCommand(author, s.projectId(), List.of("deliverable"), null, null), OTHER_OWNER);
         Expect.fails(() -> grants.grant(new GrantCommand(author, "nowhere", List.of("deliverable"), null, null), OWNER),
                 LookupCode.NOT_FOUND);

@@ -43,6 +43,7 @@ import org.veridger.application.oauth.OAuthTokenService.TokenPolicy;
 import org.veridger.application.oauth.OAuthTokenService.TokenRequest;
 import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.OwnerAuditRows;
 import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
@@ -188,17 +189,12 @@ class OAuthApplicationFlowTest {
     @Test
     @DisplayName("OAUTH-APP-02: confidential client Basic/Post auth, RFC 7009 revocation, owner audit lock order, and retention pruning")
     void confidentialClientRevocationLockOrderAndPruning(Scenario s, @TempDir Path tempDir) throws Exception {
-        OAuthKeyStore keyStore = s.bean(OAuthKeyStore.class);
-        OAuthKeyBootstrapService bootstrap = s.bean(OAuthKeyBootstrapService.class);
         OAuthAdminService admin = s.bean(OAuthAdminService.class);
         OAuthConsentService consent = s.bean(OAuthConsentService.class);
         OAuthTokenService tokenService = s.bean(OAuthTokenService.class);
         OAuthPruner pruner = s.bean(OAuthPruner.class);
         TestClock clock = s.bean(TestClock.class);
-
-        List<LoadedKey> diskKeys = keyStore.prepareOnDisk(tempDir.resolve("oauth-keys-2"));
-        OAuthSigningKey activeKey = bootstrap.reconcileDatabase(diskKeys);
-        keyStore.selectActiveKey(activeKey.keyId());
+        OAuthFlows.installKey(s, tempDir.resolve("oauth-keys-2"));
 
         RegisteredClient confidential = admin.registerManualClient(
                 new ManualClientCommand("Confidential Remote App", List.of("https://client.example.test/cb"),
@@ -233,11 +229,11 @@ class OAuthApplicationFlowTest {
         assertThat(pruneRun.deletedCodes()).isGreaterThanOrEqualTo(1);
         assertThat(pruneRun.deletedFamilies()).isGreaterThanOrEqualTo(1);
 
-        // Owner revocations take Counter.OWNER_AUDIT first: while they wait for it they hold neither the row of the
+        // Owner revocations take Counter.OWNER_AUDIT first: while they wait for it, they hold neither the row of the
         // client nor that of a family, so a third connection can lock both without waiting
         String client = OAuthFlows.publicClient(s, LOCK_ORDER_REDIRECT);
         String firstFamily = liveFamilyAfterExchange(s, client);
-        HeldTransaction<Integer> counterHold = holdOwnerAuditCounter(s);
+        HeldTransaction<Integer> counterHold = OwnerAuditRows.holdCounter(s);
         int holder = counterHold.awaitHeld();
         var familyRevocation = Parallel.start(() -> admin.revokeTokenFamily(firstFamily, OWNER));
         LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
@@ -249,7 +245,7 @@ class OAuthApplicationFlowTest {
                 .isEqualTo(OAuthRevocationReason.OWNER_REVOKED);
 
         String secondFamily = liveFamilyAfterExchange(s, client);
-        counterHold = holdOwnerAuditCounter(s);
+        counterHold = OwnerAuditRows.holdCounter(s);
         holder = counterHold.awaitHeld();
         var clientRevocation = Parallel.start(() -> admin.revokeClient(client, OWNER));
         LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
@@ -265,11 +261,6 @@ class OAuthApplicationFlowTest {
 
     private static OAuthTokenRepository tokenRepo(Scenario s) {
         return s.bean(OAuthTokenRepository.class);
-    }
-
-    private static HeldTransaction<Integer> holdOwnerAuditCounter(Scenario s) {
-        return HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
-                .sql("UPDATE id_counter SET issued_no = issued_no WHERE name = 'OWNER_AUDIT'").update());
     }
 
     /** Locks the row from a connection of its own with {@code NOWAIT}: fails at once if another transaction holds it. */

@@ -165,6 +165,20 @@ class ReadEdgeCasesTest {
         assertThat(entityIds(s, s.projectId())).doesNotContain(key);
     }
 
+    /** The keys of the history rows of two deliverables with one reference: of a spec, and of the spec named "spec:" and its id. */
+    private record DeliverableKeys(String plain, String prefixed) {
+
+        static DeliverableKeys recorded(Scenario s, String plainId, String prefixedId, String ref) {
+            var service = s.bean(RecordDeliverableService.class);
+            for (String id : List.of(plainId, prefixedId)) {
+                service.recordDeliverable(Scenario.AUTHOR,
+                        s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", id, ref)));
+            }
+            return new DeliverableKeys(HistoryKey.deliverableEntityId("spec", plainId, "code_change", ref),
+                    HistoryKey.deliverableEntityId("spec", prefixedId, "code_change", ref));
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"dddddddddddddddddddddddddddddddddddddddd", "LONG"})
     @DisplayName("the deliverable of a spec belongs to the project of that spec, not to the project of a spec whose id is the spec: key prefix and the id")
@@ -175,14 +189,10 @@ class ReadEdgeCasesTest {
         String ref = "LONG".equals(refKind) ? "x".repeat(300) : refKind;
         save(s, "spec", plainId, s.specFields("plain"), s.projectId());
         save(s, "spec", prefixedId, s.specFields("prefixed"), other);
-        var service = s.bean(RecordDeliverableService.class);
-        service.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", plainId, ref)));
-        service.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", prefixedId, ref)));
-        String plainKey = HistoryKey.deliverableEntityId("spec", plainId, "code_change", ref);
-        String prefixedKey = HistoryKey.deliverableEntityId("spec", prefixedId, "code_change", ref);
+        DeliverableKeys keys = DeliverableKeys.recorded(s, plainId, prefixedId, ref);
 
-        assertThat(entityIds(s, s.projectId())).contains(plainKey).doesNotContain(prefixedKey);
-        assertThat(entityIds(s, other)).contains(prefixedKey).doesNotContain(plainKey);
+        assertThat(entityIds(s, s.projectId())).contains(keys.plain()).doesNotContain(keys.prefixed());
+        assertThat(entityIds(s, other)).contains(keys.prefixed()).doesNotContain(keys.plain());
     }
 
     @ParameterizedTest
@@ -204,14 +214,10 @@ class ReadEdgeCasesTest {
         batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(other, "1.0.0", Scenario.REASON,
                 true, null, new BatchOpInput.MilestoneItems(null, List.of(prefixedId), null),
                 null)));
-        var service = s.bean(RecordDeliverableService.class);
-        service.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", plainId, ref)));
-        service.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", prefixedId, ref)));
-        String plainKey = HistoryKey.deliverableEntityId("spec", plainId, "code_change", ref);
-        String prefixedKey = HistoryKey.deliverableEntityId("spec", prefixedId, "code_change", ref);
+        DeliverableKeys keys = DeliverableKeys.recorded(s, plainId, prefixedId, ref);
 
-        assertThat(versionEntityIds(s, s.projectId())).contains(plainKey).doesNotContain(prefixedKey);
-        assertThat(versionEntityIds(s, other)).contains(prefixedKey).doesNotContain(plainKey);
+        assertThat(versionEntityIds(s, s.projectId())).contains(keys.plain()).doesNotContain(keys.prefixed());
+        assertThat(versionEntityIds(s, other)).contains(keys.prefixed()).doesNotContain(keys.plain());
     }
 
     private static Map<String, String> fieldsOf(Scenario s, String target, String title) {

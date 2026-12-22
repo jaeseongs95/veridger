@@ -36,7 +36,7 @@ import org.veridger.testing.database.LockWaits;
 
 /**
  * The order of the milestones of a project through {@code ledger_batch(op=milestone)}: a new milestone is placed last, a move
- * places one milestone before or after another (by id) or first or last and numbers the project 1..n again, and every
+ * places one milestone before or after another (by id) or first or last and numbers the project from 1 again, and every
  * creation, edit and move is one history row of the milestone. Concurrent creations and moves of one project are serialized by
  * the project row (Tier 1); the races are made deterministic by the lock of the database.
  */
@@ -63,7 +63,7 @@ class MilestoneOrderTest {
                 .getFirst();
     }
 
-    /** The ids of the milestones of the project from the first (sort order 1) to the last; the values must be 1..n. */
+    /** The ids of the milestones of the project from the first (sort order 1) to the last; the values must have no gap. */
     private static List<String> order(Scenario s, String project) {
         List<MilestoneRepository.Placement> placed = s.bean(MilestoneRepository.class).placements(project);
         for (int i = 0; i < placed.size(); i++) {

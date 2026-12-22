@@ -68,7 +68,7 @@ class OAuthKeyStoreCodesTest {
             + "OAUTH_KEY_STORAGE_IO_ERROR")
     void oaw18_unusableDirectory(@TempDir Path temp) throws IOException {
         Path file = Files.writeString(temp.resolve("not-a-directory"), "x", StandardCharsets.UTF_8);
-        // where there are POSIX modes group and other may read the file: what the path is is named before its access
+        // where there are POSIX modes group and other may read the file: the refusal names the kind of the path before its access
         FileModes.apply(file, FileModes.WORLD_READABLE);
 
         expect(() -> new OAuthKeyStore().prepareOnDisk(file), InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE,

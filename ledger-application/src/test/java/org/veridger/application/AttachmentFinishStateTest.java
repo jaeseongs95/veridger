@@ -45,8 +45,11 @@ class AttachmentFinishStateTest {
         fixture.close();
     }
 
-    /** What the database would record after the two chunks: the file length and the number of the next chunk. */
-    private record Appended(StorageKey key, long storedBytes, long nextSequence, byte[] plain) {
+    /** The number of the next chunk that the database would record after the two chunks. */
+    private static final long NEXT_SEQUENCE = 2;
+
+    /** What the two chunks left: the file, the length that the database would record for it, and the bytes they carried. */
+    private record Appended(StorageKey key, long storedBytes, byte[] plain) {
     }
 
     private Appended appendTwoChunks() {
@@ -56,7 +59,7 @@ class AttachmentFinishStateTest {
         byte[] plain = new byte[FIRST.length + SECOND.length];
         System.arraycopy(FIRST, 0, plain, 0, FIRST.length);
         System.arraycopy(SECOND, 0, plain, FIRST.length, SECOND.length);
-        return new Appended(key, stored, 2, plain);
+        return new Appended(key, stored, plain);
     }
 
     @Test
@@ -66,7 +69,7 @@ class AttachmentFinishStateTest {
         Path file = fixture.fileOf(up.key());
         assertThat(file.toFile().setReadOnly()).as("the bit is set read only").isTrue();
 
-        long length = store.finish(up.key(), fixture.keyId(), up.storedBytes(), up.nextSequence(), up.plain().length,
+        long length = store.finish(up.key(), fixture.keyId(), up.storedBytes(), NEXT_SEQUENCE, up.plain().length,
                 Sha256.ofBytes(up.plain()));
 
         assertThat(length).as("the end segment was appended").isEqualTo(up.storedBytes() + SegmentCipher.OVERHEAD);
@@ -81,13 +84,13 @@ class AttachmentFinishStateTest {
     void aWritableBitDoesNotOpenAFileThatHasTheEndSegment() throws IOException {
         Appended up = appendTwoChunks();
         Path file = fixture.fileOf(up.key());
-        long closed = store.finish(up.key(), fixture.keyId(), up.storedBytes(), up.nextSequence(), up.plain().length,
+        long closed = store.finish(up.key(), fixture.keyId(), up.storedBytes(), NEXT_SEQUENCE, up.plain().length,
                 Sha256.ofBytes(up.plain()));
         byte[] before = Files.readAllBytes(file);
         // the bit says writable (an owner that runs as root, or a copy of the file), the data says closed
         assertThat(file.toFile().setWritable(true)).isTrue();
 
-        long again = store.finish(up.key(), fixture.keyId(), up.storedBytes(), up.nextSequence(), up.plain().length,
+        long again = store.finish(up.key(), fixture.keyId(), up.storedBytes(), NEXT_SEQUENCE, up.plain().length,
                 Sha256.ofBytes(up.plain()));
 
         assertThat(again).isEqualTo(closed);
@@ -96,14 +99,14 @@ class AttachmentFinishStateTest {
         // file read only again (second guard), so this append meets the bit "read only" with the data "closed": a conflict, not the
         // I/O error of opening a read-only file for writing.
         byte[] other = "another chunk".getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        assertThatThrownBy(() -> store.append(up.key(), fixture.keyId(), up.storedBytes(), up.nextSequence(), other,
+        assertThatThrownBy(() -> store.append(up.key(), fixture.keyId(), up.storedBytes(), NEXT_SEQUENCE, other,
                 Sha256.ofBytes(other)))
                 .isInstanceOfSatisfying(ConflictException.class,
                         failure -> assertThat(failure.code()).isEqualTo(ConflictCode.ARTIFACT_CHUNK_CONFLICT));
         assertThat(Files.readAllBytes(file)).isEqualTo(before);
         // and with the bit "writable" and the data "closed" (the case of the comment above) it is the same conflict
         assertThat(file.toFile().setWritable(true)).isTrue();
-        assertThatThrownBy(() -> store.append(up.key(), fixture.keyId(), up.storedBytes(), up.nextSequence(), other,
+        assertThatThrownBy(() -> store.append(up.key(), fixture.keyId(), up.storedBytes(), NEXT_SEQUENCE, other,
                 Sha256.ofBytes(other)))
                 .isInstanceOfSatisfying(ConflictException.class,
                         failure -> assertThat(failure.code()).isEqualTo(ConflictCode.ARTIFACT_CHUNK_CONFLICT));
@@ -116,11 +119,11 @@ class AttachmentFinishStateTest {
         Appended up = appendTwoChunks();
         Path file = fixture.fileOf(up.key());
         byte[] third = "a chunk that was appended and not recorded".getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        store.append(up.key(), fixture.keyId(), up.storedBytes(), 2, third, Sha256.ofBytes(third));
+        store.append(up.key(), fixture.keyId(), up.storedBytes(), NEXT_SEQUENCE, third, Sha256.ofBytes(third));
         long length = Files.size(file);
         assertThat(file.toFile().setReadOnly()).isTrue();
 
-        assertThatThrownBy(() -> store.finish(up.key(), fixture.keyId(), up.storedBytes(), up.nextSequence(),
+        assertThatThrownBy(() -> store.finish(up.key(), fixture.keyId(), up.storedBytes(), NEXT_SEQUENCE,
                 up.plain().length, Sha256.ofBytes(up.plain())))
                 .isInstanceOfSatisfying(ConflictException.class,
                         failure -> assertThat(failure.code()).isEqualTo(ConflictCode.ARTIFACT_INCOMPLETE));

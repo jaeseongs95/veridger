@@ -3,7 +3,6 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -14,9 +13,6 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -37,7 +33,6 @@ import org.veridger.application.oauth.OAuthTokenService.TokenPolicy;
 import org.veridger.application.oauth.OAuthTokenService.TokenRequest;
 import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
-import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.OAuthTokenRepository;
@@ -46,7 +41,6 @@ import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.OAuthRevocationReason;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
-import org.veridger.testing.database.LockWaits;
 
 /**
  * OAP-13: the token endpoint, the revocation endpoint and the access-token check refuse each malformed or foreign input
@@ -98,14 +92,6 @@ class OAuthTokenEndpointEdgeTest {
 
     private static String familyOf(Scenario s, String accessToken) {
         return tokens(s).authenticateAccessToken(accessToken, POLICY).orElseThrow().familyId();
-    }
-
-    private static <T> T outcome(Future<T> future) throws Exception {
-        try {
-            return future.get(60, TimeUnit.SECONDS);
-        } catch (ExecutionException failure) {
-            throw new AssertionError("the operation failed", failure.getCause());
-        }
     }
 
     @Test
@@ -339,81 +325,49 @@ class OAuthTokenEndpointEdgeTest {
     @Test
     @DisplayName("OAP-13: two exchanges of one code that meet on its row end with one token family, which the second one revokes as a replay")
     void codeExchangedTwiceAtOnce(Scenario s, @TempDir Path keys) throws Exception {
-        OAuthFlows.installKey(s, keys);
-        String clientId = OAuthFlows.publicClient(s, REDIRECT);
-        String code = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, REDIRECT, null));
-        HeldTransaction<Integer> codeRow = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
-                .sql("SELECT id FROM oauth_auth_code WHERE code_hash = :hash FOR UPDATE")
-                .param("hash", Sha256.ofText(code).hex()).query(Long.class).list().size());
-        int holder = codeRow.awaitHeld();
-        Future<TokenOutcome> first = Parallel.start(() -> OAuthFlows.exchange(s, clientId, code, REDIRECT,
-                OAuthFlows.VERIFIER, null));
-        int firstPid = waiterForHolder(s, holder);
-        Future<TokenOutcome> second = Parallel.start(() -> OAuthFlows.exchange(s, clientId, code, REDIRECT,
-                OAuthFlows.VERIFIER, null));
-        await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(10))
-                .until(() -> second.isDone() || LockWaits.waitingFor(s.ctx().jdbc(), firstPid) > 0);
-        codeRow.release();
+        OAuthFlows.Approved approved = OAuthFlows.approved(s, keys, REDIRECT, null);
+        HeldTransaction.Met<TokenOutcome, TokenOutcome> met = OAuthFlows.holdCode(s, approved.code()).commitBeforeBoth(
+                () -> approved.exchange(s, null), () -> approved.exchange(s, null));
 
-        List<TokenOutcome> outcomes = List.of(outcome(first), outcome(second));
+        List<TokenOutcome> outcomes = List.of(met.first(), met.second());
         assertThat(outcomes).containsOnlyOnce(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
         TokenOutcome.Issued issued = outcomes.stream().filter(TokenOutcome.Issued.class::isInstance)
                 .map(TokenOutcome.Issued.class::cast).findFirst().orElseThrow();
         assertThat(tokens(s).authenticateAccessToken(issued.accessToken(), POLICY)).isEmpty();
         assertThat(s.ctx().jdbc().sql("SELECT revocation_reason FROM oauth_token_family f JOIN oauth_auth_code c "
-                + "ON c.family_id = f.family_id WHERE c.code_hash = :hash").param("hash", Sha256.ofText(code).hex())
+                + "ON c.family_id = f.family_id WHERE c.code_hash = :hash")
+                .param("hash", Sha256.ofText(approved.code()).hex())
                 .query(String.class).single()).isEqualTo(OAuthRevocationReason.CODE_REPLAY.name());
     }
 
     @Test
     @DisplayName("OAP-13: two refreshes of one refresh token that meet on its row end with one new token, and the second revokes the family as a reuse")
     void refreshTokenUsedTwiceAtOnce(Scenario s, @TempDir Path keys) throws Exception {
-        OAuthFlows.installKey(s, keys);
-        TokenOutcome.Issued issued = OAuthFlows.issued(s, REDIRECT, null);
-        String refreshToken = Objects.requireNonNull(issued.refreshToken());
-        String clientId = tokens(s).authenticateAccessToken(issued.accessToken(), POLICY).orElseThrow().clientId();
-        String familyId = familyOf(s, issued.accessToken());
-        HeldTransaction<Integer> tokenRow = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
-                .sql("SELECT token_hash FROM oauth_refresh_token WHERE token_hash = :hash FOR UPDATE")
-                .param("hash", Sha256.ofText(refreshToken).hex()).query(String.class).list().size());
-        int holder = tokenRow.awaitHeld();
-        Future<TokenOutcome> first = Parallel.start(() -> OAuthFlows.refresh(s, clientId, refreshToken,
-                null));
-        Future<TokenOutcome> second = Parallel.start(() -> OAuthFlows.refresh(s, clientId, refreshToken,
-                null));
-        // both refreshes wait on the held row: one for the holder, the other for the holder or behind the first
-        await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(10))
-                .until(() -> first.isDone() || second.isDone() || s.ctx().jdbc().sql("""
-                        SELECT COUNT(*) FROM pg_stat_activity a WHERE a.wait_event_type = 'Lock'
-                        AND (:holder = ANY (pg_blocking_pids(a.pid)) OR EXISTS (SELECT 1 FROM pg_stat_activity b
-                        WHERE :holder = ANY (pg_blocking_pids(b.pid)) AND b.pid = ANY (pg_blocking_pids(a.pid))))
-                        """).param("holder", holder).query(Long.class).single() >= 2);
-        tokenRow.release();
+        OAuthFlows.Connection connection = OAuthFlows.connected(s, keys, REDIRECT);
+        String refreshToken = Objects.requireNonNull(connection.issued().refreshToken());
+        // the first refresh waits for the held row and the second one behind the first
+        HeldTransaction.Met<TokenOutcome, TokenOutcome> met = OAuthFlows.holdRefreshToken(s, refreshToken).commitBeforeBoth(
+                () -> OAuthFlows.refresh(s, connection.clientId(), refreshToken, null),
+                () -> OAuthFlows.refresh(s, connection.clientId(), refreshToken, null));
 
-        List<TokenOutcome> outcomes = List.of(outcome(first), outcome(second));
+        List<TokenOutcome> outcomes = List.of(met.first(), met.second());
         assertThat(outcomes).containsOnlyOnce(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
         assertThat(outcomes).filteredOn(TokenOutcome.Issued.class::isInstance).hasSize(1);
-        assertThat(family(s, familyId).revocationReason()).isEqualTo(OAuthRevocationReason.REUSE_DETECTED);
+        assertThat(family(s, connection.familyId()).revocationReason()).isEqualTo(OAuthRevocationReason.REUSE_DETECTED);
     }
 
     @Test
     @DisplayName("OAP-13: a refresh whose family is revoked while it waits for the family row is invalid_grant")
     void familyRevokedDuringRefresh(Scenario s, @TempDir Path keys) throws Exception {
-        OAuthFlows.installKey(s, keys);
-        TokenOutcome.Issued issued = OAuthFlows.issued(s, REDIRECT, null);
-        String refreshToken = Objects.requireNonNull(issued.refreshToken());
-        String clientId = tokens(s).authenticateAccessToken(issued.accessToken(), POLICY).orElseThrow().clientId();
-        String familyId = familyOf(s, issued.accessToken());
+        OAuthFlows.Connection connection = OAuthFlows.connected(s, keys, REDIRECT);
+        String refreshToken = Objects.requireNonNull(connection.issued().refreshToken());
+        String familyId = connection.familyId();
         Instant now = s.bean(TestClock.class).instant();
         HeldTransaction<Boolean> revoking = HeldTransaction.start(s.ctx(), () -> s.bean(OAuthTokenRepository.class)
                 .revokeFamily(familyId, now, "test", OAuthRevocationReason.CLIENT_REVOKED));
-        int holder = revoking.awaitHeld();
-        Future<TokenOutcome> refresh = Parallel.start(() -> OAuthFlows.refresh(s, clientId, refreshToken,
-                null));
-        waiterForHolder(s, holder);
-        revoking.release();
 
-        assertThat(outcome(refresh)).isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
+        assertThat(revoking.commitBefore(() -> OAuthFlows.refresh(s, connection.clientId(), refreshToken, null)))
+                .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
         assertThat(family(s, familyId).revocationReason()).isEqualTo(OAuthRevocationReason.CLIENT_REVOKED);
     }
 
@@ -432,11 +386,5 @@ class OAuthTokenEndpointEdgeTest {
         assertThat(families.pruneExpiredAndRevoked(Instant.parse("2030-01-01T00:00:00Z"), 0))
                 .isEqualTo(new OAuthTokenRepository.PruneResult(0, 0));
         assertThat(families.findFamily(familyId)).isPresent();
-    }
-
-    private static int waiterForHolder(Scenario s, int holder) {
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
-        return s.ctx().jdbc().sql("SELECT pid FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
-                + "AND :holder = ANY (pg_blocking_pids(pid))").param("holder", holder).query(Integer.class).single();
     }
 }

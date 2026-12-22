@@ -164,7 +164,7 @@ class TestCaseV17Test {
         assertThat(manualRow.expectedResult()).contains(specRef);
         assertThat(manualRow.tags()).isEqualTo("manual,qa");
 
-        // 2. Create automated case (with test_ref), verify duplicate and ledger-id test_ref refusals
+        // 2. An automated case (with test_ref) is stored; a duplicate test_ref and one that is a ledger id are refused
         TestCaseSaveResult auto = sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
                 Scenario.uuid(), s.projectId(), null, null, "UNIT",
                 "Auth token refresh unit test",
@@ -1103,7 +1103,8 @@ class TestCaseV17Test {
                 List.of(new RenameInput("cap::c1", "cap::c2")), null, Scenario.REASON)),
                 ValidationCode.VALIDATION_FAILED);
 
-        // Unambiguous receipt canonicalization: ["a,b"] vs ["a","b"] under same operationKey -> OPERATION_CONFLICT
+        // Unambiguous receipt canonicalization: one name that holds a comma and two names, under the same operation key, are
+        // different requests: OPERATION_CONFLICT
         String saveOpKey = Scenario.uuid();
         sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(saveOpKey, s.projectId(), null, null, "UNIT",
                 "Receipt test", "Verify comma-safe receipt digest", null, null, null, null, null, null, null, null,
@@ -1123,7 +1124,7 @@ class TestCaseV17Test {
                         null, null, null, null, null, null, null, false)),
                 List.of(), null, Scenario.REASON)), ConflictCode.OPERATION_CONFLICT);
 
-        // Manifest re-sync omitting optional fields retains existing values; saveCase "" / [] clears them
+        // A second sync that omits optional fields retains the existing values; saveCase clears them when they are sent empty
         sync.sync(Scenario.AUTHOR, new TestSyncCommand(Scenario.uuid(), s.projectId(), null, MS1, null, null, false,
                 List.of(new CaseInput("UNIT", "cap::retain", "Retain title", "Retain purpose",
                         "Pre-A", "Steps-A", "Expected-A", "P1", "junit", "src/RetainTest.java", List.of("keep"), false)),

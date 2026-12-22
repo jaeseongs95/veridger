@@ -26,7 +26,7 @@ import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.CodeValue;
 
 /**
- * SVC-FIX-10: the external check of a deliverable is metadata (DLV-07 asserts that a failed, a cancelled and no check do not
+ * SVC-FIX-10: the external check of a deliverable is metadata (DLV-07 asserts that a failed, a canceled and no check do not
  * stop an independent reviewer); what stops a verification is who recorded the deliverable, whatever the check says.
  */
 @LedgerServiceTest

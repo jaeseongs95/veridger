@@ -74,7 +74,7 @@ import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.value.JsonDocument;
 
-/** MCR-H01 .. H15, MCR-S01 .. S08, MCR-L01 .. L05, MCR-ST01, ST02, MCR-P01, MCR-K01, MCR-010, MCR-012 and SVC-BEF-12. */
+/** MCR-H01 to H15, MCR-S01 to S08, MCR-L01 to L05, MCR-ST01, ST02, MCR-P01, MCR-K01, MCR-010, MCR-012 and SVC-BEF-12. */
 @LedgerServiceTest
 class ReadQueryTest {
 

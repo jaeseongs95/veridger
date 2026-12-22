@@ -62,7 +62,7 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.testing.TestOwners;
 
-/** SVC-GATE-01 .. SVC-GATE-19, 43 .. 47: the write gate, in the order the catalogue fixes. */
+/** SVC-GATE-01 to SVC-GATE-19 and SVC-GATE-43 to SVC-GATE-47: the write gate, in the order the catalogue fixes. */
 @LedgerServiceTest
 class GateTest {
 
@@ -398,7 +398,7 @@ class GateTest {
                 .isEqualTo(Optional.ofNullable(grants.expected()));
     }
 
-    /** A grant that expires at 11:00:00Z, used when the clock reads {@code at}; the write is accepted or not. */
+    /** A grant that expires at 11:00:00Z, used when the clock reads {@code at}; the save is accepted or not. */
     record Expiry(String name, @Nullable String expiresAt, String at, @Nullable ErrorCode expected) {
         @Override
         public String toString() {
@@ -421,7 +421,6 @@ class GateTest {
     @DisplayName("SVC-GATE-10: expiry is judged against the clock, equality is expired")
     void gate10_expiry(Expiry expiry, Scenario s) {
         String actor = "claude:exp" + Math.abs(expiry.name().hashCode());
-        s.ctx().enroll(actor);
         s.bean(GrantService.class).grant(new GrantCommand(actor, s.projectId(), List.of("issue"),
                 expiry.expiresAt(), null), TestOwners.OWNER);
         s.ctx().clock().set(java.time.Instant.parse(expiry.at()));

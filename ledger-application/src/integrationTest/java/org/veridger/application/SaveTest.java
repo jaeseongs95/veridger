@@ -45,7 +45,7 @@ import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.value.CriterionId;
 import org.veridger.testing.TestOwners;
 
-/** SVC-SAV-01 .. SVC-SAV-19: save (create and edit of an issue, spec, task or criterion). */
+/** SVC-SAV-01 to SVC-SAV-19: save (creating and editing an issue, spec, task or criterion). */
 @LedgerServiceTest
 class SaveTest {
 

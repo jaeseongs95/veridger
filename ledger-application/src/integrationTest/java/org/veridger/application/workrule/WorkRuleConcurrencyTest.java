@@ -117,7 +117,7 @@ class WorkRuleConcurrencyTest {
                         e -> assertThat(e.code()).isEqualTo(TransitionCode.NO_CHANGE));
             }
         }
-        // Verify contiguous project_rules_rev 1..head with zero gaps
+        // Verify that project_rules_rev runs from 1 to the head without a gap
         long headRev = readRepo.findHead(s.projectId()).orElseThrow().revNo();
         assertThat(headRev).isGreaterThanOrEqualTo(2L);
         for (long r = 1; r <= headRev; r++) {

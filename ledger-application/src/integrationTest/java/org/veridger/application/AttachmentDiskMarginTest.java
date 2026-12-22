@@ -47,7 +47,7 @@ import org.springframework.util.unit.DataSize;
 
 /**
  * ATA-039 (design edition 8): {@code disk-margin-bytes}. The margin is set larger than any disk, so that "usable - size < margin" holds
- * without a disk that is really full: a begin and a chunk are refused with ARTIFACT_STORAGE_FULL, its details name the three numbers,
+ * without a disk that is really full: a new upload and a chunk are refused with ARTIFACT_STORAGE_FULL, its details name the three numbers,
  * the caller learns nothing of the disk before the gate has passed, and nothing is written.
  */
 @AttachmentContext

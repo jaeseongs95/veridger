@@ -24,7 +24,7 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LedgerException;
 
-/** SVC-RCP-09 .. SVC-RCP-11: concurrent duplicates on PostgreSQL with real threads. */
+/** SVC-RCP-09 to SVC-RCP-11: concurrent duplicates on PostgreSQL with real threads. */
 @LedgerServiceTest
 class ReceiptConcurrencyTest {
 

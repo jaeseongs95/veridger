@@ -3,16 +3,11 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -21,7 +16,6 @@ import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
-import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
@@ -33,20 +27,18 @@ import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ErrorCode;
-import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.testing.TestOwners;
-import org.veridger.testing.database.LockWaits;
 
 /**
  * The writes that a milestone guards meet the change of that milestone, or of the project of their record, in two transactions on
  * two connections. Each race is made deterministic by the lock of the database and not by the clock: the first transaction does
  * its work and stays open ({@link HeldTransaction}); the second is started and the test waits until the database shows it waiting
- * for the first, or until it has ended without waiting; then the first commits. A write that pins the project of its record first
- * (Tier 1) waits for the first transaction and then sees what it committed. A write that does not pin it reads the state before the
+ * for the first, or until it has ended without waiting; then the first commits. A save that pins the project of its record first
+ * (Tier 1) waits for the first transaction and then sees what it committed. A save that does not pin it reads the state before the
  * first transaction committed, and the outcome that the assertions refuse is stored.
  */
 @LedgerServiceTest
@@ -137,20 +129,7 @@ class MilestoneLockRaceTest {
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM milestone_item WHERE milestone_id = ?")
                 .param(milestoneId(s)).query(Long.class).single())
                 .as("a record was added to a closed milestone").isZero();
-        Map<String, java.util.function.LongSupplier> countQueries = Map.of(
-                "issue", () -> s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue WHERE project_id = ? AND title = ?")
-                        .param(s.projectId()).param(title).query(Long.class).single(),
-                "spec", () -> s.ctx().jdbc().sql("SELECT COUNT(*) FROM spec WHERE project_id = ? AND title = ?")
-                        .param(s.projectId()).param(title).query(Long.class).single(),
-                "task", () -> s.ctx().jdbc().sql("SELECT COUNT(*) FROM task WHERE project_id = ? AND title = ?")
-                        .param(s.projectId()).param(title).query(Long.class).single());
-        java.util.function.LongSupplier countQuery = countQueries.get(entity);
-        if (countQuery == null) {
-            throw new IllegalArgumentException("Unexpected entity: " + entity);
-        }
-        long stored = countQuery.getAsLong();
-        assertThat(stored)
-                .as("the refused create stored its record").isZero();
+        assertThat(storedWithTitle(s, title)).as("the refused create stored its record").isZero();
     }
 
     @Test
@@ -235,7 +214,7 @@ class MilestoneLockRaceTest {
             milestones.changeItemLink(s.projectId(), milestoneId, HistoryEntity.TASK, task.id(), true);
             return true;
         });
-        Optional<ErrorCode> moved = contend(s, link, () -> saves.save(Scenario.AUTHOR,
+        Optional<ErrorCode> moved = link.commitAgainst(() -> saves.save(Scenario.AUTHOR,
                 s.edit("task", task.id(), 1L, Map.of("project_id", target))));
 
         assertThat(moved).as("the move").isEmpty();
@@ -252,10 +231,8 @@ class MilestoneLockRaceTest {
         SaveResult task = freeTask(s, "MLK-TASK-2");
         MilestoneService milestones = s.bean(MilestoneService.class);
 
-        Optional<ErrorCode> linked = whileMovingTask(s, task.id(), target, () -> {
-            milestones.changeItemLink(s.projectId(), milestoneId, HistoryEntity.TASK, task.id(), true);
-            return true;
-        });
+        Optional<ErrorCode> linked = whileMovingTask(s, task.id(), target,
+                () -> milestones.changeItemLink(s.projectId(), milestoneId, HistoryEntity.TASK, task.id(), true));
 
         assertThat(linked).contains(LookupCode.NOT_FOUND);
         assertThat(linksOutside(s, task.id(), target)).as("a milestone link of the project the task left").isZero();
@@ -270,10 +247,8 @@ class MilestoneLockRaceTest {
         SaveResult task = freeTask(s, "MLK-TASK-3");
         MilestoneService milestones = s.bean(MilestoneService.class);
 
-        Optional<ErrorCode> linked = whileMovingTask(s, task.id(), target, () -> {
-            milestones.changeItemMilestone(HistoryEntity.TASK, task.id(), MILESTONE, true);
-            return true;
-        });
+        Optional<ErrorCode> linked = whileMovingTask(s, task.id(), target,
+                () -> milestones.changeItemMilestone(HistoryEntity.TASK, task.id(), MILESTONE, true));
 
         assertThat(linked).contains(ConflictCode.CONCURRENT_MODIFICATION);
         assertThat(linksOutside(s, task.id(), target)).as("a milestone link of the project the task left").isZero();
@@ -293,7 +268,7 @@ class MilestoneLockRaceTest {
             milestones.changeItemLink(s.projectId(), milestoneId, HistoryEntity.TASK, task.id(), true);
             return true;
         });
-        Optional<ErrorCode> moved = contend(s, link, () -> batch.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
+        Optional<ErrorCode> moved = link.commitAgainst(() -> batch.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
                 new BatchOpInput.Save("task", Fields.of("project_id", target), Scenario.REASON, task.id(), 1L))));
 
         assertThat(moved).as("the move").isEmpty();
@@ -303,58 +278,47 @@ class MilestoneLockRaceTest {
 
     // ---- the two transactions ----
 
+    /** The number of issues, specs and tasks of this title in the project. */
+    private static long storedWithTitle(Scenario s, String title) {
+        return s.ctx().jdbc().sql("""
+                SELECT (SELECT COUNT(*) FROM issue WHERE project_id = :project AND title = :title)
+                     + (SELECT COUNT(*) FROM spec WHERE project_id = :project AND title = :title)
+                     + (SELECT COUNT(*) FROM task WHERE project_id = :project AND title = :title)
+                """).param("project", s.projectId()).param("title", title).query(Long.class).single();
+    }
+
     /** Closes the milestone in a transaction that stays open, runs {@code write} against it, and lets the close commit. */
-    private static Optional<ErrorCode> whileClosing(Scenario s, Callable<?> write) throws Exception {
+    private static Optional<ErrorCode> whileClosing(Scenario s, ThrowingCallable write) throws Exception {
         String milestoneId = milestoneId(s);
         MilestoneService milestones = s.bean(MilestoneService.class);
         HeldTransaction<Boolean> close = HeldTransaction.start(s.ctx(), () -> milestones.changeStatus(s.projectId(),
                 milestoneId, MilestoneStatus.CLOSED, true, TestOwners.OWNER));
-        Optional<ErrorCode> outcome = contend(s, close, write);
+        Optional<ErrorCode> outcome = close.commitAgainst(write);
         assertThat(milestones.list(s.projectId(), true)).filteredOn(m -> MILESTONE.equals(m.name()))
                 .extracting(MilestoneService.Milestone::status).containsExactly(MilestoneStatus.CLOSED);
         return outcome;
     }
 
     /** Moves the criterion to {@code target} in a transaction that stays open, runs {@code write}, and lets the move commit. */
-    private static Optional<ErrorCode> whileMovingCriterion(Scenario s, String criterion, String target, Callable<?> write)
-            throws Exception {
+    private static Optional<ErrorCode> whileMovingCriterion(Scenario s, String criterion, String target,
+            ThrowingCallable write) throws Exception {
         SaveService saves = s.bean(SaveService.class);
         HeldTransaction<SaveResult> move = HeldTransaction.start(s.ctx(), () -> saves.save(Scenario.AUTHOR,
                 s.edit("criterion", criterion, 1L, Map.of("project_id", target))));
-        Optional<ErrorCode> outcome = contend(s, move, write);
+        Optional<ErrorCode> outcome = move.commitAgainst(write);
         assertThat(s.criterion(criterion).projectId().value()).isEqualTo(target);
         return outcome;
     }
 
     /** Moves the task to {@code target} in a transaction that stays open, runs {@code write}, and lets the move commit. */
-    private static Optional<ErrorCode> whileMovingTask(Scenario s, String task, String target, Callable<?> write)
+    private static Optional<ErrorCode> whileMovingTask(Scenario s, String task, String target, ThrowingCallable write)
             throws Exception {
         SaveService saves = s.bean(SaveService.class);
         HeldTransaction<SaveResult> move = HeldTransaction.start(s.ctx(), () -> saves.save(Scenario.AUTHOR,
                 s.edit("task", task, 1L, Map.of("project_id", target))));
-        Optional<ErrorCode> outcome = contend(s, move, write);
+        Optional<ErrorCode> outcome = move.commitAgainst(write);
         assertThat(s.task(task).projectId().value()).isEqualTo(target);
         return outcome;
-    }
-
-    /**
-     * Starts {@code write} on its own connection once {@code held} has done its work, waits until the database shows the write
-     * waiting for {@code held} or until the write has ended, lets {@code held} commit, and answers what the write ended with: no
-     * value for a success, the error code of a business failure.
-     */
-    private static <T> Optional<ErrorCode> contend(Scenario s, HeldTransaction<T> held, Callable<?> write) throws Exception {
-        int holder = held.awaitHeld();
-        Future<?> contender = Parallel.start(write);
-        await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(10))
-                .until(() -> contender.isDone() || LockWaits.waitingFor(s.ctx().jdbc(), holder) > 0);
-        held.release();
-        try {
-            contender.get(60, TimeUnit.SECONDS);
-            return Optional.empty();
-        } catch (ExecutionException e) {
-            assertThat(e.getCause()).as("only business failures are expected").isInstanceOf(LedgerException.class);
-            return Optional.of(((LedgerException) e.getCause()).code());
-        }
     }
 
     // ---- fixtures and reads ----

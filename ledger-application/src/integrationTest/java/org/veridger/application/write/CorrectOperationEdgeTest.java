@@ -161,10 +161,14 @@ class CorrectOperationEdgeTest {
         long hLeadingColon = insertHistory(s, "DELIVERABLE", ":" + issue.id(), "CREATE", null, "{}", null);
         long hNoKind = insertHistory(s, "DELIVERABLE", "task:" + task.id() + "@ref", "CREATE", null, "{}", null);
         for (long badId : List.of(hPlainNoAt, hUnknownPrefix, hLeadingColon, hNoKind)) {
-            LedgerException refusal = Expect.failure(() -> correct.correct(Scenario.AUTHOR,
-                    new CorrectCommand(Scenario.uuid(), badId, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
-            assertThat(Expect.firstIssue(refusal).reason()).isEqualTo(ValidationReason.HISTORY_KEY_UNREADABLE);
+            assertKeyUnreadable(correct, badId);
         }
+    }
+
+    private static void assertKeyUnreadable(CorrectService correct, long historyId) {
+        LedgerException refusal = Expect.failure(() -> correct.correct(Scenario.AUTHOR,
+                new CorrectCommand(Scenario.uuid(), historyId, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(refusal).reason()).isEqualTo(ValidationReason.HISTORY_KEY_UNREADABLE);
     }
 
     @Test
@@ -243,7 +247,6 @@ class CorrectOperationEdgeTest {
 
         CorrectService correct = s.bean(CorrectService.class);
         CorrectOperation op = s.bean(CorrectOperation.class);
-        LinkService links = s.bean(LinkService.class);
         LedgerJson json = s.bean(LedgerJson.class);
         String ambiguousKey = ambPrefix + "|X|" + ambSuffix;
 
@@ -286,12 +289,9 @@ class CorrectOperationEdgeTest {
         Expect.fails(() -> correct.correct(Scenario.AUTHOR,
                 new CorrectCommand(Scenario.uuid(), clSnapNoTarget, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
 
-        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "criterion_task", crit.id(), task.id(),
-                Scenario.REASON, false));
-        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "criterion_issue", crit.id(), issue.id(),
-                Scenario.REASON, false));
-        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "criterion_spec", crit.id(), spec.id(),
-                Scenario.REASON, false));
+        s.link("criterion_task", crit.id(), task.id());
+        s.link("criterion_issue", crit.id(), issue.id());
+        s.link("criterion_spec", crit.id(), spec.id());
 
         // the kind of the row (before of an UNLINK, after of a LINK) tells what the target of the key is
         String unlinkTaskChanges = json.write(ChangeSet.empty().with("kind", "criterion_task", null)).text();
@@ -325,9 +325,7 @@ class CorrectOperationEdgeTest {
         long clTwoBarsTask = insertHistory(s, "CRITERION_LINK", crit.id() + "|MID|END", "UNLINK", null,
                 unlinkTaskChanges, null);
         for (long badId : List.of(clUnknownKind, clNoKind, clLeadingPipe, clTwoBarsTask)) {
-            LedgerException refusal = Expect.failure(() -> correct.correct(Scenario.AUTHOR,
-                    new CorrectCommand(Scenario.uuid(), badId, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
-            assertThat(Expect.firstIssue(refusal).reason()).isEqualTo(ValidationReason.HISTORY_KEY_UNREADABLE);
+            assertKeyUnreadable(correct, badId);
         }
 
         // an issue target ends the key at its last | (an issue id holds none), so a criterion id with | reads without owner

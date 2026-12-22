@@ -4,7 +4,6 @@ package org.veridger.application.support;
 
 import java.util.function.Supplier;
 import javax.sql.DataSource;
-import org.veridger.apptest.SigningAttestationVerifier;
 import org.veridger.apptest.TestKeyRing;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -39,14 +38,6 @@ public final class LedgerAppContext {
         return context.getBean(TestKeyRing.class);
     }
 
-    /**
-     * Kept as a no-op for test fixtures: any author is a session of the test host, whose key is registered when the first
-     * call needs it (see {@link SigningAttestationVerifier}); no author has a key of its own.
-     */
-    public void enroll(String author) {
-        // the host key signs for every author
-    }
-
     public JdbcClient jdbc() {
         return context.getBean(JdbcClient.class);
     }
@@ -60,7 +51,7 @@ public final class LedgerAppContext {
         return bean(TransactionTemplate.class).execute(_ -> work.get());
     }
 
-    /** Builds a fixture the first time it is asked for and returns the same one afterwards (for a whole test class). */
+    /** Builds a fixture the first time it is asked for and returns the same one afterward (for a whole test class). */
     public <T> T once(String key, Class<T> type, Supplier<T> build) {
         return bean(LedgerTestFixtures.class).once(key, type, build);
     }

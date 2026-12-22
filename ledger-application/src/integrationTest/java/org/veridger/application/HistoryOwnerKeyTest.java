@@ -186,10 +186,15 @@ class HistoryOwnerKeyTest {
                 .toList();
     }
 
+    /** The milestone of the project of the scenario, and the one of the other project. */
+    private static final String VERSION_OF_A = "6.0.0";
+    private static final String VERSION_OF_B = "7.0.0";
+
     /** What the filter by project and by milestone returns for the two projects: four lists, then the two lists of the page list. */
-    private static List<List<Long>> readAll(Scenario s, String a, String b, String versionOfA, String versionOfB) {
-        return List.of(historyIds(s, a, null), historyIds(s, b, null), historyIds(s, a, versionOfA),
-                historyIds(s, b, versionOfB), namedVersion(s, a, versionOfA), namedVersion(s, b, versionOfB));
+    private static List<List<Long>> readAll(Scenario s, String b) {
+        String a = s.projectId();
+        return List.of(historyIds(s, a, null), historyIds(s, b, null), historyIds(s, a, VERSION_OF_A),
+                historyIds(s, b, VERSION_OF_B), namedVersion(s, a, VERSION_OF_A), namedVersion(s, b, VERSION_OF_B));
     }
 
     /**
@@ -240,8 +245,8 @@ class HistoryOwnerKeyTest {
         String specB = save(s, "spec", specA + "|x", s.specFields("b"), other);
         String taskA = save(s, "task", null, s.taskFields("a"), s.projectId());
         String taskB = save(s, "task", null, s.taskFields("b"), other);
-        String criterionA = save(s, "criterion", s.code() + "-ca", s.criterionFields("6.0.0", "a"), s.projectId());
-        String criterionB = save(s, "criterion", criterionA + "|x", s.criterionFields("7.0.0", "b"), other);
+        String criterionA = save(s, "criterion", s.code() + "-ca", s.criterionFields(VERSION_OF_A, "a"), s.projectId());
+        String criterionB = save(s, "criterion", criterionA + "|x", s.criterionFields(VERSION_OF_B, "b"), other);
         String plainSpec = s.code() + "-dp";
         String longSpec = plainSpec + "@code_change:abc";
         save(s, "spec", plainSpec, s.specFields("plain"), s.projectId());
@@ -264,16 +269,16 @@ class HistoryOwnerKeyTest {
         rowsA.add(amend(s, "spec", plainSpec, "abc@def"));
         rowsB.add(amend(s, "task", longTask, "zzz"));
         BatchService batch = s.bean(BatchService.class);
-        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(), "6.0.0",
+        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(), VERSION_OF_A,
                 Scenario.REASON, false, null,
                 items(List.of(issueA), List.of(specA, plainSpec), List.of(taskA, plainTask)),
                 null)));
-        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(other, "7.0.0", Scenario.REASON,
+        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(other, VERSION_OF_B, Scenario.REASON,
                 false, null,
                 items(List.of(issueB), List.of(specB, longSpec), List.of(taskB, longTask)),
                 null)));
 
-        List<List<Long>> stored = readAll(s, s.projectId(), other, "6.0.0", "7.0.0");
+        List<List<Long>> stored = readAll(s, other);
         assertThat(stored.get(0)).as("the rows of the project A").containsAll(rowsA).doesNotContainAnyElementsOf(rowsB);
         assertThat(stored.get(1)).as("the rows of the project B").containsAll(rowsB).doesNotContainAnyElementsOf(rowsA);
         assertThat(stored.get(2)).as("the rows of the version of A").containsAll(rowsA)
@@ -294,7 +299,7 @@ class HistoryOwnerKeyTest {
         assertThat(s.ctx().jdbc().sql("SELECT id FROM history WHERE id IN (:ids) AND owner_key IS NOT NULL AND entity IN "
                 + "('SPEC_TASK', 'CRITERION_LINK', 'DELIVERABLE')").param("ids", rows).query(Long.class).list())
                 .as("and some still do").isNotEmpty();
-        List<List<Long>> half = readAll(s, s.projectId(), other, "6.0.0", "7.0.0");
+        List<List<Long>> half = readAll(s, other);
         assertThat(half).as("half of the rows store the owner: the rows that store none leave the milestones only")
                 .isEqualTo(withoutMilestones(stored, halfWithoutOwner));
         assertThat(half.get(2)).as("a row of an issue without owner stays in the milestone by its key")
@@ -303,7 +308,7 @@ class HistoryOwnerKeyTest {
         s.ctx().jdbc().sql("UPDATE history SET owner_key = NULL WHERE project_id IN (:projects)")
                 .param("projects", projects).update();
         List<Long> noneWithOwner = freeTextRowsWithoutOwner(s, rows);
-        assertThat(readAll(s, s.projectId(), other, "6.0.0", "7.0.0"))
+        assertThat(readAll(s, other))
                 .as("no row stores the owner: the rows of an issue are read by the key, the free-text rows by nothing")
                 .isEqualTo(withoutMilestones(stored, noneWithOwner));
 

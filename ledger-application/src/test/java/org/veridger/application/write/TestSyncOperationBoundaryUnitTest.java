@@ -81,7 +81,7 @@ class TestSyncOperationBoundaryUnitTest {
     private static <T> ObjectProvider<T> provider(T bean) {
         return new ObjectProvider<>() {
             @Override
-            public T getObject(Object... args) {
+            public T getObject(@Nullable Object... args) {
                 return bean;
             }
 
@@ -111,6 +111,12 @@ class TestSyncOperationBoundaryUnitTest {
     private static WriteContext authorCtx() {
         return new WriteContext(new GateSession(AuthorId.of("claude:a"), Channel.AUTHOR),
                 Reason.of("sync reason text"), OperationKey.parse(UUID.randomUUID().toString()));
+    }
+
+    /** Case {@code number} of the manifest: {@code pkg.A.t<number>}, on or off. */
+    private static TestSyncCommand.CaseInput manifestCase(int number, boolean disabled) {
+        return new TestSyncCommand.CaseInput("UNIT", "pkg.A.t" + number, "T" + number, "P" + number, null, null, null, null,
+                "junit5", "A.java", List.of(), disabled);
     }
 
     /** Twenty target milestones: 19 with ids of 198 characters (3860 characters encoded) and one of {@code lastId}. */
@@ -447,28 +453,22 @@ class TestSyncOperationBoundaryUnitTest {
         when(standings.of("p1", "ms1")).thenReturn(Map.of(c1.id(), TestStanding.FAIL, c2.id(), TestStanding.MET));
 
         // 1. Disabling an unmet (FAIL) case with test_gate=Y -> TEST_CASE_UNMET_PROTECTED
-        TestSyncCommand.CaseInput disableC1 = new TestSyncCommand.CaseInput("UNIT", "pkg.A.t1", "T1", "P1",
-                null, null, null, null, "junit5", "A.java", List.of(), Boolean.TRUE);
         TestSyncCommand disableCmd = new TestSyncCommand("op-ag-1", "p1", "ms1", null, null, null, Boolean.FALSE,
-                List.of(disableC1), null, null, "sync reason text");
+                List.of(manifestCase(1, true)), null, null, "sync reason text");
         assertThatThrownBy(() -> op.prepare(disableCmd).execute().apply(authorCtx()))
                 .isInstanceOfSatisfying(ValidationException.class, e ->
                         assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED));
 
         // 2. Unlinking an unmet (FAIL) case with test_gate=Y -> TEST_CASE_UNMET_PROTECTED
-        TestSyncCommand.CaseInput keepC2 = new TestSyncCommand.CaseInput("UNIT", "pkg.A.t2", "T2", "P2",
-                null, null, null, null, "junit5", "A.java", List.of(), Boolean.FALSE);
         TestSyncCommand unlinkCmd = new TestSyncCommand("op-ag-2", "p1", "ms1", null, null, null, Boolean.TRUE,
-                List.of(keepC2), null, null, "sync reason text");
+                List.of(manifestCase(2, false)), null, null, "sync reason text");
         assertThatThrownBy(() -> op.prepare(unlinkCmd).execute().apply(authorCtx()))
                 .isInstanceOfSatisfying(ValidationException.class, e ->
                         assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED));
 
         // 3. Unsafe rename of unmet case to a disabled target -> TEST_CASE_UNMET_PROTECTED (author and CI)
-        TestSyncCommand.CaseInput disabledTarget = new TestSyncCommand.CaseInput("UNIT", "pkg.A.t2", "T2", "P2",
-                null, null, null, null, "junit5", "A.java", List.of(), Boolean.TRUE);
         TestSyncCommand unsafeRename = new TestSyncCommand("op-ag-3", "p1", "ms1", null, null, null, Boolean.FALSE,
-                List.of(disabledTarget), List.of(new TestSyncCommand.RenameInput("pkg.A.t1", "pkg.A.t2")),
+                List.of(manifestCase(2, true)), List.of(new TestSyncCommand.RenameInput("pkg.A.t1", "pkg.A.t2")),
                 null, "sync reason text");
         assertThatThrownBy(() -> op.prepare(unsafeRename).execute().apply(authorCtx()))
                 .isInstanceOfSatisfying(ValidationException.class, e ->
@@ -481,12 +481,10 @@ class TestSyncOperationBoundaryUnitTest {
                         assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED));
 
         // Safe rename of satisfied case (c2 -> c1 enabled) passes anti-gaming check
-        TestSyncCommand.CaseInput activeTarget = new TestSyncCommand.CaseInput("UNIT", "pkg.A.t1", "T1", "P1",
-                null, null, null, null, "junit5", "A.java", List.of(), Boolean.FALSE);
         when(scopes.checkMilestoneReduction(eq("p1"), eq("ms1"), any(), any()))
                 .thenReturn(new TestScopes.ScopeReduction(0, 2, 1, List.of()));
         TestSyncCommand satisfiedRename = new TestSyncCommand("op-ag-3b", "p1", "ms1", null, null, null, Boolean.FALSE,
-                List.of(activeTarget), List.of(new TestSyncCommand.RenameInput("pkg.A.t2", "pkg.A.t1")),
+                List.of(manifestCase(1, false)), List.of(new TestSyncCommand.RenameInput("pkg.A.t2", "pkg.A.t1")),
                 null, "sync reason text");
         assertThat(op.prepare(satisfiedRename).execute().apply(authorCtx()).unlinked()).isEqualTo(0);
         verify(waivers).expireStandingOfCase(eq("p1"), eq("ms1"), eq(c2.id()), eq("claude:a"), eq(T0),
@@ -497,10 +495,8 @@ class TestSyncOperationBoundaryUnitTest {
         when(caseRepo.enabledCasesOfMilestone("p1", "ms1")).thenReturn(List.of(c1, c2));
         when(scopes.checkMilestoneReduction(eq("p1"), eq("ms1"), any(), any()))
                 .thenReturn(new TestScopes.ScopeReduction(1, 2, 1, List.of("DEMO-T-0001")));
-        TestSyncCommand.CaseInput disableC2 = new TestSyncCommand.CaseInput("UNIT", "pkg.A.t2", "T2", "P2",
-                null, null, null, null, "junit5", "A.java", List.of(), Boolean.TRUE);
         TestSyncCommand scopeReduced = new TestSyncCommand("op-ag-4", "p1", "ms1", null, null, null, Boolean.FALSE,
-                List.of(disableC2), null, null, "sync reason text");
+                List.of(manifestCase(2, true)), null, null, "sync reason text");
         assertThatThrownBy(() -> op.prepare(scopeReduced).execute().apply(authorCtx()))
                 .isInstanceOfSatisfying(ValidationException.class, e ->
                         assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED));
@@ -522,15 +518,10 @@ class TestSyncOperationBoundaryUnitTest {
         when(ids.nextTestCaseKindNos("p1", "UNIT", 1)).thenReturn(5L);
         when(scopes.checkMilestoneReduction(eq("p1"), eq("ms1"), any(), any()))
                 .thenReturn(new TestScopes.ScopeReduction(0, 2, 3, List.of()));
-        TestSyncCommand.CaseInput reactivateC3 = new TestSyncCommand.CaseInput("UNIT", "pkg.A.t3", "T3", "P3",
-                null, null, null, null, "junit5", "A.java", List.of(), Boolean.FALSE);
-        TestSyncCommand.CaseInput linkC4 = new TestSyncCommand.CaseInput("UNIT", "pkg.A.t4", "T4", "P4",
-                null, null, null, null, "junit5", "A.java", List.of(), Boolean.FALSE);
-        TestSyncCommand.CaseInput brandNew = new TestSyncCommand.CaseInput("UNIT", "pkg.A.t5", "T5", "P5",
-                null, null, null, null, "junit5", "A.java", List.of(), Boolean.FALSE);
-        TestSyncCommand mixedDisable = new TestSyncCommand("op-ag-5", "p1", "ms1", null, null, null, Boolean.FALSE,
-                List.of(disableC2, reactivateC3, linkC4, brandNew), null, null, "sync reason text");
-        TestSyncResult disabledRes = op.prepare(mixedDisable).execute().apply(authorCtx());
+        // case 2 is disabled, the retired case 3 is reactivated, the existing case 4 is linked and case 5 is new
+        TestSyncResult disabledRes = op.prepare(new TestSyncCommand("op-ag-5", "p1", "ms1", null, null, null, Boolean.FALSE,
+                List.of(manifestCase(2, true), manifestCase(3, false), manifestCase(4, false), manifestCase(5, false)),
+                null, null, "sync reason text")).execute().apply(authorCtx());
         assertThat(disabledRes.disabled()).isEqualTo(1);
         assertThat(disabledRes.newCases()).isEqualTo(1);
         verify(waivers).expireStandingOfCase(eq("p1"), eq("ms1"), eq(c2.id()), eq("claude:a"), eq(T0),

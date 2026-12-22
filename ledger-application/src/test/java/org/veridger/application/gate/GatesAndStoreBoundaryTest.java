@@ -156,7 +156,7 @@ class GatesAndStoreBoundaryTest {
         Lookup verifyLookup = Lookup.verifiable(
                 () -> new Resolution.Resolved(List.of(new Target(ProjectId.of("P1"), Scope.VERIFY))));
         assertThatThrownBy(() -> gate.open("bad-actor", "op-v", Channel.AUTHOR, verifyLookup,
-                (a, now) -> Optional.empty()))
+                (_, _) -> Optional.empty()))
                 .isInstanceOfSatisfying(TrustException.class, ex -> {
                     assertThat(ex.code()).isEqualTo(TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
                     assertThat(ex.getCause()).isSameAs(rootCause);

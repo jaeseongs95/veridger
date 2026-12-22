@@ -4,10 +4,6 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
 import java.security.KeyPair;
 import java.time.Instant;
 import java.util.Base64;
@@ -18,13 +14,13 @@ import java.util.UUID;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.slf4j.LoggerFactory;
 import org.veridger.application.admin.HostKeyService;
 import org.veridger.application.gate.SignedAttestationVerifier;
 import org.veridger.application.gate.ToolCall;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.LogCapture;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
@@ -48,7 +44,7 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.testing.TestOwners;
 
 /**
- * SVC-GATE-27 .. SVC-GATE-39: the attestation gate of the writes, asserted through the services with tokens that the test
+ * SVC-GATE-27 to SVC-GATE-39: the attestation gate of the writes, asserted through the services with tokens that the test
  * makes one by one (the signing stand-in of the other service tests is not used for them). A call is made "as a tool" the
  * way the tool binding of the MCP server makes it: the tool name and the digest of the arguments are bound around the call.
  */
@@ -145,7 +141,7 @@ class AttestationGateRowsTest {
             }
         }
 
-        // the token is made now; the clock of the server moves afterwards and decides
+        // the token is made now; the clock of the server moves afterward and decides
         String token = keys.token(author.value(), SAVE_TOOL, KEY, now);
         s.ctx().clock().set(now.plusSeconds(300));
         assertThat(verifier.verifyForWrite(token, SAVE_CALL, KEY)).isEqualTo(author);
@@ -392,31 +388,42 @@ class AttestationGateRowsTest {
         }
     }
 
+    private static final String SIGNED_DIGEST = "a".repeat(64);
+    private static final String OTHER_DIGEST = "b".repeat(64);
+
+    /** A save of an author with a grant, signed for its operation key and {@link #SIGNED_DIGEST}. */
+    private record SignedSave(String author, String key, String token) {
+
+        static SignedSave create(Scenario s) {
+            String author = s.actorWith("issue");
+            String key = newKey();
+            return new SignedSave(author, key, host(s).token(author, SAVE_TOOL, key, SIGNED_DIGEST, now(s)));
+        }
+
+        /** The same token under another digest is refused at the arguments. */
+        void assertRefusedUnderAnotherDigest(Scenario s, SaveCommand command) {
+            LedgerException refused = Expect.failure(() -> save(s, token, OTHER_DIGEST, command),
+                    TrustCode.ATTESTATION_BINDING_MISMATCH);
+            assertThat(refused.details()).containsEntry("field", List.of("arguments"));
+        }
+    }
+
     @Test
     @DisplayName("SVC-GATE-37: a signed save (key R, digest D) under the digest D' is ATTESTATION_BINDING_MISMATCH arguments with no receipt, before and after the legitimate call, and the legitimate call under D still succeeds")
     void gate37_otherPayloadCannotWinTheRaceForTheKey(Scenario s) {
-        TestKeyRing keys = host(s);
-        String author = s.actorWith("issue");
-        String key = newKey();
-        String signedDigest = "a".repeat(64);
-        String otherDigest = "b".repeat(64);
-        String token = keys.token(author, SAVE_TOOL, key, signedDigest, now(s));
+        SignedSave signed = SignedSave.create(s);
+        String key = signed.key();
         SaveCommand command = create(s, key, "legitimate");
 
-        LedgerException before = Expect.failure(() -> save(s, token, otherDigest, command),
-                TrustCode.ATTESTATION_BINDING_MISMATCH);
-        assertThat(before.details()).containsEntry("field", List.of("arguments"));
+        signed.assertRefusedUnderAnotherDigest(s, command);
         assertThat(receipts(s, key)).isZero();
         assertThat(issues(s)).isZero();
 
-        SaveResult written = save(s, token, signedDigest, command);
-        assertThat(written.author()).isEqualTo(author);
+        SaveResult written = save(s, signed.token(), SIGNED_DIGEST, command);
+        assertThat(written.author()).isEqualTo(signed.author());
         assertThat(receipts(s, key)).isEqualTo(1);
 
-        LedgerException after = Expect.failure(
-                () -> save(s, token, otherDigest, create(s, key, "another payload")),
-                TrustCode.ATTESTATION_BINDING_MISMATCH);
-        assertThat(after.details()).containsEntry("field", List.of("arguments"));
+        signed.assertRefusedUnderAnotherDigest(s, create(s, key, "another payload"));
         assertThat(issues(s)).isEqualTo(1);
         assertThat(receipts(s, key)).isEqualTo(1);
     }
@@ -424,25 +431,19 @@ class AttestationGateRowsTest {
     @Test
     @DisplayName("SVC-GATE-38: a signed save (R, D) whose business rule fails leaves no receipt; the captured token under D' is ATTESTATION_BINDING_MISMATCH arguments, and only the call with D can be retried with it")
     void gate38_failedSaveLeavesTheTokenBoundToItsDigest(Scenario s) {
-        TestKeyRing keys = host(s);
-        String author = s.actorWith("issue");
-        String key = newKey();
-        String signedDigest = "a".repeat(64);
-        String otherDigest = "b".repeat(64);
-        String token = keys.token(author, SAVE_TOOL, key, signedDigest, now(s));
+        SignedSave signed = SignedSave.create(s);
+        String key = signed.key();
         SaveCommand failing = createInUnknownProject(s, key);
 
-        Expect.fails(() -> save(s, token, signedDigest, failing), LookupCode.NOT_FOUND);
+        Expect.fails(() -> save(s, signed.token(), SIGNED_DIGEST, failing), LookupCode.NOT_FOUND);
         assertThat(receipts(s, key)).isZero();
 
-        LedgerException captured = Expect.failure(() -> save(s, token, otherDigest, create(s, key, "other")),
-                TrustCode.ATTESTATION_BINDING_MISMATCH);
-        assertThat(captured.details()).containsEntry("field", List.of("arguments"));
+        signed.assertRefusedUnderAnotherDigest(s, create(s, key, "other"));
         assertThat(receipts(s, key)).isZero();
         assertThat(issues(s)).isZero();
 
         // the call with D is the only one that gets further: it is the same refusal of the business rule again
-        Expect.fails(() -> save(s, token, signedDigest, failing), LookupCode.NOT_FOUND);
+        Expect.fails(() -> save(s, signed.token(), SIGNED_DIGEST, failing), LookupCode.NOT_FOUND);
         assertThat(receipts(s, key)).isZero();
     }
 
@@ -456,13 +457,7 @@ class AttestationGateRowsTest {
         String strangerId = PublicKeys.fingerprint(stranger.getPublic());
         String zeroSignature = Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[64]);
 
-        Logger logger = (Logger) LoggerFactory.getLogger(SignedAttestationVerifier.class);
-        Level previous = logger.getLevel();
-        ListAppender<ILoggingEvent> events = new ListAppender<>();
-        events.start();
-        logger.addAppender(events);
-        logger.setLevel(Level.INFO);
-        try {
+        try (LogCapture log = LogCapture.of(SignedAttestationVerifier.class)) {
             record Case(String author, String unsigned, String expectedLog) {
             }
             // author A: a key id that no host key has; author B: the key id of the registered host key
@@ -481,7 +476,7 @@ class AttestationGateRowsTest {
                         token = token.substring(0, token.lastIndexOf('.') + 1) + zeroSignature;
                     }
                     String presented = token;
-                    events.list.clear();
+                    log.clear();
                     LedgerException failure = SAVE_TOOL.equals(tool)
                             ? Expect.failure(() -> save(s, presented, DIGEST, create(s, operationKey, "x")),
                                     TrustCode.ATTESTATION_SIGNATURE_INVALID)
@@ -498,13 +493,10 @@ class AttestationGateRowsTest {
                             failure.toString())) {
                         assertThat(surface).doesNotContain(c.author());
                     }
-                    assertThat(events.list).as("the server log has the line of the refusal").isNotEmpty()
-                            .allSatisfy(event -> assertThat(event.getFormattedMessage()).contains(c.expectedLog()));
+                    assertThat(log.lines()).as("the server log has the line of the refusal").isNotEmpty()
+                            .allSatisfy(line -> assertThat(line).contains(c.expectedLog()));
                 }
             }
-        } finally {
-            logger.detachAppender(events);
-            logger.setLevel(previous);
         }
         assertThat(issues(s)).isZero();
     }

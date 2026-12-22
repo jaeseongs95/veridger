@@ -77,20 +77,17 @@ class OAuthConnectionLifetimeTest {
     @Test
     @DisplayName("MSC-04: a refresh that narrows offline_access away ends the connection with the access token it issues; a refresh that keeps it does not shorten it")
     void aRefreshWithoutOfflineAccessEndsTheConnectionWithItsAccessToken(Scenario s, @TempDir Path keys) {
-        OAuthFlows.installKey(s, keys);
         OAuthTokenService tokens = s.bean(OAuthTokenService.class);
         TestClock clock = s.ctx().clock();
         Instant issuedAt = clock.instant();
-        String clientId = OAuthFlows.publicClient(s, REDIRECT);
-        String code = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, REDIRECT, null));
-        TokenOutcome.Issued first = (TokenOutcome.Issued) OAuthFlows.exchange(s, clientId, code, REDIRECT,
-                OAuthFlows.VERIFIER, null);
-        String family = familyOf(tokens, first);
+        OAuthFlows.Connection first = OAuthFlows.connected(s, keys, REDIRECT);
+        String clientId = first.clientId();
+        String family = first.familyId();
 
         Instant keptAt = issuedAt.plus(Duration.ofMinutes(10));
         clock.set(keptAt);
         TokenOutcome.Issued kept = (TokenOutcome.Issued) OAuthFlows.refresh(s, clientId,
-                Objects.requireNonNull(first.refreshToken()), null);
+                Objects.requireNonNull(first.issued().refreshToken()), null);
         assertThat(kept.refreshToken()).isNotBlank();
         assertThat(familyExpiry(s, family)).as("a refresh that keeps offline_access").isEqualTo(issuedAt.plus(REFRESH));
 
@@ -112,19 +109,15 @@ class OAuthConnectionLifetimeTest {
     @Test
     @DisplayName("MSC-04: a refresh that narrows offline_access away near the end of the connection does not extend it")
     void aNarrowingRefreshNearTheEndDoesNotExtendTheConnection(Scenario s, @TempDir Path keys) {
-        OAuthFlows.installKey(s, keys);
         OAuthTokenService tokens = s.bean(OAuthTokenService.class);
         TestClock clock = s.ctx().clock();
         Instant issuedAt = clock.instant();
-        String clientId = OAuthFlows.publicClient(s, REDIRECT);
-        String code = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, REDIRECT, null));
-        TokenOutcome.Issued first = (TokenOutcome.Issued) OAuthFlows.exchange(s, clientId, code, REDIRECT,
-                OAuthFlows.VERIFIER, null);
-        String family = familyOf(tokens, first);
+        OAuthFlows.Connection first = OAuthFlows.connected(s, keys, REDIRECT);
+        String family = first.familyId();
 
         clock.set(issuedAt.plus(REFRESH).minus(Duration.ofMinutes(5)));
-        TokenOutcome.Issued narrowed = (TokenOutcome.Issued) OAuthFlows.refresh(s, clientId,
-                Objects.requireNonNull(first.refreshToken()), "mcp:tools");
+        TokenOutcome.Issued narrowed = (TokenOutcome.Issued) OAuthFlows.refresh(s, first.clientId(),
+                Objects.requireNonNull(first.issued().refreshToken()), "mcp:tools");
         assertThat(narrowed.refreshToken()).isNull();
         assertThat(familyExpiry(s, family)).isEqualTo(issuedAt.plus(REFRESH));
         clock.set(issuedAt.plus(REFRESH));

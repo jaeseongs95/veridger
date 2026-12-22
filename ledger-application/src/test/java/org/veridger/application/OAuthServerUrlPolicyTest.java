@@ -19,8 +19,8 @@ class OAuthServerUrlPolicyTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-        "http://ledger.example.com/mcp",
-        "http://ledger.example.com:8765/mcp",
+        "http://ledger.example.test/mcp",
+        "http://ledger.example.test:8765/mcp",
         "HTTP://LEDGER.EXAMPLE.COM/mcp",
         "http://10.0.0.5:8765/mcp",
         "http://192.168.1.10/oauth/authorize",

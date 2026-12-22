@@ -66,7 +66,7 @@ import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.PageCursor;
 
 /**
- * SVC-PRN-01 .. SVC-PRN-07, -10 .. -12: correctness invariants in the application module (F1, F4, F5, 2.5, 2.6).
+ * SVC-PRN-01 to SVC-PRN-07 and SVC-PRN-10 to SVC-PRN-12: correctness invariants in the application module (F1, F4, F5, 2.5, 2.6).
  */
 @LedgerServiceTest
 class PrinciplesTest {

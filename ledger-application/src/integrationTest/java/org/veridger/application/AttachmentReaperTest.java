@@ -257,33 +257,43 @@ class AttachmentReaperTest {
         }
     }
 
+    /** An upload whose file is closed, so that only the transaction that completes it is left. */
+    private record ClosedUpload(String actor, String attachmentId, UploadStaging row, long length) {
+
+        static ClosedUpload close(Scenario s, Prepared p) {
+            String attachmentId = p.row().attachmentId();
+            FinishPlan.Close close = (FinishPlan.Close) s.bean(UploadService.class).planFinish(p.actor(), attachmentId);
+            UploadStaging row = close.rows().getFirst();
+            long length = s.bean(AttachmentStore.class).finish(row.storageKey(), row.keyId(), row.storedBytes(),
+                    row.nextSequence(), row.declaredSize(), row.declaredSha256());
+            return new ClosedUpload(p.actor(), attachmentId, row, length);
+        }
+
+        Finished complete(Scenario s) {
+            return s.bean(UploadService.class).completeUpload(actor, attachmentId, List.of(new ClosedFile(row.id(), length)));
+        }
+    }
+
     @Test
     @DisplayName("ATA-011 (c): a finish is first and the reaper's DELETE second: the delete waits, sees the upload completed and affects no row; the attachment exists with its file and reads")
     void ata011_theFinishCompletesBeforeTheReaper(Scenario s) throws Exception {
         LedgerAppContext ctx = s.ctx();
-        UploadService service = s.bean(UploadService.class);
         AttachmentReaper reaper = s.bean(AttachmentReaper.class);
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         for (int round = 0; round < ROUNDS; round++) {
             Prepared p = prepared(s, round, 2);
-            String attachmentId = p.row().attachmentId();
-            FinishPlan.Close close = (FinishPlan.Close) service.planFinish(p.actor(), attachmentId);
-            UploadStaging row = close.rows().getFirst();
-            long length = s.bean(AttachmentStore.class).finish(row.storageKey(), row.keyId(), row.storedBytes(),
-                    row.nextSequence(), row.declaredSize(), row.declaredSha256());
+            ClosedUpload closed = ClosedUpload.close(s, p);
+            String attachmentId = closed.attachmentId();
             ctx.clock().set(Uploads.row(ctx, p.id()).expiresAt());
 
-            HeldTransaction<Finished> finish = HeldTransaction.start(ctx,
-                    () -> service.completeUpload(p.actor(), attachmentId, List.of(new ClosedFile(row.id(), length))));
-            int holder = finish.awaitHeld();
-            Future<Integer> reaping = Parallel.start(reaper::reap);
-            LockWaits.awaitWaitingFor(ctx.jdbc(), holder);
+            HeldTransaction<Finished> finish = HeldTransaction.start(ctx, () -> closed.complete(s));
+            int reaped = finish.commitBefore(reaper::reap);
             Finished finished = finish.release();
 
-            assertThat(value(reaping)).as("no expired upload was removed (round %d)", round).isZero();
+            assertThat(reaped).as("no expired upload was removed (round %d)", round).isZero();
             assertThat(finished.attachmentId()).isEqualTo(attachmentId);
             assertThat(s.bean(AttachmentRepository.class).findById(attachmentId)).as("a completed upload is not gone").isPresent();
-            assertThat(Uploads.fileOf(ctx, row.storageKey())).exists();
+            assertThat(Uploads.fileOf(ctx, closed.row().storageKey())).exists();
             assertThat(Uploads.readAll(flow, p.actor(), attachmentId, 150)).hasSize(400);
             assertConsistent(ctx, p.actor());
             drain(ctx);
@@ -294,31 +304,25 @@ class AttachmentReaperTest {
     @DisplayName("ATA-011 (d): the reaper's DELETE is first and a finish second: the finish waits, finds the row gone and answers that the upload does not exist; no attachment, no row, no file")
     void ata011_theReaperDeletesBeforeTheFinish(Scenario s) throws Exception {
         LedgerAppContext ctx = s.ctx();
-        UploadService service = s.bean(UploadService.class);
         AttachmentMaintenanceService maintenance = s.bean(AttachmentMaintenanceService.class);
         for (int round = 0; round < ROUNDS; round++) {
             Prepared p = prepared(s, round, 2);
-            String attachmentId = p.row().attachmentId();
-            FinishPlan.Close close = (FinishPlan.Close) service.planFinish(p.actor(), attachmentId);
-            UploadStaging row = close.rows().getFirst();
-            long length = s.bean(AttachmentStore.class).finish(row.storageKey(), row.keyId(), row.storedBytes(),
-                    row.nextSequence(), row.declaredSize(), row.declaredSha256());
+            ClosedUpload closed = ClosedUpload.close(s, p);
             Instant expiry = Uploads.row(ctx, p.id()).expiresAt();
             ctx.clock().set(expiry);
 
             HeldTransaction<Boolean> reaping = HeldTransaction.start(ctx, () -> maintenance.removeExpired(p.id(), expiry));
             int holder = reaping.awaitHeld();
-            Future<Finished> finish = Parallel.start(
-                    () -> service.completeUpload(p.actor(), attachmentId, List.of(new ClosedFile(row.id(), length))));
+            Future<Finished> finish = Parallel.start(() -> closed.complete(s));
             LockWaits.awaitWaitingFor(ctx.jdbc(), holder);
             assertThat(reaping.release()).isTrue();
-            s.bean(AttachmentStore.class).remove(row.storageKey());
+            s.bean(AttachmentStore.class).remove(closed.row().storageKey());
 
             assertThat(failureOf(finish)).isInstanceOfSatisfying(LookupException.class,
                     lost -> assertThat(lost.code()).isEqualTo(LookupCode.ARTIFACT_NOT_FOUND));
-            assertThat(s.bean(AttachmentRepository.class).findById(attachmentId)).as("round %d", round).isEmpty();
+            assertThat(s.bean(AttachmentRepository.class).findById(closed.attachmentId())).as("round %d", round).isEmpty();
             assertThat(s.bean(UploadStagingRepository.class).findById(p.id())).isEmpty();
-            assertThat(Uploads.fileOf(ctx, row.storageKey())).doesNotExist();
+            assertThat(Uploads.fileOf(ctx, closed.row().storageKey())).doesNotExist();
             assertConsistent(ctx, p.actor());
             drain(ctx);
         }

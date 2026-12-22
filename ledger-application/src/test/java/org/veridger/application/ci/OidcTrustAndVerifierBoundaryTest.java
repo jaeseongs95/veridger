@@ -15,6 +15,7 @@ import static org.veridger.apptest.Refusals.failedWith;
 import static org.veridger.apptest.Refusals.refusal;
 
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.PrivateKey;
@@ -99,7 +100,7 @@ class OidcTrustAndVerifierBoundaryTest {
     }
 
     private static String signJwt(String alg, @Nullable String kid, Map<String, Object> claims, PrivateKey key)
-            throws Exception {
+            throws GeneralSecurityException {
         Map<String, Object> header = new LinkedHashMap<>();
         header.put("alg", alg);
         if (kid != null) {
@@ -195,7 +196,7 @@ class OidcTrustAndVerifierBoundaryTest {
 
     @Test
     @DisplayName("OidcJwtVerifier.verifyAgainst safely rejects extreme epochs, 64-bit lifetime overflow, and BigInteger/floating claims without DateTimeException")
-    void verifyAgainstRejectsExtremeEpochsAndOverflowSafely() throws Exception {
+    void verifyAgainstRejectsExtremeEpochsAndOverflowSafely() throws GeneralSecurityException {
         // Empty key source: time bounds MUST fail cleanly BEFORE key lookup and NEVER throw DateTimeException
         OidcJwtVerifier verifier = new OidcJwtVerifier((_, _, _) -> List.of(), JSON, FIXED_CLOCK);
         OidcTrustPolicy activePolicy = policy(OidcTrustState.ACTIVE, List.of(), null, null);
@@ -235,15 +236,20 @@ class OidcTrustAndVerifierBoundaryTest {
         assertThat(verifier.verifyAgainst(verifier.parseStructure(signJwt("RS256", "k1", floatExp, rsa2048.getPrivate())).orElseThrow(), activePolicy)).isEmpty();
     }
 
-    @Test
-    @DisplayName("OidcJwtVerifier.verifyAgainst enforces time bounds, claims, audience shapes, RS256/ES256 key strength, and jti/claim extraction")
-    void verifyAgainstEnforcesAllSecurityBoundaries() throws Exception {
-        OidcKeySource keySource = (_, _, _) -> List.of(
+    /** A verifier whose issuer publishes the keys of this class, and among them keys of another id or algorithm. */
+    private static OidcJwtVerifier verifierOfTheKeys() {
+        return new OidcJwtVerifier((_, _, _) -> List.of(
                 new OidcKeySource.VerificationKey("other-kid", "RS256", Objects.requireNonNull(rsa2048).getPublic()),
                 new OidcKeySource.VerificationKey("k1", "ES256", Objects.requireNonNull(ec256).getPublic()),
                 new OidcKeySource.VerificationKey("k1", "RS256", Objects.requireNonNull(rsa2048).getPublic()),
-                new OidcKeySource.VerificationKey("ec1", "ES256", Objects.requireNonNull(ec256).getPublic()));
-        OidcJwtVerifier verifier = new OidcJwtVerifier(keySource, JSON, FIXED_CLOCK);
+                new OidcKeySource.VerificationKey("ec1", "ES256", Objects.requireNonNull(ec256).getPublic())),
+                JSON, FIXED_CLOCK);
+    }
+
+    @Test
+    @DisplayName("OidcJwtVerifier.verifyAgainst enforces time bounds, claims, audience shapes, RS256/ES256 key strength, and jti/claim extraction")
+    void verifyAgainstEnforcesAllSecurityBoundaries() throws Exception {
+        OidcJwtVerifier verifier = verifierOfTheKeys();
         OidcTrustPolicy activePolicy = policy(OidcTrustState.ACTIVE, List.of(), "ref", "sha");
 
         // Null / inactive policy

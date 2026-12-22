@@ -4,6 +4,7 @@ package org.veridger.application.support;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.springframework.util.unit.DataSize;
 
@@ -14,7 +15,7 @@ public final class AttachmentSettings {
     }
 
     /** The defaults with these folders and this active key. */
-    public static AttachmentProperties properties(Path directory, Path keyDirectory, String activeKeyId) {
+    public static AttachmentProperties properties(Path directory, Path keyDirectory, @Nullable String activeKeyId) {
         return new AttachmentProperties(directory, keyDirectory, activeKeyId, DataSize.ofMegabytes(64),
                 DataSize.ofMegabytes(512), DataSize.ofGigabytes(10), 4, DataSize.ofMegabytes(64), Duration.ofMinutes(10), Duration.ofHours(24),
                 Duration.ofMinutes(1));

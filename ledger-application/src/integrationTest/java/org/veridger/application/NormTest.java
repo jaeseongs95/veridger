@@ -42,11 +42,11 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 
-/** SVC-NORM-01 .. SVC-NORM-05: an empty string is NULL or refused, never stored (SVC-NORM-04 is in the receipt test). */
+/** SVC-NORM-01 to SVC-NORM-05: an empty string is NULL or refused, never stored (SVC-NORM-04 is in the receipt test). */
 @LedgerServiceTest
 class NormTest {
 
-    /** A write that gives optional fields as blank; the SQL counts the rows that hold NULL in all of them. */
+    /** An operation that gives optional fields as blank; the SQL counts the rows that hold NULL in all of them. */
     record Blank(String name, Function<Scenario, String> write, BiFunction<Scenario, String, Long> countNullRows) {
         @Override
         public String toString() {
@@ -126,7 +126,6 @@ class NormTest {
                                 + "AND evidence_sha256 IS NULL")
                         .param(param).query(Long.class).single()),
                 new Blank("grant note", s -> {
-                    s.ctx().enroll("claude:note");
                     s.bean(GrantService.class).grant(new GrantService.GrantCommand("claude:note", s.projectId(),
                             List.of("issue"), null, "   "), TestOwners.OWNER);
                     return "claude:note";

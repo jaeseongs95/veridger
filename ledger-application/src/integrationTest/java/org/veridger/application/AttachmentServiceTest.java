@@ -460,7 +460,7 @@ class AttachmentServiceTest {
         Path file = fileOf(ctx, id);
         long stored = Files.size(file);
 
-        // the append of another request: the byte past the end of the file is locked through a second channel of the same file
+        // another request is appending: the byte past the end of the file is locked through a second channel of the same file
         try (FileChannel appender = FileChannel.open(file, StandardOpenOption.READ, StandardOpenOption.WRITE);
                 FileLock lock = appender.tryLock(Long.MAX_VALUE - 1, 1, false)) {
             assertThat(lock).isNotNull();

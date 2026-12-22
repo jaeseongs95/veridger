@@ -270,7 +270,7 @@ class WorkRuleNoticeBoundaryTest {
                     assertThat(e.details()).doesNotContainKey("rules_sha256");
                 });
 
-        // Retire the only rule -> rev 2 has 0 active rules -> ACK gate allows write even without ack
+        // Once the only rule is retired, revision 2 has no active rule and the ACK gate lets a call pass without an ack
         drafts.saveDraftAsOwner(s.code(), new DraftInput(rule.ruleId(), WorkRuleDraftAction.RETIRE, "MUST",
                 List.of("GENERAL"), "ALL", "PROCESS", null, null, null, null, null, null), TestOwners.OWNER);
         publish.publishAsOwner(s.code(), "retire all rules in project", null, TestOwners.OWNER);

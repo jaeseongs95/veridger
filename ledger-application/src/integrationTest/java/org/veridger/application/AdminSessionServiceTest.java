@@ -280,6 +280,17 @@ class AdminSessionServiceTest {
         }
     }
 
+    /** Runs {@code operation} while a revocation of the family is open, so that it waits for the revocation, and answers its result. */
+    private static <T> T behindARevocation(Scenario scenario, String familyId, Callable<T> operation)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        HeldTransaction<Boolean> revocation = HeldTransaction.start(scenario.ctx(),
+                () -> scenario.bean(AdminSessionRepository.class).revokeFamily(familyId,
+                        scenario.bean(TestClock.class).instant(), OWNER.value(), AdminSessionRevocationReason.REVOKED));
+        T result = revocation.commitBefore(operation);
+        assertThat(revocation.release()).as("the family was revoked").isTrue();
+        return result;
+    }
+
     @Test
     @DisplayName("concurrent revocation serializes against restoreAndRotate, RESTORED_GRACE, and verifyAndTouch without committing new tokens")
     void concurrentRevocationBlocksRestoreGraceAndTouch(Scenario scenario)
@@ -291,14 +302,8 @@ class AdminSessionServiceTest {
         // (a) restoreAndRotate blocked behind held revocation -> REJECTED with no rotation or new token committed
         IssuedSession s1 = service.createSession(OWNER, "owner", PASSKEY, CHROME_WIN);
         clock.set(clock.instant().plus(Duration.ofSeconds(10)));
-        HeldTransaction<Boolean> revokeRestore = HeldTransaction.start(scenario.ctx(),
-                () -> repo.revokeFamily(s1.familyId(), clock.instant(), OWNER.value(),
-                        AdminSessionRevocationReason.REVOKED));
-        int holder1 = revokeRestore.awaitHeld();
-        Future<RestoreResult> restoreWaiter = Parallel.start(() -> service.restoreAndRotate(s1.rawToken(), CHROME_WIN, PASSKEY));
-        LockWaits.awaitWaitingFor(scenario.ctx().jdbc(), holder1);
-        assertThat(revokeRestore.release()).isTrue();
-        assertThat(restoreWaiter.get(30, TimeUnit.SECONDS).status()).isEqualTo(RestoreStatus.REJECTED);
+        assertThat(behindARevocation(scenario, s1.familyId(),
+                () -> service.restoreAndRotate(s1.rawToken(), CHROME_WIN, PASSKEY)).status()).isEqualTo(RestoreStatus.REJECTED);
         assertThat(scenario.ctx().jdbc()
                 .sql("SELECT COUNT(*) FROM admin_session_token WHERE family_id = :id")
                 .param("id", s1.familyId()).query(Long.class).single()).isEqualTo(1L);
@@ -310,26 +315,14 @@ class AdminSessionServiceTest {
         RestoreResult firstRotate = service.restoreAndRotate(s2.rawToken(), CHROME_WIN, PASSKEY);
         assertThat(firstRotate.status()).isEqualTo(RestoreStatus.RESTORED);
         clock.set(clock.instant().plus(Duration.ofSeconds(2)));
-        HeldTransaction<Boolean> revokeGrace = HeldTransaction.start(scenario.ctx(),
-                () -> repo.revokeFamily(s2.familyId(), clock.instant(), OWNER.value(),
-                        AdminSessionRevocationReason.REVOKED));
-        int holder2 = revokeGrace.awaitHeld();
-        Future<RestoreResult> graceWaiter = Parallel.start(() -> service.restoreAndRotate(s2.rawToken(), CHROME_WIN, PASSKEY));
-        LockWaits.awaitWaitingFor(scenario.ctx().jdbc(), holder2);
-        assertThat(revokeGrace.release()).isTrue();
-        assertThat(graceWaiter.get(30, TimeUnit.SECONDS).status()).isEqualTo(RestoreStatus.REJECTED);
+        assertThat(behindARevocation(scenario, s2.familyId(),
+                () -> service.restoreAndRotate(s2.rawToken(), CHROME_WIN, PASSKEY)).status()).isEqualTo(RestoreStatus.REJECTED);
 
         // (c) verifyAndTouch past touch interval blocked behind held revocation -> EXPIRED_OR_REVOKED
         IssuedSession s3 = service.createSession(OWNER, "owner", PASSKEY, CHROME_WIN);
         clock.set(clock.instant().plus(Duration.ofSeconds(65)));
-        HeldTransaction<Boolean> revokeVerify = HeldTransaction.start(scenario.ctx(),
-                () -> repo.revokeFamily(s3.familyId(), clock.instant(), OWNER.value(),
-                        AdminSessionRevocationReason.REVOKED));
-        int holder3 = revokeVerify.awaitHeld();
-        Future<VerifyResult> verifyWaiter = Parallel.start(() -> service.verifyAndTouch(s3.familyId(), CHROME_WIN));
-        LockWaits.awaitWaitingFor(scenario.ctx().jdbc(), holder3);
-        assertThat(revokeVerify.release()).isTrue();
-        assertThat(verifyWaiter.get(30, TimeUnit.SECONDS).status()).isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
+        assertThat(behindARevocation(scenario, s3.familyId(), () -> service.verifyAndTouch(s3.familyId(), CHROME_WIN))
+                .status()).isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
 
         // (d) Concurrent restoreAndRotate vs revokeAll across multiple rounds never leaves a usable unrevoked session
         for (int i = 0; i < 6; i++) {
@@ -481,6 +474,24 @@ class AdminSessionServiceTest {
         }
     }
 
+    /**
+     * A family bound to the credential {@code before} is refused and revoked once {@code current} is the configured one, and a
+     * family of {@code current} restores; the result of that restore.
+     */
+    private static RestoreResult restoresUnderTheCurrentCredentialOnly(Scenario scenario, OwnerIdentity owner,
+            SignInBinding before, SignInBinding current) {
+        AdminSessionService service = scenario.bean(AdminSessionService.class);
+        IssuedSession earlier = service.createSession(owner, "owner", before, CHROME_WIN);
+        IssuedSession later = service.createSession(owner, "owner", current, CHROME_WIN);
+        assertThat(service.restoreAndRotate(earlier.rawToken(), CHROME_WIN, current).status())
+                .isEqualTo(RestoreStatus.REJECTED);
+        assertThat(scenario.bean(AdminSessionRepository.class).findFamily(earlier.familyId()).orElseThrow()
+                .revocationReason()).isEqualTo(AdminSessionRevocationReason.SIGN_IN_CHANGED);
+        RestoreResult restored = service.restoreAndRotate(later.rawToken(), CHROME_WIN, current);
+        assertThat(restored.status()).isEqualTo(RestoreStatus.RESTORED);
+        return restored;
+    }
+
     @Test
     @DisplayName("a family restores only under the sign-in it signed in with and the credential it was bound to: under a passkey sign-in a token and an OpenID Connect family are REJECTED and revoked as SIGN_IN_CHANGED while a passkey family restores; under a changed admin token or a changed OpenID Connect owner the earlier family is REJECTED and revoked while a family of the current credential restores; a token family without a binding (as written before bindings were stored) is REJECTED; a passkey sign-in stores no binding")
     void aFamilyRestoresOnlyUnderItsOwnSignInAndCredential(Scenario scenario) {
@@ -514,27 +525,14 @@ class AdminSessionServiceTest {
                 .as("a revoked family stays refused under its own sign-in").isEqualTo(RestoreStatus.REJECTED);
 
         // (2) the admin token changed
-        IssuedSession earlierToken = service.createSession(tokenOwner, "owner", tokenA, CHROME_WIN);
-        IssuedSession currentToken = service.createSession(tokenOwner, "owner", tokenB, CHROME_WIN);
-        assertThat(service.restoreAndRotate(earlierToken.rawToken(), CHROME_WIN, tokenB).status())
-                .isEqualTo(RestoreStatus.REJECTED);
-        assertThat(repo.findFamily(earlierToken.familyId()).orElseThrow().revocationReason())
-                .isEqualTo(AdminSessionRevocationReason.SIGN_IN_CHANGED);
-        RestoreResult restoredToken = service.restoreAndRotate(currentToken.rawToken(), CHROME_WIN, tokenB);
-        assertThat(restoredToken.status()).isEqualTo(RestoreStatus.RESTORED);
+        RestoreResult restoredToken = restoresUnderTheCurrentCredentialOnly(scenario, tokenOwner, tokenA, tokenB);
         assertThat(restoredToken.signInMethod()).isEqualTo(AdminSignInMethod.TOKEN);
         assertThat(service.restoreAndRotate(restoredToken.newRawToken(), CHROME_WIN, oidcB).status())
                 .as("a token family under an OpenID Connect sign-in").isEqualTo(RestoreStatus.REJECTED);
 
         // (3) the OpenID Connect owner changed
-        IssuedSession earlierOidc = service.createSession(oidcOwner, "owner", oidcA, CHROME_WIN);
-        IssuedSession currentOidc = service.createSession(oidcOwner, "owner", oidcB, CHROME_WIN);
-        assertThat(service.restoreAndRotate(earlierOidc.rawToken(), CHROME_WIN, oidcB).status())
-                .isEqualTo(RestoreStatus.REJECTED);
-        assertThat(repo.findFamily(earlierOidc.familyId()).orElseThrow().revocationReason())
-                .isEqualTo(AdminSessionRevocationReason.SIGN_IN_CHANGED);
-        assertThat(service.restoreAndRotate(currentOidc.rawToken(), CHROME_WIN, oidcB).status())
-                .isEqualTo(RestoreStatus.RESTORED);
+        assertThat(restoresUnderTheCurrentCredentialOnly(scenario, oidcOwner, oidcA, oidcB).signInMethod())
+                .isEqualTo(AdminSignInMethod.OIDC);
 
         // (4) a family without a binding, and a configured sign-in without a credential
         IssuedSession unbound = service.createSession(tokenOwner, "owner",

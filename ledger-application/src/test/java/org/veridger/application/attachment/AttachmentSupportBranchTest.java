@@ -470,10 +470,8 @@ class AttachmentSupportBranchTest {
         Page base = new Page("att-1", 0, 0L, 3L, 3, bytes, "text/plain", "a.txt");
         Page same = new Page("att-1", 0, 0L, 3L, 3, new byte[] {'a', 'b', 'c'}, "text/plain", "a.txt");
 
-        boolean reflexive = base.equals(base);
-        assertThat(reflexive).isTrue();
+        assertThat(List.of(base, same)).as("itself and a page of the same values").allMatch(base::equals);
         assertThat(base)
-                .isEqualTo(same)
                 .hasSameHashCodeAs(same)
                 .isNotEqualTo("other-type")
                 .isNotEqualTo(new Page("att-2", 0, 0L, 3L, 3, bytes, "text/plain", "a.txt"))
@@ -587,7 +585,7 @@ class AttachmentSupportBranchTest {
     private static ObjectProvider<AttachmentStore> providerOf(AtomicReference<@Nullable AttachmentStore> holder) {
         return new ObjectProvider<>() {
             @Override
-            public AttachmentStore getObject(Object... args) {
+            public AttachmentStore getObject(@Nullable Object... args) {
                 return Objects.requireNonNull(holder.get());
             }
 

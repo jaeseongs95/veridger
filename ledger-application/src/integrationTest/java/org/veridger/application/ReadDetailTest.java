@@ -52,7 +52,7 @@ import org.veridger.domain.value.ImportedActorId;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 
-/** MCR-G01 .. MCR-G07, MCR-D01 .. MCR-D06, MCR-T01, MCR-T02 and read-side checks. */
+/** MCR-G01 to MCR-G07, MCR-D01 to MCR-D06, MCR-T01, MCR-T02 and read-side checks. */
 @LedgerServiceTest
 class ReadDetailTest {
 

@@ -29,7 +29,7 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
 
 /**
- * TXD-001 .. TXD-002 (principle 4.4): the audit rows of a driver registration are written by a service method that opens and
+ * TXD-001 and TXD-002 (principle 4.4): the audit rows of a driver registration are written by a service method that opens and
  * commits its own transaction. The caller (the admin web driver page, the command line tool) holds no transaction and the file
  * of the registration is replaced after the call has returned.
  */

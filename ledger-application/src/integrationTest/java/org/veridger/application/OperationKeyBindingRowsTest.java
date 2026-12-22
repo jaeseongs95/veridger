@@ -4,21 +4,18 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
 import java.security.KeyPair;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.slf4j.LoggerFactory;
 import org.veridger.application.gate.SignedAttestationVerifier;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.LogCapture;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
@@ -33,9 +30,9 @@ import org.veridger.domain.error.ValidationReason;
 
 /**
  * SVC-GATE-26 and SVC-GATE-28: the attestation of a save is bound to the operation key of the call, and an author with grants
- * whose host key is not registered is refused with the one answer of every failed signature. The calls are made "as a tool"
- * the way the tool binding of the MCP server makes them (the tool name and the digest of the arguments are bound around the
- * call), with tokens that the test makes one by one.
+ * whose host key is not registered is refused with the one answer of every failed signature. The calls are made "as a tool",
+ * the way the tool binding of the MCP server makes them: the tool name and the digest of the arguments are bound around the
+ * call. The test makes the tokens one by one.
  */
 @LedgerServiceTest
 class OperationKeyBindingRowsTest {
@@ -56,11 +53,11 @@ class OperationKeyBindingRowsTest {
                 TestKeyRing.DIRECT_DIGEST).run(call);
     }
 
-    private static SaveCommand create(Scenario s, String operationKey) {
+    private static SaveCommand create(Scenario s, @Nullable String operationKey) {
         return new SaveCommand(operationKey, "issue", null, 0L, Fields.of(s.issueFields("bound")), Scenario.REASON);
     }
 
-    private static void save(Scenario s, String token, String operationKey) {
+    private static void save(Scenario s, String token, @Nullable String operationKey) {
         asTool(() -> s.bean(SaveService.class).save(token, create(s, operationKey)));
     }
 
@@ -72,7 +69,7 @@ class OperationKeyBindingRowsTest {
         return s.requestReceiptCountForKey(operationKey);
     }
 
-    private static void assertMismatchAtOperationKey(Scenario s, String token, String operationKey) {
+    private static void assertMismatchAtOperationKey(Scenario s, String token, @Nullable String operationKey) {
         LedgerException failure = Expect.failure(() -> save(s, token, operationKey), TrustCode.ATTESTATION_BINDING_MISMATCH);
         assertThat(failure.details()).containsEntry("field", List.of("operationKey"));
         if (operationKey != null) {
@@ -116,20 +113,11 @@ class OperationKeyBindingRowsTest {
         String keyId = PublicKeys.fingerprint(unregistered.getPublic());
         String key = "op-key-" + Scenario.uuid();
         String token = TestKeyRing.token(unregistered, keyId, Scenario.AUTHOR, SAVE_TOOL, key, now(s));
-        Logger verifierLog = (Logger) LoggerFactory.getLogger(SignedAttestationVerifier.class);
-        Level before = verifierLog.getLevel();
-        ListAppender<ILoggingEvent> logged = new ListAppender<>();
-        logged.start();
-        verifierLog.addAppender(logged);
-        verifierLog.setLevel(Level.INFO);
-
         LedgerException failure;
-        try {
+        List<String> logged;
+        try (LogCapture log = LogCapture.of(SignedAttestationVerifier.class)) {
             failure = Expect.failure(() -> save(s, token, key), TrustCode.ATTESTATION_SIGNATURE_INVALID);
-        } finally {
-            verifierLog.detachAppender(logged);
-            verifierLog.setLevel(before);
-            logged.stop();
+            logged = log.lines();
         }
 
         assertThat(failure.args()).isEmpty();
@@ -137,8 +125,7 @@ class OperationKeyBindingRowsTest {
         assertThat(failure.details().toString()).doesNotContain(Scenario.AUTHOR);
         String message = Expect.message(failure);
         assertThat(message).doesNotContain(Scenario.AUTHOR).contains("host-key").doesNotContain("session-key");
-        assertThat(logged.list).extracting(ILoggingEvent::getFormattedMessage)
-                .anySatisfy(line -> assertThat(line).contains("no live host key"));
+        assertThat(logged).anySatisfy(line -> assertThat(line).contains("no live host key"));
         assertThat(issues(s)).isZero();
         assertThat(receipts(s, key)).isZero();
     }

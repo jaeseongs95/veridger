@@ -5,6 +5,7 @@ package org.veridger.application.support;
 import java.time.Clock;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.StorageKeys;
 import org.veridger.application.attachment.UploadCommands.Finished;
@@ -47,7 +48,8 @@ public class FailingUploadService extends UploadService {
     }
 
     @Override
-    public Received recordChunk(String actor, UploadStaging row, long storedBytes, int chunkBytes, Sha256 chunkSha256) {
+    public Received recordChunk(@Nullable String actor, UploadStaging row, long storedBytes, int chunkBytes,
+            Sha256 chunkSha256) {
         if (step == Step.RECORD_CHUNK && armed.compareAndSet(true, false)) {
             throw new IllegalStateException("injected failure in recordChunk");
         }
@@ -55,7 +57,7 @@ public class FailingUploadService extends UploadService {
     }
 
     @Override
-    public Finished completeUpload(String actor, String attachmentId, List<ClosedFile> closed) {
+    public Finished completeUpload(String actor, String attachmentId, @Nullable List<ClosedFile> closed) {
         if (step == Step.COMPLETE_UPLOAD && armed.compareAndSet(true, false)) {
             throw new IllegalStateException("injected failure in completeUpload");
         }

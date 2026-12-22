@@ -19,6 +19,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.OwnerAuditWriter;
@@ -51,7 +52,7 @@ class OAuthManualRequestTest {
     private final OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
     private final OAuthAdminService service = new OAuthAdminService(clients, mock(OAuthTokenRepository.class), json, audit, Clock.systemUTC(), mock(OAuthSettingRepository.class), mock(OwnerAuditQueryRepository.class));
 
-    private void refused(ManualClientCommand command, String path, ValidationReason reason) {
+    private void refused(@Nullable ManualClientCommand command, String path, ValidationReason reason) {
         assertThatThrownBy(() -> service.registerManualClient(command, OWNER))
                 .isInstanceOfSatisfying(ValidationException.class, invalid -> {
                     assertThat(invalid.issues().getFirst().path()).isEqualTo(path);
@@ -59,7 +60,7 @@ class OAuthManualRequestTest {
                 });
     }
 
-    private void refusedUpdate(UpdateManualClientCommand command, String path, ValidationReason reason) {
+    private void refusedUpdate(@Nullable UpdateManualClientCommand command, String path, ValidationReason reason) {
         assertThatThrownBy(() -> service.updateManualClient(command, OWNER))
                 .isInstanceOfSatisfying(ValidationException.class, invalid -> {
                     assertThat(invalid.issues().getFirst().path()).isEqualTo(path);

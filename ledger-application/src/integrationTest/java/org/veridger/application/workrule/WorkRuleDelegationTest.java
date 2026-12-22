@@ -52,8 +52,6 @@ class WorkRuleDelegationTest {
     @Test
     @DisplayName("Full delegated publish workflow: propose -> rule_drafts -> rule_decide -> rules_publish, self-approval, pre-check sentinel, and revocation")
     void delegatedPublishWorkflowAndGuards(Scenario s) {
-        s.ctx().enroll(PROPOSER);
-        s.ctx().enroll(PUBLISHER);
         GrantService grants = s.bean(GrantService.class);
         WorkRuleWriteService writes = s.bean(WorkRuleWriteService.class);
         RuleDraftsService draftsRead = s.bean(RuleDraftsService.class);
@@ -118,7 +116,7 @@ class WorkRuleDelegationTest {
         assertThat(snapDrafts.pendingProposals()).extracting(WorkRuleModels.ProposalView::proposalId)
                 .contains(p1.proposalId(), selfProp.proposalId());
 
-        // Delegated ACCEPT of p1 by PUBLISHER
+        // PUBLISHER, who holds the delegation, accepts p1
         RuleDecideResult dec1 = writes.decide(PUBLISHER, new RuleDecideCommand(Scenario.uuid(), s.projectId(),
                 p1.proposalId(), "ACCEPT", "Accepted by delegated reviewer", 0L));
         assertThat(dec1.draftRev()).isGreaterThan(snapDrafts.draftRev());
@@ -173,7 +171,8 @@ class WorkRuleDelegationTest {
                         e -> assertThat(e.code()).isEqualTo(TransitionCode.RULES_NOT_ACKNOWLEDGED));
         writes.ack(PUBLISHER, new RulesAckCommand(Scenario.uuid(), s.projectId(), 1L, pub1.rulesSha256()));
 
-        // Owner edits same rule in drafts (origin_author=NULL) -> delegated ACCEPT on that rule fails SESSION_NOT_GRANTED
+        // The owner edits the same rule in the drafts (origin_author=NULL): a delegate can no longer accept a proposal on it
+        // (SESSION_NOT_GRANTED)
         ownerDrafts.saveDraftAsOwner(s.code(), new DraftInput(ruleId, WorkRuleDraftAction.CHANGE, "MUST",
                 List.of("BEFORE_COMPLETE"), "ALL", "PROCESS", null, "Quote 1", null, 10, "Owner edit", "First body"),
                 TestOwners.OWNER);

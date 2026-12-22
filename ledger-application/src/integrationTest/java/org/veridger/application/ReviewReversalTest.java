@@ -51,22 +51,6 @@ class ReviewReversalTest {
         return kind == HistoryEntity.ISSUE ? "RESOLVED" : "COMPLETED";
     }
 
-    /** The record in its reported state at version 2: an issue with a deliverable, the others completed. */
-    private SaveResult reported(Scenario s, HistoryEntity kind) {
-        SaveResult record = switch (kind) {
-            case ISSUE -> s.resolvedIssue("issue");
-            case SPEC -> s.newSpec("spec");
-            case TASK -> s.newTask("task");
-            case CRITERION -> s.newCriterion("1", "milestone", "criterion");
-            default -> throw new IllegalArgumentException(kind.name());
-        };
-        if (kind != HistoryEntity.ISSUE) {
-            s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
-                    s.move(kind.token(), record.id(), 1, "COMPLETED", EVIDENCE)));
-        }
-        return record;
-    }
-
     private TransitionResult review(Scenario s, String actor, HistoryEntity kind, String id, long version, String to,
             @Nullable String evidence) {
         return s.bean(ReviewService.class).review(actor,
@@ -78,16 +62,6 @@ class ReviewReversalTest {
         TransitionResult result = review(s, reviewer, kind, id, 2, working(kind), EVIDENCE);
         assertThat(result.reviewReturn()).isTrue();
         return result;
-    }
-
-    private String state(Scenario s, HistoryEntity kind, String id) {
-        return switch (kind) {
-            case ISSUE -> s.issue(id).status().name();
-            case SPEC -> s.spec(id).status().name();
-            case TASK -> s.task(id).state().name();
-            case CRITERION -> s.criterion(id).state().name();
-            default -> throw new IllegalArgumentException(kind.name());
-        };
     }
 
     private Map<String, String> titleChange(HistoryEntity kind) {
@@ -104,10 +78,10 @@ class ReviewReversalTest {
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("a reviewer verifies at once what its own return sent back, without a new report")
     void verifiesAtOnce(HistoryEntity kind, Scenario s) {
-        SaveResult record = reported(s, kind);
+        SaveResult record = s.reported(kind);
         String reviewer = s.actorWith("verify");
         returned(s, reviewer, kind, record.id());
-        assertThat(state(s, kind, record.id())).isEqualTo(working(kind));
+        assertThat(s.stateOf(kind, record.id())).isEqualTo(working(kind));
 
         TransitionResult verified = review(s, reviewer, kind, record.id(), 3, "VERIFIED", EVIDENCE);
 
@@ -116,7 +90,7 @@ class ReviewReversalTest {
         assertThat(verified.version()).isEqualTo(4);
         assertThat(verified.reviewReversal()).isTrue();
         assertThat(verified.reviewReturn()).isNull();
-        assertThat(state(s, kind, record.id())).isEqualTo("VERIFIED");
+        assertThat(s.stateOf(kind, record.id())).isEqualTo("VERIFIED");
         HistoryEntry row = s.historyRow(verified.historyId());
         assertThat(row.op()).isEqualTo(HistoryOp.TRANSITION);
         assertThat(row.login()).isEqualTo(Channel.REVIEWER.login());
@@ -130,7 +104,7 @@ class ReviewReversalTest {
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK", "CRITERION"})
     @DisplayName("a reviewer restores the reported state, and may verify it afterwards")
     void restoresTheReportedState(HistoryEntity kind, Scenario s) {
-        SaveResult record = reported(s, kind);
+        SaveResult record = s.reported(kind);
         String reviewer = s.actorWith("verify");
         returned(s, reviewer, kind, record.id());
 
@@ -139,7 +113,7 @@ class ReviewReversalTest {
         assertThat(restored.from()).isEqualTo(working(kind));
         assertThat(restored.to()).isEqualTo(reported(kind));
         assertThat(restored.reviewReversal()).isTrue();
-        assertThat(state(s, kind, record.id())).isEqualTo(reported(kind));
+        assertThat(s.stateOf(kind, record.id())).isEqualTo(reported(kind));
         assertThat(s.historyRow(restored.historyId()).involvesVerification()).isTrue();
         // the reviewer who restored the report did not report it: it stays independent of the work
         String to = kind == HistoryEntity.CRITERION ? "MET" : "VERIFIED";
@@ -150,21 +124,21 @@ class ReviewReversalTest {
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("the session that did the work cannot undo the return into a verification")
     void theWorkerIsNotIndependent(HistoryEntity kind, Scenario s) {
-        SaveResult record = reported(s, kind);
+        SaveResult record = s.reported(kind);
         String reviewer = s.actorWith("verify");
         returned(s, reviewer, kind, record.id());
         s.grant(Scenario.AUTHOR, s.projectId(), "verify");
 
         Expect.fails(() -> review(s, Scenario.AUTHOR, kind, record.id(), 3, "VERIFIED", EVIDENCE),
                 TransitionCode.SAME_SESSION);
-        assertThat(state(s, kind, record.id())).isEqualTo(working(kind));
+        assertThat(s.stateOf(kind, record.id())).isEqualTo(working(kind));
     }
 
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("the reversal needs evidence like the return and the verification do")
     void needsEvidence(HistoryEntity kind, Scenario s) {
-        SaveResult record = reported(s, kind);
+        SaveResult record = s.reported(kind);
         String reviewer = s.actorWith("verify");
         returned(s, reviewer, kind, record.id());
 
@@ -172,24 +146,24 @@ class ReviewReversalTest {
                 TransitionCode.EVIDENCE_REQUIRED);
         Expect.fails(() -> review(s, reviewer, kind, record.id(), 3, reported(kind), null),
                 TransitionCode.EVIDENCE_REQUIRED);
-        assertThat(state(s, kind, record.id())).isEqualTo(working(kind));
+        assertThat(s.stateOf(kind, record.id())).isEqualTo(working(kind));
     }
 
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("after a change of the worker the return no longer stands and a new report is needed")
     void aWorkerChangeEndsTheReversal(HistoryEntity kind, Scenario s) {
-        SaveResult record = reported(s, kind);
+        SaveResult record = s.reported(kind);
         String reviewer = s.actorWith("verify");
         returned(s, reviewer, kind, record.id());
         workerEditsAfterReturn(s, kind, record.id());
 
         Expect.fails(() -> review(s, reviewer, kind, record.id(), 4, "VERIFIED", EVIDENCE),
                 TransitionCode.TRANSITION_INVALID);
-        // restoring the reported state is no reviewer's right any more: it needs the update permission of the record
+        // restoring the reported state is no longer the right of a reviewer: it needs the update permission of the record
         Expect.fails(() -> review(s, reviewer, kind, record.id(), 4, reported(kind), EVIDENCE),
                 TrustCode.SESSION_NOT_GRANTED);
-        assertThat(state(s, kind, record.id())).isEqualTo(working(kind));
+        assertThat(s.stateOf(kind, record.id())).isEqualTo(working(kind));
     }
 
     @Test
@@ -201,7 +175,7 @@ class ReviewReversalTest {
         s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
                 new RecordDeliverableCommand(Scenario.uuid(), "issue", first.id(), "code_change", Scenario.ref('b'),
                         Scenario.REASON, "repo/e2e", "more", null, null, null, Boolean.FALSE, null)));
-        assertThat(state(s, HistoryEntity.ISSUE, first.id())).isEqualTo("OPEN");
+        assertThat(s.stateOf(HistoryEntity.ISSUE, first.id())).isEqualTo("OPEN");
         Expect.fails(() -> review(s, reviewer, HistoryEntity.ISSUE, first.id(), 4, "VERIFIED", EVIDENCE),
                 TransitionCode.TRANSITION_INVALID);
 
@@ -238,7 +212,7 @@ class ReviewReversalTest {
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("an author-channel session cannot undo the return, the reviewer channel alone can")
     void theAuthorChannelCannotVerify(HistoryEntity kind, Scenario s) {
-        SaveResult record = reported(s, kind);
+        SaveResult record = s.reported(kind);
         String reviewer = s.actorWith("verify");
         returned(s, reviewer, kind, record.id());
 

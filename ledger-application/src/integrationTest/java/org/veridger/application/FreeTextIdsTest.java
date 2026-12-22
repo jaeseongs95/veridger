@@ -34,14 +34,14 @@ import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 
 /**
- * .. 04 and (PostgreSQL of the test PC): the ids of a task,
- * spec or criterion: free text in any case, the refusal of ids that differ only in case, the texts that may be empty, and
- * the longer columns.
+ * The ids of a task, spec or criterion on the PostgreSQL of the test PC: free text in any case, the refusal of ids that differ
+ * only in case, the texts that may be empty, and the longer columns.
  */
 @LedgerServiceTest
 class FreeTextIdsTest {
 
-    private static String create(Scenario s, String entity, @Nullable String id, Map<String, String> fields) {
+    private static String create(Scenario s, String entity, @Nullable String id,
+            Map<String, ? extends @Nullable String> fields) {
         return s.bean(SaveService.class).save(Scenario.AUTHOR, s.create(entity, id, fields)).id();
     }
 
@@ -172,7 +172,7 @@ class FreeTextIdsTest {
     void txt02_theFieldHasToBeGiven(Scenario s) {
         Map<String, String> noPurpose = s.taskFields("t");
         noPurpose.remove("purpose");
-        Map<String, String> nullPurpose = s.taskFields("t");
+        Map<String, @Nullable String> nullPurpose = new LinkedHashMap<>(s.taskFields("t"));
         nullPurpose.put("purpose", null);
         Map<String, String> noSymptom = s.issueFields("i");
         noSymptom.remove("symptom");
@@ -189,8 +189,8 @@ class FreeTextIdsTest {
         }
     }
 
-    /** A create that has to be refused: what is sent and the path of the field that is missing. */
-    private record Attempt(String entity, @Nullable String id, Map<String, String> fields, String path) {
+    /** A creation that has to be refused: what is sent and the path of the field that is missing. */
+    private record Attempt(String entity, @Nullable String id, Map<String, ? extends @Nullable String> fields, String path) {
     }
 
     @Test

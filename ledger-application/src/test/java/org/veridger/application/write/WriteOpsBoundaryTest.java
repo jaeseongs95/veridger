@@ -88,7 +88,7 @@ import org.veridger.domain.value.TaskId;
 import org.veridger.domain.workrule.RulesEnforce;
 
 /**
- * Unit boundary tests for write-side helpers and operations: {@link BatchBuffer}, {@link BatchOpInput},
+ * Unit boundary tests for the helpers and operations that write: {@link BatchBuffer}, {@link BatchOpInput},
  * {@link IngestFileReader}, {@link ConsoleTransitionService}, {@link BatchLockPlanner}, {@link CorrectOperation},
  * {@link LinkOperation}, {@link RecordVerificationOperation}, and {@link TransitionOperation}.
  */

@@ -19,7 +19,7 @@ import org.springframework.test.context.TestPropertySource;
 
 /**
  * ATA-010: {@code max-file-bytes} 1 KiB, {@code staging-budget-bytes} 2 KiB and {@code max-open-per-owner} 2 (the settings of the
- * context). A begin over a limit or the budget is refused with ARTIFACT_LIMIT and no row, and nothing is cut: what was accepted keeps its
+ * context). An upload over a limit or the budget is refused with ARTIFACT_LIMIT and no row, and nothing is cut: what was accepted keeps its
  * declared size.
  */
 @AttachmentContext

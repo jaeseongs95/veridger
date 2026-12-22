@@ -16,6 +16,8 @@ import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.json.LedgerJson;
+import org.veridger.application.write.LinkCommand;
+import org.veridger.application.write.LinkService;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.application.write.RecordCaseCommand;
@@ -23,6 +25,7 @@ import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TransitionCommand;
+import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.RecordDeliverableResult;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.apptest.SigningAttestationVerifier;
@@ -49,8 +52,8 @@ import org.veridger.testing.TestOwners;
 import org.veridger.testing.database.ArchivedAttachment;
 
 /**
- * Isolated project fixture with enrolled actors and universal 2.0 scopes ({@code issue}, {@code spec}, {@code task},
- * {@code deliverable}, {@code verify}).
+ * Isolated project fixture with granted actors and universal 2.0 scopes ({@code issue}, {@code spec}, {@code task},
+ * {@code deliverable}, {@code verify}). Any author is a session of the test host, whose key signs for every author.
  */
 public final class Scenario {
 
@@ -77,7 +80,6 @@ public final class Scenario {
         // the tests of the other rules complete issues and tasks without verification records: the rule of is on for
         // the projects of the tests that are about it ({@link #requireVerification})
         ctx.bean(VerificationRepository.class).setVerifyRequired(projectId, false);
-        List.of(AUTHOR, REVIEWER, ISSUE_ONLY, NOGRANT).forEach(ctx::enroll);
         // the host key that signs the plain authors is registered here, outside any service call: registered on the first
         // call instead, the first of several concurrent calls would ask for a second connection (the transaction of its own)
         // while it held the connection of its call, and the others would wait for it holding theirs, so a small pool ran dry
@@ -135,10 +137,44 @@ public final class Scenario {
         return String.valueOf(ch).repeat(40);
     }
 
+    /** A record in the state its author reports it in, at version 2: an issue with a deliverable, any other completed. */
+    public SaveResult reported(HistoryEntity kind) {
+        SaveResult record = switch (kind) {
+            case ISSUE -> resolvedIssue("issue");
+            case SPEC -> newSpec("spec");
+            case TASK -> newTask("task");
+            case CRITERION -> newCriterion("1", "milestone", "criterion");
+            default -> throw new IllegalArgumentException(kind.name());
+        };
+        if (kind != HistoryEntity.ISSUE) {
+            bean(TransitionService.class).transition(AUTHOR,
+                    withEvidence(AUTHOR, move(kind.token(), record.id(), 1, "COMPLETED", EVIDENCE)));
+        }
+        return record;
+    }
+
+    /** The name of the state that a record is in. */
+    public String stateOf(HistoryEntity kind, String id) {
+        return switch (kind) {
+            case ISSUE -> issue(id).status().name();
+            case SPEC -> spec(id).status().name();
+            case TASK -> task(id).state().name();
+            case CRITERION -> criterion(id).state().name();
+            default -> throw new IllegalArgumentException(kind.name());
+        };
+    }
+
+    /** Links two records as the author. */
+    public void link(String kind, String a, String b) {
+        bean(LinkService.class).link(AUTHOR, new LinkCommand(uuid(), kind, a, b, REASON, false));
+    }
+
     public Map<String, String> issueFields(String title) {
-        Map<String, String> fields = new LinkedHashMap<>();
-        fields.put("project_id", projectId);
-        fields.put("title", title);
+        return issueFieldsIn(projectId, title);
+    }
+
+    public static Map<String, String> issueFieldsIn(String projectId, String title) {
+        Map<String, String> fields = titled(projectId, title);
         fields.put("category", "ARC");
         fields.put("severity", "P2");
         fields.put("symptom", "symptom of " + title);
@@ -147,20 +183,27 @@ public final class Scenario {
     }
 
     public Map<String, String> specFields(String title) {
-        Map<String, String> fields = new LinkedHashMap<>();
-        fields.put("project_id", projectId);
-        fields.put("title", title);
+        Map<String, String> fields = titled(projectId, title);
         fields.put("summary", "summary of " + title);
         fields.put("acceptance_criteria", "acceptance of " + title);
         return fields;
     }
 
     public Map<String, String> taskFields(String title) {
+        return taskFieldsIn(projectId, title);
+    }
+
+    public static Map<String, String> taskFieldsIn(String projectId, String title) {
+        Map<String, String> fields = titled(projectId, title);
+        fields.put("purpose", "purpose of " + title);
+        fields.put("success_condition", "success of " + title);
+        return fields;
+    }
+
+    private static Map<String, String> titled(String projectId, String title) {
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("project_id", projectId);
         fields.put("title", title);
-        fields.put("purpose", "purpose of " + title);
-        fields.put("success_condition", "success of " + title);
         return fields;
     }
 
@@ -175,11 +218,12 @@ public final class Scenario {
         return fields;
     }
 
-    public SaveCommand create(String entity, @Nullable String id, Map<String, String> fields) {
+    public SaveCommand create(String entity, @Nullable String id, Map<String, ? extends @Nullable String> fields) {
         return new SaveCommand(uuid(), entity, id, 0L, Fields.of(fields), REASON);
     }
 
-    public SaveCommand edit(String entity, @Nullable String id, long version, Map<String, String> fields) {
+    public SaveCommand edit(String entity, @Nullable String id, long version,
+            Map<String, ? extends @Nullable String> fields) {
         return new SaveCommand(uuid(), entity, id, version, Fields.of(fields), REASON);
     }
 
@@ -281,13 +325,10 @@ public final class Scenario {
     }
 
     public String actorWithoutGrants() {
-        String actor = "claude:n" + UUID.randomUUID().toString().substring(0, 8);
-        ctx.enroll(actor);
-        return actor;
+        return "claude:n" + UUID.randomUUID().toString().substring(0, 8);
     }
 
     public void grant(String actor, String project, String... scopes) {
-        ctx.enroll(actor);
         bean(GrantService.class).grant(new GrantCommand(actor, project, List.of(scopes), null, null), TestOwners.OWNER);
     }
 

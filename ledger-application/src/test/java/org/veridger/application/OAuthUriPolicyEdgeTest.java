@@ -7,8 +7,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -74,13 +76,10 @@ class OAuthUriPolicyEdgeTest {
                 "https://client.example.test/cb", "http://127.0.0.1/cb")))
                 .containsExactly("https://client.example.test/cb", "http://127.0.0.1/cb");
         List<String> eleven = new ArrayList<>(Collections.nCopies(11, "https://client.example.test/cb"));
-        for (List<String> wrongSize : List.of(List.<String>of(), eleven)) {
+        for (@Nullable List<String> wrongSize : Arrays.<@Nullable List<String>>asList(null, List.of(), eleven)) {
             assertThatThrownBy(() -> OAuthUriPolicy.requireValidRedirectUris(wrongSize))
-                    .isInstanceOfSatisfying(ValidationException.class, refused -> assertThat(
-                            refused.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS));
+                    .satisfies(refusal("redirect_uris", ValidationReason.MUST_HOLD_ITEMS, "1", "10"));
         }
-        assertThatThrownBy(() -> OAuthUriPolicy.requireValidRedirectUris(null))
-                .satisfies(refusal("redirect_uris", ValidationReason.MUST_HOLD_ITEMS, "1", "10"));
         assertThatThrownBy(() -> OAuthUriPolicy.requireValidRedirectUris(List.of("http://client.example.test/cb")))
                 .isInstanceOfSatisfying(ValidationException.class, refused -> assertThat(
                         refused.issues().getFirst().reason()).isEqualTo(ValidationReason.OAUTH_REDIRECT_URI_INVALID));
@@ -136,7 +135,7 @@ class OAuthUriPolicyEdgeTest {
                 "https://example.com/r/**",
                 "http://127.0.0.1/r/*",
                 "http://localhost/r/*",
-                "http://example.com/r/*",
+                "http://client.example.test/r/*",
                 "https://user@example.com/r/*",
                 "https://example.com/r/?a=1/*",
                 "https://example.com/r/#frag/*",
@@ -163,18 +162,13 @@ class OAuthUriPolicyEdgeTest {
                 "https://client.example.test/cb")))
                 .containsExactly("https://oauth-redirect.googleusercontent.com/r/*", "https://client.example.test/cb");
 
-        assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(null))
-                .isInstanceOfSatisfying(ValidationException.class, refused -> assertThat(
-                        refused.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS));
-        assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(List.of()))
-                .isInstanceOfSatisfying(ValidationException.class, refused -> assertThat(
-                        refused.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS));
         List<String> tooMany = java.util.stream.IntStream.rangeClosed(1, 11)
                 .mapToObj(i -> "https://client.example.test/cb/" + i)
                 .toList();
-        assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(tooMany))
-                .isInstanceOfSatisfying(ValidationException.class, refused -> assertThat(
-                        refused.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS));
+        for (@Nullable List<String> wrongSize : Arrays.<@Nullable List<String>>asList(null, List.of(), tooMany)) {
+            assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(wrongSize))
+                    .satisfies(refusal("redirect_uris", ValidationReason.MUST_HOLD_ITEMS, "1", "10"));
+        }
         assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(List.of("https://example.com/*")))
                 .isInstanceOfSatisfying(ValidationException.class, refused -> assertThat(
                         refused.issues().getFirst().reason()).isEqualTo(ValidationReason.OAUTH_REDIRECT_URI_INVALID));
@@ -207,11 +201,15 @@ class OAuthUriPolicyEdgeTest {
                 "https://user@oauth-redirect.googleusercontent.com/r/abc",
                 "https://other.googleusercontent.com/r/abc",
                 "https://oauth-redirect.googleusercontent.com:8443/r/abc",
-                "http://oauth-redirect.googleusercontent.com/r/abc",
                 "https://oauth-redirect.googleusercontent.com/other/abc",
                 "https://oauth-redirect.googleusercontent.com/r/" + "a".repeat(513))) {
             assertThat(OAuthUriPolicy.redirectUriMatches(pattern, rejected)).as(rejected).isFalse();
         }
+        // the same host and path over plain http is another address
+        assertThat(OAuthUriPolicy.redirectUriMatches("https://client.example.test/r/*", "https://client.example.test/r/abc"))
+                .isTrue();
+        assertThat(OAuthUriPolicy.redirectUriMatches("https://client.example.test/r/*", "http://client.example.test/r/abc"))
+                .isFalse();
 
         // Explicit non-default port matches only the same port
         assertThat(OAuthUriPolicy.redirectUriMatches("https://example.com:8443/r/*", "https://example.com:8443/r/id1"))

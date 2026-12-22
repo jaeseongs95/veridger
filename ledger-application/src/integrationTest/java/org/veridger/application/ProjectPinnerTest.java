@@ -37,7 +37,7 @@ class ProjectPinnerTest {
     /** A project repository that reads the given project and answers every pin with "the version moved" except the one numbered {@code succeedOn}. */
     private static ProjectRepository repositoryPinning(Project project, AtomicInteger pins, int succeedOn) {
         return (ProjectRepository) Proxy.newProxyInstance(ProjectRepository.class.getClassLoader(),
-                new Class<?>[] {ProjectRepository.class}, (proxy, method, arguments) -> {
+                new Class<?>[] {ProjectRepository.class}, (_, method, _) -> {
                     if ("findById".equals(method.getName())) {
                         return Optional.of(project);
                     }

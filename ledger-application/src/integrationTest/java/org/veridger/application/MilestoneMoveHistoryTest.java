@@ -90,7 +90,7 @@ class MilestoneMoveHistoryTest {
                 .isZero();
     }
 
-    /** The unlink rows belong to the write of the move (author, reason, key) and to the project of the milestones. */
+    /** The unlink rows belong to the operation that moved the item (author, reason, key) and to the project of the milestones. */
     private static void assertSameWrite(List<HistoryEntry> unlinks, HistoryEntry editRow, String leftProject) {
         assertThat(unlinks).allSatisfy(row -> {
             assertThat(row.projectId()).as("the project of the milestone").isEqualTo(leftProject);

@@ -24,11 +24,11 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
 
 /**
- * MSC-09: connections stored with the refresh-token lifetime as their expiry although they hold no unused refresh token
- * (as an earlier version stored a connection without {@code offline_access}, or one whose refresh narrowed it away) end
- * when the last access token issued for them expires ({@code refreshed_at + access-token-ttl}): the family check of the
- * listening streams says so at once, and the cleanup run stores that end as their expiry, so the connection lists (which
- * read the expiry) agree. A connection with an unused refresh token keeps its expiry.
+ * MSC-09: a connection may be stored with the refresh-token lifetime as its expiry and still hold no unused refresh token.
+ * An earlier version stored a connection without {@code offline_access} so, and one whose refresh narrowed it away. Such a
+ * connection ends when the last access token issued for it expires ({@code refreshed_at + access-token-ttl}): the family
+ * check of the listening streams says so at once. The cleanup run stores that end as its expiry, so the connection lists
+ * (which read the expiry) agree. A connection with an unused refresh token keeps its expiry.
  */
 @LedgerServiceTest
 class OAuthStoredConnectionEndTest {

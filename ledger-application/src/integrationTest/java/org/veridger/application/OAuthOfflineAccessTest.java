@@ -27,27 +27,21 @@ class OAuthOfflineAccessTest {
     @Test
     @DisplayName("OAP-04: an authorization for mcp:tools alone issues no refresh token")
     void withoutOfflineAccessNoRefreshToken(Scenario s, @TempDir Path keys) {
-        OAuthFlows.installKey(s, keys);
-        String clientId = OAuthFlows.publicClient(s, REDIRECT);
-        String code = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, REDIRECT, "mcp:tools"));
-        TokenOutcome.Issued issued = (TokenOutcome.Issued) OAuthFlows.exchange(s, clientId, code, REDIRECT,
-                OAuthFlows.VERIFIER, null);
+        OAuthFlows.Approved approved = OAuthFlows.approved(s, keys, REDIRECT, "mcp:tools");
+        TokenOutcome.Issued issued = (TokenOutcome.Issued) approved.exchange(s, null);
         assertThat(issued.scope()).isEqualTo("mcp:tools");
         assertThat(issued.refreshToken()).isNull();
         assertThat(issued.accessToken()).isNotBlank();
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM oauth_refresh_token t JOIN oauth_token_family f "
-                + "ON f.family_id = t.family_id WHERE f.client_id = ?").param(clientId).query(Long.class).single())
+                + "ON f.family_id = t.family_id WHERE f.client_id = ?").param(approved.clientId()).query(Long.class).single())
                 .isZero();
     }
 
     @Test
     @DisplayName("OAP-04: a code exchange that narrows the scope to mcp:tools issues no refresh token")
     void narrowedAtTheExchangeNoRefreshToken(Scenario s, @TempDir Path keys) {
-        OAuthFlows.installKey(s, keys);
-        String clientId = OAuthFlows.publicClient(s, REDIRECT);
-        String code = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, REDIRECT, "mcp:tools offline_access"));
-        TokenOutcome.Issued issued = (TokenOutcome.Issued) OAuthFlows.exchange(s, clientId, code, REDIRECT,
-                OAuthFlows.VERIFIER, "mcp:tools");
+        TokenOutcome.Issued issued = (TokenOutcome.Issued) OAuthFlows
+                .approved(s, keys, REDIRECT, "mcp:tools offline_access").exchange(s, "mcp:tools");
         assertThat(issued.scope()).isEqualTo("mcp:tools");
         assertThat(issued.refreshToken()).isNull();
     }
@@ -55,11 +49,9 @@ class OAuthOfflineAccessTest {
     @Test
     @DisplayName("OAP-04: with offline_access the exchange and every refresh that keeps it rotate a refresh token; a refresh that narrows it away rotates the presented one and issues none")
     void withOfflineAccessRefreshTokensRotate(Scenario s, @TempDir Path keys) {
-        OAuthFlows.installKey(s, keys);
-        String clientId = OAuthFlows.publicClient(s, REDIRECT);
-        String code = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, REDIRECT, null));
-        TokenOutcome.Issued first = (TokenOutcome.Issued) OAuthFlows.exchange(s, clientId, code, REDIRECT,
-                OAuthFlows.VERIFIER, null);
+        OAuthFlows.Connection connection = OAuthFlows.connected(s, keys, REDIRECT);
+        String clientId = connection.clientId();
+        TokenOutcome.Issued first = connection.issued();
         assertThat(first.scope()).isEqualTo("mcp:tools offline_access");
         assertThat(first.refreshToken()).isNotBlank();
 

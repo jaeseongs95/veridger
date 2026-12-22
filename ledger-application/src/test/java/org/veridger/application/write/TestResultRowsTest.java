@@ -67,7 +67,7 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.TestCaseKey;
 
 /**
- * TRR-01 .. TRR-04: the results of a run become the same rows whichever way they are sent. The same results go through the inline
+ * TRR-01 to TRR-04: the results of a run become the same rows whichever way they are sent. The same results go through the inline
  * path ({@link TestResultsOperation}) and the file path ({@link TestIngestSteps#resolve}) over one catalog; both answer the same
  * rows, and both refuse the same result (each in its own error). The digests keep their bytes, since stored runs and shards hold
  * them.

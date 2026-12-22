@@ -43,7 +43,7 @@ import org.veridger.domain.workrule.WorkRuleSetState;
 import org.veridger.testing.TestOwners;
 
 /**
- * Boundary tests for {@link WorkRuleScreens}: tab normalization, multi-dimensional rule filtering,
+ * Boundary tests for {@link WorkRuleScreens}: tab normalization, multidimensional rule filtering,
  * override markers, revision diff clamping, failure-page recovery callbacks, and shared-set mutations.
  */
 @LedgerServiceTest
@@ -275,7 +275,7 @@ class WorkRuleScreensBoundaryTest {
         assertThat(reverted.createdDrafts()).isEqualTo(1);
         screens.deleteSharedDraft(sharedCode, read.draftsOfSet(sharedCode).getFirst().ruleId(), TestOwners.OWNER, fail);
 
-        // Link -> propose -> decide (accept) + another proposal left pending -> unlink -> retire -> verify retired views
+        // Link, propose, accept the proposal, leave another one pending, unlink, retire, then verify the retired views
         screens.linkSetToProject(s.projectId(), sharedCode, 10, TestOwners.OWNER, fail);
         grants.grant(new GrantCommand(Scenario.AUTHOR, s.projectId(), List.of("rule_propose"), null, null),
                 TestOwners.OWNER);

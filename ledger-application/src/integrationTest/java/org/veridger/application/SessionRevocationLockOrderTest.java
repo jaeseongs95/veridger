@@ -6,14 +6,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,6 +23,7 @@ import org.veridger.application.admin.AdminSessionService.SignInBinding;
 import org.veridger.application.admin.AdminSessionService.VerifyStatus;
 import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.OwnerAuditRows;
 import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
@@ -39,11 +37,11 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.testing.database.LockWaits;
 
 /**
- * LKO-01 .. LKO-03 and LKO-07: the revocations of a session family that the server makes itself (a family whose client changed, a token
+ * LKO-01 to LKO-03 and LKO-07: the revocations of a session family that the server makes itself (a family whose client changed, a token
  * used again after its rotation, a family of another sign-in) take the row of the counter {@code OWNER_AUDIT} before the
- * family row, as the owner's operations on the sessions do. The meetings are made deterministic by the locks of the database
- * (a second connection holds the counter or a row, the operation under test is waited for in {@code pg_stat_activity}, the
- * rows it holds are read from a third connection with SKIP LOCKED), not by the clock. No test retries a deadlock.
+ * family row, as the owner's operations on the sessions do. The meetings are made deterministic by the locks of the database,
+ * not by the clock: a second connection holds the counter or a row, and the operation under test is waited for in
+ * {@code pg_stat_activity}. The rows it holds are read from a third connection with SKIP LOCKED. No test retries a deadlock.
  */
 @LedgerServiceTest
 class SessionRevocationLockOrderTest {
@@ -116,25 +114,8 @@ class SessionRevocationLockOrderTest {
         return issued;
     }
 
-    private static List<String> audit(Scenario s, String operation) {
-        List<@Nullable String> rows = s.ctx().jdbc()
-                .sql("SELECT COALESCE(detail, '') FROM owner_audit WHERE operation = :operation ORDER BY id")
-                .param("operation", operation).query(String.class).list();
-        List<String> out = new ArrayList<>(rows.size());
-        for (String row : rows) {
-            out.add(Objects.requireNonNull(row));
-        }
-        return out;
-    }
-
     private static long auditCounter(Scenario s) {
         return s.ctx().jdbc().sql("SELECT issued_no FROM id_counter WHERE name = 'OWNER_AUDIT'").query(Long.class).single();
-    }
-
-    private static int waiterFor(Scenario s, int holder) {
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
-        return s.ctx().jdbc().sql("SELECT pid FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
-                + "AND :holder = ANY (pg_blocking_pids(pid))").param("holder", holder).query(Integer.class).single();
     }
 
     /** Whether a third connection cannot lock the family row at this moment (SKIP LOCKED skips a locked row). */
@@ -142,11 +123,6 @@ class SessionRevocationLockOrderTest {
         return s.ctx().tx(() -> s.ctx().jdbc()
                 .sql("SELECT family_id FROM admin_session_family WHERE family_id = :id FOR UPDATE SKIP LOCKED")
                 .param("id", familyId).query(String.class).list().isEmpty());
-    }
-
-    private static HeldTransaction<Integer> holdAuditCounter(Scenario s) {
-        return HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
-                .sql("UPDATE id_counter SET issued_no = issued_no WHERE name = 'OWNER_AUDIT'").update());
     }
 
     private static Object outcome(Future<Object> future) throws Exception {
@@ -162,7 +138,7 @@ class SessionRevocationLockOrderTest {
         FamilyRow family = s.bean(AdminSessionRepository.class).findFamily(familyId).orElseThrow();
         assertThat(family.revokedAt()).as("%s: the family is revoked", revocation.name()).isNotNull();
         assertThat(family.revocationReason()).as(revocation.name()).isEqualTo(revocation.reason());
-        List<String> rows = audit(s, revocation.operation());
+        List<String> rows = OwnerAuditRows.details(s, revocation.operation());
         assertThat(rows).as("%s: one audit row", revocation.name()).hasSize(before + 1);
         assertThat(rows.getLast()).isEqualTo(detail(revocation, familyId));
     }
@@ -178,8 +154,8 @@ class SessionRevocationLockOrderTest {
     @DisplayName("LKO-01: a revocation that the server makes itself (another client on a check or a restore, a token used again, a family of another sign-in) waits for the audit counter holding no family row, and then revokes the family and writes its audit row")
     void serverRevocationsTakeTheAuditCounterBeforeTheFamily(Revocation revocation, Scenario s) throws Exception {
         IssuedSession issued = familyFor(s, revocation);
-        int before = audit(s, revocation.operation()).size();
-        HeldTransaction<Integer> counter = holdAuditCounter(s);
+        int before = OwnerAuditRows.details(s, revocation.operation()).size();
+        HeldTransaction<Integer> counter = OwnerAuditRows.holdCounter(s);
         int holder = counter.awaitHeld();
         Future<Object> running = Parallel.start(() -> revocation.run().apply(s).apply(issued));
         LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
@@ -197,24 +173,19 @@ class SessionRevocationLockOrderTest {
     void serverRevocationAndPolicyLoweringNeverDeadlock(Revocation revocation, Scenario s) throws Exception {
         AdminSessionService sessions = s.bean(AdminSessionService.class);
         IssuedSession issued = familyFor(s, revocation);
-        int before = audit(s, revocation.operation()).size();
-        int policyRows = audit(s, "SESSION_POLICY_SET").size();
+        int before = OwnerAuditRows.details(s, revocation.operation()).size();
+        int policyRows = OwnerAuditRows.details(s, "SESSION_POLICY_SET").size();
         HeldTransaction<Integer> familyRow = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
                 .sql("SELECT family_id FROM admin_session_family WHERE family_id = :id FOR UPDATE")
                 .param("id", issued.familyId()).query(String.class).list().size());
-        int holder = familyRow.awaitHeld();
-        Future<Object> revoking = Parallel.start(() -> revocation.run().apply(s).apply(issued));
-        int revoker = waiterFor(s, holder);
-        Future<Object> lowering = Parallel.start(() -> sessions.updatePolicy(15, "minutes", OWNER));
         // the lowering waits behind the revocation: for the counter it holds, or for the family row it is first to get
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), revoker);
-        familyRow.release();
+        HeldTransaction.Met<Object, AdminSessionService.SessionPolicy> met = familyRow.commitBeforeBoth(
+                () -> revocation.run().apply(s).apply(issued), () -> sessions.updatePolicy(15, "minutes", OWNER));
 
-        assertThat(outcome(revoking)).as(revocation.name()).isEqualTo(revocation.answer());
-        assertThat(outcome(lowering)).as("%s: the lowering ends", revocation.name())
-                .isInstanceOf(AdminSessionService.SessionPolicy.class);
+        assertThat(met.first()).as(revocation.name()).isEqualTo(revocation.answer());
+        assertThat(met.second()).as("%s: the lowering ends", revocation.name()).isNotNull();
         assertRevokedAndAudited(s, revocation, issued.familyId(), before);
-        assertThat(audit(s, "SESSION_POLICY_SET")).hasSize(policyRows + 1).last().isEqualTo("ttlMinutes=15");
+        assertThat(OwnerAuditRows.details(s, "SESSION_POLICY_SET")).hasSize(policyRows + 1).last().isEqualTo("ttlMinutes=15");
     }
 
     @ParameterizedTest(name = "{0}")
@@ -222,21 +193,18 @@ class SessionRevocationLockOrderTest {
     @DisplayName("LKO-07: a revocation that the server makes itself while a sign-out of the same family is open takes its audit number, waits for the family row and finds the family signed out: the family keeps LOGOUT and no audit row is written")
     void serverRevocationBehindASignOutRecordsThatItRevokedNothing(Revocation revocation, Scenario s) throws Exception {
         IssuedSession issued = familyFor(s, revocation);
-        int before = audit(s, revocation.operation()).size();
+        int before = OwnerAuditRows.details(s, revocation.operation()).size();
         long counter = auditCounter(s);
         HeldTransaction<Boolean> signOut = HeldTransaction.start(s.ctx(), () -> {
             s.bean(AdminSessionService.class).revokeOnLogout(issued.familyId(), null);
             return Boolean.TRUE;
         });
-        int holder = signOut.awaitHeld();
-        Future<Object> revoking = Parallel.start(() -> revocation.run().apply(s).apply(issued));
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
-        signOut.release();
+        Object ended = signOut.commitBefore(() -> revocation.run().apply(s).apply(issued));
 
-        assertThat(outcome(revoking)).as(revocation.name()).isEqualTo(revocation.answer());
+        assertThat(ended).as(revocation.name()).isEqualTo(revocation.answer());
         assertThat(s.bean(AdminSessionRepository.class).findFamily(issued.familyId()).orElseThrow().revocationReason())
                 .isEqualTo(AdminSessionRevocationReason.LOGOUT);
-        assertThat(audit(s, revocation.operation())).as(revocation.name()).hasSize(before);
+        assertThat(OwnerAuditRows.details(s, revocation.operation())).as(revocation.name()).hasSize(before);
         assertThat(auditCounter(s)).as("%s: its audit number is left unused", revocation.name()).isEqualTo(counter + 1);
     }
 
@@ -246,10 +214,10 @@ class SessionRevocationLockOrderTest {
         AdminSessionService sessions = s.bean(AdminSessionService.class);
         TestClock clock = s.bean(TestClock.class);
         IssuedSession issued = sessions.createSession(OWNER, "owner", PASSKEY, CLIENT);
-        int before = audit(s, "SESSION_COMPROMISE").size();
+        int before = OwnerAuditRows.details(s, "SESSION_COMPROMISE").size();
         Instant rotatedLongAgo = clock.instant().minus(AdminSessionService.ROTATION_GRACE).minusSeconds(5);
 
-        HeldTransaction<Integer> counter = holdAuditCounter(s);
+        HeldTransaction<Integer> counter = OwnerAuditRows.holdCounter(s);
         int counterHolder = counter.awaitHeld();
         // another restore that rotated the token and holds the family row, not yet committed
         HeldTransaction<Integer> rotation = HeldTransaction.start(s.ctx(), () -> {
@@ -274,6 +242,7 @@ class SessionRevocationLockOrderTest {
                 .isFalse();
         FamilyRow family = s.bean(AdminSessionRepository.class).findFamily(issued.familyId()).orElseThrow();
         assertThat(family.revocationReason()).isEqualTo(AdminSessionRevocationReason.REUSE_DETECTED);
-        assertThat(audit(s, "SESSION_COMPROMISE")).hasSize(before + 1).last().isEqualTo("reason=REUSE_DETECTED");
+        assertThat(OwnerAuditRows.details(s, "SESSION_COMPROMISE")).hasSize(before + 1).last()
+                .isEqualTo("reason=REUSE_DETECTED");
     }
 }

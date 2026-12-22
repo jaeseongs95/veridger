@@ -57,8 +57,10 @@ class AdminSessionPruneTest {
     @BeforeEach
     void noSessionRecords(Scenario scenario) {
         JdbcClient jdbc = scenario.ctx().jdbc();
-        jdbc.sql("DELETE FROM admin_session_token").update();
-        jdbc.sql("DELETE FROM admin_session_family").update();
+        // every token belongs to a family, so no token is left after the first statement and no family after the second
+        jdbc.sql("DELETE FROM admin_session_token WHERE family_id IN (SELECT family_id FROM admin_session_family)").update();
+        jdbc.sql("DELETE FROM admin_session_family WHERE family_id NOT IN (SELECT family_id FROM admin_session_token)")
+                .update();
         scenario.bean(AdminSessionService.class).updatePolicy(AdminSessionService.DEFAULT_TTL_MINUTES, "minutes", OWNER);
     }
 

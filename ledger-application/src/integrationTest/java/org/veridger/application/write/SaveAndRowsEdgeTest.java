@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -14,11 +15,8 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
-import org.jspecify.annotations.Nullable;
+import java.util.function.Function;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.MilestoneService;
@@ -31,6 +29,7 @@ import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.SavedItems;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.CriterionRepository;
@@ -51,7 +50,6 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Criterion;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.IssueFields;
-import org.veridger.domain.model.Project;
 import org.veridger.domain.model.Spec;
 import org.veridger.domain.model.SpecFields;
 import org.veridger.domain.model.Task;
@@ -73,93 +71,32 @@ import org.veridger.testing.TestOwners;
 @LedgerServiceTest
 class SaveAndRowsEdgeTest {
 
-    private static class DelegatingRows extends Rows {
-
-        private final Rows delegate;
-
-        DelegatingRows(Rows delegate) {
-            super(null, null, null, null, null, null);
-            this.delegate = delegate;
-        }
-
-        @Override
-        public Project project(ProjectId id) {
-            return delegate.project(id);
-        }
-
-        @Override
-        public Spec spec(SpecId id) {
-            return delegate.spec(id);
-        }
-
-        @Override
-        public Optional<Spec> findSpec(SpecId id) {
-            return delegate.findSpec(id);
-        }
-
-        @Override
-        public void pinProject(ProjectId id) {
-            delegate.pinProject(id);
-        }
-
-        @Override
-        public ProjectId pinSpec(SpecId id) {
-            return delegate.pinSpec(id);
-        }
-
-        @Override
-        public boolean pinSpecInProject(SpecId id, ProjectId project) {
-            return delegate.pinSpecInProject(id, project);
-        }
-
-        @Override
-        public Spec specForWrite(SpecId id, @Nullable Long expectedVersion) {
-            return delegate.specForWrite(id, expectedVersion);
-        }
-
-        @Override
-        public Spec saveSpec(Spec after) {
-            return delegate.saveSpec(after);
-        }
-    }
-
     /**
      * Rows whose first {@code pinSpecInProject} fails as a concurrent move would and whose later ones succeed; after the
      * failure the spec {@code moved} reads as the spec {@code readAs} (it was moved meanwhile).
      */
     private static Rows pinFailsOnceThenSpecReadsAs(Rows real, SpecId moved, SpecId readAs) {
-        AtomicBoolean failedOnce = new AtomicBoolean();
-        return new DelegatingRows(real) {
-            @Override
-            public boolean pinSpecInProject(SpecId id, ProjectId project) {
-                return failedOnce.getAndSet(true);
-            }
-
-            @Override
-            public Spec spec(SpecId id) {
-                return failedOnce.get() && Objects.equals(moved, id) ? super.spec(readAs) : super.spec(id);
-            }
-        };
+        return movedMeanwhile(real, moved, readAs, failed -> failed.getAndSet(true));
     }
 
     /**
-     * Rows whose every {@code pinSpecInProject} fails as a concurrent move would; after the first failure the spec
-     * {@code moved} reads as the spec {@code readAs}.
+     * Rows on which {@code pinSpecInProject} always fails, as it would when a concurrent move wins; after the first failure the
+     * spec {@code moved} reads as the spec {@code readAs}.
      */
     private static Rows pinAlwaysFailsThenSpecReadsAs(Rows real, SpecId moved, SpecId readAs) {
-        AtomicInteger attempts = new AtomicInteger();
-        return new DelegatingRows(real) {
-            @Override
-            public boolean pinSpecInProject(SpecId id, ProjectId project) {
-                attempts.incrementAndGet();
-                return false;
-            }
+        return movedMeanwhile(real, moved, readAs, failed -> {
+            failed.set(true);
+            return false;
+        });
+    }
 
-            @Override
-            public Spec spec(SpecId id) {
-                return attempts.get() > 0 && Objects.equals(moved, id) ? super.spec(readAs) : super.spec(id);
-            }
-        };
+    /** The real rows, except the pin of a spec in a project: {@code pin} answers it and notes that it has failed. */
+    private static Rows movedMeanwhile(Rows real, SpecId moved, SpecId readAs, Function<AtomicBoolean, Boolean> pin) {
+        AtomicBoolean failed = new AtomicBoolean();
+        Rows rows = mock(Rows.class, delegatesTo(real));
+        doAnswer(_ -> pin.apply(failed)).when(rows).pinSpecInProject(any(), any());
+        doAnswer(_ -> real.spec(failed.get() ? readAs : moved)).when(rows).spec(moved);
+        return rows;
     }
 
     private SaveOperation saveOperationWith(Scenario s, Rows customRows) {
@@ -266,7 +203,7 @@ class SaveAndRowsEdgeTest {
         SaveResult spec2 = saves.save(Scenario.AUTHOR, s.create("spec", s.specId(2), s.specFields("explicit-next")));
         assertThat(spec2.id()).isEqualTo(s.specId(2));
 
-        // An issued issue or spec ID that a row planted ahead of the counter holds is an integrity failure: no number is skipped
+        // When a row planted ahead of the counter holds the next issue or spec ID, that is an integrity failure: no number is skipped
         s.newIssue("i1");
         IssueFields plantedIssueFields = IssueFields.of(Patch.set(s.projectId()), Patch.set("planted"),
                 Patch.set("ARC"), Patch.set("P2"), Patch.set("s"), Patch.set("r"), Patch.absent());
@@ -403,19 +340,7 @@ class SaveAndRowsEdgeTest {
                 });
 
         // 4. Concurrent move from mid -> high where spec moved to LOWER project (low < maxPinned high) -> CONCURRENT_MODIFICATION
-        AtomicBoolean failedOnce4 = new AtomicBoolean();
-        Rows lowerProjectFail = new DelegatingRows(realRows) {
-            @Override
-            public boolean pinSpecInProject(SpecId id, ProjectId project) {
-                failedOnce4.set(true);
-                return false;
-            }
-
-            @Override
-            public Spec spec(SpecId id) {
-                return failedOnce4.get() && Objects.equals(midId, id) ? super.spec(lowId) : super.spec(id);
-            }
-        };
+        Rows lowerProjectFail = pinAlwaysFailsThenSpecReadsAs(realRows, midId, lowId);
         assertThatThrownBy(() -> s.ctx().tx(() -> saveOperationWith(s, lowerProjectFail).run(Scenario.AUTHOR,
                 Channel.AUTHOR, s.edit("spec", specInMid.id(), 1, Map.of("project_id", high)))))
                 .isInstanceOfSatisfying(ConflictException.class, e -> {
@@ -427,20 +352,15 @@ class SaveAndRowsEdgeTest {
     @Test
     @DisplayName("Rows resolves targets, rejects missing rows, checks versions, and translates stale saves to VERSION_CONFLICT")
     void rowsLookupVersionAndOptimisticLockingCoverage(Scenario s) {
-        SaveResult issue = s.newIssue("rows-issue");
-        SaveResult spec = s.newSpec("rows-spec");
-        SaveResult task = s.newTask("rows-task");
-        SaveResult crit = s.newCriterion("rows-1", "M1", "C1");
-
+        SavedItems items = SavedItems.create(s, "rows");
+        SpecId specId = items.spec();
+        TaskId taskId = items.task();
+        CriterionId critId = items.criterion();
         Rows rows = s.bean(Rows.class);
-        ProjectId project = ProjectId.of(s.projectId());
-        IssueId issueId = IssueId.of(issue.id());
-        SpecId specId = SpecId.of(spec.id());
-        TaskId taskId = TaskId.of(task.id());
-        CriterionId critId = CriterionId.of(crit.id());
+        ProjectId project = items.project();
 
         // Target resolution: found vs not found for all 4 entities
-        assertThat(rows.issueTarget(issueId, Scope.ISSUE_UPDATE))
+        assertThat(rows.issueTarget(items.issue(), Scope.ISSUE_UPDATE))
                 .isEqualTo(Resolution.of(new Target(project, Scope.ISSUE_UPDATE)));
         assertThat(rows.specTarget(specId, Scope.SPEC_UPDATE))
                 .isEqualTo(Resolution.of(new Target(project, Scope.SPEC_UPDATE)));
@@ -474,32 +394,32 @@ class SaveAndRowsEdgeTest {
         Expect.fails(() -> rows.criterionForWrite(critId, 9L), ConflictCode.VERSION_CONFLICT);
 
         // Stale saveSpec, saveTask, saveCriterion translate OptimisticLockingFailureException to VERSION_CONFLICT
-        Spec staleSpec = s.spec(spec.id());
-        Task staleTask = s.task(task.id());
-        Criterion staleCrit = s.criterion(crit.id());
+        Spec staleSpec = s.spec(specId.value());
+        Task staleTask = s.task(taskId.value());
+        Criterion staleCrit = s.criterion(critId.value());
 
         SaveService saves = s.bean(SaveService.class);
-        saves.save(Scenario.AUTHOR, s.edit("spec", spec.id(), 1, Map.of("title", "bumped-spec")));
-        saves.save(Scenario.AUTHOR, s.edit("task", task.id(), 1, Map.of("title", "bumped-task")));
-        saves.save(Scenario.AUTHOR, s.edit("criterion", crit.id(), 1, Map.of("criterion_text", "bumped-crit")));
+        saves.save(Scenario.AUTHOR, s.edit("spec", specId.value(), 1, Map.of("title", "bumped-spec")));
+        saves.save(Scenario.AUTHOR, s.edit("task", taskId.value(), 1, Map.of("title", "bumped-task")));
+        saves.save(Scenario.AUTHOR, s.edit("criterion", critId.value(), 1, Map.of("criterion_text", "bumped-crit")));
 
         Instant later = Instant.parse("2026-11-16T00:00:00Z");
         LedgerException specConflict = Expect.failure(() -> s.ctx().tx(() -> ScopedValue
                 .where(ActorScope.CURRENT, AuthorId.OWNER)
                 .call(() -> rows.saveSpec(staleSpec.transitioned(org.veridger.domain.rule.SpecStatus.ACTIVE, later)))),
                 ConflictCode.VERSION_CONFLICT);
-        assertThat(specConflict.args()).containsExactly("spec", spec.id(), "1", "2");
+        assertThat(specConflict.args()).containsExactly("spec", specId.value(), "1", "2");
 
         LedgerException taskConflict = Expect.failure(() -> s.ctx().tx(() -> ScopedValue
                 .where(ActorScope.CURRENT, AuthorId.OWNER)
                 .call(() -> rows.saveTask(staleTask.transitioned(org.veridger.domain.rule.TaskState.ACTIVE, later)))),
                 ConflictCode.VERSION_CONFLICT);
-        assertThat(taskConflict.args()).containsExactly("task", task.id(), "1", "2");
+        assertThat(taskConflict.args()).containsExactly("task", taskId.value(), "1", "2");
 
         LedgerException critConflict = Expect.failure(() -> s.ctx().tx(() -> ScopedValue
                 .where(ActorScope.CURRENT, AuthorId.OWNER)
                 .call(() -> rows.saveCriterion(staleCrit.transitioned(org.veridger.domain.rule.CriterionState.ACTIVE)))),
                 ConflictCode.VERSION_CONFLICT);
-        assertThat(critConflict.args()).containsExactly("criterion", crit.id(), "1", "2");
+        assertThat(critConflict.args()).containsExactly("criterion", critId.value(), "1", "2");
     }
 }

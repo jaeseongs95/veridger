@@ -18,8 +18,8 @@ import org.springframework.test.context.TestPropertySource;
 
 /**
  * ATA-042, design test 20 (edition 9): the attachment budget counts the declared sizes of the open uploads too. With
- * {@code attachment-budget-bytes} 4 KiB, a kept attachment of 2 KiB and an open upload that declared 1 KiB, a begin of 2 KiB (2 + 1 + 2 is
- * over the budget) is refused with ARTIFACT_LIMIT and {@code details.limit} {@code attachment-budget}; a begin of 1 KiB (exactly the
+ * {@code attachment-budget-bytes} 4 KiB, a kept attachment of 2 KiB and an open upload that declared 1 KiB, a new upload of 2 KiB (2 + 1 + 2 is
+ * over the budget) is refused with ARTIFACT_LIMIT and {@code details.limit} {@code attachment-budget}; a new upload of 1 KiB (exactly the
  * budget) still fits; what is kept still reads. (The staging budget has its own value, so that this test has a context of its own.)
  */
 @AttachmentContext

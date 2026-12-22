@@ -43,7 +43,7 @@ import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.value.Sha256;
 
 /**
- * OAP-17: the owner consent refuses each authorization request the server cannot honour before it writes anything:
+ * OAP-17: the owner consent refuses each authorization request the server cannot honor before it writes anything:
  * no request, an unknown or revoked client, another response type, a malformed PKCE challenge, a state longer than the
  * limit, another resource, an unknown scope, an author that is not a session author, and a grant on an unknown
  * project. Grant selections without a project or a scope are skipped, and a blank handoff is refused.
@@ -69,7 +69,7 @@ class OAuthConsentEdgeTest {
     void malformedAuthorizationRequests(Scenario s) {
         String clientId = OAuthFlows.publicClient(s, REDIRECT);
         OAuthConsentService consent = s.bean(OAuthConsentService.class);
-        String challenge = OAuthFlows.challenge(OAuthFlows.VERIFIER);
+        String challenge = OAuthFlows.challenge();
 
         assertThat(reason(s, null)).isEqualTo(ValidationReason.REQUIRED);
         assertThat(reason(s, query(null, "code", null, challenge, null, null))).isEqualTo(ValidationReason.REQUIRED);
@@ -190,7 +190,7 @@ class OAuthConsentEdgeTest {
         OAuthFlows.installKey(s, keys);
         String clientId = OAuthFlows.publicClient(s, REDIRECT);
         OAuthConsentService consent = s.bean(OAuthConsentService.class);
-        String challenge = OAuthFlows.challenge(OAuthFlows.VERIFIER);
+        String challenge = OAuthFlows.challenge();
 
         for (String state : List.of("a".repeat(1500), "b".repeat(OAuthConsentService.MAX_STATE_LENGTH))) {
             AuthorizeQuery authorize = query(clientId, "code", state, challenge, OAuthFlows.RESOURCE_URI, null);
