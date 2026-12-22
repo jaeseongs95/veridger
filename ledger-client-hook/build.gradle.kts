@@ -67,6 +67,8 @@ dependencies {
         // same vectors: the hook and the server are two programs that each define those, so one set of files keeps them equal.
         suite(testFixtures(project(":ledger-attestation")))
         suite(testFixtures(project(":ledger-files")))
+        // The values of the release options that every entry point accepts and refuses.
+        suite(testFixtures(project(":ledger-release")))
     }
     // ArchUnit 1.5.1: not in the Boot BOM, see gradle/libs.versions.toml; checks the hook's no-network/no-file rules.
     repositoryScanTestImplementation(libs.archunit)
@@ -124,6 +126,12 @@ tasks.bootJar {
     archiveFileName = residentJarName
     includeTools = false
     classpath(springAotJar)
+    // On Windows install-hook holds the folders it writes into through JNA (WindowsPinnedDirectory of ledger-files). Java 25
+    // restricts native access unless enabled, so the executable jar declares Enable-Native-Access in its manifest (JEP 472)
+    // to avoid stderr warnings when launched with `java -jar`.
+    manifest {
+        attributes("Enable-Native-Access" to "ALL-UNNAMED")
+    }
     // The licence and notice texts of each dependency stay in the jar under META-INF/third-party/<jar>/, as they did in the
     // hand-merged jar of the earlier versions (the dependency jars themselves are nested unchanged in BOOT-INF/lib, each with
     // its own META-INF; this copy keeps them in one place that a reader of the jar finds without opening the nested jars).

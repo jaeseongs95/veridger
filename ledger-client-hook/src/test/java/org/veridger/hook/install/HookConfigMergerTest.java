@@ -11,6 +11,7 @@ import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -36,6 +37,7 @@ class HookConfigMergerTest {
             .disable(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES)
             .build();
     private static final HookConfigMerger MERGER = new HookConfigMerger(JSON);
+    private static final HostHookCommand COMMAND = new HostHookCommand("cmd", List.of());
     private static final String PS_EXE = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
 
     @TempDir
@@ -45,7 +47,8 @@ class HookConfigMergerTest {
     @DisplayName("creates new Claude and Codex config without backup and without UTF-8 BOM")
     void createsNewFlatConfig() throws IOException {
         Path config = temp.resolve(".claude").resolve("settings.json");
-        String command = "/usr/bin/java -jar /opt/veridger-hook/18.0.0/ledger-client-hook.jar claude";
+        HostHookCommand command = HostHookCommand.withoutShell(
+                "/usr/bin/java", "/opt/veridger-hook/18.0.0/ledger-client-hook.jar", Client.CLAUDE);
 
         MERGER.mergeHostConfig(config, Client.CLAUDE, command);
 
@@ -58,9 +61,17 @@ class HookConfigMergerTest {
         assertThat(entries.size()).isEqualTo(1);
         assertThat(entries.get(0).path("matcher").stringValue()).isEqualTo(HookConfigMerger.FLAT_MATCHER);
         assertThat(entries.get(0).path("hooks").get(0).path("type").stringValue()).isEqualTo("command");
-        assertThat(entries.get(0).path("hooks").get(0).path("command").stringValue()).isEqualTo(command);
+        JsonNode hook = entries.get(0).path("hooks").get(0);
+        assertThat(hook.path("command").stringValue()).isEqualTo("/usr/bin/java");
+        assertThat(hook.path("args").valueStream().map(JsonNode::stringValue)).containsExactly(
+                "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-XX:-UsePerfData", "-Xlog:disable",
+                "-jar", "/opt/veridger-hook/18.0.0/ledger-client-hook.jar", "claude");
         assertThat(entries.get(0).path("hooks").get(0).path("timeout").intValue()).isEqualTo(10);
         assertThat(MERGER.readStoredCommand(config, Client.CLAUDE)).contains(command);
+
+        MERGER.mergeHostConfig(config, Client.CLAUDE, command);
+        assertThat(JSON.readTree(Files.readAllBytes(config)).path("hooks").path("PreToolUse").size())
+                .as("the entry of the first run is replaced, not doubled").isEqualTo(1);
     }
 
     @Test
@@ -80,8 +91,8 @@ class HookConfigMergerTest {
         System.arraycopy(body, 0, originalWithBom, bom.length, body.length);
         Files.write(config, originalWithBom);
 
-        String newCommand = HookConfigMerger.powerShellEncodedHookCommand(
-                PS_EXE, "C:\\Java 25\\bin\\java.exe",
+        HostHookCommand newCommand = HostHookCommand.powerShellLine(
+                "C:\\Java 25\\bin\\java.exe",
                 "C:\\Users\\Alice's\\veridger-hook\\18.0.0\\ledger-client-hook.jar", Client.CODEX);
         MERGER.mergeHostConfig(config, Client.CODEX, newCommand);
 
@@ -97,7 +108,9 @@ class HookConfigMergerTest {
         assertThat(preToolUse.size()).isEqualTo(3);
         assertThat(preToolUse.get(0).path("matcher").stringValue()).isEqualTo("keep");
         assertThat(preToolUse.get(1).path("matcher").stringValue()).isEqualTo("broken");
-        assertThat(preToolUse.get(2).path("hooks").get(0).path("command").stringValue()).isEqualTo(newCommand);
+        JsonNode written2 = preToolUse.get(2).path("hooks").get(0);
+        assertThat(written2.path("command").stringValue()).isEqualTo(newCommand.command());
+        assertThat(written2.has("args")).isFalse();
         assertThat(MERGER.readStoredCommand(config, Client.CODEX)).contains(newCommand);
     }
 
@@ -115,8 +128,8 @@ class HookConfigMergerTest {
                 """;
         Files.writeString(config, original, StandardCharsets.UTF_8);
 
-        String command = HookConfigMerger.antigravityWindowsHookCommand(
-                PS_EXE, "C:\\Java\\bin\\java.exe", "C:\\hook\\ledger-client-hook.jar");
+        HostHookCommand command = HostHookCommand.cmdLine(
+                "C:\\Java\\bin\\java.exe", "C:\\hook\\ledger-client-hook.jar", Client.ANTIGRAVITY);
         MERGER.mergeHostConfig(config, Client.ANTIGRAVITY, command);
 
         assertThat(Files.readString(config.resolveSibling("hooks.json.bak"), StandardCharsets.UTF_8))
@@ -133,7 +146,7 @@ class HookConfigMergerTest {
         assertThat(section.path("PreToolUse").get(0).path("matcher").stringValue())
                 .isEqualTo(HookConfigMerger.ANTIGRAVITY_MATCHER);
         assertThat(section.path("PreToolUse").get(0).path("hooks").get(0).path("command").stringValue())
-                .isEqualTo(command);
+                .isEqualTo(command.command());
         assertThat(MERGER.readStoredCommand(config, Client.ANTIGRAVITY)).contains(command);
     }
 
@@ -144,7 +157,7 @@ class HookConfigMergerTest {
         Path config = temp.resolve("hooks.json");
         Files.writeString(config, nonObject, StandardCharsets.UTF_8);
 
-        assertThatThrownBy(() -> MERGER.mergeHostConfig(config, Client.CODEX, "cmd"))
+        assertThatThrownBy(() -> MERGER.mergeHostConfig(config, Client.CODEX, COMMAND))
                 .isInstanceOf(HookInstallException.class)
                 .hasMessageContaining("expected top-level JSON object");
         assertThat(Files.readString(config, StandardCharsets.UTF_8)).isEqualTo(nonObject);
@@ -158,7 +171,7 @@ class HookConfigMergerTest {
         Path config = temp.resolve("hooks.json");
         Files.writeString(config, invalid, StandardCharsets.UTF_8);
 
-        assertThatThrownBy(() -> MERGER.mergeHostConfig(config, Client.CLAUDE, "cmd"))
+        assertThatThrownBy(() -> MERGER.mergeHostConfig(config, Client.CLAUDE, COMMAND))
                 .isInstanceOf(HookInstallException.class);
         assertThat(Files.readString(config, StandardCharsets.UTF_8)).isEqualTo(invalid);
         assertThat(config.resolveSibling("hooks.json.bak")).doesNotExist();
@@ -171,7 +184,7 @@ class HookConfigMergerTest {
         byte[] bad = {(byte) 0xFF, (byte) 0xFE, (byte) 0x80};
         Files.write(config, bad);
 
-        assertThatThrownBy(() -> MERGER.mergeHostConfig(config, Client.CODEX, "cmd"))
+        assertThatThrownBy(() -> MERGER.mergeHostConfig(config, Client.CODEX, COMMAND))
                 .isInstanceOf(HookInstallException.class)
                 .hasMessageContaining("invalid UTF-8");
         assertThat(Files.readAllBytes(config)).isEqualTo(bad);
@@ -184,41 +197,10 @@ class HookConfigMergerTest {
         Path config = temp.resolve("hooks.json");
         Files.writeString(config, "   \n", StandardCharsets.UTF_8);
 
-        MERGER.mergeHostConfig(config, Client.CODEX, "cmd");
+        MERGER.mergeHostConfig(config, Client.CODEX, COMMAND);
 
         assertThat(Files.readString(config.resolveSibling("hooks.json.bak"), StandardCharsets.UTF_8)).isEqualTo("   \n");
         assertThat(JSON.readTree(Files.readAllBytes(config)).path("hooks").path("PreToolUse").size()).isEqualTo(1);
-    }
-
-    @Test
-    @DisplayName("quotes POSIX words, Bash words, and falls back to encoded PowerShell when Antigravity path has %")
-    void quotingRules() {
-        assertThat(HookConfigMerger.posixWord("/usr/bin/java")).isEqualTo("/usr/bin/java");
-        assertThat(HookConfigMerger.posixWord("/opt/my app/it's$here"))
-                .isEqualTo("'/opt/my app/it'\\''s$here'");
-        assertThat(HookConfigMerger.posixWord("")).isEqualTo("''");
-
-        assertThat(HookConfigMerger.bashWord("C:/Program Files/Java/java.exe"))
-                .isEqualTo("\"C:/Program Files/Java/java.exe\"");
-        assertThat(HookConfigMerger.bashWord("C:/a$b/it's/java.exe"))
-                .isEqualTo("'C:/a$b/it'\\''s/java.exe'");
-
-        String plainAgy = HookConfigMerger.antigravityWindowsHookCommand(
-                PS_EXE, "C:\\Program Files\\Java\\java.exe", "C:\\app\\ledger-client-hook.jar");
-        assertThat(plainAgy).startsWith("\"C:/Program Files/Java/java.exe\" ")
-                .endsWith(" -jar \"C:/app/ledger-client-hook.jar\" antigravity");
-
-        String percentAgy = HookConfigMerger.antigravityWindowsHookCommand(
-                PS_EXE, "C:\\Java\\java.exe", "C:\\100%dir\\ledger-client-hook.jar");
-        assertThat(percentAgy).contains("-EncodedCommand ");
-        assertThat(HookConfigMerger.decodeCommandText(percentAgy))
-                .contains("C:/100%dir/ledger-client-hook.jar");
-
-        String quoteAgy = HookConfigMerger.antigravityWindowsHookCommand(
-                PS_EXE, "C:\\Java\\java.exe", "/opt/dir\"name/ledger-client-hook.jar");
-        assertThat(quoteAgy).contains("-EncodedCommand ");
-        assertThat(HookConfigMerger.decodeCommandText(quoteAgy))
-                .contains("dir\"name/ledger-client-hook.jar");
     }
 
     @Test
@@ -246,7 +228,7 @@ class HookConfigMergerTest {
         DirectoryLinks.createDirectoryLink(linkDir, realDir);
 
         assertThatThrownBy(() -> MERGER.mergeHostConfig(
-                linkDir.resolve("hooks.json"), Client.CODEX, "cmd"))
+                linkDir.resolve("hooks.json"), Client.CODEX, COMMAND))
                 .isInstanceOf(FileSystemException.class);
         assertThat(realDir.resolve("hooks.json")).doesNotExist();
     }

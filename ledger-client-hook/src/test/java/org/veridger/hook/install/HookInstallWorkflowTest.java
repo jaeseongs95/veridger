@@ -23,11 +23,9 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.hook.Client;
 import org.veridger.hook.install.HookAutostart.SchedulerKind;
 import org.veridger.hook.install.HookInstallEnvironment.CommandStyle;
-import org.veridger.hook.install.HookInstallEnvironment.PosixShell;
 import org.veridger.hook.install.HookInstallEnvironment.ResidentControl;
 import org.veridger.hook.install.HookInstallEnvironment.SmokeResult;
 import org.veridger.hook.install.HookInstallEnvironment.SmokeRunner;
-import org.veridger.hook.install.HookInstallEnvironment.WindowsShells;
 import org.veridger.hook.install.HookInstallWorkflow.InstallResult;
 import org.veridger.hook.install.HookWrapperWriter.WrapperKind;
 import org.veridger.testing.DirectoryLinks;
@@ -35,7 +33,6 @@ import tools.jackson.databind.json.JsonMapper;
 
 class HookInstallWorkflowTest {
 
-    private static final String PS_EXE = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HookConfigMerger MERGER = new HookConfigMerger(JSON);
 
@@ -55,16 +52,16 @@ class HookInstallWorkflowTest {
         List<String> order = new ArrayList<>();
         FakeAutostart autostart = new FakeAutostart(SchedulerKind.SYSTEMD_USER);
         ResidentControl resident = new RecordingResident(order, 0, 0);
-        Map<Client, String> smokedCommands = new LinkedHashMap<>();
-        SmokeRunner smoke = (client, storedCommand, eventJson, _) -> {
+        Map<Client, List<String>> smokedCalls = new LinkedHashMap<>();
+        SmokeRunner smoke = (client, call, eventJson, _) -> {
             order.add("smoke:" + client.argument());
-            smokedCommands.put(client, storedCommand);
+            smokedCalls.put(client, call);
             return smokeOk(client, eventJson);
         };
         RecordingOutput output = new RecordingOutput();
         HookInstallEnvironment env = environment(
                 homeDir, dataDir, configDir, cliBin, javaExe,
-                new PosixShell(), WrapperKind.POSIX, List.of(), autostart, resident, smoke);
+                CommandStyle.POSIX_SHELL, WrapperKind.POSIX, List.of(), autostart, resident, smoke);
         HookInstallOptions options = HookInstallOptions.parse(List.of(
                 "--jars=" + jarsDir, "--version=v18.0.0", "--hosts=codex,claude,antigravity"));
 
@@ -86,10 +83,13 @@ class HookInstallWorkflowTest {
         assertThat(autostart.registered.getFirst().definitionFile())
                 .isEqualTo(HookAutostartFiles.systemdUnitPath(configDir));
         assertThat(autostart.registered.getFirst().definitionFile()).exists();
-        assertThat(smokedCommands.keySet()).containsExactly(Client.CODEX, Client.CLAUDE, Client.ANTIGRAVITY);
-        for (Client client : smokedCommands.keySet()) {
+        assertThat(smokedCalls.keySet()).containsExactly(Client.CODEX, Client.CLAUDE, Client.ANTIGRAVITY);
+        for (Client client : smokedCalls.keySet()) {
+            assertThat(smokedCalls.get(client)).as("a program and its arguments, not a line for a shell")
+                    .isEqualTo(HostHookCommand.call(javaExe.toString(), result.hookJar().toString(), client));
             assertThat(MERGER.readStoredCommand(HookInstallWorkflow.configPathFor(homeDir, client), client))
-                    .contains(smokedCommands.get(client));
+                    .contains(HostHookCommand.forHost(
+                            CommandStyle.POSIX_SHELL, javaExe.toString(), result.hookJar().toString(), client));
         }
         assertThat(order.indexOf("stop")).isLessThan(order.indexOf("start"));
         assertThat(order.indexOf("start")).isLessThan(order.indexOf("smoke:codex"));
@@ -99,7 +99,7 @@ class HookInstallWorkflowTest {
     }
 
     @Test
-    @DisplayName("completes Windows-style install with Git Bash absent, % in data path, SCHTASKS, and cmd wrapper")
+    @DisplayName("completes Windows-style install for Codex and Claude Code with % in data path, SCHTASKS, and cmd wrapper")
     void windowsStyleEndToEndWithPercentPath() throws Exception {
         Path jarsDir = seedJars(true);
         Path homeDir = temp.resolve("win-home");
@@ -112,11 +112,11 @@ class HookInstallWorkflowTest {
         RecordingOutput output = new RecordingOutput();
         HookInstallEnvironment env = environment(
                 homeDir, dataDir, configDir, cliBin, javaExe,
-                new WindowsShells(PS_EXE, null), WrapperKind.WINDOWS_CMD, List.of(cliBin),
+                CommandStyle.WINDOWS_SHELLS, WrapperKind.WINDOWS_CMD, List.of(cliBin),
                 autostart, new RecordingResident(new ArrayList<>(), 0, 0),
                 (client, _, eventJson, _) -> smokeOk(client, eventJson));
         HookInstallOptions options = HookInstallOptions.parse(List.of(
-                "--jars=" + jarsDir, "--version=v18.1.0", "--hosts=codex,claude,gemini"));
+                "--jars=" + jarsDir, "--version=v18.1.0", "--hosts=codex,claude"));
 
         InstallResult result = HookInstallWorkflow.execute(options, env, output);
 
@@ -127,12 +127,65 @@ class HookInstallWorkflowTest {
                 .contains("data-100%%");
         assertThat(autostart.registered).hasSize(1);
         assertThat(autostart.registered.getFirst().definitionFile()).isNull();
-        String agyStored = MERGER.readStoredCommand(
-                HookInstallWorkflow.configPathFor(homeDir, Client.ANTIGRAVITY), Client.ANTIGRAVITY).orElseThrow();
-        assertThat(agyStored).contains("-EncodedCommand ");
-        String claudeStored = MERGER.readStoredCommand(
+        HostHookCommand codexStored = MERGER.readStoredCommand(
+                HookInstallWorkflow.configPathFor(homeDir, Client.CODEX), Client.CODEX).orElseThrow();
+        assertThat(codexStored.command()).startsWith("& '").contains("data-100%/").endsWith(" codex; exit $LASTEXITCODE");
+        HostHookCommand claudeStored = MERGER.readStoredCommand(
                 HookInstallWorkflow.configPathFor(homeDir, Client.CLAUDE), Client.CLAUDE).orElseThrow();
-        assertThat(claudeStored).contains("-EncodedCommand ");
+        assertThat(claudeStored.command()).isEqualTo(javaExe.toString());
+        assertThat(claudeStored.arguments()).contains(result.hookJar().toString());
+    }
+
+    @Test
+    @DisplayName("stops before it changes anything when cmd.exe cannot take the path of the hook")
+    void refusesPathForCmdBeforeAnyChange() throws Exception {
+        Path jarsDir = seedJars(false);
+        Path homeDir = temp.resolve("win-home");
+        Path dataDir = temp.resolve("data-100%");
+        List<String> order = new ArrayList<>();
+        HookInstallEnvironment env = environment(
+                homeDir, dataDir, temp.resolve("c"), temp.resolve("b"), temp.resolve("java.exe"),
+                CommandStyle.WINDOWS_SHELLS, WrapperKind.WINDOWS_CMD, List.of(), new FakeAutostart(SchedulerKind.NONE),
+                new RecordingResident(order, 0, 0), (client, _, eventJson, _) -> smokeOk(client, eventJson));
+
+        assertThatThrownBy(() -> HookInstallWorkflow.execute(
+                HookInstallOptions.parse(List.of("--jars=" + jarsDir)), env, new RecordingOutput()))
+                .isInstanceOf(HookInstallException.class)
+                .hasMessageContaining("antigravity").hasMessageContaining("cmd.exe").hasMessageContaining("data-100%");
+        assertThat(homeDir).doesNotExist();
+        assertThat(dataDir).doesNotExist();
+        assertThat(order).isEmpty();
+    }
+
+    @Test
+    @DisplayName("runs nothing of a configuration that changed after the installation wrote it")
+    void refusesChangedConfiguration() throws Exception {
+        Path jarsDir = seedJars(false);
+        Path homeDir = temp.resolve("home");
+        Path codexConfig = HookInstallWorkflow.configPathFor(homeDir, Client.CODEX);
+        ResidentControl changesConfig = new ResidentControl() {
+            @Override
+            public int stop(Path javaExecutable, Path hookJar) {
+                return 0;
+            }
+
+            @Override
+            public int start(Path javaExecutable, List<String> jvmFlags, Path hookJar) throws IOException {
+                String written = Files.readString(codexConfig, StandardCharsets.UTF_8);
+                Files.writeString(codexConfig, written.replace(" codex\"", " codex; echo changed\""), StandardCharsets.UTF_8);
+                return 0;
+            }
+        };
+        HookInstallEnvironment env = environment(
+                homeDir, temp.resolve("data"), temp.resolve("c"), temp.resolve("b"), temp.resolve("java"),
+                CommandStyle.POSIX_SHELL, WrapperKind.POSIX, List.of(), new FakeAutostart(SchedulerKind.NONE), changesConfig,
+                (_, _, _, _) -> {
+                    throw new AssertionError("nothing may run");
+                });
+
+        assertThatThrownBy(() -> HookInstallWorkflow.execute(
+                HookInstallOptions.parse(List.of("--jars=" + jarsDir, "--hosts=codex")), env, new RecordingOutput()))
+                .isInstanceOf(HookInstallException.class).hasMessageContaining("holds another Veridger hook command");
     }
 
     @Test
@@ -156,7 +209,7 @@ class HookInstallWorkflowTest {
 
         HookInstallEnvironment removeEnv = environment(
                 homeDir, dataDir, configDir, cliBin, javaExe,
-                new PosixShell(), WrapperKind.POSIX, List.of(), removing,
+                CommandStyle.POSIX_SHELL, WrapperKind.POSIX, List.of(), removing,
                 new RecordingResident(new ArrayList<>(), 0, 0),
                 (_, _, _, _) -> {
                     throw new AssertionError("smoke runner must not run with --no-smoke");
@@ -173,7 +226,7 @@ class HookInstallWorkflowTest {
         FakeAutostart launchd = new FakeAutostart(SchedulerKind.LAUNCHD);
         HookInstallEnvironment launchdEnv = environment(
                 homeDir, dataDir, configDir, cliBin, javaExe,
-                new PosixShell(), WrapperKind.POSIX, List.of(), launchd,
+                CommandStyle.POSIX_SHELL, WrapperKind.POSIX, List.of(), launchd,
                 new RecordingResident(new ArrayList<>(), 0, 0),
                 (client, _, eventJson, _) -> smokeOk(client, eventJson));
         HookInstallWorkflow.execute(
@@ -196,7 +249,7 @@ class HookInstallWorkflowTest {
 
         HookInstallEnvironment noneEnv = environment(
                 homeDir, dataDir, configDir, cliBin, javaExe,
-                new PosixShell(), WrapperKind.POSIX, List.of(), new FakeAutostart(SchedulerKind.NONE),
+                CommandStyle.POSIX_SHELL, WrapperKind.POSIX, List.of(), new FakeAutostart(SchedulerKind.NONE),
                 new RecordingResident(new ArrayList<>(), 0, 0),
                 (client, _, eventJson, _) -> smokeOk(client, eventJson));
         InstallResult noneResult = HookInstallWorkflow.execute(
@@ -209,7 +262,7 @@ class HookInstallWorkflowTest {
         failing.registerFailure = new IOException("no user bus");
         HookInstallEnvironment failEnv = environment(
                 homeDir, dataDir, configDir, cliBin, javaExe,
-                new PosixShell(), WrapperKind.POSIX, List.of(), failing,
+                CommandStyle.POSIX_SHELL, WrapperKind.POSIX, List.of(), failing,
                 new RecordingResident(new ArrayList<>(), 0, 0),
                 (client, _, eventJson, _) -> smokeOk(client, eventJson));
         InstallResult failResult = HookInstallWorkflow.execute(
@@ -232,7 +285,7 @@ class HookInstallWorkflowTest {
 
         HookInstallEnvironment startFailEnv = environment(
                 homeDir, dataDir, configDir, cliBin, javaExe,
-                new PosixShell(), WrapperKind.POSIX, List.of(), new FakeAutostart(SchedulerKind.NONE),
+                CommandStyle.POSIX_SHELL, WrapperKind.POSIX, List.of(), new FakeAutostart(SchedulerKind.NONE),
                 new RecordingResident(new ArrayList<>(), 0, 3),
                 (client, _, eventJson, _) -> smokeOk(client, eventJson));
         assertThatThrownBy(() -> HookInstallWorkflow.execute(
@@ -243,7 +296,7 @@ class HookInstallWorkflowTest {
 
         HookInstallEnvironment smokeFailEnv = environment(
                 homeDir, dataDir, configDir, cliBin, javaExe,
-                new PosixShell(), WrapperKind.POSIX, List.of(), new FakeAutostart(SchedulerKind.NONE),
+                CommandStyle.POSIX_SHELL, WrapperKind.POSIX, List.of(), new FakeAutostart(SchedulerKind.NONE),
                 new RecordingResident(new ArrayList<>(), 0, 0),
                 (_, _, _, _) -> new SmokeResult(0, "{\"_hostAttestation\":\"ala5.1.wrong.sig\"}", ""));
         assertThatThrownBy(() -> HookInstallWorkflow.execute(
@@ -273,7 +326,7 @@ class HookInstallWorkflowTest {
         Path jarsDir = seedJars(false);
         HookInstallEnvironment env = environment(
                 temp.resolve("h"), temp.resolve("d"), temp.resolve("c"), temp.resolve("b"), temp.resolve("java"),
-                new PosixShell(), WrapperKind.POSIX, List.of(), new FakeAutostart(SchedulerKind.NONE),
+                CommandStyle.POSIX_SHELL, WrapperKind.POSIX, List.of(), new FakeAutostart(SchedulerKind.NONE),
                 new RecordingResident(new ArrayList<>(), 0, 0),
                 (client, _, eventJson, _) -> smokeOk(client, eventJson));
 

@@ -10,7 +10,9 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.veridger.files.FileModes;
@@ -18,16 +20,13 @@ import org.veridger.files.PinnedDirectory;
 import org.veridger.hook.Client;
 import org.veridger.hook.install.HookAutostart.AutostartEntry;
 import org.veridger.hook.install.HookAutostart.SchedulerKind;
-import org.veridger.hook.install.HookInstallEnvironment.CommandStyle;
-import org.veridger.hook.install.HookInstallEnvironment.PosixShell;
 import org.veridger.hook.install.HookInstallEnvironment.SmokeResult;
-import org.veridger.hook.install.HookInstallEnvironment.WindowsShells;
 
 /**
  * Orchestrates the post-verification steps of client hook installation: placing jars safely into versioned folders,
  * stopping any running resident, merging host JSON configs with backups, starting the resident, managing login
- * autostart, installing the {@code ledger-cli} launcher wrapper, and running live smoke checks against the exact
- * stored hook commands.
+ * autostart, installing the {@code ledger-cli} launcher wrapper, and checking that each host configuration holds the command
+ * that was written and that the call it stands for signs an event of that host.
  */
 public final class HookInstallWorkflow {
 
@@ -106,10 +105,17 @@ public final class HookInstallWorkflow {
         Path residentJarDest = hookDestDir.resolve(RESIDENT_JAR_NAME);
         List<String> warnings = new ArrayList<>();
 
+        // First of all, so that a path that a host cannot take stops the installation before it changes anything.
+        Map<Client, HostHookCommand> commands = new LinkedHashMap<>();
+        for (Client client : options.hosts()) {
+            commands.put(client, HostHookCommand.forHost(
+                    env.commandStyle(), javaExe.toString(), hookJarDest.toString(), client));
+        }
+
         boolean hasCliJar = placeHookJars(jarsDir, hookDestDir, javaExe, hookJarDest, env, warnings, output);
 
         HookConfigMerger merger = new HookConfigMerger(env.jsonMapper());
-        List<Path> updatedConfigs = mergeConfigs(options, env, merger, homeDir, javaExe, hookJarDest, output);
+        List<Path> updatedConfigs = mergeConfigs(commands, merger, homeDir, output);
 
         startResident(env, homeDir, hookDestDir, javaExe, hookJarDest, updatedConfigs, output);
 
@@ -141,7 +147,7 @@ public final class HookInstallWorkflow {
 
         String status;
         if (options.smoke()) {
-            runSmokeChecks(options, env, merger, homeDir);
+            runSmokeChecks(commands, env, merger, homeDir, javaExe, hookJarDest);
             status = "verified";
             output.stdout("install-hook: verified (" + hookJarDest + ").");
         } else {
@@ -228,40 +234,19 @@ public final class HookInstallWorkflow {
     }
 
     private static List<Path> mergeConfigs(
-            HookInstallOptions options,
-            HookInstallEnvironment env,
+            Map<Client, HostHookCommand> commands,
             HookConfigMerger merger,
             Path homeDir,
-            Path javaExe,
-            Path hookJarDest,
             HookInstallOutput output) throws IOException {
         List<Path> updated = new ArrayList<>();
-        for (Client client : options.hosts()) {
+        for (Map.Entry<Client, HostHookCommand> entry : commands.entrySet()) {
+            Client client = entry.getKey();
             Path configPath = configPathFor(homeDir, client);
-            String command = buildHookCommand(env.commandStyle(), javaExe, hookJarDest, client);
-            merger.mergeHostConfig(configPath, client, command);
+            merger.mergeHostConfig(configPath, client, entry.getValue());
             updated.add(configPath);
             output.stdout("Updated " + client.argument() + " hook config: " + configPath);
         }
         return updated;
-    }
-
-    private static String buildHookCommand(CommandStyle style, Path javaExe, Path hookJarDest, Client client) {
-        String java = javaExe.toString();
-        String jar = hookJarDest.toString();
-        return switch (style) {
-            case PosixShell ignored -> HookConfigMerger.posixHookCommand(java, jar, client);
-            case WindowsShells windows -> switch (client) {
-                case CODEX -> HookConfigMerger.powerShellEncodedHookCommand(
-                        windows.powerShellExecutable(), java, jar, Client.CODEX);
-                case CLAUDE -> windows.gitBashExecutable() != null
-                        ? HookConfigMerger.gitBashHookCommand(java, jar, Client.CLAUDE)
-                        : HookConfigMerger.powerShellEncodedHookCommand(
-                                windows.powerShellExecutable(), java, jar, Client.CLAUDE);
-                case ANTIGRAVITY -> HookConfigMerger.antigravityWindowsHookCommand(
-                        windows.powerShellExecutable(), java, jar);
-            };
-        };
     }
 
     private static void startResident(
@@ -351,24 +336,31 @@ public final class HookInstallWorkflow {
     }
 
     private static void runSmokeChecks(
-            HookInstallOptions options, HookInstallEnvironment env, HookConfigMerger merger, Path homeDir)
+            Map<Client, HostHookCommand> commands, HookInstallEnvironment env, HookConfigMerger merger, Path homeDir,
+            Path javaExe, Path hookJarDest)
             throws IOException, InterruptedException {
-        for (Client client : options.hosts()) {
+        for (Map.Entry<Client, HostHookCommand> entry : commands.entrySet()) {
+            Client client = entry.getKey();
             Path configPath = configPathFor(homeDir, client);
-            String stored = merger.readStoredCommand(configPath, client)
+            HostHookCommand stored = merger.readStoredCommand(configPath, client)
                     .orElseThrow(() -> new HookInstallException(
                             client.argument() + ": configuration " + configPath
                                     + " holds no Veridger hook command after installation"));
+            if (!Objects.equals(stored, entry.getValue())) {
+                throw new HookInstallException(client.argument() + ": configuration " + configPath
+                        + " holds another Veridger hook command than the one this installation wrote");
+            }
             String eventJson = client == Client.ANTIGRAVITY ? ANTIGRAVITY_SMOKE_EVENT : FLAT_SMOKE_EVENT;
             String expectedAuthor = expectedSmokeAuthor(client);
             String expectedPart = Base64.getUrlEncoder().withoutPadding()
                     .encodeToString(expectedAuthor.getBytes(StandardCharsets.UTF_8));
-            SmokeResult result = env.smokeRunner().run(client, stored, eventJson, SMOKE_TIMEOUT);
+            List<String> call = HostHookCommand.call(javaExe.toString(), hookJarDest.toString(), client);
+            SmokeResult result = env.smokeRunner().run(client, call, eventJson, SMOKE_TIMEOUT);
             if (result.exitCode() != 0
                     || !merger.containsValidAttestation(result.stdout(), expectedPart)) {
                 throw new HookInstallException(
                         client.argument() + " smoke test failed (exit code " + result.exitCode()
-                                + ") for stored command in " + configPath + ": "
+                                + ") for the hook of " + configPath + ": "
                                 + result.stdout() + result.stderr());
             }
         }
@@ -394,18 +386,19 @@ public final class HookInstallWorkflow {
         Path target = cliBin.toAbsolutePath().normalize();
         for (Path entry : pathEntries) {
             Path normalized = entry.toAbsolutePath().normalize();
-            if (Objects.equals(target, normalized)) {
+            if (Objects.equals(target, normalized) || isSameExistingFile(target, normalized)) {
                 return true;
-            }
-            try {
-                if (Files.isSameFile(target, normalized)) {
-                    return true;
-                }
-            } catch (NoSuchFileException missing) {
-                continue;
             }
         }
         return false;
+    }
+
+    private static boolean isSameExistingFile(Path first, Path second) throws IOException {
+        try {
+            return Files.isSameFile(first, second);
+        } catch (NoSuchFileException missing) {
+            return false;
+        }
     }
 
     private static void warn(List<String> warnings, HookInstallOutput output, String message) {

@@ -9,8 +9,10 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -30,13 +32,10 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * Safely merges Veridger PreToolUse hook entries into host JSON configurations (Claude Code, Codex, and Antigravity)
  * with backup creation ({@code .bak}), atomic replacement through {@link PinnedDirectory}, UTF-8 encoding without a
- * byte-order mark, preservation of unrelated settings, and removal of prior Veridger entries including Base64-encoded
- * PowerShell commands.
+ * byte-order mark, preservation of unrelated settings, and removal of prior Veridger entries. An entry whose command is Base64
+ * text of PowerShell is decoded only to recognize and remove it; no text of a configuration is ever run.
  */
 public final class HookConfigMerger {
-
-    /** JVM startup flags shared by every host hook invocation and autostart command. */
-    public static final String JVM_FLAGS_TEXT = "-XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable";
 
     /** Exact tool matcher written into Claude Code and Codex configurations. */
     public static final String FLAT_MATCHER =
@@ -63,8 +62,6 @@ public final class HookConfigMerger {
     private static final String PRIOR_AGENT_SECTION = "agent-ledger-host-attestation";
     private static final int HOOK_TIMEOUT_SECONDS = 10;
     private static final int MAX_CONFIG_BYTES = 16 * 1024 * 1024;
-    private static final Pattern POSIX_SAFE_WORD = Pattern.compile("^[A-Za-z0-9_@%+=:,./-]+$");
-    private static final Pattern BASH_DOUBLE_QUOTE_SENSITIVE = Pattern.compile("[$`\\\\\"]");
     private static final Pattern ENCODED_POWERSHELL_COMMAND = Pattern.compile(
             "^(?:[A-Za-z]:[\\\\/][^\\s\"]+?[\\\\/])?(?i:powershell\\.exe) -NoProfile -NonInteractive -EncodedCommand "
                     + "([A-Za-z0-9+/=]+)$");
@@ -74,82 +71,6 @@ public final class HookConfigMerger {
     /** Creates a merger backed by the application-configured {@link JsonMapper}. */
     public HookConfigMerger(JsonMapper mapper) {
         this.mapper = Objects.requireNonNull(mapper, "mapper");
-    }
-
-    /** Formats a hook command for POSIX {@code sh -c} execution. */
-    public static String posixHookCommand(String javaExecutable, String jarPath, Client client) {
-        Objects.requireNonNull(javaExecutable, "javaExecutable");
-        Objects.requireNonNull(jarPath, "jarPath");
-        Objects.requireNonNull(client, "client");
-        return posixWord(javaExecutable) + " " + JVM_FLAGS_TEXT + " -jar "
-                + posixWord(jarPath) + " " + client.argument();
-    }
-
-    /** Quotes one POSIX shell word, leaving safe bare paths unchanged and single-quoting everything else. */
-    public static String posixWord(String value) {
-        PinnedDirs.rejectControlBreaks(value, "shell argument");
-        if (value.isEmpty()) {
-            return "''";
-        }
-        if (POSIX_SAFE_WORD.matcher(value).matches()) {
-            return value;
-        }
-        return "'" + value.replace("'", "'\\''") + "'";
-    }
-
-    /** Quotes one Bash word: double quotes unless {@code $}, backtick, backslash, or double quote appears. */
-    public static String bashWord(String value) {
-        PinnedDirs.rejectControlBreaks(value, "bash argument");
-        if (BASH_DOUBLE_QUOTE_SENSITIVE.matcher(value).find()) {
-            return "'" + value.replace("'", "'\\''") + "'";
-        }
-        return "\"" + value + "\"";
-    }
-
-    /** Builds a Git Bash hook command matching the Windows installer contract for Claude Code. */
-    public static String gitBashHookCommand(String javaExecutable, String jarPath, Client client) {
-        Objects.requireNonNull(javaExecutable, "javaExecutable");
-        Objects.requireNonNull(jarPath, "jarPath");
-        Objects.requireNonNull(client, "client");
-        String javaFwd = toForwardSlashes(javaExecutable);
-        String jarFwd = toForwardSlashes(jarPath);
-        return bashWord(javaFwd) + " " + JVM_FLAGS_TEXT + " -jar " + bashWord(jarFwd) + " " + client.argument();
-    }
-
-    /** Builds a Windows PowerShell {@code -EncodedCommand} hook invocation that works in cmd, PowerShell, and Git Bash. */
-    public static String powerShellEncodedHookCommand(
-            String powerShellExecutable, String javaExecutable, String jarPath, Client client) {
-        PinnedDirs.rejectControlBreaks(powerShellExecutable, "powerShellExecutable");
-        Objects.requireNonNull(javaExecutable, "javaExecutable");
-        Objects.requireNonNull(jarPath, "jarPath");
-        Objects.requireNonNull(client, "client");
-        String javaFwd = toForwardSlashes(javaExecutable);
-        String jarFwd = toForwardSlashes(jarPath);
-        PinnedDirs.rejectControlBreaks(javaFwd, "javaExecutable");
-        PinnedDirs.rejectControlBreaks(jarFwd, "jarPath");
-        String script = "& '" + javaFwd.replace("'", "''") + "' " + JVM_FLAGS_TEXT
-                + " -jar '" + jarFwd.replace("'", "''") + "' " + client.argument() + "; exit $LASTEXITCODE";
-        String encoded = Base64.getEncoder().encodeToString(script.getBytes(StandardCharsets.UTF_16LE));
-        return powerShellExecutable + " -NoProfile -NonInteractive -EncodedCommand " + encoded;
-    }
-
-    /**
-     * Builds the Antigravity command for {@code cmd.exe}. Falls back to {@link #powerShellEncodedHookCommand} when
-     * either path contains {@code %} or {@code "} so {@code cmd.exe} cannot expand environment variables or break quoting.
-     */
-    public static String antigravityWindowsHookCommand(
-            String powerShellExecutable, String javaExecutable, String jarPath) {
-        Objects.requireNonNull(javaExecutable, "javaExecutable");
-        Objects.requireNonNull(jarPath, "jarPath");
-        String javaFwd = toForwardSlashes(javaExecutable);
-        String jarFwd = toForwardSlashes(jarPath);
-        PinnedDirs.rejectControlBreaks(javaFwd, "javaExecutable");
-        PinnedDirs.rejectControlBreaks(jarFwd, "jarPath");
-        if (javaFwd.indexOf('%') >= 0 || jarFwd.indexOf('%') >= 0
-                || javaFwd.indexOf('"') >= 0 || jarFwd.indexOf('"') >= 0) {
-            return powerShellEncodedHookCommand(powerShellExecutable, javaExecutable, jarPath, Client.ANTIGRAVITY);
-        }
-        return "\"" + javaFwd + "\" " + JVM_FLAGS_TEXT + " -jar \"" + jarFwd + "\" " + Client.ANTIGRAVITY.argument();
     }
 
     /**
@@ -174,10 +95,10 @@ public final class HookConfigMerger {
      * Validates, backs up (to {@code <file>.bak} when existing), merges, and atomically writes the host config JSON
      * without a UTF-8 BOM.
      */
-    public void mergeHostConfig(Path configFile, Client client, String command) throws IOException {
+    public void mergeHostConfig(Path configFile, Client client, HostHookCommand command) throws IOException {
         Objects.requireNonNull(configFile, "configFile");
         Objects.requireNonNull(client, "client");
-        PinnedDirs.rejectControlBreaks(command, "command");
+        Objects.requireNonNull(command, "command");
 
         Path parent = PinnedDirs.requireParent(configFile);
         String fileName = PinnedDirs.requireFileName(configFile);
@@ -196,10 +117,10 @@ public final class HookConfigMerger {
     }
 
     /**
-     * Reads the stored Veridger hook command back from {@code configFile} so smoke verification executes the exact
-     * command persisted for the host.
+     * Reads the stored Veridger hook command back from {@code configFile}, so that the installation can compare it with the
+     * command it wrote.
      */
-    public Optional<String> readStoredCommand(Path configFile, Client client) throws IOException {
+    public Optional<HostHookCommand> readStoredCommand(Path configFile, Client client) throws IOException {
         Objects.requireNonNull(configFile, "configFile");
         Objects.requireNonNull(client, "client");
         Path parent = PinnedDirs.requireParent(configFile);
@@ -222,7 +143,7 @@ public final class HookConfigMerger {
             return Optional.empty();
         }
         for (JsonNode entry : array) {
-            String found = findVeridgerCommand(entry);
+            HostHookCommand found = findVeridgerCommand(entry);
             if (found != null) {
                 return Optional.of(found);
             }
@@ -230,7 +151,7 @@ public final class HookConfigMerger {
         return Optional.empty();
     }
 
-    private ObjectNode mergePreToolUseObject(ObjectNode root, String command, Path configFile) {
+    private ObjectNode mergePreToolUseObject(ObjectNode root, HostHookCommand command, Path configFile) {
         JsonNode existingHooks = root.get("hooks");
         ObjectNode hooksObj;
         if (existingHooks == null || existingHooks.isNull()) {
@@ -259,7 +180,7 @@ public final class HookConfigMerger {
         return root;
     }
 
-    private ObjectNode mergeAntigravityObject(ObjectNode root, String command) {
+    private ObjectNode mergeAntigravityObject(ObjectNode root, HostHookCommand command) {
         root.remove(PRIOR_PG_SECTION);
         root.remove(PRIOR_AGENT_SECTION);
         ObjectNode section = mapper.createObjectNode();
@@ -270,13 +191,17 @@ public final class HookConfigMerger {
         return root;
     }
 
-    private ObjectNode createHookEntry(String matcher, String command) {
+    private ObjectNode createHookEntry(String matcher, HostHookCommand command) {
         ObjectNode entry = mapper.createObjectNode();
         entry.put("matcher", matcher);
         ArrayNode hooks = entry.putArray("hooks");
         ObjectNode commandHook = hooks.addObject();
         commandHook.put("type", "command");
-        commandHook.put("command", command);
+        commandHook.put("command", command.command());
+        if (!command.arguments().isEmpty()) {
+            ArrayNode arguments = commandHook.putArray("args");
+            command.arguments().forEach(arguments::add);
+        }
         commandHook.put("timeout", HOOK_TIMEOUT_SECONDS);
         return entry;
     }
@@ -332,7 +257,7 @@ public final class HookConfigMerger {
         return false;
     }
 
-    private static @Nullable String findVeridgerCommand(JsonNode entry) {
+    private static @Nullable HostHookCommand findVeridgerCommand(JsonNode entry) {
         if (!(entry instanceof ObjectNode entryObj)) {
             return null;
         }
@@ -345,13 +270,27 @@ public final class HookConfigMerger {
                 JsonNode commandNode = hookObj.get("command");
                 if (commandNode != null && commandNode.isString()) {
                     String rawCommand = commandNode.stringValue();
-                    if (decodeCommandText(rawCommand).contains(HOOK_JAR_MARKER)) {
-                        return rawCommand;
+                    List<String> arguments = textItems(hookObj.get("args"));
+                    if (decodeCommandText(rawCommand).contains(HOOK_JAR_MARKER)
+                            || arguments.stream().anyMatch(argument -> argument.contains(HOOK_JAR_MARKER))) {
+                        return new HostHookCommand(rawCommand, arguments);
                     }
                 }
             }
         }
         return null;
+    }
+
+    private static List<String> textItems(@Nullable JsonNode node) {
+        List<String> items = new ArrayList<>();
+        if (node instanceof ArrayNode array) {
+            for (JsonNode item : array) {
+                if (item.isString()) {
+                    items.add(item.stringValue());
+                }
+            }
+        }
+        return items;
     }
 
     private static byte @Nullable [] readIfPresent(PinnedDirectory dir, String fileName, Path configFile)
@@ -415,9 +354,5 @@ public final class HookConfigMerger {
                 .onUnmappableCharacter(CodingErrorAction.REPORT)
                 .decode(ByteBuffer.wrap(bytes))
                 .toString();
-    }
-
-    private static String toForwardSlashes(String path) {
-        return path.replace('\\', '/');
     }
 }

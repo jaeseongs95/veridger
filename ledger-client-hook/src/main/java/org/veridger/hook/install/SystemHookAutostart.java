@@ -18,9 +18,14 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.TimeoutException;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * {@link HookAutostart} boundary that detects an available user scheduler executable ({@code schtasks.exe},
@@ -29,13 +34,17 @@ import org.jspecify.annotations.Nullable;
  */
 public final class SystemHookAutostart implements HookAutostart {
 
+    private static final Logger LOG = LoggerFactory.getLogger(SystemHookAutostart.class);
     private static final String SCHTASKS_EXECUTABLE = "schtasks.exe";
     private static final String SYSTEMCTL_EXECUTABLE = "systemctl";
     private static final String LAUNCHCTL_EXECUTABLE = "launchctl";
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(30);
     private static final Duration GRACE = Duration.ofSeconds(5);
+    private static final Duration POLL_INTERVAL = Duration.ofMillis(10);
     private static final int DRAIN_CHUNK_BYTES = 4096;
     private static final int MAX_OUTPUT_BYTES = 64 * 1024;
+    /** More than a pipe of any supported system holds. */
+    private static final long MAX_PIPE_BYTES = 4L * 1024 * 1024;
 
     private final ResolvedScheduler scheduler;
     private final CommandRunner runner;
@@ -278,147 +287,195 @@ public final class SystemHookAutostart implements HookAutostart {
 
         static CommandOutput run(List<String> command, Duration timeout, @Nullable String stdinText)
                 throws IOException, InterruptedException {
-            ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
-            Process process = builder.start();
-            writeStdinAndClose(process, stdinText);
-            BoundedCollector collector = new BoundedCollector(process.getInputStream());
-            Thread reader = Thread.ofVirtual().name("hook-autostart-output").start(collector);
-            boolean timedOut = false;
-            try {
-                if (!process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
-                    timedOut = true;
-                    endProcessTree(process);
-                }
-            } finally {
-                if (process.isAlive()) {
-                    endProcessTree(process);
-                }
-                joinBounded(reader);
-            }
-            IOException failure = collector.failure();
-            if (!timedOut && failure != null) {
-                throw failure;
-            }
-            return new CommandOutput(timedOut ? -1 : process.exitValue(), collector.text(), timedOut);
+            Captured captured = capture(new ProcessBuilder(command).redirectErrorStream(true), timeout, stdinText);
+            return new CommandOutput(captured.exitCode(), captured.stdout(), captured.timedOut());
         }
 
         static HookInstallEnvironment.SmokeResult runSeparate(List<String> command, String stdinText, Duration timeout)
                 throws IOException, InterruptedException {
-            ProcessBuilder builder = new ProcessBuilder(command);
+            Captured captured = capture(new ProcessBuilder(command), timeout, stdinText);
+            String errText = captured.timedOut() ? "smoke command timed out" : captured.stderr();
+            return new HookInstallEnvironment.SmokeResult(captured.exitCode(), captured.stdout(), errText);
+        }
+
+        private record Captured(int exitCode, String stdout, String stderr, boolean timedOut) {
+        }
+
+        /** Runs one process to its end or to the time limit; nothing of it, and no reader of its output, is left behind. */
+        private static Captured capture(ProcessBuilder builder, Duration timeout, @Nullable String stdinText)
+                throws IOException, InterruptedException {
             Process process = builder.start();
-            writeStdinAndClose(process, stdinText);
-            BoundedCollector stdout = new BoundedCollector(process.getInputStream());
-            BoundedCollector stderr = new BoundedCollector(process.getErrorStream());
-            Thread outReader = Thread.ofVirtual().name("hook-smoke-stdout").start(stdout);
-            Thread errReader = Thread.ofVirtual().name("hook-smoke-stderr").start(stderr);
-            boolean timedOut = false;
+            BoundedCollector stdout = BoundedCollector.start("hook-command-stdout", process.getInputStream());
+            BoundedCollector stderr = BoundedCollector.start("hook-command-stderr", process.getErrorStream());
+            CompletableFuture<@Nullable IOException> stdin = new CompletableFuture<>();
+            Thread.ofVirtual().name("hook-command-stdin").start(() -> stdin.complete(sendStdin(process, stdinText)));
+            boolean exited = false;
             try {
-                if (!process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
-                    timedOut = true;
-                    endProcessTree(process);
-                }
+                exited = process.waitFor(timeout);
             } finally {
-                if (process.isAlive()) {
+                if (!exited) {
                     endProcessTree(process);
                 }
-                joinBounded(outReader);
-                joinBounded(errReader);
+                stdout.finish();
+                stderr.finish();
             }
-            IOException failure = stdout.failure();
-            if (failure == null) {
-                failure = stderr.failure();
+            if (!exited) {
+                return new Captured(-1, stdout.text(), stderr.text(), true);
             }
-            if (!timedOut && failure != null) {
-                throw failure;
+            // A process that failed says more with its exit code and its output than the pipe it left unread.
+            if (process.exitValue() == 0) {
+                requireSent(stdin);
             }
-            String errText = timedOut ? "smoke command timed out" : stderr.text();
-            return new HookInstallEnvironment.SmokeResult(timedOut ? -1 : process.exitValue(), stdout.text(), errText);
+            stdout.requireRead();
+            stderr.requireRead();
+            return new Captured(process.exitValue(), stdout.text(), stderr.text(), false);
         }
 
-        private static void writeStdinAndClose(Process process, @Nullable String stdinText) throws IOException {
-            try (var stdin = process.getOutputStream()) {
+        /** Writes the input and closes it; returns the failure when the process ended without reading all of it. */
+        private static @Nullable IOException sendStdin(Process process, @Nullable String stdinText) {
+            try (var input = process.getOutputStream()) {
                 if (stdinText != null) {
-                    stdin.write(stdinText.getBytes(StandardCharsets.UTF_8));
+                    input.write(stdinText.getBytes(StandardCharsets.UTF_8));
                 }
+                return null;
+            } catch (IOException unread) {
+                return unread;
             }
         }
 
+        /** Fails when the ended process did not read all of its input; a descendant can keep the pipe open, so the wait has an end. */
+        private static void requireSent(CompletableFuture<@Nullable IOException> stdin) throws IOException, InterruptedException {
+            try {
+                IOException unsent = stdin.get(GRACE.toNanos(), TimeUnit.NANOSECONDS);
+                if (unsent != null) {
+                    throw unsent;
+                }
+            } catch (ExecutionException | TimeoutException unread) {
+                throw new IOException("the command ended without reading its input", unread);
+            }
+        }
+
+        /** Ends the process and its descendants, by force after {@link #GRACE} or an interrupt, and waits until they are gone. */
         private static void endProcessTree(Process process) {
-            Set<ProcessHandle> tree = new LinkedHashSet<>(process.descendants().toList());
+            Set<ProcessHandle> tree = new LinkedHashSet<>();
+            tree.add(process.toHandle());
+            addDescendants(tree);
             tree.forEach(ProcessHandle::destroy);
-            process.destroy();
-            boolean interrupted = false;
-            try {
-                if (!process.waitFor(GRACE.toMillis(), TimeUnit.MILLISECONDS)) {
-                    tree.addAll(process.descendants().toList());
-                    process.destroyForcibly();
-                }
-            } catch (InterruptedException stop) {
-                Thread.currentThread().interrupt();
-                interrupted = true;
-                tree.addAll(process.descendants().toList());
-                process.destroyForcibly();
-            }
-            tree.addAll(process.descendants().toList());
-            tree.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
-            if (!interrupted) {
-                try {
-                    process.waitFor(GRACE.toMillis(), TimeUnit.MILLISECONDS);
-                } catch (InterruptedException stop) {
-                    Thread.currentThread().interrupt();
+            if (outlivesGrace(tree)) {
+                addDescendants(tree);
+                tree.forEach(ProcessHandle::destroyForcibly);
+                if (outlivesGrace(tree)) {
+                    LOG.warn("a process of an ended command is still running: {}",
+                            tree.stream().filter(ProcessHandle::isAlive).map(ProcessHandle::pid).toList());
                 }
             }
         }
 
-        private static void joinBounded(Thread thread) {
+        private static void addDescendants(Set<ProcessHandle> tree) {
+            List.copyOf(tree).forEach(member -> member.descendants().forEach(tree::add));
+        }
+
+        /** Whether a process still runs after {@link #GRACE}; an interrupt ends the wait and stays set for the caller. */
+        private static boolean outlivesGrace(Set<ProcessHandle> tree) {
+            CompletableFuture<?>[] exits = tree.stream().map(ProcessHandle::onExit).toArray(CompletableFuture<?>[]::new);
             try {
-                thread.join(GRACE);
+                CompletableFuture.allOf(exits).get(GRACE.toNanos(), TimeUnit.NANOSECONDS);
+                return false;
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
+                return true;
+            } catch (ExecutionException | TimeoutException stillRunning) {
+                return true;
             }
         }
     }
 
+    /**
+     * Reads one output of a process on a thread of its own and keeps its first {@link #MAX_OUTPUT_BYTES}. It reads only what is
+     * there and never waits in a read: a process that outlives the command may keep the output open, and neither the read nor,
+     * on Windows, the close of a stream that is being read would then return.
+     */
     private static final class BoundedCollector implements Runnable {
 
         private final InputStream source;
+        private final Thread reader;
+        private final Object lock = new Object();
         private final ByteArrayOutputStream captured = new ByteArrayOutputStream();
-        private final AtomicReference<@Nullable IOException> failure = new AtomicReference<>();
+        private final CountDownLatch commandEnded = new CountDownLatch(1);
+        private @Nullable IOException failure;
 
-        BoundedCollector(InputStream source) {
+        private BoundedCollector(String name, InputStream source) {
             this.source = source;
+            this.reader = Thread.ofVirtual().name(name).unstarted(this);
+        }
+
+        static BoundedCollector start(String name, InputStream source) {
+            BoundedCollector collector = new BoundedCollector(name, source);
+            collector.reader.start();
+            return collector;
         }
 
         @Override
         public void run() {
             byte[] buffer = new byte[DRAIN_CHUNK_BYTES];
-            int retained = 0;
             try (InputStream in = source) {
-                while (true) {
-                    int read = in.read(buffer);
-                    if (read < 0) {
-                        break;
-                    }
-                    if (read == 0) {
-                        continue;
-                    }
-                    if (retained < MAX_OUTPUT_BYTES) {
-                        int keep = Math.min(read, MAX_OUTPUT_BYTES - retained);
-                        captured.write(buffer, 0, keep);
-                        retained += keep;
-                    }
+                boolean ended = false;
+                while (!ended) {
+                    boolean waiting = !drain(in, buffer);
+                    ended = commandEnded.await(waiting ? POLL_INTERVAL.toNanos() : 0L, TimeUnit.NANOSECONDS);
                 }
+                // What the command wrote before its end is in the pipe by now.
+                drain(in, buffer);
             } catch (IOException readError) {
-                failure.set(readError);
+                synchronized (lock) {
+                    failure = readError;
+                }
+            } catch (InterruptedException impossible) {
+                throw new IllegalStateException("nothing interrupts " + reader.getName(), impossible);
             }
         }
 
-        @Nullable IOException failure() {
-            return failure.get();
+        /** Reads what is there, but not without end from a process that goes on writing; returns whether there was anything. */
+        private boolean drain(InputStream in, byte[] buffer) throws IOException {
+            long total = 0;
+            for (int ready = in.available(); ready > 0 && total < MAX_PIPE_BYTES; ready = in.available()) {
+                int read = in.read(buffer, 0, Math.min(ready, buffer.length));
+                if (read < 0) {
+                    break;
+                }
+                total += read;
+                synchronized (lock) {
+                    captured.write(buffer, 0, Math.min(read, MAX_OUTPUT_BYTES - captured.size()));
+                }
+            }
+            return total > 0;
+        }
+
+        /** Tells the reader that the command ended and waits for the rest of its output; an interrupt ends the wait and stays set. */
+        void finish() {
+            commandEnded.countDown();
+            try {
+                if (!reader.join(GRACE)) {
+                    LOG.warn("the reader {} of an ended command is still running", reader.getName());
+                }
+            } catch (InterruptedException stop) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        void requireRead() throws IOException {
+            synchronized (lock) {
+                if (failure != null) {
+                    throw failure;
+                }
+            }
         }
 
         String text() {
-            byte[] bytes = captured.toByteArray();
+            byte[] bytes;
+            synchronized (lock) {
+                bytes = captured.toByteArray();
+            }
             if (bytes.length == 0) {
                 return "";
             }

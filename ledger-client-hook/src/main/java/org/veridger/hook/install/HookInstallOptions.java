@@ -45,9 +45,14 @@ public record HookInstallOptions(
                     + "[--data-dir=<dir>] [--home-dir=<dir>] [--config-dir=<dir>] [--cli-bin=<dir>] "
                     + "[--no-autostart] [--no-cli] [--no-smoke]";
 
-    private static final Pattern VERSION_TAG = Pattern.compile("^v([0-9]+\\.[0-9]+\\.[0-9]+)$");
-    private static final Pattern INSTALL_TAG = Pattern.compile("^(?:local|[0-9]+\\.[0-9]+\\.[0-9]+)$");
-    private static final Pattern REPO_PATTERN = Pattern.compile("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$");
+    // The scripts in deploy/ and the release module accept the same tags and repositories (one set of test values holds them to
+    // it); this program does not carry the release module.
+    private static final String VERSION_NUMBERS =
+            "(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})\\.(?:0|[1-9][0-9]{0,8})";
+    private static final Pattern VERSION_TAG = Pattern.compile("v" + VERSION_NUMBERS);
+    private static final Pattern INSTALL_TAG = Pattern.compile("local|" + VERSION_NUMBERS);
+    private static final String REPO_SEGMENT = "(?!\\.(?:/|$))[A-Za-z0-9_.-]{1,100}";
+    private static final Pattern REPO_PATTERN = Pattern.compile("(?!.*\\.\\.)" + REPO_SEGMENT + "/" + REPO_SEGMENT);
     private static final Set<Client> DEFAULT_HOSTS = Set.of(Client.CODEX, Client.CLAUDE, Client.ANTIGRAVITY);
 
     public HookInstallOptions {
@@ -245,7 +250,7 @@ public record HookInstallOptions(
     }
 
     private static String requireNextValue(List<String> args, int index, String option) {
-        if (index + 1 >= args.size() || args.get(index + 1).isEmpty()) {
+        if (index + 1 >= args.size() || args.get(index + 1).isEmpty() || args.get(index + 1).startsWith("--")) {
             throw new HookInstallException("missing value for option: " + option);
         }
         return args.get(index + 1);

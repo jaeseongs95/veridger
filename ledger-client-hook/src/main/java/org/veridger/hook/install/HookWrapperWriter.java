@@ -107,8 +107,8 @@ public final class HookWrapperWriter {
     }
 
     private static String renderPosix(String installTag, String javaPath, String cliJarPath) {
-        String javaWord = HookConfigMerger.posixWord(javaPath);
-        String jarWord = HookConfigMerger.posixWord(cliJarPath);
+        String javaWord = HostHookCommand.posixWord(javaPath);
+        String jarWord = HostHookCommand.posixWord(cliJarPath);
         return "#!/bin/sh\n"
                 + POSIX_MARKER + ": runs the ledger-cli.jar of the installation " + installTag
                 + " with the Java of that installation. The next run of the installer replaces this file.\n"

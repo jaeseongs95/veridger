@@ -126,13 +126,14 @@ class JarContentTest {
     }
 
     @Test
-    @DisplayName("HK-021 the manifest names the launcher of Spring Boot as Main-Class and org.veridger.hook.Main as Start-Class, and the jar is the only thing needed to run it (no Class-Path)")
+    @DisplayName("HK-021 the manifest names the launcher of Spring Boot as Main-Class and org.veridger.hook.Main as Start-Class, allows native access, and the jar is the only thing needed to run it (no Class-Path)")
     void manifest() throws IOException {
         try (JarFile jar = new JarFile(JAR.toFile())) {
             Attributes main = jar.getManifest().getMainAttributes();
             assertThat(main.getValue("Main-Class")).isEqualTo("org.springframework.boot.loader.launch.JarLauncher");
             assertThat(main.getValue("Start-Class")).isEqualTo("org.veridger.hook.Main");
             assertThat(main.getValue("Class-Path")).isNull();
+            assertThat(main.getValue("Enable-Native-Access")).isEqualTo("ALL-UNNAMED");
         }
     }
 

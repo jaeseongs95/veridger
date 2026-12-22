@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.hook.install;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+import org.veridger.hook.install.HookInstallEnvironment.SmokeResult;
+import org.veridger.hook.install.SystemHookAutostart.CommandOutput;
+import org.veridger.testing.ChildJvm;
+
+/** The process boundary of the installer against real child processes. */
+@Timeout(value = 120, unit = TimeUnit.SECONDS)
+class SystemHookAutostartProcessTest {
+
+    private static final Duration LONG = Duration.ofSeconds(60);
+
+    @TempDir
+    Path temp;
+
+    @Test
+    @DisplayName("a command that fails without reading its input is reported with its exit code and its error output")
+    void failureIsNotHiddenByTheUnreadInput() throws Exception {
+        SmokeResult result = SystemHookAutostart.runSmokeCommand(
+                child(FailsUnread.class), "x".repeat(4 * 1024 * 1024), LONG);
+
+        assertThat(result.exitCode()).isEqualTo(3);
+        assertThat(result.stderr()).contains("no key folder");
+    }
+
+    @Test
+    @DisplayName("a command that succeeds without reading its input is a failure")
+    void unreadInputOfASuccessIsAFailure() throws Exception {
+        List<String> command = child(SucceedsUnread.class);
+
+        assertThatThrownBy(() -> SystemHookAutostart.runSmokeCommand(command, "x".repeat(4 * 1024 * 1024), LONG))
+                .isInstanceOf(IOException.class);
+    }
+
+    @Test
+    @DisplayName("both outputs are read to the end and kept up to the limit")
+    void largeOutputsAreBounded() throws Exception {
+        SmokeResult result = SystemHookAutostart.runSmokeCommand(child(Floods.class), "", LONG);
+
+        assertThat(result.exitCode()).isZero();
+        assertThat(result.stdout()).hasSize(64 * 1024).containsOnlyOnce("begin");
+        assertThat(result.stderr()).hasSize(64 * 1024);
+    }
+
+    @Test
+    @DisplayName("a command that neither reads a large input nor ends is ended at its time limit")
+    void unreadInputDoesNotDelayTheTimeLimit() throws Exception {
+        CommandOutput output = SystemHookAutostart.runCommand(
+                child(Sleeps.class), Duration.ofSeconds(5), "x".repeat(4 * 1024 * 1024));
+
+        assertThat(output.timedOut()).isTrue();
+    }
+
+    @Test
+    @DisplayName("a command over its time limit is gone with its descendants when the call returns")
+    void timeLimitEndsTheWholeTree() throws Exception {
+        Path pidFile = temp.resolve("pid");
+
+        CommandOutput output = SystemHookAutostart.runCommand(
+                child(LeavesDescendant.class, pidFile.toString(), "wait"), Duration.ofSeconds(15), null);
+
+        assertThat(output.timedOut()).isTrue();
+        assertThat(output.output()).contains("started");
+        assertThat(alive(pidFile)).isFalse();
+    }
+
+    @Test
+    @DisplayName("a descendant that keeps the output open does not hold the call, and the output read so far is returned")
+    void openOutputDoesNotHoldTheCall() throws Exception {
+        Path pidFile = temp.resolve("pid");
+        try {
+            CommandOutput output = SystemHookAutostart.runCommand(
+                    child(LeavesDescendant.class, pidFile.toString(), "leave"), LONG, null);
+
+            assertThat(output.timedOut()).isFalse();
+            assertThat(output.exitCode()).isZero();
+            assertThat(output.output()).contains("started");
+            assertThat(alive(pidFile)).as("the call returned before the descendant ended").isTrue();
+        } finally {
+            if (Files.exists(pidFile)) {
+                ProcessHandle.of(pid(pidFile)).ifPresent(ProcessHandle::destroyForcibly);
+            }
+        }
+    }
+
+    private List<String> child(Class<?> main, String... arguments) throws IOException {
+        return ChildJvm.of(temp, main, List.of(), arguments).command();
+    }
+
+    private static boolean alive(Path pidFile) throws IOException {
+        return ProcessHandle.of(pid(pidFile)).map(ProcessHandle::isAlive).orElse(false);
+    }
+
+    private static long pid(Path pidFile) throws IOException {
+        return Long.parseLong(Files.readString(pidFile, StandardCharsets.UTF_8));
+    }
+
+    static final class FailsUnread {
+        static void main() throws IOException {
+            System.in.close();
+            System.err.println("no key folder");
+            System.exit(3);
+        }
+    }
+
+    static final class SucceedsUnread {
+        static void main() throws IOException {
+            System.in.close();
+        }
+    }
+
+    static final class Floods {
+        static void main() {
+            System.out.print("begin");
+            System.out.print("o".repeat(1024 * 1024));
+            System.err.print("e".repeat(1024 * 1024));
+        }
+    }
+
+    /** Starts a process that inherits the output and sleeps, and then waits for it or leaves it running. */
+    static final class LeavesDescendant {
+        static void main(String[] args) throws IOException, InterruptedException {
+            Process descendant = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp",
+                    System.getProperty("java.class.path"), Sleeps.class.getName()).inheritIO().start();
+            Files.writeString(Path.of(args[0]), Long.toString(descendant.pid()), StandardCharsets.UTF_8);
+            System.out.println("started");
+            if ("wait".equals(args[1])) {
+                descendant.waitFor();
+            }
+        }
+    }
+
+    static final class Sleeps {
+        static void main() throws InterruptedException {
+            Thread.sleep(Duration.ofSeconds(90));
+        }
+    }
+}

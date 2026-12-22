@@ -10,6 +10,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.FieldSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.hook.Client;
 
@@ -114,6 +115,47 @@ class HookInstallOptionsTest {
         assertThatThrownBy(() -> HookInstallOptions.parse(List.of("--repo=bad")))
                 .isInstanceOf(HookInstallException.class)
                 .hasMessageContaining("invalid --repo");
+    }
+
+    @ParameterizedTest
+    @FieldSource("org.veridger.release.ReleaseOptionVectors#INVALID_REPOSITORIES")
+    @DisplayName("refuses every repository that the other entry points refuse")
+    void refusesInvalidRepositories(String repository) {
+        assertThatThrownBy(() -> HookInstallOptions.parse(List.of("--repo=" + repository)))
+                .isInstanceOf(HookInstallException.class).hasMessageContaining("invalid --repo");
+    }
+
+    @ParameterizedTest
+    @FieldSource("org.veridger.release.ReleaseOptionVectors#VALID_REPOSITORIES")
+    @DisplayName("accepts every repository that the other entry points accept")
+    void acceptsValidRepositories(String repository) {
+        assertThat(HookInstallOptions.parse(List.of("--repo=" + repository)).repo()).isEqualTo(repository);
+    }
+
+    @ParameterizedTest
+    @FieldSource("org.veridger.release.ReleaseOptionVectors#INVALID_TAGS")
+    @DisplayName("refuses every release tag that the other entry points refuse, as a version and as a release tag")
+    void refusesInvalidTags(String tag) {
+        assertThatThrownBy(() -> HookInstallOptions.parse(List.of("--version=" + tag)))
+                .isInstanceOf(HookInstallException.class).hasMessageContaining("invalid --version");
+        assertThatThrownBy(() -> HookInstallOptions.parse(List.of("--release-tag=" + tag)))
+                .isInstanceOf(HookInstallException.class).hasMessageContaining("invalid --release-tag");
+    }
+
+    @ParameterizedTest
+    @FieldSource("org.veridger.release.ReleaseOptionVectors#VALID_TAGS")
+    @DisplayName("accepts every release tag that the other entry points accept")
+    void acceptsValidTags(String tag) {
+        assertThat(HookInstallOptions.parse(List.of("--version=" + tag)).installTag()).isEqualTo(tag.substring(1));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"--version", "--release-tag", "--repo", "--jars", "--java", "--data-dir", "--home-dir", "--config-dir",
+            "--cli-bin", "--hosts"})
+    @DisplayName("takes no following option for the value of an option")
+    void takesNoOptionAsValue(String option) {
+        assertThatThrownBy(() -> HookInstallOptions.parse(List.of(option, "--no-cli")))
+                .isInstanceOf(HookInstallException.class).hasMessageContaining("missing value for option: " + option);
     }
 
     @ParameterizedTest
