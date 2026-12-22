@@ -166,7 +166,7 @@ Maven 연동 파일은 `adapters/maven/`에 있습니다.
 - `adapters/maven/veridger-profile.xml`: 그대로 넣는 프로파일 두 개입니다. `veridger-tests`는 `maven-surefire-plugin`을 구성하고(`rerunFailingTestsCount` 재시도가 `flaky` 결과로 합쳐지도록 단일 JVM 포크 재사용 설정 포함), `veridger-discover`는 목록 수집용 `exec-maven-plugin`을 구성합니다.
 - `adapters/maven/veridger-maven.sh`와 `adapters/maven/veridger-maven.ps1`: Veridger 속성을 안전하게 `mvn test`에 전달하는 파일 전용 CLI 래퍼입니다. 래퍼는 어댑터를 클래스패스에 넣지 않으므로 Maven에 `-Pveridger-tests`를 넘깁니다. 래퍼는 Maven 실행 전에 지정한 파일을 지우고, Maven이 그 파일을 쓰지 않고 끝나면 실패하므로 이전 실행의 파일이 이번 실행의 파일로 통과하는 일이 없습니다.
 
-두 프로파일을 모두 프로젝트에 복사합니다. `veridger-tests`에는 launcher를 따로 지정할 필요가 없습니다. Surefire가 프로젝트의 JUnit 버전에 맞는 launcher를 가져옵니다. `veridger-discover`는 `junit-platform-launcher`를 버전 없이 추가하므로 `dependencyManagement`가 버전을 정해야 합니다. JUnit BOM(`org.junit:junit-bom`)을 가져오거나 그 아티팩트를 직접 관리합니다. `ledger-test-adapter.jar`를 로컬에 설치한 뒤 테스트나 목록 수집을 실행합니다(목록 수집에는 두 프로파일이 모두 필요합니다).
+두 프로파일을 모두 프로젝트에 복사합니다. `veridger-tests`에는 launcher를 따로 지정할 필요가 없습니다. 프로젝트가 쓰는 JUnit에 맞는 launcher를 Surefire가 가져옵니다. `veridger-discover`는 `junit-platform-launcher`를 버전 없이 추가하므로 `dependencyManagement`가 버전을 정해야 합니다. JUnit BOM(`org.junit:junit-bom`)을 가져오거나 그 아티팩트를 직접 관리합니다. `ledger-test-adapter.jar`를 로컬에 설치한 뒤 테스트나 목록 수집을 실행합니다(목록 수집에는 두 프로파일이 모두 필요합니다).
 
 ```sh
 mvn install:install-file -Dfile=path/to/ledger-test-adapter.jar \
@@ -247,7 +247,7 @@ module.exports = {
 };
 ```
 
-ES 모듈 설정(`vitest.config.mjs`)에서는 리포터를 import하지 말고 경로로 지정합니다. Vitest 3은 설정이 경로로 import한 파일을 함께 묶으며, 그렇게 묶인 리포터는 로드되지 않습니다.
+ES 모듈 설정에서는 리포터를 import하지 말고 경로로 지정합니다. Vitest 3은 설정이 경로로 import한 파일을 함께 묶으며, 그렇게 묶인 리포터는 로드되지 않습니다.
 
 ```js
 export default {

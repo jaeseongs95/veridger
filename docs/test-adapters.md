@@ -247,7 +247,7 @@ module.exports = {
 };
 ```
 
-In an ES module configuration (`vitest.config.mjs`), give the reporter by its path instead of importing it: Vitest 3 bundles what the configuration imports by path, and the bundled reporter does not load.
+In an ES module configuration, give the reporter by its path instead of importing it: Vitest 3 bundles what the configuration imports by path, and the bundled reporter does not load.
 
 ```js
 export default {
