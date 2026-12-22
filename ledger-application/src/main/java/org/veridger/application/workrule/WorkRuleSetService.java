@@ -39,6 +39,7 @@ import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
+import org.veridger.domain.value.Reason;
 import org.veridger.domain.workrule.WorkRuleCanonical;
 import org.veridger.domain.workrule.WorkRuleSetCode;
 import org.veridger.domain.workrule.WorkRuleSetKind;
@@ -315,7 +316,7 @@ public class WorkRuleSetService {
     public List<AffectedProjectRev> setAllProjects(String rawSetCode, boolean allProjects, @Nullable String rawReason,
             OwnerIdentity actor) {
         WorkRuleSetCode code = WorkRuleSetCode.of(rawSetCode);
-        String reason = WorkRuleText.requiredReason("reason", rawReason);
+        String reason = Reason.validated(rawReason);
         mut.lockSentinel();
         SetRow set = lockShared(code);
         if (set.state() != WorkRuleSetState.ACTIVE) {

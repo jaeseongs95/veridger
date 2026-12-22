@@ -27,7 +27,7 @@ import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.ProjectId;
-import org.veridger.domain.workrule.WorkRuleText;
+import org.veridger.domain.value.Reason;
 
 /**
  * Delegated {@code PROJECT}-set publish ({@code ledger_rules_publish}, {@link Scope#RULE_PUBLISH},
@@ -73,7 +73,7 @@ public class RulesPublishOperation extends WriteOperation<RulesPublishCommand, R
             throw ValidationException.invalid("expected_draft_rev", ValidationReason.REQUIRED);
         }
         long expectedDraftRev = c.expectedDraftRev();
-        String reason = WorkRuleText.requiredReason("reason", c.reason());
+        String reason = Reason.validated(c.reason());
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty()
                 .text("project_id", projectId.value())
                 .text("expected_draft_rev", Long.toString(expectedDraftRev));

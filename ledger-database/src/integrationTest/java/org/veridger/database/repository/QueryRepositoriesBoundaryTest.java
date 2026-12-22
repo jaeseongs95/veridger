@@ -128,13 +128,13 @@ class QueryRepositoriesBoundaryTest {
         Project project = seed.project();
         Issue root = seed.issue(project, 1, "root issue", T0);
         Issue merged = seed.issue(project, 2, "merged issue", T0.plusSeconds(1));
-        Issue withDelivOnly = seed.issue(project, 3, "deliverable owner fallback", T0.plusSeconds(2));
+        Issue withDelivOnly = seed.issue(project, 3, "deliverable without an owner", T0.plusSeconds(2));
         LedgerTestContext.as(Seed.ALICE, () -> ctx.tx(() -> ctx.bean(IssueRepository.class)
                 .save(merged.transitioned(IssueStatus.MERGED, root.id(), T0.plusSeconds(5)))));
         IdAllocator ids = ctx.bean(IdAllocator.class);
         ctx.tx(() -> ctx.bean(DeliverableRepository.class).insert(Deliverable.record(
                 ids.next(Counter.DELIVERABLE), DeliverableTarget.ISSUE, withDelivOnly.id().value(),
-                CodeValue.of("CODE_PATCH"), "c".repeat(40), null, "fallback owner", null, null, null, null,
+                CodeValue.of("CODE_PATCH"), "c".repeat(40), null, "the deliverable", null, null, null, null,
                 Seed.BOB, T0.plusSeconds(3))));
         Spec spec = seed.spec(project, 1, "lookup spec", T0);
         Task t2 = seed.task(project, 2, "task two");
@@ -173,13 +173,13 @@ class QueryRepositoriesBoundaryTest {
                         tuple(HistoryEntity.TASK, t1.id().value(), null),
                         tuple(HistoryEntity.CRITERION, criterion.id().value(), null));
 
-        // attentionDetails with deliverable recorder fallback for issue owner
+        // attentionDetails shows the assigned owner only, never the author of a deliverable
         List<AttentionDetailRow> details = lookup.attentionDetails(
                 List.of(withDelivOnly.id().value()), null, List.of());
         assertThat(details).singleElement().satisfies(row -> {
             assertThat(row.entity()).isEqualTo(HistoryEntity.ISSUE);
             assertThat(row.id()).isEqualTo(withDelivOnly.id().value());
-            assertThat(row.ownerActorId()).isEqualTo(Seed.BOB.value());
+            assertThat(row.ownerActorId()).isNull();
         });
 
         // taskSummaries sorted by id regardless of input order

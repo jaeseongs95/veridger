@@ -34,6 +34,7 @@ import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.ProjectId;
+import org.veridger.domain.value.Reason;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.domain.workrule.WorkRuleId;
@@ -87,7 +88,7 @@ public class RuleProposeOperation extends WriteOperation<RuleProposeCommand, Rul
         ProjectId projectId = ProjectId.of(c.projectId());
         WorkRuleSetCode setCode = WorkRuleSetCode.of(c.setCode());
         WorkRuleDraftAction action = Tokens.parse("action", c.action(), WorkRuleDraftAction.values());
-        String reason = WorkRuleText.requiredReason("reason", c.reason());
+        String reason = Reason.validated(c.reason());
         String targetRuleId = null;
         if (action == WorkRuleDraftAction.ADD) {
             if (c.targetRuleId() != null && !c.targetRuleId().isBlank()) {

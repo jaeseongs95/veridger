@@ -38,11 +38,11 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.ProjectId;
+import org.veridger.domain.value.Reason;
 import org.veridger.domain.workrule.RuleProposalDecision;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.domain.workrule.WorkRuleProposalId;
 import org.veridger.domain.workrule.WorkRuleProposalState;
-import org.veridger.domain.workrule.WorkRuleText;
 
 /**
  * Delegated proposal decision ({@code ledger_rule_decide}, {@link Scope#RULE_PUBLISH}, {@code Channel.REVIEWER}).
@@ -99,7 +99,7 @@ public class RuleDecideOperation extends WriteOperation<RuleDecideCommand, RuleD
         WorkRuleProposalId proposalId = WorkRuleProposalId.of(c.proposalId());
         RuleProposalDecision decision = RuleProposalDecision.parse("decision", c.decision());
         boolean accept = decision == RuleProposalDecision.ACCEPT;
-        String reason = WorkRuleText.requiredReason("reason", c.reason());
+        String reason = Reason.validated(c.reason());
         if (c.expectedVersion() == null || c.expectedVersion() < 0) {
             throw ValidationException.invalid("expected_version", ValidationReason.REQUIRED);
         }

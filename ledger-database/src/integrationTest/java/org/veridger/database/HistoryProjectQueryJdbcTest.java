@@ -46,7 +46,7 @@ import org.veridger.domain.value.OperationKey;
  *       {@code project_id IS NULL} rows exist, and falls back only once unkeyed rows appear.</li>
  *   <li>{@link SearchQueryRepository} skips {@code milestone_criterion} when timestamped rows fill the page, skips
  *       timestamped tables when continuing at {@code Instant.EPOCH}, and prepends {@code created_at <= ?} on seek.</li>
- *   <li>{@link IssueQueryRepository} emits the {@code ix_deliverable_rec} pre-filter on owner fallback.</li>
+ *   <li>{@link IssueQueryRepository} compares an owner filter with the stored owner and reads no deliverable for it.</li>
  * </ul>
  */
 @LedgerDataJdbcTest
@@ -160,14 +160,14 @@ class HistoryProjectQueryJdbcTest {
     }
 
     @Test
-    @DisplayName("IssueQueryRepository owner filter includes deliverable recorded_by EXISTS pre-filter")
-    void issueOwnerFilterEmitsDeliverableExistsPrefilter() {
+    @DisplayName("IssueQueryRepository owner filter compares the stored owner and reads no deliverable")
+    void issueOwnerFilterComparesTheStoredOwner() {
         Project p1 = seed.project();
         spy.clear();
         issueQueries.count(p1.id(),
                 new IssueQueryRepository.Filter(null, null, null, null, null, Seed.ALICE.value(), null),
                 DateQuery.NONE, null);
         assertThat(spy.statements()).singleElement().asString()
-                .contains("d3.target_entity = ? AND d3.recorded_by = ? AND d3.target_id = issue.id");
+                .contains("owner_actor_id = ?").doesNotContain("deliverable");
     }
 }

@@ -10,10 +10,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.adapter.junit5.VeridgerCase;
-import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.value.Reason;
 
 /** The texts of a work rule. */
 class WorkRuleTextTest {
@@ -26,7 +24,7 @@ class WorkRuleTextTest {
 
     @Test
     @VeridgerCase(testRef = "org.veridger.domain.workrule.WorkRuleDomainBoundaryTest.textValidationBoundaries()")
-    @DisplayName("WorkRuleText enforces required/blank/length bounds and field-specific reason validation")
+    @DisplayName("WorkRuleText enforces required/blank/length bounds")
     void textValidationBoundaries() {
         assertThatThrownBy(() -> WorkRuleText.requiredTitle(null))
                 .isInstanceOfSatisfying(ValidationException.class, e -> assertSingleReason(e, "title", ValidationReason.REQUIRED));
@@ -46,14 +44,6 @@ class WorkRuleTextTest {
                 .isInstanceOfSatisfying(ValidationException.class, e -> assertSingleReason(e, "name", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> WorkRuleText.requiredSetName("  "))
                 .isInstanceOfSatisfying(ValidationException.class, e -> assertSingleReason(e, "name", ValidationReason.REQUIRED));
-
-        assertThatThrownBy(() -> WorkRuleText.requiredReason("reason", null))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.REASON_INVALID));
-        assertThatThrownBy(() -> WorkRuleText.requiredReason("reason", "x".repeat(Reason.MAX + 1)))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.REASON_INVALID));
-        assertThat(WorkRuleText.optionalWaivedReason("   ")).isNull();
     }
 
     @Test
@@ -76,17 +66,6 @@ class WorkRuleTextTest {
         assertThat(WorkRuleText.requiredSetName("Shared Set")).isEqualTo("Shared Set");
         assertThatThrownBy(() -> WorkRuleText.requiredSetName("n".repeat(101)))
                 .isInstanceOf(ValidationException.class);
-        assertThat(WorkRuleText.requiredReason("reason", "Valid reason text here")).isEqualTo("Valid reason text here");
-        assertThatThrownBy(() -> WorkRuleText.requiredReason("reason", "short"))
-                .isInstanceOf(ValidationException.class)
-                .extracting(e -> ((ValidationException) e).code())
-                .isEqualTo(ValidationCode.REASON_INVALID);
-        assertThat(WorkRuleText.optionalWaivedReason(null)).isNull();
-        assertThat(WorkRuleText.optionalWaivedReason("Waived because offline test host")).isNotNull();
-        assertThatThrownBy(() -> WorkRuleText.optionalWaivedReason("short"))
-                .isInstanceOf(ValidationException.class)
-                .extracting(e -> ((ValidationException) e).code())
-                .isEqualTo(ValidationCode.VALIDATION_FAILED);
     }
 
     @Test
@@ -106,15 +85,13 @@ class WorkRuleTextTest {
         assertThatThrownBy(() -> WorkRuleText.requiredBody("ok\u200Bok")).isInstanceOfSatisfying(ValidationException.class,
                 e -> assertThat(e.issues().getFirst().reasonArgs()).containsExactly("U+200B"));
         assertThatThrownBy(() -> WorkRuleText.optionalSourceQuote("q\u0007")).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> WorkRuleText.requiredReason("reason", "a long enough\u202E reason"))
-                .isInstanceOf(ValidationException.class);
         assertThat(WorkRuleText.requiredTitle(hangulFiller + " Test first \u3000")).isEqualTo("Test first");
         assertThat(WorkRuleText.requiredBody("line 1\r\n\tline 2")).isEqualTo("line 1\n\tline 2");
         assertThat(WorkRuleText.optionalSourceQuote(hangulFiller)).isNull();
     }
 
     @Test
-    @DisplayName("a control character at an edge of a work rule text is refused, never stripped away, and a waiver reason is held to the reason rule")
+    @DisplayName("a control character at an edge of a work rule text is refused, never stripped away")
     void controlCharactersAtEdgesAreRefused() {
         for (String title : List.of("\u000BTitle", "Title\u001F", "   \t  ", "Title\r")) {
             assertThatThrownBy(() -> WorkRuleText.requiredTitle(title)).as(title)
@@ -130,15 +107,7 @@ class WorkRuleTextTest {
         assertThatThrownBy(() -> WorkRuleText.requiredBody("\u000Bbody"))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertSingleReason(e, "body", ValidationReason.CONTAINS_CONTROL_CHAR));
-        String hangulFiller = Character.toString(0x3164);
         assertThat(WorkRuleText.requiredTitle("Cafe\u0301")).isEqualTo("Café");
-        assertThat(WorkRuleText.optionalWaivedReason(hangulFiller + "\u3000")).isNull();
-        assertThatThrownBy(() -> WorkRuleText.optionalWaivedReason(hangulFiller.repeat(12) + "\u202E"))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertSingleReason(e, "rules_waived_reason", ValidationReason.CONTAINS_CONTROL_CHAR));
-        assertThatThrownBy(() -> WorkRuleText.requiredReason("rules_waived_reason", hangulFiller.repeat(12)))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertSingleReason(e, "rules_waived_reason", ValidationReason.MUST_BE_CHARS_RANGE));
     }
 
     @Test

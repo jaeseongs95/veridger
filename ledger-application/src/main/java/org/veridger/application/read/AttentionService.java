@@ -86,11 +86,7 @@ public class AttentionService {
 
     public Page<Item> attention(AttentionQuery q, @Nullable Set<ProjectId> allowedProjects) {
         ProjectId project = q.project() == null ? null : ProjectId.of(q.project());
-        boolean narrowed = MilestoneFilters.named(q.milestoneId(), q.milestone());
-        if (narrowed && project == null) {
-            throw ValidationException.invalid("project", ValidationReason.REQUIRED_WHEN_SET,
-                    q.milestoneId() != null ? MilestoneIds.FIELD : "milestone");
-        }
+        boolean narrowed = MilestoneFilters.narrows(project, q.milestoneId(), q.milestone());
         AttentionKind kind = q.kind() == null ? null : Tokens.parseName("kind", q.kind(), AttentionKind.values());
         MaxRows maxRows = cursors.maxRows(q.maxRows());
         Object baseCriteria = List.of(String.valueOf(project), String.valueOf(kind),
@@ -203,7 +199,7 @@ public class AttentionService {
     }
 
     /**
-     * Hydrates a page of attention items with title, effective owner, and updated timestamp using at most one batched
+     * Hydrates a page of attention items with title, assigned owner, and updated timestamp using at most one batched
      * primary-key lookup per entity table.
      */
     public List<HydratedItem> hydrate(@Nullable List<Item> items) {

@@ -4,6 +4,7 @@ package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -27,6 +28,7 @@ import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueQueryRepository;
 import org.veridger.database.repository.IssueRepository;
+import org.veridger.database.repository.IssueSummary;
 import org.veridger.database.repository.KeysetPage;
 import org.veridger.database.repository.KeywordMatch;
 import org.veridger.database.repository.LinkRepository;
@@ -122,7 +124,7 @@ class ReadQueryRepositoryTest {
     }
 
     @Test
-    void issueListFiltersByOwnerWithDeliverableRecorderAsFallbackAndByAttentionKind() {
+    void issueListShowsAndFiltersByTheAssignedOwnerOnlyAndByAttentionKind() {
         Project project = seed.project();
         Issue owned = seed.issue(project, 1, "owned", T0);
         Issue withDeliv = seed.issue(project, 2, "with deliverable", T0.plusSeconds(1));
@@ -138,10 +140,16 @@ class ReadQueryRepositoryTest {
         assertThat(queries.page(project.id(), new IssueQueryRepository.Filter(null, null, null, null, null,
                 Seed.BOB.value(), null), all, IssueQueryRepository.Order.NEWEST_FIRST, null).rows())
                 .extracting(s -> s.id().value()).containsExactly(owned.id().value());
-        var byRecorder = queries.page(project.id(), new IssueQueryRepository.Filter(null, null, null, null, null,
-                Seed.ALICE.value(), null), all, IssueQueryRepository.Order.NEWEST_FIRST, null).rows();
-        assertThat(byRecorder).extracting(s -> s.id().value()).containsExactly(withDeliv.id().value());
-        assertThat(byRecorder.getFirst().owner()).isEqualTo(Seed.ALICE.value());
+        // ALICE recorded the deliverable of an issue without an owner, which does not make ALICE its owner
+        assertThat(queries.page(project.id(), new IssueQueryRepository.Filter(null, null, null, null, null,
+                Seed.ALICE.value(), null), all, IssueQueryRepository.Order.NEWEST_FIRST, null).rows()).isEmpty();
+        assertThat(queries.page(project.id(), IssueQueryRepository.Filter.NONE, all,
+                IssueQueryRepository.Order.NEWEST_FIRST, null).rows())
+                .extracting(s -> s.id().value(), IssueSummary::owner)
+                .containsExactly(tuple(bare.id().value(), null), tuple(withDeliv.id().value(), null),
+                        tuple(owned.id().value(), Seed.BOB.value()));
+        assertThat(queries.search(project.id(), List.of("with deliverable"), KeywordMatch.ANY, all).rows())
+                .singleElement().extracting(IssueSummary::owner).isNull();
         assertThat(queries.page(project.id(), new IssueQueryRepository.Filter(null, null, null, null, null, null,
                 AttentionKind.OPEN_WITH_DELIVERABLE), all, IssueQueryRepository.Order.NEWEST_FIRST, null).rows())
                 .extracting(s -> s.id().value()).containsExactly(withDeliv.id().value());

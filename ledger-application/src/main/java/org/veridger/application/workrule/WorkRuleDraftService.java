@@ -227,8 +227,8 @@ public class WorkRuleDraftService {
             long expectedVersion, OwnerIdentity actor) {
         String reason = accept
                 ? (rawReason == null || rawReason.isBlank() ? "Proposal accepted by owner"
-                        : WorkRuleText.requiredReason("reason", rawReason))
-                : WorkRuleText.requiredReason("reason", rawReason);
+                        : Reason.validated(rawReason))
+                : Reason.validated(rawReason);
         ProposalRow initial = read.findProposal(proposalId)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_proposal", proposalId)));
         boolean locked = accept ? mut.lockSetForDraft(initial.setCode()) : mut.lockSet(initial.setCode());

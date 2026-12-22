@@ -10,7 +10,6 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.AttentionKind;
-import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.CodeValue;
@@ -27,7 +26,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class IssueQueryRepository {
 
-    /** Optional filters; {@code owner} matches explicit owner or the latest deliverable recorder. */
+    /** Optional filters; {@code owner} matches the assigned owner. */
     public record Filter(@Nullable IssueStatus status, @Nullable CodeValue severity, @Nullable CodeValue category,
             @Nullable Instant createdFrom, @Nullable Instant createdTo, @Nullable String owner,
             @Nullable AttentionKind attention, @Nullable TaskId taskId) {
@@ -49,27 +48,15 @@ public class IssueQueryRepository {
     public record Position(Instant at, IssueId id) {
     }
 
-    private static final String LATEST_DELIVERABLE_OWNER = "(SELECT d.recorded_by FROM deliverable d WHERE d.id = "
-            + "(SELECT MAX(d2.id) FROM deliverable d2 WHERE d2.target_entity = " + StateParameters.of(DeliverableTarget.ISSUE)
-            + " AND d2.target_id = issue.id))";
-
-    private static final String EFFECTIVE_OWNER = "COALESCE(owner_actor_id, " + LATEST_DELIVERABLE_OWNER + ")";
-
-    private static final String OWNER_EQUALS = "(owner_actor_id = :owner OR (owner_actor_id IS NULL "
-            + "AND EXISTS (SELECT 1 FROM deliverable d3 WHERE d3.target_entity = "
-            + StateParameters.of(DeliverableTarget.ISSUE) + " "
-            + "AND d3.recorded_by = :owner AND d3.target_id = issue.id) "
-            + "AND " + LATEST_DELIVERABLE_OWNER + " = :owner))";
-
     private static final String PAGE_SELECT = "SELECT id, title, category, severity, status, merged_into, "
-            + EFFECTIVE_OWNER + " AS effective_owner, version, created_at, updated_at ";
+            + "owner_actor_id, version, created_at, updated_at ";
     private static final String BASE_WHERE = "FROM issue WHERE project_id = :project "
             + "AND (CAST(:status AS VARCHAR) IS NULL OR status = :status) "
             + "AND (CAST(:severity AS VARCHAR) IS NULL OR severity = :severity) "
             + "AND (CAST(:category AS VARCHAR) IS NULL OR category = :category) "
             + "AND (CAST(:from AS TIMESTAMP) IS NULL OR created_at >= :from) "
             + "AND (CAST(:to AS TIMESTAMP) IS NULL OR created_at <= :to) "
-            + "AND (CAST(:owner AS VARCHAR) IS NULL OR " + OWNER_EQUALS + ") "
+            + "AND (CAST(:owner AS VARCHAR) IS NULL OR owner_actor_id = :owner) "
             + "AND (CAST(:taskId AS VARCHAR) IS NULL OR EXISTS (SELECT 1 FROM issue_task it "
             + "WHERE it.task_id = :taskId AND it.issue_id = issue.id)) "
             + "AND (CAST(:milestoneId AS VARCHAR) IS NULL OR id IN (SELECT item_id FROM milestone_item "
@@ -202,9 +189,7 @@ public class IssueQueryRepository {
                     + "OR LOWER(root_cause) LIKE LOWER(:k" + i + ") ESCAPE '\\')");
         }
         String joined = String.join(match == KeywordMatch.ALL ? " AND " : " OR ", terms);
-        String sql = "SELECT id, title, category, severity, status, merged_into, " + EFFECTIVE_OWNER
-                + " AS effective_owner, version, created_at, updated_at FROM issue WHERE project_id = :project AND ("
-                + joined + ") ORDER BY created_at DESC, id DESC";
+        String sql = PAGE_SELECT + "FROM issue WHERE project_id = :project AND (" + joined + ") ORDER BY created_at DESC, id DESC";
         JdbcClient.StatementSpec spec = jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"))
                 .param("project", project.value()).param("row_count", maxRows.value() + 1);
         for (int i = 0; i < keywords.size(); i++) {
@@ -219,7 +204,7 @@ public class IssueQueryRepository {
             return new IssueSummary(IssueId.of(rs.getString("id")), rs.getString("title"),
                     CodeValue.of(rs.getString("category")), CodeValue.of(rs.getString("severity")),
                     IssueStatus.valueOf(rs.getString("status")), merged == null ? null : IssueId.of(merged),
-                    rs.getString("effective_owner"), rs.getLong("version"),
+                    rs.getString("owner_actor_id"), rs.getLong("version"),
                     Objects.requireNonNull(UtcTime.read(rs, "created_at")),
                     Objects.requireNonNull(UtcTime.read(rs, "updated_at")));
         }).list();

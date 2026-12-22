@@ -73,6 +73,9 @@ class ReasonTest {
             assertThat(issue.path()).as(bad).isEqualTo("reason");
             assertThat(issue.reason()).as(bad).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
         }
+        var bidi = (ValidationException) Expect.failsWith(ValidationCode.REASON_INVALID,
+                () -> Reason.validated("x".repeat(10) + "\u2066"));
+        assertThat(bidi.issues().getFirst().reasonArgs()).containsExactly("U+2066");
         String hangulFiller = Character.toString(0x3164);
         String brailleBlank = Character.toString(0x2800);
         String fillerMix = "\u3000" + Character.toString(0x115F) + Character.toString(0x1160)
@@ -84,11 +87,6 @@ class ReasonTest {
         }
         assertThat(Reason.validated(hangulFiller + " " + "e\u0301".repeat(10) + "\r\nend \u00A0")).isEqualTo("é".repeat(10) + "\nend");
         assertThat(Reason.validated("line one\tand\nline two")).isEqualTo("line one\tand\nline two");
-
-        var waiver = (ValidationException) Expect.failsWith(ValidationCode.VALIDATION_FAILED,
-                () -> Reason.validated("rules_waived_reason", "x".repeat(10) + "\u2066"));
-        assertThat(waiver.issues().getFirst().path()).isEqualTo("rules_waived_reason");
-        assertThat(waiver.issues().getFirst().reasonArgs()).containsExactly("U+2066");
     }
 
     @Test

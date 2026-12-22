@@ -112,11 +112,7 @@ public class StatsService {
 
     public Stats stats(StatsQuery q, @Nullable Set<ProjectId> allowedProjects) {
         ProjectId project = q.project() == null ? null : ProjectId.of(q.project());
-        boolean narrowed = MilestoneFilters.named(q.milestoneId(), q.milestone());
-        if (narrowed && project == null) {
-            throw ValidationException.invalid("project", ValidationReason.REQUIRED_WHEN_SET,
-                    q.milestoneId() != null ? MilestoneIds.FIELD : "milestone");
-        }
+        boolean narrowed = MilestoneFilters.narrows(project, q.milestoneId(), q.milestone());
         boolean withDays = false;
         if (q.bucket() != null) {
             if (!"day".equals(q.bucket())) {
@@ -126,7 +122,7 @@ public class StatsService {
         }
         String milestoneId = null;
         ReadinessSummary readiness = null;
-        if (narrowed) {
+        if (project != null && narrowed) {
             milestoneId = MilestoneFilters.resolve(milestones, project, q.milestoneId(), q.milestone());
             for (MilestoneRepository.Readiness r : milestones.readiness(project.value(), true)) {
                 if (Objects.equals(r.id(), milestoneId)) {

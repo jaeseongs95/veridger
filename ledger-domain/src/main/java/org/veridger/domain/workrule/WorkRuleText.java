@@ -7,7 +7,6 @@ import org.veridger.attestation.ProductVersion;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.AdrId;
-import org.veridger.domain.value.Reason;
 import org.veridger.domain.value.VisibleText;
 
 /**
@@ -60,19 +59,6 @@ public final class WorkRuleText {
 
     public static String requiredSetName(@Nullable String raw) {
         return required("name", VisibleText.text("name", raw, false, true, MAX_SET_NAME));
-    }
-
-    /** Validates a required reason given as {@code field}: the rule of {@link Reason#validated(String, String)}. */
-    public static String requiredReason(String field, @Nullable String raw) {
-        return Reason.validated(field, raw);
-    }
-
-    /** Validates an optional rules waiver reason (when it has a visible glyph, must be 10..1000 characters). */
-    public static @Nullable String optionalWaivedReason(@Nullable String raw) {
-        if (VisibleText.text("rules_waived_reason", raw, true, true) == null) {
-            return null;
-        }
-        return requiredReason("rules_waived_reason", raw);
     }
 
     private static String required(String field, @Nullable String value) {

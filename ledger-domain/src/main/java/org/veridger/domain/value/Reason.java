@@ -36,22 +36,14 @@ public record Reason(String text) {
      *         may not hold
      */
     public static String validated(@Nullable String text) {
-        return validated("reason", text);
-    }
-
-    /**
-     * As {@link #validated(String)} for a reason given as {@code field}: the failure of the field {@code reason} is
-     * REASON_INVALID, that of another field (a waiver reason) VALIDATION_FAILED.
-     */
-    public static String validated(String field, @Nullable String text) {
         String value = text == null ? "" : VisibleText.normalize(text, true);
         int bad = VisibleText.firstDisallowed(value, true);
         if (bad >= 0) {
-            throw invalid(field, ValidationReason.CONTAINS_CONTROL_CHAR, VisibleText.codePointName(bad));
+            throw invalid(ValidationReason.CONTAINS_CONTROL_CHAR, VisibleText.codePointName(bad));
         }
         String trimmed = VisibleText.stripEdges(value);
         if (VisibleText.visibleLength(trimmed) < MIN || trimmed.codePointCount(0, trimmed.length()) > MAX) {
-            throw invalid(field, ValidationReason.MUST_BE_CHARS_RANGE, String.valueOf(MIN), String.valueOf(MAX));
+            throw invalid(ValidationReason.MUST_BE_CHARS_RANGE, String.valueOf(MIN), String.valueOf(MAX));
         }
         return trimmed;
     }
@@ -66,15 +58,12 @@ public record Reason(String text) {
         String trimmed = VisibleText.stripEdges(text);
         int length = trimmed.codePointCount(0, trimmed.length());
         if (length < MIN || length > MAX) {
-            throw invalid("reason", ValidationReason.MUST_BE_CHARS_RANGE, String.valueOf(MIN), String.valueOf(MAX));
+            throw invalid(ValidationReason.MUST_BE_CHARS_RANGE, String.valueOf(MIN), String.valueOf(MAX));
         }
     }
 
-    private static ValidationException invalid(String field, ValidationReason reason, String... reasonArgs) {
-        if (!"reason".equals(field)) {
-            return ValidationException.invalid(field, reason, reasonArgs);
-        }
+    private static ValidationException invalid(ValidationReason reason, String... reasonArgs) {
         return new ValidationException(ValidationCode.REASON_INVALID, List.of(),
-                List.of(new ValidationIssue(field, reason, List.of(reasonArgs))), Map.of());
+                List.of(new ValidationIssue("reason", reason, List.of(reasonArgs))), Map.of());
     }
 }

@@ -50,7 +50,6 @@ import org.veridger.domain.value.Reason;
 import org.veridger.domain.workrule.WorkRuleSetCode;
 import org.veridger.domain.workrule.WorkRuleSetKind;
 import org.veridger.domain.workrule.WorkRuleSetState;
-import org.veridger.domain.workrule.WorkRuleText;
 
 /**
  * Publishes immutable work-rule revisions and updates affected project heads.
@@ -119,7 +118,7 @@ public class WorkRulePublishService {
             OwnerIdentity actor, Runnable requireGlobalReauth) {
         Objects.requireNonNull(requireGlobalReauth, "requireGlobalReauth");
         WorkRuleSetCode code = WorkRuleSetCode.of(rawSetCode);
-        String reason = WorkRuleText.requiredReason("reason", rawReason);
+        String reason = Reason.validated(rawReason);
         mut.lockSentinel();
         lockSetForPublish(code.value(), expectedDraftRev);
 

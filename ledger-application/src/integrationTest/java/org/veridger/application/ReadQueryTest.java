@@ -492,13 +492,18 @@ class ReadQueryTest {
     }
 
     @Test
-    @DisplayName("MCR-L02: status, severity, category, attention and owner narrow with AND; owner falls back to the deliverable recorder")
+    @DisplayName("MCR-L02: status, severity, category, attention and owner narrow with AND; owner is the assigned owner, not the author of a deliverable")
     void l02_filters(Scenario s) {
         SaveResult open = s.newIssue("open");
         SaveResult resolved = s.resolvedIssue("resolved");
         var p1 = s.issueFields("urgent");
         p1.put("severity", "P1");
         SaveResult urgent = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null, p1));
+        SaveResult unowned = s.newIssue("deliverable without an owner");
+        s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
+                s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", unowned.id(), "code_change",
+                        Scenario.ref('b'), Scenario.REASON, "repo/e2e", "Deliverable summary", null, null, null,
+                        false)));
         // SQL, not a service: UNRATED is a severity of old rows only, no save accepts it (SVC-SAV-03)
         s.ctx().jdbc().sql("UPDATE issue SET severity = 'UNRATED' WHERE id = ?").param(open.id()).update();
         ListService lists = s.bean(ListService.class);
@@ -512,6 +517,11 @@ class ReadQueryTest {
                 .items()).extracting(ListService.IssueItem::id).containsExactly(resolved.id());
         assertThat(lists.issues(new IssuesQuery(s.projectId(), "OPEN", "P1", null, null, "OPEN_NO_OWNER", null,
                 null)).items()).extracting(ListService.IssueItem::id).containsExactly(urgent.id());
+        assertThat(lists.issues(new IssuesQuery(s.projectId(), null, null, null, null, "OPEN_WITH_DELIVERABLE", null,
+                null)).items()).singleElement().satisfies(item -> {
+            assertThat(item.id()).isEqualTo(unowned.id());
+            assertThat(item.owner()).isNull();
+        });
         ValidationException e = (ValidationException) Expect.failure(() -> lists.issues(new IssuesQuery(
                 s.projectId(), "FIXED", null, null, null, null, null, null)), ValidationCode.VALIDATION_FAILED);
         assertThat(e.issues().getFirst().allowed()).contains("OPEN", "RESOLVED");

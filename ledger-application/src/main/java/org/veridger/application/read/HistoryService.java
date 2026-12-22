@@ -210,12 +210,9 @@ public class HistoryService {
         MaxRows maxRows = cursors.maxRows(q.maxRows());
         String rawMilestone = Texts.nullIfBlank(milestoneOverride) != null ? milestoneOverride : q.milestone();
         String name = TextRule.MILESTONE_NAME.optional(rawMilestone);
-        if (MilestoneFilters.named(q.milestoneId(), name) && given.project() == null) {
-            throw ValidationException.invalid("project", ValidationReason.REQUIRED_WHEN_SET,
-                    q.milestoneId() != null ? MilestoneIds.FIELD : "milestone");
-        }
+        boolean narrowed = MilestoneFilters.narrows(given.project(), q.milestoneId(), name);
         // the cursor is of the criteria as they were given: the start of a default period moves on from page to page
-        Object criteriaKey = asked.cursorCriteria(!MilestoneFilters.named(q.milestoneId(), name) ? given
+        Object criteriaKey = asked.cursorCriteria(!narrowed ? given
                 : List.of(given, MilestoneFilters.cursorKey(q.milestoneId(), name)));
         boolean byRecord = given.entityId() != null || (filteredIds != null && !filteredIds.isEmpty());
         // a list of a period is in the order of the time, which is also the index it is read from

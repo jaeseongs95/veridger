@@ -28,6 +28,20 @@ final class MilestoneFilters {
         return milestoneId != null || name != null;
     }
 
+    /**
+     * Whether the read narrows to a milestone.
+     *
+     * @throws ValidationException REQUIRED_WHEN_SET on {@code project} when a milestone is named without its project
+     */
+    static boolean narrows(@Nullable ProjectId project, @Nullable String milestoneId, @Nullable String name) {
+        boolean narrowed = named(milestoneId, name);
+        if (narrowed && project == null) {
+            throw ValidationException.invalid("project", ValidationReason.REQUIRED_WHEN_SET,
+                    milestoneId != null ? MilestoneIds.FIELD : "milestone");
+        }
+        return narrowed;
+    }
+
     /** The criteria of a cursor that narrows to the milestone, beside the other filters. */
     static String cursorKey(@Nullable String milestoneId, @Nullable String name) {
         return Objects.toString(milestoneId, "") + "|" + Objects.toString(name, "");

@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
-import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -130,10 +129,6 @@ public class EntityLookupRepository {
         return out;
     }
 
-    private static final String ISSUE_EFFECTIVE_OWNER = "COALESCE(owner_actor_id, "
-            + "(SELECT d.recorded_by FROM deliverable d WHERE d.id = "
-            + "(SELECT MAX(d2.id) FROM deliverable d2 WHERE d2.target_entity = :target AND d2.target_id = issue.id)))";
-
     public List<AttentionDetailRow> attentionDetails(@Nullable Collection<String> issueIds,
             @Nullable Collection<String> specIds, @Nullable Collection<String> taskIds) {
         return attentionDetails(issueIds, specIds, taskIds, List.of());
@@ -145,11 +140,10 @@ public class EntityLookupRepository {
         List<AttentionDetailRow> out = new ArrayList<>();
         if (issueIds != null && !issueIds.isEmpty()) {
             for (List<String> chunk : InLists.chunks(issueIds)) {
-                out.addAll(jdbc.sql("SELECT id, title, " + ISSUE_EFFECTIVE_OWNER + " AS effective_owner, updated_at "
-                        + "FROM issue WHERE id IN (:ids)")
-                        .param("ids", chunk).param("target", DeliverableTarget.ISSUE.name())
+                out.addAll(jdbc.sql("SELECT id, title, owner_actor_id, updated_at FROM issue WHERE id IN (:ids)")
+                        .param("ids", chunk)
                         .query((rs, _) -> new AttentionDetailRow(HistoryEntity.ISSUE, rs.getString("id"),
-                                rs.getString("title"), rs.getString("effective_owner"),
+                                rs.getString("title"), rs.getString("owner_actor_id"),
                                 Objects.requireNonNull(UtcTime.read(rs, "updated_at"))))
                         .list());
             }

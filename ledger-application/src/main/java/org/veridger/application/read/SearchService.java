@@ -121,11 +121,7 @@ public class SearchService {
 
     public Page<Hit> search(@Valid SearchQuery q, @Nullable Set<ProjectId> allowedProjects) {
         ProjectId project = q.project() == null ? null : ProjectId.of(q.project());
-        boolean narrowed = MilestoneFilters.named(q.milestoneId(), q.milestone());
-        if (narrowed && project == null) {
-            throw ValidationException.invalid("project", ValidationReason.REQUIRED_WHEN_SET,
-                    q.milestoneId() != null ? MilestoneIds.FIELD : "milestone");
-        }
+        boolean narrowed = MilestoneFilters.narrows(project, q.milestoneId(), q.milestone());
         Set<SearchQueryRepository.Kind> kinds = parseKinds(q.entities());
         List<String> keywords = validateKeywords(q.keywords(), narrowed);
         KeywordMatch match = q.match() == null ? KeywordMatch.ANY
