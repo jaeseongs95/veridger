@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -148,7 +149,9 @@ class SystemHookAutostartProcessTest {
 
     static final class Sleeps {
         static void main() throws InterruptedException {
-            Thread.sleep(Duration.ofSeconds(90));
+            if (new CountDownLatch(1).await(90, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("nothing opens this latch");
+            }
         }
     }
 }

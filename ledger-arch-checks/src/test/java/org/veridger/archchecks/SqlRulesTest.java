@@ -9,13 +9,16 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -33,19 +36,36 @@ class SqlRulesTest {
             "ledger-database/src/main/java/org/veridger/database/repository/SchemaHistoryRepository.java";
     private static final String TEST_CASE_BACKFILL_REPO =
             "ledger-database/src/main/java/org/veridger/database/repository/TestCaseV17BackfillRepository.java";
+    /** A table name with an optional schema; the group is the name without the schema. */
+    private static final String TABLE = "(?:[a-z_]\\w*+ ?\\. ?)?([a-z_]\\w*+)";
+    /** The end of a literal that goes on with an expression the scan cannot read; the group is the expression. */
+    private static final String EXPRESSION = "\" ?\\+ ?([\\w.]+)";
+    // The patterns below read the text that sqlText makes: one space for any white space, no comments.
     private static final Pattern MUTATING_VERB = Pattern.compile(
-            "(?is)\\b(update\\s+(?:only\\s+)?|delete\\s+from\\s+|merge\\s+into\\s+|truncate\\s+(?:table\\s+)?(?:only\\s+)?)"
-                    + "(?:[a-z_][a-z0-9_]*\\s*\\.\\s*)?([a-z_][a-z0-9_]*)\\b");
-    private static final Pattern INSERT_ON_CONFLICT_UPDATE = Pattern.compile(
-            "(?is)\\binsert\\s+into\\s+(?:[a-z_][a-z0-9_]*\\s*\\.\\s*)?([a-z_][a-z0-9_]*)\\b[^;]{0,600}?\\bon\\s+conflict\\b[^;]{0,200}?\\bdo\\s+update\\b");
+            "(?i)\\b((?<!\\bfor )(?<!\\bkey )update|delete from|merge into|truncate(?: table)?) (?:only )?(?:\\( ?)?"
+                    + "(?:" + TABLE + "|" + EXPRESSION + ")");
+    private static final Pattern INSERT = Pattern.compile("(?i)\\binsert into (?:" + TABLE + "|" + EXPRESSION + ")");
+    private static final Pattern CONFLICT_UPDATE = Pattern.compile("(?i)\\bon conflict\\b.*?\\bdo update\\b");
+    /** The first argument of a call; the declaration of the method, whose first word is a type, is no call. */
     private static final Pattern GENERATE_UPSERT_CALL = Pattern.compile(
-            "(?s)\\bgenerateUpsert\\s*\\(\\s*\"(?:[a-z_][a-z0-9_]*\\.)?([a-z_][a-z0-9_]*)\"");
+            "(?i)\\bgenerateUpsert ?\\( ?(?:\"" + TABLE + "\" ?,|(?!String )([^,]+),)");
+    private static final Pattern STRING_CONSTANT = Pattern.compile(
+            "\\b(?:static\\s+final|final\\s+static)\\s+String\\s+(\\w+)\\s*=\\s*\"([^\"]*)\"\\s*;");
+    private static final Pattern LITERAL = Pattern.compile("\"[^\"]*\"");
+    /** A literal, or a name that is neither qualified, called nor assigned. */
+    private static final Pattern LITERAL_OR_NAME = Pattern.compile(
+            "\"[^\"]*\"|(?<![\\w.])[A-Za-z_]\\w*+(?!\\s*\\()(?!\\s*=[^=])");
+    private static final Pattern CONCATENATION = Pattern.compile("\"\\s*\\+\\s*\"");
+    private static final Pattern SQL_TEXT_OR_COMMENT = Pattern.compile("(?s)'[^']*'|/\\*.*?\\*/|--[^\\n]*");
+    private static final Pattern GRANT_ON_TABLES = Pattern.compile(
+            "(?is)^\\s*grant\\s+(.+?)\\s+on\\s+(?:table\\s+)?(?!(?:schema|sequence|database|function|all)\\s)(.+?)\\s+to\\s");
     private static final Pattern COMMENTS = Pattern.compile("/\\*[\\s\\S]*?\\*/|//[^\\n]*");
     private static final Pattern INCLUDE_CALL = Pattern.compile("\\binclude\\s*\\(([^)]*)\\)");
     private static final Pattern QUOTED_MODULE = Pattern.compile("\"([^\"]+)\"");
     private static final List<String> MULTI_TENANT_TOKENS = List.of(
             "tenant_id", "organization_id", "org_id", "workspace_id", "multi_user");
 
+    /** @param table the append-only table, or the expression that names a table the scan cannot read */
     record Mutation(String verb, String table) {
     }
 
@@ -60,32 +80,29 @@ class SqlRulesTest {
         }
     }
 
+    /**
+     * The tables that the template grants the application account without UPDATE and DELETE, all grants of a table taken together.
+     */
     static Set<String> parseAppendOnlyTables(String dmlGrantsSql) {
-        Set<String> tables = new LinkedHashSet<>();
-        for (String rawLine : dmlGrantsSql.lines().toList()) {
-            String line = rawLine.strip();
-            if (line.isEmpty() || line.startsWith("--")) {
+        Set<String> granted = new LinkedHashSet<>();
+        Set<String> changeable = new LinkedHashSet<>();
+        for (String statement : withoutSqlComments(dmlGrantsSql).split(";")) {
+            Matcher grant = GRANT_ON_TABLES.matcher(statement);
+            if (!grant.find()) {
                 continue;
             }
-            String upper = line.toUpperCase(Locale.ROOT);
-            if (!upper.startsWith("GRANT ")) {
-                continue;
-            }
-            int onIndex = upper.indexOf(" ON ");
-            int toIndex = onIndex < 0 ? -1 : upper.indexOf(" TO ", onIndex + 4);
-            if (onIndex < 0 || toIndex < 0) {
-                continue;
-            }
-            String privileges = upper.substring("GRANT ".length(), onIndex);
-            if (privileges.contains("UPDATE") || privileges.contains("DELETE")) {
-                continue;
-            }
-            String table = line.substring(onIndex + 4, toIndex).strip().toLowerCase(Locale.ROOT);
-            if (!table.isEmpty()) {
-                tables.add(table);
+            String privileges = grant.group(1).toUpperCase(Locale.ROOT);
+            boolean changes = privileges.contains("UPDATE") || privileges.contains("DELETE") || privileges.startsWith("ALL");
+            for (String name : grant.group(2).split(",")) {
+                String table = name.substring(name.lastIndexOf('.') + 1).strip().toLowerCase(Locale.ROOT);
+                granted.add(table);
+                if (changes) {
+                    changeable.add(table);
+                }
             }
         }
-        return Set.copyOf(tables);
+        granted.removeAll(changeable);
+        return Set.copyOf(granted);
     }
 
     static List<String> parseIncludedModules(String settingsGradleKts) {
@@ -107,41 +124,88 @@ class SqlRulesTest {
         return List.copyOf(modules);
     }
 
+    /**
+     * The source as the patterns read it: without the comments of Java and of the SQL in its literals, with the literals of a
+     * concatenation joined, the string constants of the source put in place of their names, and one space for any white space.
+     */
+    static String sqlText(String source) {
+        String text = joinLiterals(CodingScan.LEXEME.matcher(source).replaceAll(
+                lexeme -> Matcher.quoteReplacement(readableLexeme(lexeme.group()))));
+        String before;
+        do {
+            before = text;
+            Map<String, String> constants = new HashMap<>();
+            Matcher constant = STRING_CONSTANT.matcher(before);
+            while (constant.find()) {
+                constants.put(constant.group(1), "\"" + constant.group(2) + "\"");
+            }
+            text = joinLiterals(LITERAL_OR_NAME.matcher(before).replaceAll(
+                    part -> Matcher.quoteReplacement(constants.getOrDefault(part.group(), part.group()))));
+        } while (!text.equals(before));
+        return LITERAL.matcher(text)
+                .replaceAll(literal -> Matcher.quoteReplacement(withoutSqlComments(literal.group())))
+                .replaceAll("\\s+", " ");
+    }
+
+    /** A comment becomes a space; a literal keeps its text without the double quotes in it, so its end is the next double quote. */
+    private static String readableLexeme(String lexeme) {
+        if (lexeme.startsWith("/")) {
+            return " ";
+        }
+        if (lexeme.startsWith("'")) {
+            return lexeme.replace('"', ' ');
+        }
+        return "\"" + lexeme.replace("\\n", "\n").replace("\\\"", "").replace("\"", "") + "\"";
+    }
+
+    private static String joinLiterals(String text) {
+        return CONCATENATION.matcher(text).replaceAll("");
+    }
+
+    /** The SQL without its comments; a semicolon inside a quoted value becomes a space, so each one left ends a statement. */
+    private static String withoutSqlComments(String sql) {
+        return SQL_TEXT_OR_COMMENT.matcher(sql).replaceAll(part -> part.group().startsWith("'")
+                ? Matcher.quoteReplacement(part.group().replace(';', ' ')) : " ");
+    }
+
+    /**
+     * The statements of a source that change a row of an append-only table. A statement whose table the scan cannot read (an
+     * expression that is no constant of the same source) is one of them, because nothing shows that its table may change.
+     */
     static List<Mutation> findAppendOnlyMutations(String source, Set<String> appendOnlyTables) {
-        List<Mutation> mutated = new ArrayList<>();
-        Matcher matcher = MUTATING_VERB.matcher(source);
+        String text = sqlText(source);
+        Set<Mutation> mutated = new LinkedHashSet<>();
+        Matcher matcher = MUTATING_VERB.matcher(text);
         while (matcher.find()) {
-            String leading = matcher.group(1).stripLeading().toUpperCase(Locale.ROOT);
-            String verb;
-            if (leading.startsWith("UPDATE")) {
-                verb = "UPDATE";
-            } else if (leading.startsWith("DELETE")) {
-                verb = "DELETE";
-            } else if (leading.startsWith("MERGE")) {
-                verb = "MERGE";
-            } else {
-                verb = "TRUNCATE";
-            }
-            String table = matcher.group(2).toLowerCase(Locale.ROOT);
-            if (appendOnlyTables.contains(table)) {
-                mutated.add(new Mutation(verb, table));
+            String verb = matcher.group(1).split(" ")[0].toUpperCase(Locale.ROOT);
+            addForbidden(mutated, verb, matcher.group(2), matcher.group(3), appendOnlyTables);
+        }
+        for (String statement : text.split(";")) {
+            // an INSERT reaches to the next one of the same statement
+            for (String insert : statement.split("(?i)(?=\\binsert into )")) {
+                Matcher into = INSERT.matcher(insert);
+                if (into.find() && CONFLICT_UPDATE.matcher(insert).find()) {
+                    addForbidden(mutated, "UPSERT", into.group(1), into.group(2), appendOnlyTables);
+                }
             }
         }
-        Matcher conflict = INSERT_ON_CONFLICT_UPDATE.matcher(source);
-        while (conflict.find()) {
-            String table = conflict.group(1).toLowerCase(Locale.ROOT);
-            if (appendOnlyTables.contains(table)) {
-                mutated.add(new Mutation("UPSERT", table));
-            }
-        }
-        Matcher upsert = GENERATE_UPSERT_CALL.matcher(source);
+        Matcher upsert = GENERATE_UPSERT_CALL.matcher(text);
         while (upsert.find()) {
-            String table = upsert.group(1).toLowerCase(Locale.ROOT);
-            if (appendOnlyTables.contains(table)) {
-                mutated.add(new Mutation("UPSERT", table));
+            addForbidden(mutated, "UPSERT", upsert.group(1), upsert.group(2), appendOnlyTables);
+        }
+        return List.copyOf(mutated);
+    }
+
+    private static void addForbidden(Set<Mutation> mutated, String verb, @Nullable String table, @Nullable String expression,
+            Set<String> appendOnlyTables) {
+        if (table == null) {
+            mutated.add(new Mutation(verb, String.valueOf(expression).strip()));
+        } else {
+            String name = table.toLowerCase(Locale.ROOT);
+            if (appendOnlyTables.contains(name)) {
+                mutated.add(new Mutation(verb, name));
             }
         }
-        return mutated;
     }
 
     /**
@@ -229,6 +293,66 @@ class SqlRulesTest {
                 Set.of("PageCursor.java", "SystemServiceControl.java"),
                 mainDirs.toArray(Path[]::new));
         assertThat(stringProblems).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Negative control: every written form of a mutation of an append-only table is found, whatever stands between its words")
+    void everyFormOfAMutationIsFound() {
+        Set<String> appendOnly = Set.of("history", "test_result");
+        String longColumns = "a_long_column_name, ".repeat(200);
+        Map<String, Mutation> forms = Map.ofEntries(
+                Map.entry("DELETE FROM ONLY history WHERE id = 1", new Mutation("DELETE", "history")),
+                Map.entry("DELETE FROM ONLY (ledger.history)", new Mutation("DELETE", "history")),
+                Map.entry("MERGE INTO ONLY history t USING s ON t.id = s.id", new Mutation("MERGE", "history")),
+                Map.entry("TRUNCATE TABLE ONLY history", new Mutation("TRUNCATE", "history")),
+                Map.entry("sql(\"DELETE FROM /*c*/ history\")", new Mutation("DELETE", "history")),
+                Map.entry("sql(\"DELETE /* a ; b */ FROM ONLY /**/ ledger . history\")", new Mutation("DELETE", "history")),
+                Map.entry("sql(\"UPDATE -- why\\n history SET note = 'x'\")", new Mutation("UPDATE", "history")),
+                Map.entry("sql(\"\"\"\n    UPDATE -- why\n    \"history\" SET note = 'x'\n    \"\"\")", new Mutation("UPDATE", "history")),
+                Map.entry("sql(\"DELETE FROM \"\n + \"history\")", new Mutation("DELETE", "history")),
+                Map.entry("static final String T = \"history\"; void f() { sql(\"DELETE FROM \" + T + \" WHERE id = 1\"); }",
+                        new Mutation("DELETE", "history")),
+                Map.entry("sql(\"DELETE FROM \" + Tables.HISTORY)", new Mutation("DELETE", "Tables.HISTORY")),
+                Map.entry("sql(\"INSERT INTO test_result (" + longColumns + "id) VALUES (';') ON CONFLICT (" + longColumns
+                        + "id) DO UPDATE SET note = 'x'\")", new Mutation("UPSERT", "test_result")),
+                Map.entry("static final String T = \"test_result\"; void f() { b.generateUpsert(T, COLUMNS, KEY, UPDATED); }",
+                        new Mutation("UPSERT", "test_result")),
+                Map.entry("b.generateUpsert(Tables.RESULT, COLUMNS, KEY, UPDATED)", new Mutation("UPSERT", "Tables.RESULT")),
+                Map.entry("b.generateUpsert(\"ledger.test_result\", COLUMNS, KEY, UPDATED)", new Mutation("UPSERT", "test_result")));
+
+        assertThat(forms).allSatisfy((source, mutation) ->
+                assertThat(findAppendOnlyMutations(source, appendOnly)).containsExactly(mutation));
+    }
+
+    @Test
+    @DisplayName("Text that changes no append-only table is not taken for a mutation: a comment, a row lock, an insert alone, another table and the declaration of the upsert")
+    void otherTextIsNoMutation() {
+        Set<String> appendOnly = Set.of("history", "test_result");
+
+        assertThat(List.of("// DELETE FROM history\n/* UPDATE history */ sql(\"SELECT 1 /* UPDATE history */\")",
+                "sql(\"SELECT id FROM task FOR UPDATE \" + suffix)",
+                "sql(\"INSERT INTO history (id) VALUES (1)\"); sql(\"INSERT INTO task (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET n = 1\")",
+                "sql(\"INSERT INTO history (id) VALUES (1) ON CONFLICT (id) DO NOTHING\")",
+                "static final String T = \"task\"; void f() { sql(\"DELETE FROM ONLY \" + T); b.generateUpsert(T, C, K, U); }",
+                "public String generateUpsert(String table, List<String> columns) { return null; }"))
+                .allSatisfy(source -> assertThat(findAppendOnlyMutations(source, appendOnly)).isEmpty());
+    }
+
+    @Test
+    @DisplayName("A grant is read in every written form: ON TABLE, several tables, several lines, comments, a schema, and several grants of one table")
+    void everyFormOfAGrantIsRead() {
+        assertThat(parseAppendOnlyTables("""
+                -- GRANT SELECT ON commented TO app;
+                GRANT USAGE ON SCHEMA ledger TO app;
+                GRANT SELECT, INSERT ON TABLE history TO app;
+                grant select, insert
+                    on table /* two */ ledger.owner_audit, test_result
+                    to app;
+                GRANT SELECT, INSERT, UPDATE ON TABLE task TO app;
+                GRANT MAINTAIN ON TABLE task TO app;
+                GRANT UPDATE (state) ON issue TO app;
+                GRANT ALL PRIVILEGES ON TABLE spec TO app;
+                """)).containsExactlyInAnyOrder("history", "owner_audit", "test_result");
     }
 
     @Test

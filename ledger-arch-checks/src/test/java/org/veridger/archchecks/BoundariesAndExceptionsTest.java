@@ -21,6 +21,11 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.stereotype.Component;
@@ -140,17 +145,21 @@ class BoundariesAndExceptionsTest {
     @DisplayName("No production class makes a platform thread or a pool of them: work runs on virtual threads or on an executor of Spring")
     void noPlatformThreadsAreMade() {
         var rule = noClasses()
-                .should().callConstructorWhere(JavaAccess.Predicates.targetOwner(JavaClass.Predicates.assignableTo(Thread.class)))
+                .should().callConstructorWhere(JavaAccess.Predicates.targetOwner(JavaClass.Predicates.assignableTo(Thread.class)
+                        .or(JavaClass.Predicates.assignableTo(ThreadPoolExecutor.class))
+                        .or(JavaClass.Predicates.assignableTo(ForkJoinPool.class))))
                 .orShould().callMethod(Thread.class, "ofPlatform")
                 .orShould().callMethodWhere(JavaAccess.Predicates.targetOwner(JavaClass.Predicates.equivalentTo(Executors.class))
                         .and(JavaAccess.Predicates.target(HasName.Predicates.nameMatching(
-                                "new(SingleThread|FixedThread|CachedThread|ScheduledThread|SingleThreadScheduled|WorkStealing).*")))
+                                "new(SingleThread|FixedThread|CachedThread|ScheduledThread|SingleThreadScheduled|WorkStealing).*"
+                                        + "|(default|privileged)ThreadFactory")))
                         .as("an Executors factory of platform threads"));
         rule.check(ALL_MAIN);
 
         JavaClasses fixture = ArchitectureRules.classesOf(PlatformThreadSample.class);
         String report = String.join("\n", rule.evaluate(fixture).getFailureReport().getDetails());
-        assertThat(report).contains("Thread.<init>", "newSingleThreadExecutor", "ofPlatform");
+        assertThat(report).contains("Thread.<init>", "newSingleThreadExecutor", "ofPlatform", "ThreadPoolExecutor.<init>",
+                "ScheduledThreadPoolExecutor.<init>", "ForkJoinPool.<init>", "defaultThreadFactory");
     }
 
     private static final class PlatformThreadSample {
@@ -158,6 +167,13 @@ class BoundariesAndExceptionsTest {
             new Thread(() -> { }).start();
             Executors.newSingleThreadExecutor().close();
             Thread.ofPlatform().start(() -> { });
+        }
+
+        void pools() {
+            new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>()).close();
+            new ScheduledThreadPoolExecutor(1).close();
+            new ForkJoinPool(1).close();
+            Executors.defaultThreadFactory().newThread(() -> { }).start();
         }
     }
 

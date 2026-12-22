@@ -22,8 +22,8 @@ import org.jspecify.annotations.Nullable;
 public final class CodingScan {
 
     /** Text block, string, char, block comment or line comment, in the order a Java lexer meets them. */
-    private static final Pattern LEXEME = Pattern.compile(
-            "\"\"\"(?s:.*?)\"\"\"|\"(?:[^\"\\\\\\n]|\\\\.)*\"|'(?:[^'\\\\\\n]|\\\\.)*'|/\\*(?s:.*?)\\*/|//[^\\n]*");
+    public static final Pattern LEXEME = Pattern.compile(
+            "\"\"\"(?s:.*?)\"\"\"|\"(?:[^\"\\\\\\n]++|\\\\.)*+\"|'(?:[^'\\\\\\n]++|\\\\.)*+'|/\\*(?s:.*?)\\*/|//[^\\n]*");
     private static final Pattern CATCH = Pattern.compile("catch\\s*\\(([^)]*)\\)\\s*\\{(\\s*})?");
     private static final Set<String> BROAD = Set.of("Exception", "Throwable", "RuntimeException", "Error");
     private static final Pattern STRING_EQUALS_ARGUMENT = Pattern.compile(

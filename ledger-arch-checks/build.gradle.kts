@@ -26,23 +26,21 @@ dependencies {
     testImplementation("org.springframework:spring-tx")
 }
 
+// The rules of this module read text files of the whole repository (every module, the adapters, the clients, the workflows, the
+// scripts, the Dockerfile), so every file is an input but the folders that a tool or a build makes. The list is the one the scans
+// skip (SKIPPED_DIRECTORIES of SuppressionRulesTest); a test compares the two.
 tasks.named<Test>("test") {
     inputs.files(rootProject.fileTree(rootProject.layout.projectDirectory) {
-        include(
-            "build.gradle.kts",
-            "settings.gradle.kts",
-            "gradle/libs.versions.toml",
-            "*/build.gradle.kts",
-            "*/src/**/*.java",
-            "*/src/**/*.sql",
-            "*/src/**/*.html",
-            "*/src/**/*.js",
-            "*/src/**/*.css",
-            "*/src/**/*.properties",
-            "deploy/**",
-            ".github/**",
-            "docs/**",
+        exclude(
+            "**/.git/**",
+            "**/.gradle/**",
+            "**/.idea/**",
+            "**/.kotlin/**",
+            "**/.venv/**",
+            "**/__pycache__/**",
+            "**/build/**",
+            "**/node_modules/**",
+            "**/out/**",
         )
-        exclude("**/build/**", "**/.gradle/**")
     }).withPropertyName("repoWideArchInputs").withPathSensitivity(PathSensitivity.RELATIVE)
 }

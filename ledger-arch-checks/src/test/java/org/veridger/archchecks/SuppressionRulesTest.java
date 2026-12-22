@@ -32,13 +32,19 @@ class SuppressionRulesTest {
     private static final Set<String> SKIPPED_DIRECTORIES = Set.of(".git", ".gradle", ".idea", ".kotlin", ".venv",
             "__pycache__", "build", "node_modules", "out");
     private static final Set<String> TEXT_EXTENSIONS = Set.of("java", "kt", "kts", "gradle", "properties", "yml", "yaml", "py",
-            "js", "mjs", "cjs", "ts", "mts", "cts", "tsx", "css", "md", "html", "sh", "cmd", "ps1", "sql", "xml", "toml");
+            "js", "mjs", "cjs", "ts", "mts", "cts", "tsx", "css", "md", "html", "sh", "bash", "cmd", "bat", "ps1", "psm1", "sql",
+            "xml", "toml", "c", "h", "cc", "cpp", "hpp", "cs", "dockerfile");
+    /** Files that are known by their name or their folder: container builds and the Git hooks, which have no extension. */
+    private static final Pattern NAMED_TEXT_FILE = Pattern.compile("(?:.*/)?(?:Dockerfile|Containerfile)(?:\\.[^/]+)?|\\.githooks/.+");
 
     /** Markers that tell a tool to look away, in any text file (comments included). */
     private static final List<String> INLINE_MARKERS = List.of("NOSONAR", "noinspection", "@SuppressFBWarnings",
             "CHECKSTYLE:OFF", "spotless:off", "# noqa", "# nosec", "# pylint: disable", "# type: ignore",
             "# pragma: no cover", "# pyright: ignore", "eslint-disable", "istanbul ignore", "c8 ignore", "v8 ignore",
-            "@ts-ignore", "@ts-expect-error", "@ts-nocheck", "node:coverage", "//nolint", "#[allow", "NOLINT");
+            "@ts-ignore", "@ts-expect-error", "@ts-nocheck", "node:coverage", "//nolint", "#[allow", "NOLINT",
+            "shellcheck disable", "hadolint ignore", "hadolint global ignore", "check=skip", "#pragma warning disable",
+            "#pragma warning(disable", "#pragma GCC diagnostic ignored", "#pragma clang diagnostic ignored", "SuppressMessage",
+            "yamllint disable", "zizmor: ignore", "stylelint-disable", "markdownlint-disable");
 
     /** SonarQube settings that keep code out of, or findings away from, the analysis. */
     private static final List<String> SONAR_SWITCHES = List.of("sonar.exclusions", "sonar.global.exclusions",
@@ -68,6 +74,16 @@ class SuppressionRulesTest {
         return SELF_RELATIVE_PATH.equals(relativePath);
     }
 
+    /**
+     * Whether the rules read the file of this path (relative to the root, with {@code /}). The start script of the Gradle wrapper
+     * ({@code gradlew}) is not among them: the {@code wrapper} task of Gradle writes it, the repository does not.
+     */
+    static boolean isRuleText(String relativePath) {
+        String name = relativePath.substring(relativePath.lastIndexOf('/') + 1);
+        int dot = name.lastIndexOf('.');
+        return dot >= 0 && TEXT_EXTENSIONS.contains(name.substring(dot + 1)) || NAMED_TEXT_FILE.matcher(relativePath).matches();
+    }
+
     static List<String> inlineMarkersIn(String text) {
         List<String> found = new ArrayList<>();
         for (String marker : INLINE_MARKERS) {
@@ -89,11 +105,7 @@ class SuppressionRulesTest {
                     }
                 }
                 return Files.isRegularFile(path) && !isSelfPath(relative(root, path));
-            }).filter(path -> {
-                String name = path.getFileName().toString();
-                int dot = name.lastIndexOf('.');
-                return dot >= 0 && TEXT_EXTENSIONS.contains(name.substring(dot + 1));
-            }).sorted().toList();
+            }).filter(path -> isRuleText(relative(root, path))).sorted().toList();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -163,6 +175,37 @@ class SuppressionRulesTest {
             }
         }
         assertThat(problems).isEmpty();
+    }
+
+    @Test
+    @DisplayName("The markers of the shell, container, C, C++, C# and PowerShell checkers are found too, and the scan reads the Dockerfile and the Git hooks, which have no extension")
+    void theScanCoversTheOtherLanguages() {
+        for (String line : List.of("# shellcheck disable=SC2086", "# hadolint ignore=DL3008", "# hadolint global ignore=DL3008",
+                "# check=skip=all", "#pragma warning disable CS0168", "#pragma warning(disable: 4996)",
+                "#pragma GCC diagnostic ignored \"-Wunused\"", "#pragma clang diagnostic ignored \"-Wunused\"",
+                "[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '')]")) {
+            assertThat(inlineMarkersIn(line)).as(line).hasSize(1);
+        }
+        assertThat(List.of("Dockerfile", "deploy/docker/Dockerfile.dev", "tools/web.dockerfile", ".githooks/commit-msg",
+                "deploy/docker/entrypoint.sh", "native/a.cs", "native/a.c")).allMatch(SuppressionRulesTest::isRuleText);
+        assertThat(List.of("LICENSE", "docs/images/a.png", "gradle/wrapper/gradle-wrapper.jar"))
+                .noneMatch(SuppressionRulesTest::isRuleText);
+        Path root = BuildScriptRulesTest.repoRoot();
+        assertThat(textFiles()).contains(root.resolve("Dockerfile"), root.resolve(".githooks/commit-msg"),
+                root.resolve("deploy/docker/entrypoint.sh"));
+    }
+
+    @Test
+    @DisplayName("The test task has every file of the repository as input but the folders the scan skips, so a cached result is never reused after a change of a scanned file")
+    void theInputsOfTheTaskAreTheScannedFiles() {
+        String script = read(BuildScriptRulesTest.repoRoot().resolve("ledger-arch-checks/build.gradle.kts"));
+        int start = script.indexOf("rootProject.fileTree(");
+        assertThat(start).as("the input tree of the repository").isNotNegative();
+        String tree = script.substring(start, script.indexOf("withPropertyName(\"repoWideArchInputs\")", start));
+
+        assertThat(tree).as("an include would leave scanned files out").doesNotContain("include(");
+        assertThat(Pattern.compile("\"([^\"]+)\"").matcher(tree).results().map(match -> match.group(1)).toList())
+                .containsExactlyInAnyOrderElementsOf(SKIPPED_DIRECTORIES.stream().map(name -> "**/" + name + "/**").toList());
     }
 
     @Test
