@@ -170,10 +170,12 @@ public class TestCaseRepository {
         return out;
     }
 
-    /** One case of a project by id. */
+    /**
+     * One case of a project by id; a case of another project is not found. It is read by its primary key alone: with the project in
+     * the condition a planner without statistics may choose an index of the project and read all its cases.
+     */
     public Optional<Case> findCase(String project, String id) {
-        return jdbc.sql("SELECT " + CASE_COLUMNS + " FROM test_case WHERE project_id = :project AND id = :id")
-                .param("project", project).param("id", id).query((rs, _) -> caseRow(rs)).optional();
+        return findCase(id).filter(found -> Objects.equals(found.projectId(), project));
     }
 
     /** One case by its global id. */
