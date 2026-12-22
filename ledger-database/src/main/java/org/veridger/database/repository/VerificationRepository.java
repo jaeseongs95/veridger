@@ -101,10 +101,14 @@ public class VerificationRepository {
      * free-text task or specification moves to another project whose {@code ver_no} counter is lower; an unflushed row in
      * the current batch has no creation history row yet and sorts newest.
      */
-    private static final String GLOBAL_ORDER = "COALESCE((SELECT MIN(h.id) FROM history h "
+    private static final String GLOBAL_ORDER = globalOrder("(SELECT MIN(h.id) FROM history h "
             + "WHERE h.entity = " + StateParameters.of(HistoryEntity.VERIFICATION) + " AND h.entity_id = v.id AND h.op = "
-            + StateParameters.of(HistoryOp.CREATE) + "), 9223372036854775807) DESC, "
-            + "v.recorded_at DESC, v.ver_no DESC, v.id DESC";
+            + StateParameters.of(HistoryOp.CREATE) + ")");
+
+    /** The global recording order of the records {@code v}, whose creation history row {@code creationId} reads. */
+    static String globalOrder(String creationId) {
+        return "COALESCE(" + creationId + ", 9223372036854775807) DESC, v.recorded_at DESC, v.ver_no DESC, v.id DESC";
+    }
 
     /** The fixed statement that adds the target row of each target kind. */
     private static final Map<DeliverableTarget, String> TARGET_INSERTS = Map.of(

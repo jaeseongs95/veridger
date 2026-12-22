@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.DeliverableTarget;
@@ -107,100 +108,16 @@ public class VerificationQueryRepository {
                     + StateParameters.of(VerificationVerdict.FAIL) + " THEN 1 ELSE 0 END), 0) AS failed, "
                     + "COALESCE(SUM(CASE WHEN vr.verification_id IS NOT NULL THEN 1 ELSE 0 END), 0) AS retracted "
                     + "FROM verification v LEFT JOIN verification_retraction vr ON vr.verification_id = v.id";
-    private static final String RECORD_COUNT_SCALARS =
-            " (CAST(:actor AS VARCHAR) IS NULL OR v.created_by = :actor)"
-                    + " AND (CAST(:dateFrom AS TIMESTAMP) IS NULL OR v.recorded_at >= :dateFrom)"
-                    + " AND (CAST(:dateUntil AS TIMESTAMP) IS NULL OR v.recorded_at < :dateUntil)";
-    private static final String RECORD_COUNT_TARGET_NON_LATEST =
-            " AND (:targetMode = 'NONE'"
-                    + " OR (:targetMode = 'ID_ISSUE' AND EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.issue_id = :target))"
-                    + " OR (:targetMode = 'ID_SPEC' AND EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.spec_id = :target))"
-                    + " OR (:targetMode = 'ID_TASK' AND EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.task_id = :target))"
-                    + " OR (:targetMode = 'ID_ANY' AND (EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.issue_id = :target)"
-                    + " OR EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.spec_id = :target)"
-                    + " OR EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.task_id = :target)))"
-                    + " OR (:targetMode = 'KIND_ISSUE' AND EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.issue_id IS NOT NULL))"
-                    + " OR (:targetMode = 'KIND_SPEC' AND EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.spec_id IS NOT NULL))"
-                    + " OR (:targetMode = 'KIND_TASK' AND EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.task_id IS NOT NULL)))";
-    private static final String RECORD_COUNTS_ALL =
-            RECORD_COUNTS_SELECT + " WHERE" + RECORD_COUNT_TARGET_NON_LATEST.substring(4);
-    private static final String RECORD_COUNTS_PROJECT =
-            RECORD_COUNTS_SELECT + " WHERE v.project_id = :project" + RECORD_COUNT_TARGET_NON_LATEST;
-    private static final String RECORD_COUNTS_ALLOWED =
-            RECORD_COUNTS_SELECT + " WHERE v.project_id IN (:allowedProjects)" + RECORD_COUNT_TARGET_NON_LATEST;
-    private static final String RECORD_COUNTS_ALL_SCALARS =
-            RECORD_COUNTS_SELECT + " WHERE" + RECORD_COUNT_SCALARS + RECORD_COUNT_TARGET_NON_LATEST;
-    private static final String RECORD_COUNTS_PROJECT_SCALARS =
-            RECORD_COUNTS_SELECT + " WHERE v.project_id = :project AND" + RECORD_COUNT_SCALARS
-                    + RECORD_COUNT_TARGET_NON_LATEST;
-    private static final String RECORD_COUNTS_ALLOWED_SCALARS =
-            RECORD_COUNTS_SELECT + " WHERE v.project_id IN (:allowedProjects) AND" + RECORD_COUNT_SCALARS
-                    + RECORD_COUNT_TARGET_NON_LATEST;
 
-    private enum LatestCountSql {
-        NONE("v.id IN (" + latestIdsForColumn("issue_id", false)
-                + " UNION ALL " + latestIdsForColumn("spec_id", false)
-                + " UNION ALL " + latestIdsForColumn("task_id", false) + ")"),
-        ID_ANY("(EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.issue_id = :target)"
-                + " OR EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.spec_id = :target)"
-                + " OR EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.task_id = :target))"
-                + " AND v.id IN (" + latestIdsForColumn("issue_id", true)
-                + " UNION ALL " + latestIdsForColumn("spec_id", true)
-                + " UNION ALL " + latestIdsForColumn("task_id", true) + ")"),
-        ID_ISSUE("EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.issue_id = :target)"
-                + " AND v.id IN (" + latestIdsForColumn("issue_id", true) + ")"),
-        ID_SPEC("EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.spec_id = :target)"
-                + " AND v.id IN (" + latestIdsForColumn("spec_id", true) + ")"),
-        ID_TASK("EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.task_id = :target)"
-                + " AND v.id IN (" + latestIdsForColumn("task_id", true) + ")"),
-        KIND_ISSUE("EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.issue_id IS NOT NULL)"
-                + " AND v.id IN (" + latestIdsForColumn("issue_id", false) + ")"),
-        KIND_SPEC("EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.spec_id IS NOT NULL)"
-                + " AND v.id IN (" + latestIdsForColumn("spec_id", false) + ")"),
-        KIND_TASK("EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.task_id IS NOT NULL)"
-                + " AND v.id IN (" + latestIdsForColumn("task_id", false) + ")");
-
-        final String allSql;
-        final String projectSql;
-        final String allowedSql;
-        final String allSqlScalars;
-        final String projectSqlScalars;
-        final String allowedSqlScalars;
-
-        LatestCountSql(String targetAndLatest) {
-            String base = " AND NOT " + RETRACTED + " AND " + targetAndLatest;
-            this.allSql = RECORD_COUNTS_SELECT + " WHERE NOT " + RETRACTED + " AND " + targetAndLatest;
-            this.projectSql = RECORD_COUNTS_SELECT + " WHERE v.project_id = :project" + base;
-            this.allowedSql = RECORD_COUNTS_SELECT + " WHERE v.project_id IN (:allowedProjects)" + base;
-            this.allSqlScalars = RECORD_COUNTS_SELECT + " WHERE" + RECORD_COUNT_SCALARS + base;
-            this.projectSqlScalars = RECORD_COUNTS_SELECT + " WHERE v.project_id = :project AND"
-                    + RECORD_COUNT_SCALARS + base;
-            this.allowedSqlScalars = RECORD_COUNTS_SELECT + " WHERE v.project_id IN (:allowedProjects) AND"
-                    + RECORD_COUNT_SCALARS + base;
-        }
-
-        static LatestCountSql of(Filter filter) {
-            DeliverableTarget targetKind = filter.targetKind();
-            if (filter.targetId() != null) {
-                if (targetKind == null) {
-                    return ID_ANY;
-                }
-                return switch (targetKind) {
-                    case ISSUE -> ID_ISSUE;
-                    case SPEC -> ID_SPEC;
-                    case TASK -> ID_TASK;
-                };
-            }
-            if (targetKind == null) {
-                return NONE;
-            }
-            return switch (targetKind) {
-                case ISSUE -> KIND_ISSUE;
-                case SPEC -> KIND_SPEC;
-                case TASK -> KIND_TASK;
-            };
-        }
-    }
+    /**
+     * The latest standing record of each target that the {@code %s} names, in the recording order of
+     * {@link VerificationRepository#latestStanding} (of every project, whatever the filter leaves out).
+     */
+    private static final String LATEST_STANDING = "v.id IN (SELECT x.id FROM (SELECT v.id, ROW_NUMBER() OVER ("
+            + "PARTITION BY t.issue_id, t.spec_id, t.task_id ORDER BY " + VerificationRepository.globalOrder("h.id")
+            + ") AS recency FROM (%s) t JOIN verification v ON v.id = t.verification_id "
+            + "LEFT JOIN history h ON h.entity_id = v.id AND h.entity = " + StateParameters.of(HistoryEntity.VERIFICATION)
+            + " AND h.op = " + StateParameters.of(HistoryOp.CREATE) + " WHERE NOT " + RETRACTED + ") x WHERE x.recency = 1)";
 
     private static final String WAIVER_COUNT_SCALARS =
             " (CAST(:target AS VARCHAR) IS NULL OR w.target_id = :target)"
@@ -217,64 +134,31 @@ public class VerificationQueryRepository {
                     + WAIVER_COUNT_SCALARS;
 
     /**
-     * Uncorrelated ANSI SQL subquery yielding the latest standing verification id per target for one target column
-     * ({@code issue_id}, {@code spec_id}, or {@code task_id}) in global recording order. Each target group computes
-     * {@code MAX(COALESCE(h.id, Long.MAX_VALUE))} once in O(N) instead of correlating per outer row, resolving the
-     * winning verification via {@code history}'s primary key; the second branch preserves identical tie-breaking for
-     * records without a creation history row.
-     */
-    private static String latestIdsForColumn(String targetCol, boolean singleTarget) {
-        String targetGuard = singleTarget ? "t2." + targetCol + " = :target" : "t2." + targetCol + " IS NOT NULL";
-        String fallbackGuard = singleTarget ? "t3." + targetCol + " = :target" : "t3." + targetCol + " IS NOT NULL";
-        String historyWinner = "SELECT h_win.entity_id FROM ("
-                + "SELECT t2." + targetCol + " AS tid, MAX(COALESCE(h2.id, 9223372036854775807)) AS max_hid "
-                + "FROM verification_target t2 "
-                + "LEFT JOIN verification_retraction r2 ON r2.verification_id = t2.verification_id "
-                + creationOf("h2", "t2")
-                + "WHERE " + targetGuard + " AND r2.verification_id IS NULL "
-                + "GROUP BY t2." + targetCol + ") m "
-                + "JOIN history h_win ON h_win.id = m.max_hid";
-        String historylessFallback = "SELECT t3.verification_id FROM verification_target t3 "
-                + "JOIN verification v3 ON v3.id = t3.verification_id "
-                + "LEFT JOIN verification_retraction r3 ON r3.verification_id = t3.verification_id "
-                + creationOf("h3", "t3")
-                + "WHERE " + fallbackGuard + " AND r3.verification_id IS NULL AND h3.id IS NULL "
-                + "AND NOT EXISTS ("
-                + "SELECT 1 FROM verification_target t4 "
-                + "JOIN verification v4 ON v4.id = t4.verification_id "
-                + "LEFT JOIN verification_retraction r4 ON r4.verification_id = t4.verification_id "
-                + creationOf("h4", "t4")
-                + "WHERE t4." + targetCol + " = t3." + targetCol + " AND t4.verification_id <> t3.verification_id "
-                + "AND r4.verification_id IS NULL AND h4.id IS NULL "
-                + "AND (v4.recorded_at > v3.recorded_at "
-                + "OR (v4.recorded_at = v3.recorded_at AND v4.ver_no > v3.ver_no) "
-                + "OR (v4.recorded_at = v3.recorded_at AND v4.ver_no = v3.ver_no AND v4.id > v3.id)))";
-        return historyWinner + " UNION ALL " + historylessFallback;
-    }
-
-    /** The join of the history row that created the record of the target row {@code target}. */
-    private static String creationOf(String history, String target) {
-        return "LEFT JOIN history " + history + " ON " + history + ".entity = " + StateParameters.of(HistoryEntity.VERIFICATION)
-                + " AND " + history + ".entity_id = " + target + ".verification_id AND " + history + ".op = "
-                + StateParameters.of(HistoryOp.CREATE) + " ";
-    }
-
-    /**
      * The record is the latest standing record of one of its targets (of those the filter names, when it names a target or a
-     * kind): no non-retracted record of the same target (in any project, in global recording order) was created later.
+     * kind): no non-retracted record of the same target (in any project, in global recording order) was created later. Only the
+     * targets of the records that meet {@code range} can have such a record in the list, so only their records are ranked.
      */
-    private static String latestOfTargetPredicate(Filter filter) {
-        boolean singleTarget = filter.targetId() != null;
-        DeliverableTarget targetKind = filter.targetKind();
-        if (targetKind != null) {
-            return "v.id IN (" + latestIdsForColumn(VerificationRepository.column(targetKind), singleTarget) + ")";
+    private static String latestOfTarget(Filter filter, List<String> range) {
+        return LATEST_STANDING.formatted(targetKinds(filter).stream().map(VerificationRepository::column)
+                .map(column -> "SELECT t.verification_id, t.issue_id, t.spec_id, t.task_id FROM verification_target t WHERE t."
+                        + column + rankedTargets(column, filter, range))
+                .collect(Collectors.joining(" UNION ALL ")));
+    }
+
+    private static String rankedTargets(String column, Filter filter, List<String> range) {
+        if (filter.targetId() != null) {
+            return " = :target";
         }
-        return "v.id IN ("
-                + latestIdsForColumn(VerificationRepository.column(DeliverableTarget.ISSUE), singleTarget)
-                + " UNION ALL "
-                + latestIdsForColumn(VerificationRepository.column(DeliverableTarget.SPEC), singleTarget)
-                + " UNION ALL "
-                + latestIdsForColumn(VerificationRepository.column(DeliverableTarget.TASK), singleTarget) + ")";
+        if (range.isEmpty()) {
+            return " IS NOT NULL";
+        }
+        return " IN (SELECT t." + column + " FROM verification v JOIN verification_target t ON t.verification_id = v.id WHERE "
+                + String.join(" AND ", range) + " AND t." + column + " IS NOT NULL)";
+    }
+
+    private static List<DeliverableTarget> targetKinds(Filter filter) {
+        DeliverableTarget kind = filter.targetKind();
+        return kind == null ? List.of(DeliverableTarget.values()) : List.of(kind);
     }
 
     private final JdbcClient jdbc;
@@ -309,57 +193,21 @@ public class VerificationQueryRepository {
         }
         Filter all = new Filter(filter.project(), filter.targetId(), filter.targetKind(), null, filter.actor(), filter.from(),
                 filter.until(), filter.latestOnly(), filter.allowedProjects());
-        boolean hasScalars = all.actor() != null || all.from() != null || all.until() != null;
-        if (spansAllowed(all)) {
-            String sql = all.latestOnly()
-                    ? (hasScalars ? LatestCountSql.of(all).allowedSqlScalars : LatestCountSql.of(all).allowedSql)
-                    : (hasScalars ? RECORD_COUNTS_ALLOWED_SCALARS : RECORD_COUNTS_ALLOWED);
-            long passed = 0;
-            long failed = 0;
-            long retracted = 0;
-            for (List<String> chunk : allowedChunks(all)) {
-                long[] part = bindRecordCounts(jdbc.sql(sql), all, hasScalars, chunk)
-                        .query((rs, _) -> new long[] { rs.getLong("passed"), rs.getLong("failed"), rs.getLong("retracted") })
-                        .single();
-                passed += part[0];
-                failed += part[1];
-                retracted += part[2];
-            }
-            return new Counts(passed, failed, retracted, countWaivers(all));
+        StringBuilder sql = new StringBuilder(RECORD_COUNTS_SELECT);
+        appendWhere(sql, recordConditions(all, null));
+        if (!spansAllowed(all)) {
+            return recordCounts(sql.toString(), all, null).withWaived(countWaivers(all));
         }
-        String sql = all.latestOnly()
-                ? (all.project() != null
-                        ? (hasScalars ? LatestCountSql.of(all).projectSqlScalars : LatestCountSql.of(all).projectSql)
-                        : (hasScalars ? LatestCountSql.of(all).allSqlScalars : LatestCountSql.of(all).allSql))
-                : (all.project() != null
-                        ? (hasScalars ? RECORD_COUNTS_PROJECT_SCALARS : RECORD_COUNTS_PROJECT)
-                        : (hasScalars ? RECORD_COUNTS_ALL_SCALARS : RECORD_COUNTS_ALL));
-        long[] recordCounts = bindRecordCounts(jdbc.sql(sql), all, hasScalars, null)
-                .query((rs, _) -> new long[] { rs.getLong("passed"), rs.getLong("failed"), rs.getLong("retracted") })
-                .single();
-        return new Counts(recordCounts[0], recordCounts[1], recordCounts[2], countWaivers(all));
+        Counts records = new Counts(0, 0, 0, 0);
+        for (List<String> chunk : recordChunks(all)) {
+            records = records.plus(recordCounts(sql.toString(), all, chunk));
+        }
+        return records.withWaived(countWaivers(all));
     }
 
-    private static JdbcClient.StatementSpec bindRecordCounts(JdbcClient.StatementSpec spec, Filter filter,
-            boolean hasScalars, @Nullable List<String> allowedChunk) {
-        JdbcClient.StatementSpec bound = spec;
-        if (!filter.latestOnly()) {
-            bound = bound.param("targetMode", LatestCountSql.of(filter).name(), Types.VARCHAR);
-        }
-        if (filter.targetId() != null || !filter.latestOnly()) {
-            bound = bound.param("target", filter.targetId(), Types.VARCHAR);
-        }
-        if (hasScalars) {
-            bound = bound.param("actor", filter.actor(), Types.VARCHAR)
-                    .param("dateFrom", UtcTime.toDb(filter.from()), Types.TIMESTAMP)
-                    .param("dateUntil", UtcTime.toDb(filter.until()), Types.TIMESTAMP);
-        }
-        if (filter.project() != null) {
-            bound = bound.param("project", filter.project());
-        } else if (allowedChunk != null) {
-            bound = bound.param("allowedProjects", allowedChunk);
-        }
-        return bound;
+    private Counts recordCounts(String sql, Filter filter, @Nullable List<String> allowedChunk) {
+        return bindCommon(jdbc.sql(sql), filter, allowedChunk).query((rs, _) -> new Counts(rs.getLong("passed"),
+                rs.getLong("failed"), rs.getLong("retracted"), 0)).single();
     }
 
     private static boolean spansAllowed(Filter filter) {
@@ -370,21 +218,38 @@ public class VerificationQueryRepository {
         return ProjectScope.chunks(Objects.requireNonNull(filter.allowedProjects()), id -> id, 1);
     }
 
+    /** The chunks of a read of records, which names the projects again for each kind of target whose latest record it looks for. */
+    private static List<List<String>> recordChunks(Filter filter) {
+        return ProjectScope.chunks(Objects.requireNonNull(filter.allowedProjects()), id -> id,
+                filter.latestOnly() ? 1 + targetKinds(filter).size() : 1);
+    }
+
     /** The counts of a list by kind. */
     public record Counts(long passed, long failed, long retracted, long waived) {
+
+        private Counts plus(Counts other) {
+            return new Counts(passed + other.passed, failed + other.failed, retracted + other.retracted, waived + other.waived);
+        }
+
+        private Counts withWaived(long count) {
+            return new Counts(passed, failed, retracted, count);
+        }
     }
 
     private List<Row> records(Filter filter, MaxRows maxRows, @Nullable Cursor after) {
-        List<String> conditions = recordConditions(filter, filter.show());
-        if (after != null) {
-            conditions.add(after.waiver() ? "v.recorded_at <= :at" : "(v.recorded_at < :at OR (v.recorded_at = :at AND v.id < :key))");
+        List<String> conditions = recordConditions(filter, after);
+        if (filter.show() == VerificationShow.PASS || filter.show() == VerificationShow.FAIL) {
+            conditions.add("v.verdict = :verdict");
+            conditions.add("NOT " + RETRACTED);
+        } else if (filter.show() == VerificationShow.RETRACTED) {
+            conditions.add(RETRACTED);
         }
         StringBuilder sql = new StringBuilder(RECORDS);
         appendWhere(sql, conditions);
         sql.append(" ORDER BY v.recorded_at DESC, v.id DESC");
         String limitedSql = sqlBuilder.applyLimit(sql.toString(), ":row_count");
         if (spansAllowed(filter)) {
-            return InLists.firstRows(allowedChunks(filter), chunk -> fetchRecords(limitedSql, filter, maxRows, after, chunk),
+            return InLists.firstRows(recordChunks(filter), chunk -> fetchRecords(limitedSql, filter, maxRows, after, chunk),
                     ORDER, maxRows.value() + 1);
         }
         return fetchRecords(limitedSql, filter, maxRows, after, null);
@@ -450,9 +315,6 @@ public class VerificationQueryRepository {
     private static JdbcClient.StatementSpec bindWaiverCounts(JdbcClient.StatementSpec spec, Filter filter,
             @Nullable List<String> allowedChunk) {
         DeliverableTarget targetKind = filter.targetKind();
-        if (targetKind != null) {
-            VerificationRepository.column(targetKind);
-        }
         JdbcClient.StatementSpec bound = spec
                 .param("target", filter.targetId(), Types.VARCHAR)
                 .param("kind", targetKind == null ? null : targetKind.name(), Types.VARCHAR)
@@ -467,26 +329,13 @@ public class VerificationQueryRepository {
         return bound;
     }
 
-    private static List<String> recordConditions(Filter filter, @Nullable VerificationShow show) {
+    /** The conditions of the records that the list shows and the counts count, whatever {@code show} the filter has. */
+    private static List<String> recordConditions(Filter filter, @Nullable Cursor after) {
         List<String> conditions = new ArrayList<>();
         if (filter.project() != null) {
             conditions.add("v.project_id = :project");
         } else if (filter.allowedProjects() != null) {
             conditions.add("v.project_id IN (:allowedProjects)");
-        }
-        DeliverableTarget targetKind = filter.targetKind();
-        if (filter.targetId() != null) {
-            if (targetKind != null) {
-                conditions.add("EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t."
-                        + VerificationRepository.column(targetKind) + " = :target)");
-            } else {
-                conditions.add("(EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.issue_id = :target) "
-                        + "OR EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.spec_id = :target) "
-                        + "OR EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.task_id = :target))");
-            }
-        } else if (targetKind != null) {
-            conditions.add("EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t."
-                    + VerificationRepository.column(targetKind) + " IS NOT NULL)");
         }
         if (filter.actor() != null) {
             conditions.add("v.created_by = :actor");
@@ -497,15 +346,16 @@ public class VerificationQueryRepository {
         if (filter.until() != null) {
             conditions.add("v.recorded_at < :dateUntil");
         }
-        if (show == VerificationShow.PASS || show == VerificationShow.FAIL) {
-            conditions.add("v.verdict = :verdict");
-            conditions.add("NOT " + RETRACTED);
-        } else if (show == VerificationShow.RETRACTED) {
-            conditions.add(RETRACTED);
+        if (after != null) {
+            conditions.add(after.waiver() ? "v.recorded_at <= :at" : "(v.recorded_at < :at OR (v.recorded_at = :at AND v.id < :key))");
         }
         if (filter.latestOnly()) {
-            conditions.add("NOT " + RETRACTED);
-            conditions.add(latestOfTargetPredicate(filter));
+            conditions.add(latestOfTarget(filter, List.copyOf(conditions)));
+        } else if (filter.targetId() != null || filter.targetKind() != null) {
+            conditions.add(targetKinds(filter).stream().map(VerificationRepository::column)
+                    .map(column -> "EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t." + column
+                            + (filter.targetId() != null ? " = :target)" : " IS NOT NULL)"))
+                    .collect(Collectors.joining(" OR ", "(", ")")));
         }
         return conditions;
     }
@@ -520,9 +370,7 @@ public class VerificationQueryRepository {
         if (filter.targetId() != null) {
             conditions.add("w.target_id = :target");
         }
-        DeliverableTarget targetKind = filter.targetKind();
-        if (targetKind != null) {
-            VerificationRepository.column(targetKind);
+        if (filter.targetKind() != null) {
             conditions.add("w.target_entity = :kind");
         }
         if (filter.actor() != null) {
