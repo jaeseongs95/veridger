@@ -324,6 +324,8 @@ class ReadEdgeCasesTest {
         String specB = save(s, "spec", s.code() + "-sb", s.specFields("b"), other);
         String taskB = save(s, "task", null, s.taskFields("b"), other);
         String criterionB = save(s, "criterion", s.code() + "-cb", s.criterionFields("3.0.0", "b"), other);
+        inMilestone(s, actor, s.projectId(), "2.0.0", issueA, specA, taskA);
+        inMilestone(s, actor, other, "3.0.0", issueB, specB, taskB);
         LinkService links = s.bean(LinkService.class);
         List<Long> rowsA = List.of(
                 s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR,
@@ -344,8 +346,6 @@ class ReadEdgeCasesTest {
                 links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "criterion_task", criterionB, taskB,
                         Scenario.REASON, null)).historyId(),
                 s.deliver(Scenario.AUTHOR, issueB, Scenario.ref('b')).historyId());
-        inMilestone(s, actor, s.projectId(), "2.0.0", issueA, specA, taskA);
-        inMilestone(s, actor, other, "3.0.0", issueB, specB, taskB);
 
         assertThat(historyIds(s, s.projectId(), null)).containsAll(rowsA).doesNotContainAnyElementsOf(rowsB);
         assertThat(historyIds(s, other, null)).containsAll(rowsB).doesNotContainAnyElementsOf(rowsA);
@@ -379,7 +379,7 @@ class ReadEdgeCasesTest {
                 new BatchOpInput.MilestoneItems(null, null, List.of(lonely)), null)));
         List<HistoryView> all = s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null,
                 s.projectId(), null, null, null, null, null, 1000, null)).items();
-        Map<Long, List<String>> milestonesOfRows = s.bean(HistoryService.class).milestones(all);
+        Map<Long, List<String>> milestonesOfRows = s.bean(HistoryService.class).pageMeta(all).milestones();
 
         for (String milestone : List.of("4.0.0", "5.0.0")) {
             List<Long> named = all.stream().map(HistoryView::id)

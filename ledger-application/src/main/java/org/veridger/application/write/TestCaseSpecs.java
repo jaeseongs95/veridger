@@ -10,6 +10,7 @@ import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.history.ChangeSet;
+import org.veridger.application.history.EntryMilestones;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.database.repository.TestCaseSpecRepository;
 import org.veridger.domain.error.TransitionCode;
@@ -105,7 +106,9 @@ public class TestCaseSpecs {
         boolean ends = op == HistoryOp.UNLINK;
         ChangeSet changes = ChangeSet.empty().with("spec", ends ? spec.value() : null, ends ? null : spec.value());
         HistoryWriter.Entry entry = HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, caseId, op, changes)
-                .withOwner(spec.value()).withProject(project.value());
+                .withOwner(spec.value()).withProject(project.value())
+                .withMilestonesOf(new EntryMilestones.Item(HistoryEntity.TEST_CASE, caseId),
+                        new EntryMilestones.Item(HistoryEntity.SPEC, spec.value()));
         return ctx.appendHistory(history, evidence == null ? entry : entry.withEvidence(evidence));
     }
 }

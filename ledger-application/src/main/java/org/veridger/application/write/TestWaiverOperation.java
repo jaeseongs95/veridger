@@ -121,7 +121,7 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
                 .with("milestone", null, milestone.name())
                 .with("reason", null, reason);
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, kase.id(),
-                HistoryOp.EDIT, changes).withOwner(id).withProject(project.value()));
+                HistoryOp.EDIT, changes).withOwner(id).withProject(project.value()).ofMilestone(milestone.id()));
         return new TestWaiverResult(WriteStatus.COMMITTED, project.value(), milestone.id(), id, kase.id(),
                 TestWaiverState.REQUESTED.name(), 0, historyId, ctx.author().value(), ctx.login());
     }
@@ -154,7 +154,7 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, w.caseId(),
                 HistoryOp.TRANSITION, changes)
                 .withStates(TestWaiverState.REQUESTED.name(), TestWaiverState.WITHDRAWN.name()).withOwner(w.id())
-                .withProject(project.value()));
+                .withProject(project.value()).ofMilestone(w.milestoneId()));
         return new TestWaiverResult(WriteStatus.COMMITTED, project.value(), w.milestoneId(), w.id(), w.caseId(),
                 TestWaiverState.WITHDRAWN.name(), w.version() + 1, historyId, ctx.author().value(), ctx.login());
     }

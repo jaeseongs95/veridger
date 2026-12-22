@@ -91,7 +91,7 @@ class VerificationIntegrityRegressionTest {
     }
 
     @Test
-    @DisplayName("HistoryQueryRepository.pageMeta resolves project IDs for VERIFICATION CREATE and CORRECT rows with or without history.project_id")
+    @DisplayName("HistoryQueryRepository.pageMeta gives VERIFICATION CREATE and CORRECT rows the project they store, and none to a row that stores none")
     void pageMetaResolvesVerificationCreateAndCorrectProjectIds(Scenario s) {
         String taskId = s.newTask("Task meta").id();
         RecordVerificationResult recorded = s.bean(RecordVerificationService.class).recordVerification(
@@ -110,7 +110,7 @@ class VerificationIntegrityRegressionTest {
         assertThat(meta.projects()).containsEntry(createHistoryId, s.projectId());
         assertThat(meta.projects()).containsEntry(retractHistoryId, s.projectId());
 
-        // Also verify fallback via verification.project_id when a legacy/synthetic history row has project_id IS NULL.
+        // the upgrade gives an older row its project; a row that has none is of none
         long syntheticHistoryId = s.ctx().tx(() -> {
             long id = s.bean(IdAllocator.class).next(Counter.HISTORY);
             s.bean(HistoryRepository.class).insert(new HistoryEntry(id, s.ctx().clock().instant(),
@@ -120,8 +120,7 @@ class VerificationIntegrityRegressionTest {
                     new OperationKey(UUID.randomUUID().toString()), null, null, null, null));
             return id;
         });
-        PageMeta fallbackMeta = historyQueries.pageMeta(List.of(syntheticHistoryId));
-        assertThat(fallbackMeta.projects()).containsEntry(syntheticHistoryId, s.projectId());
+        assertThat(historyQueries.pageMeta(List.of(syntheticHistoryId)).projects()).isEmpty();
     }
 
     @Test

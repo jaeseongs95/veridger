@@ -30,7 +30,6 @@ import org.veridger.application.read.CatalogService.CodesQuery;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.read.CatalogService.ProjectsQuery;
 import org.veridger.application.read.HistoryService.HistoryQuery;
-import org.veridger.application.read.HistoryService.HistoryView;
 import org.veridger.application.read.ListService.CriteriaQuery;
 import org.veridger.application.read.ListService.CriterionItem;
 import org.veridger.application.read.ListService.CriterionLinkCounts;
@@ -583,7 +582,8 @@ class ReadServicesBranchTest {
         // HistoryService: milestone without project -> REQUIRED_WHEN_SET; unknown milestone -> NOT_FOUND
         HistoryQueryRepository historyQueryRepo = mock(HistoryQueryRepository.class);
         HistoryRepository historyRepo = mock(HistoryRepository.class);
-        HistoryService history = new HistoryService(historyQueryRepo, historyRepo, cursors, milestoneRepo);
+        HistoryService history = new HistoryService(historyQueryRepo, historyRepo, cursors, milestoneRepo,
+                java.time.Clock.fixed(T1, java.time.ZoneOffset.UTC));
 
         HistoryQuery noProject = new HistoryQuery(null, null, null, null, null, null, null, null, null, null,
                 null, 10, null);
@@ -603,14 +603,19 @@ class ReadServicesBranchTest {
 
         // HistoryService historyPosition damaged cursor checks: sortKey mismatch against DateQuery.sort and invalid timestamp
         HistoryQueryRepository.Filter emptyFilter = HistoryQueryRepository.Filter.NONE;
-        String unexpectedSortKeyCursor = cursors.encode(PageCursor.Kind.HISTORY, emptyFilter, T1.toString(), "10");
-        HistoryQuery badNoneCursor = new HistoryQuery(null, null, null, null, null, null, null, null, null, null,
+        // the history of one record is in the order of the ids: its cursor holds no time
+        HistoryQueryRepository.Filter oneRecord = new HistoryQueryRepository.Filter(List.of(), null, null, null, "PRJ-I-0001",
+                null, null, null, null, null);
+        String unexpectedSortKeyCursor = cursors.encode(PageCursor.Kind.HISTORY, oneRecord, T1.toString(), "10");
+        HistoryQuery badNoneCursor = new HistoryQuery(null, null, null, null, "PRJ-I-0001", null, null, null, null, null,
                 null, 10, unexpectedSortKeyCursor);
         assertThatThrownBy(() -> history.history(badNoneCursor, DateRange.NONE))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
 
         DateQuery sortedByOccurred = new DateQuery(null, null, null, DateQuery.Column.OCCURRED, false);
+        // without a start every list holds the last seven days
+        HistoryQueryRepository.Filter lastWeek = emptyFilter.since(T1.minus(HistoryService.DEFAULT_PERIOD));
         DateRange occurredOrder = new DateRange(null, null, null, DateRange.Column.OCCURRED, false);
         Object sortedCriteria = sortedByOccurred.cursorCriteria(emptyFilter);
         String missingSortKeyCursor = cursors.encode(PageCursor.Kind.HISTORY, sortedCriteria, null, "10");
@@ -630,7 +635,7 @@ class ReadServicesBranchTest {
         String validSortedCursor = cursors.encode(PageCursor.Kind.HISTORY, sortedCriteria, T1.toString(), "10");
         HistoryQuery validSortedQuery = new HistoryQuery(null, null, null, null, null, null, null, null, null, null,
                 null, 10, validSortedCursor);
-        when(historyQueryRepo.positions(eq(emptyFilter), any(), eq(sortedByOccurred),
+        when(historyQueryRepo.positions(eq(lastWeek), any(), eq(sortedByOccurred),
                 eq(new HistoryQueryRepository.Position(10L, T1)), isNull()))
                 .thenReturn(new KeysetPage<>(List.of(), false));
         assertThat(history.history(validSortedQuery, occurredOrder).items()).isEmpty();
@@ -640,7 +645,8 @@ class ReadServicesBranchTest {
         assertThat(history.pageMeta(List.of())).isEqualTo(new HistoryService.PageMeta(Map.of(), Map.of()));
 
         // HistoryService short-circuits COUNT(*) on non-truncated page 1 (empty and non-empty), counts on truncated/page 2
-        when(historyQueryRepo.positions(eq(emptyFilter), any(), eq(DateQuery.NONE), isNull(), isNull()))
+        DateQuery oldestFirst = new DateQuery(null, null, null, DateQuery.Column.OCCURRED, true);
+        when(historyQueryRepo.positions(eq(lastWeek), any(), eq(oldestFirst), isNull(), isNull()))
                 .thenReturn(new KeysetPage<>(List.of(), false))
                 .thenReturn(new KeysetPage<>(List.of(new HistoryQueryRepository.Position(1L, T1)), false))
                 .thenReturn(new KeysetPage<>(List.of(new HistoryQueryRepository.Position(1L, T1)), true));
@@ -650,19 +656,22 @@ class ReadServicesBranchTest {
                 null, null, org.veridger.domain.value.OperationKey.parse("k1"), null, null, null, "p1");
         when(historyRepo.findByIdIn(List.of(1L))).thenReturn(List.of(histRow));
 
-        Page<HistoryView> histEmpty = history.history(noProject, DateRange.NONE, true, null);
+        HistoryService.HistoryPage histEmpty = history.history(noProject, DateRange.NONE, true, null);
         assertThat(histEmpty.matchingCount()).isZero();
-        Page<HistoryView> histSingle = history.history(noProject, DateRange.NONE, true, null);
+        HistoryService.HistoryPage histSingle = history.history(noProject, DateRange.NONE, true, null);
         assertThat(histSingle.matchingCount()).isEqualTo(1L);
         verify(historyQueryRepo, never()).count(any(), any(), any());
 
-        when(historyQueryRepo.count(emptyFilter, DateQuery.NONE, null)).thenReturn(5L);
-        Page<HistoryView> histTruncated = history.history(noProject, DateRange.NONE, true, null);
+        when(historyQueryRepo.count(lastWeek, oldestFirst, null)).thenReturn(5L);
+        HistoryService.HistoryPage histTruncated = history.history(noProject, DateRange.NONE, true, null);
         assertThat(histTruncated.matchingCount()).isEqualTo(5L);
-        Page<HistoryView> histPage2 = history.history(new HistoryQuery(null, null, null, null, null, null, null, null,
+        when(historyQueryRepo.positions(eq(lastWeek), any(), eq(oldestFirst),
+                eq(new HistoryQueryRepository.Position(1L, T1)), isNull()))
+                .thenReturn(new KeysetPage<>(List.of(), false));
+        HistoryService.HistoryPage histPage2 = history.history(new HistoryQuery(null, null, null, null, null, null, null, null,
                 null, null, null, 10, histTruncated.nextCursor()), DateRange.NONE, true, null);
         assertThat(histPage2.matchingCount()).isEqualTo(5L);
-        verify(historyQueryRepo, org.mockito.Mockito.times(2)).count(emptyFilter, DateQuery.NONE, null);
+        verify(historyQueryRepo, org.mockito.Mockito.times(2)).count(lastWeek, oldestFirst, null);
     }
 
     @Test

@@ -47,7 +47,7 @@ public class McpQueryReadService {
         return stats.stats(query, session.allowedProjects());
     }
 
-    public Page<HistoryService.HistoryView> history(String actor, HistoryService.HistoryQuery query) {
+    public HistoryService.HistoryPage history(String actor, HistoryService.HistoryQuery query) {
         ReadGate.ReadSession session = readGate.openProjectsRead(actor, query.project());
         return history.history(query, session.allowedProjects());
     }

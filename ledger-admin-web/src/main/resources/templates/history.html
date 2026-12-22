@@ -2,6 +2,7 @@
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <!--/*@thymesVar id="choice" type="org.veridger.application.admin.ChoiceLists.ProjectChoice"*/-->
 <!--/*@thymesVar id="createdSort" type="org.veridger.admin.console.ListDateFilter.SortLink"*/-->
+<!--/*@thymesVar id="defaultPeriod" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="entities" type="org.veridger.domain.rule.HistoryEntity[]"*/-->
 <!--/*@thymesVar id="filter" type="org.veridger.admin.console.HistoryController.HistoryFilter"*/-->
 <!--/*@thymesVar id="hasFilters" type="java.lang.Boolean"*/-->
@@ -77,6 +78,7 @@
     </div>
   </form>
 
+  <p th:if="${defaultPeriod}" class="hint" th:text="#{history.period.default}">Only the last 7 days are shown.</p>
   <p th:replace="~{fragments :: listTotals(page=${page})}"></p>
   <div th:if="${!#lists.isEmpty(page.items())}" class="table-wrap results-table" role="region" tabindex="0" th:attr="aria-label=#{history.title}">
     <table class="history-table adaptive-table" role="table">
@@ -151,7 +153,7 @@
                    th:text="${projectNames[pid] != null ? projectNames[pid] : pid}">Project</a>
                 <span th:unless="${pid != null}" class="muted" th:text="#{common.noneValue}">—</span>
                 <th:block th:if="${itemMilestones[h.id()] != null and !#lists.isEmpty(itemMilestones[h.id()])}">
-                  <span class="hint" th:text="#{history.milestone.current}">Milestones linked now</span>
+                  <span class="hint" th:text="#{history.milestone.recorded}">Milestones at the time</span>
                   <div class="version-tags">
                     <span th:each="m : ${itemMilestones[h.id()]}" class="version-tag" th:text="${m}">1.0.0</span>
                   </div>

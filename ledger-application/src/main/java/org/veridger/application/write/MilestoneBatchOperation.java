@@ -92,10 +92,8 @@ class MilestoneBatchOperation {
                     result.created() ? HistoryOp.CREATE : HistoryOp.EDIT, result.changes())
                     .withProject(change.projectId()));
         }
-        result.linked().forEach(item -> recordLink(context, change.projectId(), item, HistoryOp.LINK, null,
-                result.name()));
-        result.unlinked().forEach(item -> recordLink(context, change.projectId(), item, HistoryOp.UNLINK,
-                result.name(), null));
+        result.linked().forEach(item -> recordLink(context, change.projectId(), item, result, true));
+        result.unlinked().forEach(item -> recordLink(context, change.projectId(), item, result, false));
         var response = new MilestoneResult(change.projectId(), result.id(), result.name(), result.created(),
                 result.sortOrder(), result.linked().size(), result.unlinked().size(), context.author().value(), context.reason().text());
         batch.recordPendingReceipt(context.operationKey(), context.author(), response);
@@ -114,9 +112,12 @@ class MilestoneBatchOperation {
         }
     }
 
-    private void recordLink(WriteContext context, String projectId, ItemRef item, HistoryOp op, @Nullable String before,
-            @Nullable String after) {
-        context.appendHistory(history, HistoryWriter.Entry.of(item.entity(), item.id(), op,
-                ChangeSet.empty().with("milestone", before, after)).withProject(projectId));
+    private void recordLink(WriteContext context, String projectId, ItemRef item, MilestoneService.Outcome milestone,
+            boolean linked) {
+        HistoryWriter.Entry entry = HistoryWriter.Entry.of(item.entity(), item.id(), linked ? HistoryOp.LINK : HistoryOp.UNLINK,
+                ChangeSet.empty().with("milestone", linked ? null : milestone.name(), linked ? milestone.name() : null))
+                .withProject(projectId);
+        context.appendHistory(history, linked ? entry.linking(projectId, item.entity(), item.id(), milestone.id())
+                : entry.unlinking(projectId, item.entity(), item.id(), milestone.id()));
     }
 }

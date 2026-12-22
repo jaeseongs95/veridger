@@ -521,7 +521,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
             TestMilestones.Milestone target = targets.get(i);
             long hid = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_PLAN,
                     target.id(), HistoryOp.EDIT, changes).withOwner(target.id())
-                    .withProject(project.value()));
+                    .withProject(project.value()).ofMilestone(target.id()));
             if (i == 0) {
                 historyId = hid;
             }

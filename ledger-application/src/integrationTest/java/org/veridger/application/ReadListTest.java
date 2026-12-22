@@ -113,7 +113,7 @@ class ReadListTest {
             case CRITERIA -> s.bean(ListService.class).criteria(new CriteriaQuery(project, narrowed ? "UNKNOWN"
                     : null, null, maxRows, cursor));
             case HISTORY -> s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, narrowed
-                    ? "issue" : null, null, project, null, null, null, null, null, maxRows, cursor));
+                    ? "issue" : null, null, project, null, null, null, null, null, maxRows, cursor)).page();
             case SEARCH -> s.bean(SearchService.class).search(new SearchQuery(project, null, List.of("row"), null,
                     narrowed ? List.of("MERGED") : null, null, null, maxRows, cursor));
             case ATTENTION -> s.bean(AttentionService.class).attention(new AttentionQuery(project, narrowed

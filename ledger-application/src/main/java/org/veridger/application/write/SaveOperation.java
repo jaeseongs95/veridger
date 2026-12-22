@@ -509,6 +509,8 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         long version;
         ProjectId savedProject;
         MovedOut movedOut = MovedOut.NONE;
+        Criterion criterionBefore = null;
+        Criterion criterionAfter = null;
         switch (fields) {
             case IssueFields f -> {
                 IssueId issueId = IssueId.of(id);
@@ -647,19 +649,26 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 before = Snapshot.CriterionRow.of(row, currentMs.name());
                 version = rows.saveCriterion(after).version();
                 savedProject = after.projectId();
+                criterionBefore = row;
+                criterionAfter = after;
             }
         }
         ChangeSet changes = ChangeSet.empty();
         for (String key : diffKeys) {
             changes = changes.withIfChanged(key, beforeColumns.get(key), afterColumns.get(key));
         }
-        long historyId = ctx.appendHistory(history,
-                HistoryWriter.Entry.of(entity, id, HistoryOp.EDIT, changes).withBefore(before)
-                        .withProject(savedProject.value()));
-        for (String milestone : movedOut.milestones()) {
+        HistoryWriter.Entry edited = HistoryWriter.Entry.of(entity, id, HistoryOp.EDIT, changes).withBefore(before)
+                .withProject(savedProject.value());
+        if (criterionBefore != null && !Objects.equals(criterionBefore.milestoneId(), criterionAfter.milestoneId())) {
+            edited = edited.unlinking(criterionBefore.projectId().value(), entity, id, criterionBefore.milestoneId())
+                    .linking(criterionAfter.projectId().value(), entity, id, criterionAfter.milestoneId());
+        }
+        long historyId = ctx.appendHistory(history, edited);
+        for (MilestoneRepository.Stored milestone : movedOut.milestones()) {
+            String left = Objects.requireNonNull(movedOut.project()).value();
             ctx.appendHistory(history, HistoryWriter.Entry.of(entity, id, HistoryOp.UNLINK,
-                    ChangeSet.empty().with("milestone", milestone, null))
-                    .withProject(Objects.requireNonNull(movedOut.project()).value()));
+                    ChangeSet.empty().with("milestone", milestone.name(), null))
+                    .withProject(left).unlinking(left, entity, id, milestone.id()));
         }
         if (entity == HistoryEntity.SPEC && movedOut.project() != null) {
             testCaseSpecs.unlinkMoved(ctx, SpecId.of(id));
@@ -669,22 +678,22 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
     }
 
     /** The milestones of the project that a moved spec or task left, whose links the move removed. */
-    private record MovedOut(@Nullable ProjectId project, List<String> milestones) {
+    private record MovedOut(@Nullable ProjectId project, List<MilestoneRepository.Stored> milestones) {
         static final MovedOut NONE = new MovedOut(null, List.of());
     }
 
     /**
      * Removes the milestone links of a spec or task that moves out of {@code project} (a milestone belongs to one project). Each
-     * removed link is answered by the name of its milestone, in the order of the names, so that the move records one
+     * removed link is answered by its milestone, in the order of the names, so that the move records one
      * {@code UNLINK} history row per milestone, in the form of an unlink by {@code op=milestone}.
      */
     private MovedOut unlinkMilestones(ProjectId project, HistoryEntity entity, String id) {
         List<MilestoneRepository.Stored> linked = new ArrayList<>(milestones.milestonesForItem(project.value(), entity, id));
         linked.sort(Comparator.comparing(MilestoneRepository.Stored::name));
-        List<String> removed = new ArrayList<>(linked.size());
+        List<MilestoneRepository.Stored> removed = new ArrayList<>(linked.size());
         for (MilestoneRepository.Stored milestone : linked) {
             if (milestones.unlinkItem(project.value(), entity, id, milestone.id())) {
-                removed.add(milestone.name());
+                removed.add(milestone);
             }
         }
         return new MovedOut(project, List.copyOf(removed));

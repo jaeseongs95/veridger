@@ -37,13 +37,16 @@ public class ConsoleMilestoneHistory {
         this.history = history;
     }
 
-    /** Records that the item was linked to ({@code linked}) or unlinked from the milestone of {@code milestoneName}. */
-    public void record(String project, HistoryEntity kind, String itemId, String milestoneName, boolean linked) {
+    /** Records that the item was linked to ({@code linked}) or unlinked from the milestone. */
+    public void record(String project, HistoryEntity kind, String itemId, String milestoneId, String milestoneName,
+            boolean linked) {
         WriteContext context = context(REASON);
         ChangeSet changes = linked ? ChangeSet.empty().with("milestone", null, milestoneName)
                 : ChangeSet.empty().with("milestone", milestoneName, null);
-        history.append(context, HistoryWriter.Entry.of(kind, itemId, linked ? HistoryOp.LINK : HistoryOp.UNLINK,
-                changes).withProject(project));
+        HistoryWriter.Entry entry = HistoryWriter.Entry.of(kind, itemId, linked ? HistoryOp.LINK : HistoryOp.UNLINK, changes)
+                .withProject(project);
+        history.append(context, linked ? entry.linking(project, kind, itemId, milestoneId)
+                : entry.unlinking(project, kind, itemId, milestoneId));
     }
 
     /**
@@ -53,6 +56,11 @@ public class ConsoleMilestoneHistory {
     public void recordMilestone(String project, String milestoneId, HistoryOp op, ChangeSet changes) {
         history.append(context(MILESTONE_REASON), HistoryWriter.Entry.of(HistoryEntity.MILESTONE, milestoneId, op,
                 changes).withProject(project));
+    }
+
+    /** Holds the numbers of the history before a milestone is renamed or moved ({@link HistoryWriter#holdNumbers}). */
+    public void holdNumbers() {
+        history.holdNumbers();
     }
 
     private static WriteContext context(String reason) {

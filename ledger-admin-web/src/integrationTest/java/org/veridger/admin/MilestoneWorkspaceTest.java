@@ -317,18 +317,21 @@ class MilestoneWorkspaceTest {
         String linked = seeds.issue(project, TITLE);
         String unlinked = seeds.issue(project, "An unlinked issue");
         String outside = seeds.issue(external, "An outside issue");
+        milestones.changeItemLink(project.project(), milestone.id(), HistoryEntity.ISSUE, linked, true);
+        milestones.changeItemLink(external.project(), otherMilestone.id(), HistoryEntity.ISSUE, outside, true);
         for (String id : new String[] {linked, unlinked, outside}) {
             seeds.observe(id, "Case for " + id, "https://example.org/evidence");
         }
-        milestones.changeItemLink(project.project(), milestone.id(), HistoryEntity.ISSUE, linked, true);
-        milestones.changeItemLink(external.project(), otherMilestone.id(), HistoryEntity.ISSUE, outside, true);
         var browser = Browser.signedIn(mvc);
         String path = "/history?project=" + project.project() + "&entity=issue_case&milestone=" + MILESTONE;
         assertThat(html(browser, path)).contains(linked + "|", "1 shown · 1 matching")
                 .doesNotContain(unlinked + "|", outside + "|")
                 .containsPattern("<a class=\"code\" href=\"/issues/" + linked + "\">" + linked + "\\|[^<]*</a>")
-                .containsPattern("<span class=\"hint\">Milestones linked now</span>\\s*<div class=\"version-tags\">\\s*"
+                .contains("only the last 7 days up to the end date (or now) are shown")
+                .containsPattern("<span class=\"hint\">Milestones at the time</span>\\s*<div class=\"version-tags\">\\s*"
                         + "<span class=\"version-tag\">" + Pattern.quote(MILESTONE) + "</span>");
+        assertThat(html(browser, "/history?entity=issue&entityId=" + linked)).as("the history of one record has no period")
+                .contains(linked).doesNotContain("only the last 7 days");
         assertThat(html(browser, "/history?project=" + project.project() + "&entity=milestone"))
                 .containsPattern("<span class=\"cell-target\">\\s*<span class=\"badge\"[^>]*>[^<]+</span>\\s*"
                         + "<(?:a|span) class=\"code[^\"]*\"[^>]*>" + Pattern.quote(milestone.id()) + "</(?:a|span)>");
@@ -336,7 +339,8 @@ class MilestoneWorkspaceTest {
                 .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk()).andExpect(jsonPath("$", contains(MILESTONE)));
         milestones.changeItemLink(project.project(), milestone.id(), HistoryEntity.ISSUE, linked, false);
-        assertThat(html(browser, path)).contains("0 shown · 0 matching").doesNotContain(linked + "|");
+        assertThat(html(browser, path)).as("the entry keeps the milestone it was written with")
+                .contains(linked + "|", "1 shown · 1 matching");
     }
 
     @ParameterizedTest
@@ -356,18 +360,17 @@ class MilestoneWorkspaceTest {
             seeds.task(external, longer, "Long id");
         }
         milestones.changeItemLink(project.project(), milestone.id(), kind, shorter, true);
+        milestones.changeItemLink(external.project(), externalMilestone.id(), kind, longer, true);
         var result = deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(
                 UUID.randomUUID().toString(), kind.token(), longer, "code_change", "evidence-ref", Seeds.REASON,
                 "repo/evidence", "Release evidence", null, null, null, false, seeds.archivedAttachment()));
         var historyIds = List.of(result.historyId());
 
-        assertThat(history.milestones(historyIds)).isEmpty();
+        assertThat(history.milestones(historyIds)).containsEntry(result.historyId(), List.of(MILESTONE));
         var browser = Browser.signedIn(mvc);
         assertThat(html(browser, "/history?project=" + project.project() + "&entity=deliverable&milestone=" + MILESTONE))
                 .contains("0 shown · 0 matching");
 
-        milestones.changeItemLink(external.project(), externalMilestone.id(), kind, longer, true);
-        assertThat(history.milestones(historyIds)).containsEntry(result.historyId(), List.of(MILESTONE));
         assertThat(html(browser, "/history?project=" + external.project() + "&entity=deliverable&milestone=" + MILESTONE))
                 .contains("1 shown · 1 matching", longer);
     }

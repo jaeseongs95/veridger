@@ -90,6 +90,7 @@ final class TableReadProbes {
         TEST_OIDC_JTI("test_oidc_jti", "SELECT COUNT(*) FROM test_oidc_jti WHERE 1 = 0"),
         TEST_CI_EXCHANGE("test_ci_exchange", "SELECT COUNT(*) FROM test_ci_exchange WHERE 1 = 0"),
         HISTORY("history", "SELECT COUNT(*) FROM history WHERE 1 = 0"),
+        HISTORY_MILESTONE("history_milestone", "SELECT COUNT(*) FROM history_milestone WHERE 1 = 0"),
         OWNER_AUDIT("owner_audit", "SELECT COUNT(*) FROM owner_audit WHERE 1 = 0"),
         DRIVER_AUDIT_KEY("driver_audit_key", "SELECT COUNT(*) FROM driver_audit_key WHERE 1 = 0"),
         OWNER_PASSKEY_USER("owner_passkey_user", "SELECT COUNT(*) FROM owner_passkey_user WHERE 1 = 0"),

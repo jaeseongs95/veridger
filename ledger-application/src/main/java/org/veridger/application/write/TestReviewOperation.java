@@ -155,7 +155,7 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
                 .with("reason", null, d.reason());
         HistoryWriter.Entry entry = HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, w.caseId(), HistoryOp.TRANSITION,
                 changes).withStates(TestWaiverState.REQUESTED.name(), to.name()).withOwner(w.id())
-                .withProject(project.value());
+                .withProject(project.value()).ofMilestone(w.milestoneId());
         if (ctx.session().console() && d.evidenceUri() != null) {
             entry = entry.withEvidence(Evidence.of(d.evidenceUri(), null, null));
         }

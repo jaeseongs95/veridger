@@ -161,8 +161,8 @@ class StatsHistoryAttentionScopeBoundaryTest {
     }
 
     @Test
-    @DisplayName("HistoryQueryRepository covers empty scopes, multi-chunk positions sorting/truncation, counts, and unkeyed allowedProjects fallback")
-    void historyQueryCoversMultiChunkAndUnkeyedAllowedProjects() {
+    @DisplayName("HistoryQueryRepository covers empty scopes, multi-chunk positions sorting/truncation and counts, and a row without a project is in no allowed project")
+    void historyQueryCoversMultiChunkAllowedProjects() {
         Project p1 = seedNamedProject("a-hist-1", "AHS1", "Hist One");
         Project p2 = seedNamedProject("z-hist-2", "ZHS2", "Hist Two");
         Issue i1 = seed.issue(p1, 1, "hist issue 1", T0);
@@ -209,9 +209,9 @@ class StatsHistoryAttentionScopeBoundaryTest {
         assertThat(ascPage.rows().getFirst().at()).isEqualTo(T0);
         assertThat(descPage.rows().getFirst().at()).isEqualTo(T0.plusSeconds(20));
 
-        // Insert one unkeyed history row (project_id = null) so hasUnkeyedProjectRows() == true and inProjectsFor() runs
+        // a row that stores no project is not given to the project of its issue
         insertIssueHistory(i1.id().value(), null, T0.plusSeconds(30));
-        assertThat(history.count(multiFilter, DateQuery.NONE, null)).isEqualTo(4L);
+        assertThat(history.count(multiFilter, DateQuery.NONE, null)).isEqualTo(3L);
 
         // authorsOfEntities deduplicates the same author across multiple InLists chunks (>500 entity IDs)
         assertThat(history.authorsOfEntities(HistoryEntity.ISSUE, null)).isEmpty();

@@ -64,6 +64,25 @@ class MigrationDataCheckRepositoryTest {
     }
 
     @Test
+    @DisplayName("before V62 the links of the milestones are locked and the history last, although it has no data check")
+    void theTablesThatV62ReadsAreLocked() {
+        JdbcClient jdbc = mock(JdbcClient.class);
+        SqlBuilder sqlBuilder = mock(SqlBuilder.class);
+        MigrationDataCheckRepository repository = new MigrationDataCheckRepository(jdbc, sqlBuilder);
+
+        repository.lockTablesOf("V62__history_milestones.sql");
+
+        InOrder order = inOrder(sqlBuilder);
+        for (SqlBuilder.LockTable table : new SqlBuilder.LockTable[] {SqlBuilder.LockTable.MILESTONE,
+                SqlBuilder.LockTable.MILESTONE_CRITERION, SqlBuilder.LockTable.MILESTONE_ITEM,
+                SqlBuilder.LockTable.TEST_CASE_MILESTONE, SqlBuilder.LockTable.HISTORY}) {
+            order.verify(sqlBuilder).lockTable(jdbc, table);
+        }
+        order.verifyNoMoreInteractions();
+        assertThat(repository.conflictsBefore("V62__history_milestones.sql")).isEmpty();
+    }
+
+    @Test
     @DisplayName("a file without data checks locks nothing")
     void nothingIsLockedWithoutChecks() {
         JdbcClient jdbc = mock(JdbcClient.class);

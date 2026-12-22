@@ -4,7 +4,10 @@ package org.veridger.application.read;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -35,7 +38,10 @@ import org.springframework.validation.annotation.Validated;
 
 /**
  * The history, the receipt of every write: by id list, id range, entity, project, operation, author and time,
- * ascending by id by default. {@code before_data} comes back only when asked for and present.
+ * oldest first by default. {@code before_data} comes back only when asked for and present.
+ *
+ * <p>A list always has a period: without a start it holds the last {@link #DEFAULT_PERIOD} up to its end, and the page says so
+ * ({@link Period}). Only the rows asked for by their ids or by one {@code entityId} come without one.
  */
 @Service
 @Transactional(readOnly = true)
@@ -44,6 +50,9 @@ public class HistoryService {
 
     /** The most ids one history call may carry (they become the {@code IN} list of the SQL). */
     public static final int MAX_IDS = 200;
+
+    /** How far a list without a start goes back from its end. */
+    public static final Duration DEFAULT_PERIOD = Duration.ofDays(7);
 
     /** The criteria, all optional and combined with AND; a blank text is a criterion that is not given. */
     public record HistoryQuery(
@@ -99,8 +108,45 @@ public class HistoryService {
     }
 
     /**
-     * What a page of history rows shows beside the rows: the ID of the project that owns the target of each row and the
-     * current milestones of each target, both by history id (a row without one is absent).
+     * The time a page is limited to, both ends included; an end that is open is null.
+     *
+     * @param defaulted whether the caller gave no start, so that {@code atFrom} is the one of {@link #DEFAULT_PERIOD}
+     */
+    public record Period(@Nullable Instant atFrom, @Nullable Instant atTo, boolean defaulted) {
+
+        /**
+         * The period of the next page of a list that is read from its oldest row: a default start is no later than the position
+         * the list goes on from. Time passes between two pages, and a start that moved past the position would leave out rows
+         * that no page showed.
+         */
+        private Period reaching(Instant position) {
+            return defaulted && position.isBefore(Objects.requireNonNull(atFrom, "atFrom")) ? new Period(position, atTo, true) : this;
+        }
+    }
+
+    /** A page of history rows and the period it is limited to. */
+    public record HistoryPage(Page<HistoryView> page, Period period) {
+
+        public List<HistoryView> items() {
+            return page.items();
+        }
+
+        public boolean truncated() {
+            return page.truncated();
+        }
+
+        public @Nullable String nextCursor() {
+            return page.nextCursor();
+        }
+
+        public @Nullable Long matchingCount() {
+            return page.matchingCount();
+        }
+    }
+
+    /**
+     * What a page of history rows shows beside the rows: the ID of the project of each row and the milestones it is of, by the
+     * names they had when the row was written, both by history id (a row without one is absent).
      */
     public record PageMeta(Map<Long, String> projects, Map<Long, List<String>> milestones) {
     }
@@ -109,35 +155,37 @@ public class HistoryService {
     private final HistoryRepository rows;
     private final Cursors cursors;
     private final MilestoneRepository milestones;
+    private final Clock clock;
 
     public HistoryService(HistoryQueryRepository queries, HistoryRepository rows, Cursors cursors,
-            MilestoneRepository milestones) {
+            MilestoneRepository milestones, Clock clock) {
         this.queries = queries;
         this.rows = rows;
         this.cursors = cursors;
         this.milestones = milestones;
+        this.clock = clock;
     }
 
-    public Page<HistoryView> history(@Valid HistoryQuery q) {
+    public HistoryPage history(@Valid HistoryQuery q) {
         return history(q, DateRange.NONE, false, null, null);
     }
 
-    public Page<HistoryView> history(@Valid HistoryQuery q, @Nullable Set<ProjectId> allowedProjects) {
+    public HistoryPage history(@Valid HistoryQuery q, @Nullable Set<ProjectId> allowedProjects) {
         return history(q, DateRange.NONE, false, null, allowedProjects);
     }
 
-    public Page<HistoryView> history(@Valid HistoryQuery q, DateRange range) {
+    public HistoryPage history(@Valid HistoryQuery q, DateRange range) {
         return history(q, range, false, null, null);
     }
 
-    public Page<HistoryView> history(@Valid HistoryQuery q, DateRange range, boolean countMatches,
+    public HistoryPage history(@Valid HistoryQuery q, DateRange range, boolean countMatches,
             @Nullable String milestoneOverride) {
         return history(q, range, countMatches, milestoneOverride, null);
     }
 
-    public Page<HistoryView> history(@Valid HistoryQuery q, DateRange range, boolean countMatches,
+    public HistoryPage history(@Valid HistoryQuery q, DateRange range, boolean countMatches,
             @Nullable String milestoneOverride, @Nullable Set<ProjectId> allowedProjects) {
-        DateQuery dates = range.query();
+        DateQuery asked = range.query();
         // @Size counts the list and does not look at its items: an item that is null is refused here, as a blank keyword of a
         // search is, and does not reach the filter (whose copy of the list refuses a null with a NullPointerException)
         List<Long> filteredIds = null;
@@ -150,7 +198,7 @@ public class HistoryService {
                 filteredIds.add(id);
             }
         }
-        HistoryQueryRepository.Filter filter = new HistoryQueryRepository.Filter(filteredIds, q.idFrom(), q.idTo(),
+        HistoryQueryRepository.Filter given = new HistoryQueryRepository.Filter(filteredIds, q.idFrom(), q.idTo(),
                 q.entity() == null ? null : Tokens.parse("entity", q.entity(), HistoryEntity.values()),
                 q.entityId(),
                 q.project() == null ? null : ProjectId.of(q.project()),
@@ -162,13 +210,21 @@ public class HistoryService {
         MaxRows maxRows = cursors.maxRows(q.maxRows());
         String rawMilestone = Texts.nullIfBlank(milestoneOverride) != null ? milestoneOverride : q.milestone();
         String name = TextRule.MILESTONE_NAME.optional(rawMilestone);
-        if (MilestoneFilters.named(q.milestoneId(), name) && filter.project() == null) {
+        if (MilestoneFilters.named(q.milestoneId(), name) && given.project() == null) {
             throw ValidationException.invalid("project", ValidationReason.REQUIRED_WHEN_SET,
                     q.milestoneId() != null ? MilestoneIds.FIELD : "milestone");
         }
-        Object criteriaKey = dates.cursorCriteria(!MilestoneFilters.named(q.milestoneId(), name) ? filter
-                : List.of(filter, MilestoneFilters.cursorKey(q.milestoneId(), name)));
+        // the cursor is of the criteria as they were given: the start of a default period moves on from page to page
+        Object criteriaKey = asked.cursorCriteria(!MilestoneFilters.named(q.milestoneId(), name) ? given
+                : List.of(given, MilestoneFilters.cursorKey(q.milestoneId(), name)));
+        boolean byRecord = given.entityId() != null || (filteredIds != null && !filteredIds.isEmpty());
+        // a list of a period is in the order of the time, which is also the index it is read from
+        DateQuery dates = byRecord ? asked : asked.defaultOrder(DateQuery.Column.OCCURRED, true);
         var after = cursors.decode(q.cursor(), PageCursor.Kind.HISTORY, criteriaKey).map(pos -> historyPosition(pos, dates));
+        Period recent = period(given, asked, byRecord);
+        Period period = after.filter(_ -> dates.ascending()).map(HistoryQueryRepository.Position::at).map(recent::reaching)
+                .orElse(recent);
+        HistoryQueryRepository.Filter filter = period.defaulted() ? given.since(Objects.requireNonNull(period.atFrom())) : given;
         String milestoneId = MilestoneFilters.resolve(milestones, filter.project(), q.milestoneId(), name);
         var positions = after.map(pos -> queries.positions(filter, maxRows, dates, pos, milestoneId))
                 .orElseGet(() -> queries.positions(filter, maxRows, dates, null, milestoneId));
@@ -178,7 +234,7 @@ public class HistoryService {
                     : queries.count(filter, dates, milestoneId);
         }
         if (positions.rows().isEmpty()) {
-            return new Page<>(List.of(), false, null, matchingCount);
+            return new HistoryPage(new Page<>(List.of(), false, null, matchingCount), period);
         }
         List<Long> ids = positions.rows().stream().map(HistoryQueryRepository.Position::id).toList();
         Map<Long, HistoryEntry> entries = new HashMap<>();
@@ -207,14 +263,20 @@ public class HistoryService {
         String next = positions.truncated() ? cursors.encode(PageCursor.Kind.HISTORY, criteriaKey,
                 dates.sort() == null ? null : Objects.requireNonNull(last.at(), "at").toString(),
                 Long.toString(last.id())) : null;
-        return new Page<>(views, positions.truncated(), next, matchingCount);
+        return new HistoryPage(new Page<>(views, positions.truncated(), next, matchingCount), period);
     }
 
-    public Map<Long, List<String>> milestones(List<HistoryView> page) {
-        return queries.milestones(page.stream().map(HistoryView::id).toList());
+    /** The period of the criteria; without a start, the last {@link #DEFAULT_PERIOD} up to the end or to now. */
+    private Period period(HistoryQueryRepository.Filter given, DateQuery asked, boolean byRecord) {
+        Instant from = given.atFrom() != null ? given.atFrom() : asked.from();
+        Instant to = given.atTo() != null ? given.atTo() : asked.until();
+        if (from != null || byRecord) {
+            return new Period(from, to, false);
+        }
+        return new Period((to != null ? to : clock.instant()).minus(DEFAULT_PERIOD).truncatedTo(ChronoUnit.MICROS), to, true);
     }
 
-    /** Resolved owning project IDs and milestone names for a page of history rows. */
+    /** The project IDs and the milestone names of a page of history rows. */
     public PageMeta pageMeta(List<HistoryView> page) {
         HistoryQueryRepository.PageMeta meta = queries.pageMeta(page.stream().map(HistoryView::id).toList());
         return new PageMeta(meta.projects(), meta.milestones());

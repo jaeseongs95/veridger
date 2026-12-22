@@ -214,10 +214,7 @@ class ReceiptAndJsonTest {
         ctx.tx(() -> history.insert(withKey(first, issue, key)));
         ctx.tx(() -> history.insert(withKey(second, issue, key.derive(0))));
         assertThat(history.findById(first).orElseThrow().operationKey()).isEqualTo(key);
-        assertThat(history.findByOperationKeyOrderById(key)).extracting(HistoryEntry::id).containsExactly(first);
-        assertThat(history.findByOperationKeyOrderById(key.derive(0))).extracting(HistoryEntry::id)
-                .containsExactly(second);
-        assertThat(history.findByOperationKeyOrderById(key.derive(1))).isEmpty();
+        assertThat(history.findById(second).orElseThrow().operationKey()).isEqualTo(key.derive(0));
     }
 
     private HistoryEntry withKey(long id, Issue issue, OperationKey key) {
@@ -244,7 +241,6 @@ class ReceiptAndJsonTest {
                     .isEqualTo(stored);
             HistoryEntry read = history.findById(id).orElseThrow();
             assertThat(Objects.requireNonNull(read.operationKey(), "read.operationKey").value()).isEqualTo(stored);
-            assertThat(history.findByOperationKeyOrderById(key)).extracting(HistoryEntry::id).containsExactly(id);
         }
     }
 

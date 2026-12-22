@@ -77,7 +77,8 @@ record ResultOptions(Fields fields, boolean structuredOnly) {
             Map<String, Object> source = mapper.convertValue(output, DATA_OBJECT);
             Map<String, @Nullable Object> selected = takeProperties(source);
             if (children.containsKey("items")) {
-                keep(source, selected, "truncated", "next_cursor");
+                // the period of a page of history rows says which rows were left out, so it stays with them
+                keep(source, selected, "truncated", "next_cursor", "at_from", "at_to");
             }
             keep(source, selected, "not_found");
             if (source.containsKey("totalBytes") && (children.containsKey("text") || children.containsKey("data"))) {

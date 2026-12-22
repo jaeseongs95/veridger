@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -107,6 +108,20 @@ class QueryRepositoriesBoundaryTest {
         return Objects.requireNonNull(entry.id(), "inserted history id");
     }
 
+    /** Stores the project in rows that were inserted without one, as every write and the upgrade do. */
+    private void storeProject(Project project, HistoryEntry... entries) {
+        ctx.txVoid(() -> ctx.bean(JdbcClient.class).sql("UPDATE history SET project_id = :project WHERE id IN (:ids)")
+                .param("project", project.id().value())
+                .param("ids", Stream.of(entries).map(QueryRepositoriesBoundaryTest::historyId).toList()).update());
+    }
+
+    /** Stores the milestone with the rows, as every write does. */
+    private void storeMilestone(Project project, String milestoneId, String name, HistoryEntry... entries) {
+        ctx.txVoid(() -> ctx.bean(HistoryMilestoneRepository.class).insert(Stream.of(entries)
+                .map(entry -> new HistoryMilestoneRepository.Row(historyId(entry), milestoneId, project.id().value(), name,
+                        entry.at())).toList()));
+    }
+
     @Test
     @DisplayName("entity lookup repository covers findAny across all kinds, empty inputs, task summaries, and exact ids")
     void entityLookupCoversFindAnyEmptyInputsTaskSummariesAndExactIds() {
@@ -182,7 +197,7 @@ class QueryRepositoriesBoundaryTest {
     }
 
     @Test
-    @DisplayName("history query repository resolves page metadata, legacy fallbacks, attachments, versions, and projections")
+    @DisplayName("history query repository reads page metadata as stored, attachments, milestones, and projections")
     void historyQueryCoversPageMetaAttachmentsVersionsDateSeekAndProjections() {
         Project project = seed.project();
         Project otherProject = seed.project();
@@ -290,6 +305,10 @@ class QueryRepositoriesBoundaryTest {
 
         HistoryQueryRepository historyQueries = ctx.bean(HistoryQueryRepository.class);
 
+        storeProject(project, hIssue, hIssueImport, hIssueTrans, hSpec, hTask, hCrit, hCaseWithOwner, hCaseBothSep, hSpecTaskOwned,
+                hCritLinkOwned, hDelivSpecOwned, hDelivTaskOwned, hDelivIssuePrefix, hDelivIssueLegacy, hDelivIssueOwned);
+        storeMilestone(project, verId, "1.0.0", hIssue, hIssueImport, hSpec, hSpecTaskOwned, hCritLinkOwned);
+
         // Filter normalizes null ids to empty list
         Filter nullIdsFilter = new Filter(null, null, null, null, null, null, null, null, null, null);
         assertThat(nullIdsFilter.ids()).isEmpty();
@@ -348,8 +367,7 @@ class QueryRepositoriesBoundaryTest {
                 .doesNotContainKey(historyId(hDelivIssueShort))
                 .doesNotContainKey(historyId(hDelivIssueNoAt))
                 .doesNotContainKey(historyId(hMissingIssue));
-        // a spec_task, criterion_link or spec or task deliverable row without owner_key is about no entity, also when its
-        // key has one separator: its owner is never read from the key
+        // a row that stores no project is of none: its owner and project are never read from the key
         assertThat(meta.projects()).doesNotContainKeys(hSpecTaskLegacy.id(), hCritLinkLegacy.id(),
                 hDelivSpecLegacy.id(), hDelivTaskLegacy.id());
         assertThat(historyQueries.milestones(List.of(historyId(hIssue), historyId(hSpecTaskOwned),
@@ -407,68 +425,32 @@ class QueryRepositoriesBoundaryTest {
     }
 
     @Test
-    @DisplayName("history pageMeta covers rows without owner, empty direct targets, missing owner kind, and owner key guards")
-    void historyPageMetaCoversRowsWithoutOwnerAndRemainingBranches() {
+    @DisplayName("the page metadata is what the rows store: a project and milestones of the present are never given to a row without them")
+    void historyPageMetaIsWhatTheRowsStore() {
         Project project = seed.project();
         Issue issue = seed.issue(project, 1, "edge issue", T0);
-        Spec spec = seed.spec(project, 1, "edge spec", T0);
-        Task task = seed.task(project, 1, "edge task");
+        MilestoneRepository milestones = ctx.bean(MilestoneRepository.class);
+        String first = "pm-" + UUID.randomUUID().toString().substring(0, 8);
+        ctx.txVoid(() -> {
+            milestones.insert(project.id().value(), first, "2.0.0", "Page metadata");
+            milestones.insert(project.id().value(), first + "-b", "1.9.0", "Page metadata");
+            milestones.linkItem(project.id().value(), HistoryEntity.ISSUE, issue.id().value(), first);
+        });
+        HistoryEntry without = insertHistory(HistoryEntity.ISSUE, issue.id().value(), HistoryOp.CREATE,
+                null, null, JsonDocument.EMPTY_OBJECT, null, null, null, null, null, T0);
+        HistoryEntry ownerOnly = insertHistory(HistoryEntity.ISSUE_CASE, issue.id().value() + "|2", HistoryOp.CREATE,
+                null, null, JsonDocument.EMPTY_OBJECT, null, null, null, null, issue.id().value(), T0.plusSeconds(1));
+        HistoryEntry stored = insertHistory(HistoryEntity.ISSUE, issue.id().value(), HistoryOp.EDIT,
+                null, null, JsonDocument.EMPTY_OBJECT, null, null, null, null, null, project.id().value(), T0.plusSeconds(2));
+        storeMilestone(project, first, "2.0.0-rc", stored);
+        storeMilestone(project, first + "-b", "1.9.0", stored);
 
-        HistoryEntry unkeyedSpecTask = insertHistory(HistoryEntity.SPEC_TASK,
-                spec.id().value() + "|" + task.id().value(), HistoryOp.LINK, null, null,
-                JsonDocument.EMPTY_OBJECT, null, null, null, null, null, T0);
-        HistoryEntry ghostUnkeyedSpecTask = insertHistory(HistoryEntity.SPEC_TASK,
-                "ghost-spec|ghost-task", HistoryOp.LINK, null, null,
-                JsonDocument.EMPTY_OBJECT, null, null, null, null, null, T0.plusSeconds(1));
-        HistoryEntry ghostOnlyIssue = insertHistory(HistoryEntity.ISSUE, "GHOST-ONLY-I-9999", HistoryOp.CREATE,
-                null, null, JsonDocument.EMPTY_OBJECT, null, null, null, null, null, T0.plusSeconds(2));
-        HistoryEntry noSepIssueCase = insertHistory(HistoryEntity.ISSUE_CASE, "plain-no-sep", HistoryOp.CREATE,
-                null, null, JsonDocument.EMPTY_OBJECT, null, null, null, null, null, T0.plusSeconds(3));
-        HistoryEntry emptyOwnerKeyCase = insertHistory(HistoryEntity.ISSUE_CASE, "empty-owner-case", HistoryOp.CREATE,
-                null, null, JsonDocument.EMPTY_OBJECT, null, null, null, null, null, T0.plusSeconds(4));
-        ctx.tx(() -> ctx.bean(JdbcClient.class)
-                .sql("UPDATE history SET owner_key = '' WHERE id = :id")
-                .param("id", emptyOwnerKeyCase.id())
-                .update());
-        HistoryEntry barOnlyCase = insertHistory(HistoryEntity.ISSUE_CASE, issue.id().value() + "|2",
-                HistoryOp.CREATE, null, null, JsonDocument.EMPTY_OBJECT, null, null, null, null, null,
-                T0.plusSeconds(5));
-        HistoryEntry unkeyedIssueDeliv = insertHistory(HistoryEntity.DELIVERABLE,
-                "issue:" + issue.id().value() + "@CODE_PATCH:unkeyed-ref", HistoryOp.CREATE, null, null,
-                JsonDocument.EMPTY_OBJECT, null, null, null, null, null, T0.plusSeconds(6));
-        HistoryEntry bareOwnedDeliv = insertHistory(HistoryEntity.DELIVERABLE,
-                issue.id().value() + "@CODE_PATCH:bare-owned", HistoryOp.CREATE, null, null,
-                JsonDocument.EMPTY_OBJECT, null, null, null, null, issue.id().value(), T0.plusSeconds(7));
-        HistoryEntry bareNoSepDeliv = insertHistory(HistoryEntity.DELIVERABLE,
-                "bare-without-separator", HistoryOp.CREATE, null, null,
-                JsonDocument.EMPTY_OBJECT, null, null, null, null, null, T0.plusSeconds(8));
+        PageMeta meta = ctx.bean(HistoryQueryRepository.class).pageMeta(
+                List.of(historyId(without), historyId(ownerOnly), historyId(stored)));
 
-        HistoryQueryRepository historyQueries = ctx.bean(HistoryQueryRepository.class);
-
-        // Only spec_task rows without owner -> idsByKind.isEmpty() true in resolveDirectMeta; neither is about an entity
-        PageMeta unkeyedOnly = historyQueries.pageMeta(List.of(historyId(unkeyedSpecTask), historyId(ghostUnkeyedSpecTask)));
-        assertThat(unkeyedOnly.projects()).isEmpty();
-        assertThat(unkeyedOnly.milestones()).isEmpty();
-
-        // Only a missing direct entity -> resolveItemProjects returns empty -> kindProjects.get(kind) is null
-        PageMeta missingKindOnly = historyQueries.pageMeta(List.of(historyId(ghostOnlyIssue)));
-        assertThat(missingKindOnly.projects()).isEmpty();
-        assertThat(missingKindOnly.milestones()).isEmpty();
-
-        // Rows whose resolveOwnerTarget returns null without unkeyed fallback:
-        // empty non-null owner_key (ownerKey != null guard), ISSUE_CASE without separator (default), bare deliverable without separator
-        PageMeta nonFallbackNullTargets = historyQueries.pageMeta(
-                List.of(historyId(emptyOwnerKeyCase), historyId(noSepIssueCase), historyId(bareNoSepDeliv)));
-        assertThat(nonFallbackNullTargets.projects()).isEmpty();
-        assertThat(nonFallbackNullTargets.milestones()).isEmpty();
-
-        // Unkeyed issue: deliverable, bare deliverable with ownerKey, and bar-only ISSUE_CASE
-        PageMeta issueTargets = historyQueries.pageMeta(
-                List.of(historyId(barOnlyCase), historyId(unkeyedIssueDeliv), historyId(bareOwnedDeliv)));
-        assertThat(issueTargets.projects())
-                .containsEntry(historyId(barOnlyCase), project.id().value())
-                .containsEntry(historyId(unkeyedIssueDeliv), project.id().value())
-                .containsEntry(historyId(bareOwnedDeliv), project.id().value());
+        assertThat(meta.projects()).containsOnly(Map.entry(historyId(stored), project.id().value()));
+        assertThat(meta.milestones()).as("by the names of that time, in their order")
+                .containsOnly(Map.entry(historyId(stored), List.of("1.9.0", "2.0.0-rc")));
     }
 
     @Test
@@ -807,7 +789,7 @@ class QueryRepositoriesBoundaryTest {
                 T0.plusSeconds(4));
         assertThat(hq.hasNonReviewerChangeAfter(HistoryEntity.ISSUE, issue.id().value(), historyId(returned))).isTrue();
 
-        // attachmentInProjects: project_id fast-path and null project_id + owner_key paths
+        // attachmentInProjects: a row counts for the project it stores, and one that stores an owner alone gives access to nobody
         String attProj = "attp-" + UUID.randomUUID().toString().substring(0, 8);
         String attSpecOwned = "atts-" + UUID.randomUUID().toString().substring(0, 8);
         String attCritOwned = "attc-" + UUID.randomUUID().toString().substring(0, 8);
@@ -824,8 +806,8 @@ class QueryRepositoriesBoundaryTest {
         assertThat(hq.attachmentInProjects(attProj, null)).isFalse();
         assertThat(hq.attachmentInProjects(attProj, List.of(project.id().value()))).isTrue();
         assertThat(hq.attachmentInProjects(attProj, List.of(other.id().value()))).isFalse();
-        assertThat(hq.attachmentInProjects(attSpecOwned, List.of(project.id().value()))).isTrue();
-        assertThat(hq.attachmentInProjects(attCritOwned, List.of(project.id().value()))).isTrue();
+        assertThat(hq.attachmentInProjects(attSpecOwned, List.of(project.id().value()))).isFalse();
+        assertThat(hq.attachmentInProjects(attCritOwned, List.of(project.id().value()))).isFalse();
 
         // Chunked caseAttachments (> 500 keys) and ProjectVersionRepository.namesForItems (> 500 ids)
         List<String> manyCaseKeys = new ArrayList<>();

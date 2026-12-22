@@ -24,6 +24,7 @@ import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
+import org.veridger.domain.value.Tokens;
 import org.veridger.domain.workrule.WorkRuleId;
 
 /**
@@ -113,6 +114,42 @@ public record HistoryKey(HistoryEntity entity, String id) {
     /** The {@code entity_id} of the history rows of an issue case; its {@code owner_key} is the issue. */
     public static String caseEntityId(String issueId, long caseId) {
         return pair(issueId, Long.toString(caseId));
+    }
+
+    /** The records that the history rows of a link are about: both ends, or the issue alone of a link to a work rule. */
+    public static EntryMilestones.Item[] ends(Link link) {
+        return switch (link) {
+            case IssueTaskLink l -> items(HistoryEntity.ISSUE, l.issueId().value(), HistoryEntity.TASK, l.taskId().value());
+            case IssueSpecLink l -> items(HistoryEntity.ISSUE, l.issueId().value(), HistoryEntity.SPEC, l.specId().value());
+            case SpecTaskLink l -> items(HistoryEntity.SPEC, l.specId().value(), HistoryEntity.TASK, l.taskId().value());
+            case IssueRelation l -> items(HistoryEntity.ISSUE, l.a().value(), HistoryEntity.ISSUE, l.b().value());
+            case CriterionLink l -> items(HistoryEntity.CRITERION, l.criterionId().value(), criterionTargetKind(l),
+                    criterionTarget(l));
+            case IssueRuleLink l -> new EntryMilestones.Item[] {
+                new EntryMilestones.Item(HistoryEntity.ISSUE, l.issueId().value())};
+        };
+    }
+
+    /**
+     * The two ends of an {@code ADR_LINK} row, whose key {@code <adr id>|<kind>:<target id>} has one reading: the id of a
+     * decision record and the kind have a fixed syntax, and the rest is the target.
+     */
+    public static EntryMilestones.Item[] adrLinkEnds(String entityId) {
+        int bar = entityId.indexOf(LINK_SEPARATOR);
+        int colon = entityId.indexOf(ENTITY_PREFIX_SEPARATOR, bar);
+        return items(HistoryEntity.ADR, entityId.substring(0, bar),
+                Tokens.parse("kind", entityId.substring(bar + 1, colon), HistoryEntity.values()), entityId.substring(colon + 1));
+    }
+
+    private static EntryMilestones.Item[] items(HistoryEntity a, String aId, HistoryEntity b, String bId) {
+        return new EntryMilestones.Item[] {new EntryMilestones.Item(a, aId), new EntryMilestones.Item(b, bId)};
+    }
+
+    private static HistoryEntity criterionTargetKind(CriterionLink link) {
+        if (link.taskId() != null) {
+            return HistoryEntity.TASK;
+        }
+        return link.issueId() != null ? HistoryEntity.ISSUE : HistoryEntity.SPEC;
     }
 
     /**

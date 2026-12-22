@@ -78,18 +78,15 @@ class ReadQueryRepositoryTest {
 
     private static final Instant T0 = LedgerTestContext.START;
 
-    private HistoryEntry history(HistoryEntity entity, String entityId, HistoryOp op, String author, Instant at) {
-        return history(entity, entityId, null, op, author, at);
-    }
-
-    /** A history row that stores {@code ownerKey} as its owner (null: none), as recording a case, link or deliverable does. */
+    /** A history row that stores {@code ownerKey} as its owner and {@code project} as its project (null: none). */
     private HistoryEntry history(HistoryEntity entity, String entityId, @Nullable String ownerKey, HistoryOp op,
-            String author, Instant at) {
+            String author, Instant at, @Nullable Project project) {
         IdAllocator ids = ctx.bean(IdAllocator.class);
         return ctx.tx(() -> ctx.bean(HistoryRepository.class).insert(new HistoryEntry(ids.next(Counter.HISTORY), at,
                 org.veridger.domain.value.AuthorId.of(author), "ledger_author", ActorAssurance.DECLARED, entity,
                 entityId, op, null, null, JsonDocument.EMPTY_OBJECT, null, "a reason of enough length", null, null,
-                null, new OperationKey(UUID.randomUUID().toString()), null, null, ownerKey)));
+                null, new OperationKey(UUID.randomUUID().toString()), null, null, ownerKey,
+                project == null ? null : project.id().value())));
     }
 
     /** One issue, spec, task and criterion of a new project. */
@@ -308,15 +305,15 @@ class ReadQueryRepositoryTest {
                 "deliv", null, null, null, null, Seed.ALICE, T0)));
         ctx.tx(() -> ctx.bean(LinkRepository.class).add(CriterionLink.toIssue(criterion.id(), issue.id(),
                 Seed.ALICE)));
-        HistoryEntry h1 = history(HistoryEntity.ISSUE, issue.id().value(), HistoryOp.CREATE, "claude:alice", T0);
-        HistoryEntry h2 = history(HistoryEntity.DELIVERABLE, issue.id().value() + "@" + "b".repeat(40),
-                HistoryOp.CREATE, "claude:alice", T0.plusSeconds(10));
+        HistoryEntry h1 = history(HistoryEntity.ISSUE, issue.id().value(), null, HistoryOp.CREATE, "claude:alice", T0, project);
+        HistoryEntry h2 = history(HistoryEntity.DELIVERABLE, issue.id().value() + "@" + "b".repeat(40), null,
+                HistoryOp.CREATE, "claude:alice", T0.plusSeconds(10), project);
         HistoryEntry h3 = history(HistoryEntity.CRITERION_LINK, criterion.id().value() + "|" + issue.id().value(),
-                criterion.id().value(), HistoryOp.LINK, "codex:bob", T0.plusSeconds(20));
-        HistoryEntry h4 = history(HistoryEntity.ISSUE, elsewhere.id().value(), HistoryOp.CREATE, "claude:alice",
-                T0.plusSeconds(30));
-        HistoryEntry h5 = history(HistoryEntity.ISSUE, issue.id().value(), HistoryOp.EDIT, "codex:bob",
-                T0.plusSeconds(40));
+                criterion.id().value(), HistoryOp.LINK, "codex:bob", T0.plusSeconds(20), project);
+        HistoryEntry h4 = history(HistoryEntity.ISSUE, elsewhere.id().value(), null, HistoryOp.CREATE, "claude:alice",
+                T0.plusSeconds(30), other);
+        HistoryEntry h5 = history(HistoryEntity.ISSUE, issue.id().value(), null, HistoryOp.EDIT, "codex:bob",
+                T0.plusSeconds(40), project);
         HistoryQueryRepository queries = ctx.bean(HistoryQueryRepository.class);
         HistoryQueryRepository.Filter none = HistoryQueryRepository.Filter.NONE;
         assertThat(queries.page(withProject(none, project), 0, MaxRows.DEFAULT).rows())

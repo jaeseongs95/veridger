@@ -23,6 +23,7 @@ import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
@@ -82,6 +83,7 @@ public final class SchemaFiles {
                 .initializers(context -> {
                     context.getBeanFactory().registerSingleton("dataSource", pool);
                     context.getBeanFactory().registerSingleton("jdbcClient", JdbcClient.create(pool));
+                    context.getBeanFactory().registerSingleton("jdbcTemplate", new JdbcTemplate(pool));
                     context.getBeanFactory().registerSingleton("clock", clock);
                 }).run();
     }

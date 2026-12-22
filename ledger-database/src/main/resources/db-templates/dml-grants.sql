@@ -64,6 +64,7 @@ GRANT SELECT, INSERT, UPDATE ON test_oidc_trust TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON test_oidc_jti TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE, DELETE ON test_ci_exchange TO ${dml_account};
 GRANT SELECT, INSERT ON history TO ${dml_account};
+GRANT SELECT, INSERT ON history_milestone TO ${dml_account};
 GRANT SELECT, INSERT ON owner_audit TO ${dml_account};
 GRANT SELECT, INSERT ON driver_audit_key TO ${dml_account};
 GRANT SELECT, INSERT ON owner_passkey_user TO ${dml_account};

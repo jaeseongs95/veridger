@@ -29,6 +29,7 @@ import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.transaction.autoconfigure.TransactionAutoConfiguration;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
@@ -72,6 +73,7 @@ class GrantStepTest {
         new ApplicationContextRunner().withUserConfiguration(LedgerSchemaConfiguration.class)
                 .withBean(DataSource.class, () -> pool, definition -> definition.setDestroyMethodName(""))
                 .withBean(JdbcClient.class, () -> JdbcClient.create(pool))
+                .withBean(JdbcTemplate.class, () -> new JdbcTemplate(pool))
                 .withConfiguration(AutoConfigurations.of(DataSourceTransactionManagerAutoConfiguration.class,
                         TransactionAutoConfiguration.class))
                 .withBean(Clock.class, Clock::systemUTC)

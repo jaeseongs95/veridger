@@ -37,13 +37,13 @@ import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
 
 /**
- * The owner of a spec_task or criterion_link history row is the one it stores ({@code owner_key}). The id of a spec or
- * criterion is free text, so the key {@code A|X|T} of a row without an owner is the key of the link of {@code A} to
- * {@code X|T} and of the link of {@code A|X} to {@code T}: such a row belongs to no project, in every read that is limited
- * to projects (the list by project or by the projects of a reader, the milestone filter, the projects and milestones of a
- * page, the attachment check), and is never given to the entity whose id is the longest prefix of the key. The rows written
- * before the column got their owner from migration V28 ({@link HistoryOwnerKeyFill}) wherever exactly one entity could
- * own them.
+ * The project of a history row is the one it stores ({@code project_id}). The id of a spec or criterion is free text, so the key
+ * {@code A|X|T} of a link row that stores neither its owner nor its project is the key of the link of {@code A} to {@code X|T}
+ * and of the link of {@code A|X} to {@code T}: such a row belongs to no project, in every read that is limited to projects (the
+ * list by project or by the projects of a reader, the milestone filter, the projects and milestones of a page, the attachment
+ * check), and is never given to the entity whose id is the longest prefix of the key. The rows written before the columns got
+ * their owner and project from the migrations ({@link HistoryOwnerKeyFill}, {@link HistoryProjectIdFill}) wherever exactly one
+ * entity could own them.
  */
 @DatabaseTest
 class HistoryOwnerReadTest {
@@ -51,12 +51,13 @@ class HistoryOwnerReadTest {
     private static final Instant T0 = LedgerTestContext.START;
 
     private static HistoryEntry insert(LedgerTestContext ctx, HistoryEntity entity, String key, @Nullable String ownerKey,
-            @Nullable String attachmentId) {
+            @Nullable String attachmentId, @Nullable Project project) {
         IdAllocator ids = ctx.bean(IdAllocator.class);
         return ctx.tx(() -> ctx.bean(HistoryRepository.class).insert(new HistoryEntry(ids.next(Counter.HISTORY), T0,
                 Seed.ALICE, Channel.AUTHOR.login(), ActorAssurance.DECLARED, entity, key, HistoryOp.LINK, null, null,
                 JsonDocument.EMPTY_OBJECT, null, "a link of an older ledger", null, null, null,
-                new OperationKey(UUID.randomUUID().toString()), null, attachmentId, ownerKey, null)));
+                new OperationKey(UUID.randomUUID().toString()), null, attachmentId, ownerKey,
+                project == null ? null : project.id().value())));
     }
 
     private static long historyId(HistoryEntry entry) {
@@ -114,12 +115,15 @@ class HistoryOwnerReadTest {
         String attachment = "att-" + UUID.randomUUID().toString().substring(0, 8);
 
         // the link of spec to X|T and of criterion to X|T, written before owner_key: their keys start with the decoys too
-        HistoryEntry specLink = insert(ctx, HistoryEntity.SPEC_TASK, decoySpec + "|T", null, attachment);
-        HistoryEntry criterionLink = insert(ctx, HistoryEntity.CRITERION_LINK, decoyCriterion + "|T", null, attachment);
-        // the same keys as rows that store their owner: the links of the decoys to T
-        HistoryEntry ownedSpecLink = insert(ctx, HistoryEntity.SPEC_TASK, decoySpec + "|T", decoySpec, null);
+        HistoryEntry specLink = insert(ctx, HistoryEntity.SPEC_TASK, decoySpec + "|T", null, attachment, null);
+        HistoryEntry criterionLink = insert(ctx, HistoryEntity.CRITERION_LINK, decoyCriterion + "|T", null, attachment, null);
+        // the same keys as rows that store their owner and project: the links of the decoys to T
+        HistoryEntry ownedSpecLink = insert(ctx, HistoryEntity.SPEC_TASK, decoySpec + "|T", decoySpec, null, p2);
         HistoryEntry ownedCriterionLink = insert(ctx, HistoryEntity.CRITERION_LINK, decoyCriterion + "|T",
-                decoyCriterion, null);
+                decoyCriterion, null, p2);
+        ctx.txVoid(() -> ctx.bean(HistoryMilestoneRepository.class).insert(List.of(
+                new HistoryMilestoneRepository.Row(historyId(ownedSpecLink), specMilestone, p2.id().value(), "of the spec", T0),
+                new HistoryMilestoneRepository.Row(historyId(ownedCriterionLink), criterionMilestone, p2.id().value(), "r2", T0))));
         List<Long> withoutOwner = List.of(historyId(specLink), historyId(criterionLink));
         List<Long> all = List.of(historyId(specLink), historyId(criterionLink), historyId(ownedSpecLink),
                 historyId(ownedCriterionLink));
@@ -168,8 +172,8 @@ class HistoryOwnerReadTest {
             seed.task(p2, TaskId.of(code + "-T"), "the task of the decoy");
             seed.task(p1, TaskId.of(code + "-U"), "a task only A links");
 
-            HistoryEntry ambiguous = insert(own, HistoryEntity.SPEC_TASK, decoySpec + "|" + code + "-T", null, null);
-            HistoryEntry unique = insert(own, HistoryEntity.SPEC_TASK, spec + "|" + code + "-U", null, null);
+            HistoryEntry ambiguous = insert(own, HistoryEntity.SPEC_TASK, decoySpec + "|" + code + "-T", null, null, null);
+            HistoryEntry unique = insert(own, HistoryEntity.SPEC_TASK, spec + "|" + code + "-U", null, null, null);
             JdbcClient jdbc = own.bean(JdbcClient.class);
             own.txVoid(() -> {
                 HistoryOwnerKeyFill.statements().forEach(statement -> jdbc.sql(statement).update());

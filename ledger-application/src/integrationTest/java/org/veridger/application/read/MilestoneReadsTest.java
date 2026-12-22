@@ -168,8 +168,8 @@ class MilestoneReadsTest {
                 null, null, "a-second", 50, null), DateRange.NONE).page()).items())
                 .extracting(HistoryService.HistoryView::entityId)
                 .containsExactly(second);
-        // the page of the history names the project and the current name of a milestone row; a row of a milestone that is
-        // not there (written by hand) names neither
+        // the page of the history names the project of a milestone row and the name the milestone had then; a row that was
+        // written by hand without its milestone names the project alone
         long row = Objects.requireNonNull(s.history(HistoryEntity.MILESTONE, second).getFirst().id());
         long orphan = s.historyIssuedNo() + 1;
         s.ctx().jdbc().sql("INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, "
@@ -178,7 +178,7 @@ class MilestoneReadsTest {
                 .param(orphan).param(Scenario.uuid()).param(row).update();
         s.ctx().jdbc().sql("UPDATE id_counter SET issued_no = issued_no + 1 WHERE name = 'HISTORY'").update();
         var meta = s.bean(org.veridger.database.repository.HistoryQueryRepository.class).pageMeta(List.of(row, orphan));
-        assertThat(meta.projects()).containsExactly(java.util.Map.entry(row, s.projectId()));
+        assertThat(meta.projects()).containsOnly(java.util.Map.entry(row, s.projectId()), java.util.Map.entry(orphan, s.projectId()));
         assertThat(meta.milestones()).containsExactly(java.util.Map.entry(row, List.of("a-second")));
         // without a project, a milestone is refused as before (the filter needs the project)
         Expect.fails(() -> lists.history(new ListScreens.HistoryRequest(null, null, null, null, null, "gone", 50,

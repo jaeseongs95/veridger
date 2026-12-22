@@ -360,7 +360,8 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                 remove ? HistoryOp.UNLINK : HistoryOp.LINK,
                 remove ? ChangeSet.empty().with("kind", token, null) : ChangeSet.empty().with("kind", null, token))
                 .withOwner(HistoryKey.owner(link))
-                .withProject(prepared.ownerProject().value());
+                .withProject(prepared.ownerProject().value())
+                .withMilestonesOf(HistoryKey.ends(link));
         try {
             if (remove) {
                 Snapshot stored = stored(ctx, link).orElseThrow(
@@ -482,7 +483,10 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
         }
         ChangeSet changes = ChangeSet.empty().with("milestone", remove ? ms.name() : null, remove ? null : ms.name());
         HistoryWriter.Entry historyEntry = HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, kase.id(),
-                remove ? HistoryOp.UNLINK : HistoryOp.LINK, changes).withOwner(ms.id()).withProject(project.value());
+                remove ? HistoryOp.UNLINK : HistoryOp.LINK, changes).withOwner(ms.id()).withProject(project.value())
+                .ofMilestone(ms.id());
+        historyEntry = remove ? historyEntry.unlinking(project.value(), HistoryEntity.TEST_CASE, kase.id(), ms.id())
+                : historyEntry.linking(project.value(), HistoryEntity.TEST_CASE, kase.id(), ms.id());
         Evidence evidence = consoleEvidence(ctx);
         if (evidence != null) {
             historyEntry = historyEntry.withEvidence(evidence);

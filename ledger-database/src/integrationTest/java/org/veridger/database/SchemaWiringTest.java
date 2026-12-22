@@ -25,6 +25,7 @@ import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.transaction.autoconfigure.TransactionAutoConfiguration;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
@@ -40,8 +41,9 @@ class SchemaWiringTest {
         return new ApplicationContextRunner().withUserConfiguration(configuration)
                 // the pool belongs to the test, which runs several contexts on it: a context must not close it with itself
                 .withBean(DataSource.class, () -> pool, definition -> definition.setDestroyMethodName(""))
-                // the JdbcClient and the transaction manager are the ones Spring Boot makes for an application
+                // the JdbcClient, the JdbcTemplate and the transaction manager are the ones Spring Boot makes for an application
                 .withBean(JdbcClient.class, () -> JdbcClient.create(pool))
+                .withBean(JdbcTemplate.class, () -> new JdbcTemplate(pool))
                 .withConfiguration(AutoConfigurations.of(DataSourceTransactionManagerAutoConfiguration.class,
                         TransactionAutoConfiguration.class))
                 .withBean(Clock.class, Clock::systemUTC)

@@ -18,6 +18,7 @@ import org.veridger.application.gate.Lookup;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
+import org.veridger.application.history.EntryMilestones;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.history.Snapshot;
 import org.veridger.application.receipt.ReceiptService;
@@ -503,7 +504,9 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
                 : ChangeSet.empty().with(link.kind(), null, link.id());
         return ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.ADR_LINK, kind.key(row.id(), link.id()),
                 link.remove() ? HistoryOp.UNLINK : HistoryOp.LINK, changes).withOwner(row.id().value())
-                .withProject(row.projectId().value()));
+                .withProject(row.projectId().value())
+                .withMilestonesOf(new EntryMilestones.Item(HistoryEntity.ADR, row.id().value()),
+                        new EntryMilestones.Item(HistoryEntity.valueOf(kind.name()), link.id())));
     }
 
     private long milestone(WriteContext ctx, Adr row, LinkChange link) {
@@ -526,7 +529,10 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         }
         ChangeSet changes = link.remove() ? ChangeSet.empty().with("milestone", milestone.name(), null)
                 : ChangeSet.empty().with("milestone", null, milestone.name());
-        return ctx.appendHistory(history, entry(row, link.remove() ? HistoryOp.UNLINK : HistoryOp.LINK, changes));
+        HistoryWriter.Entry entry = entry(row, link.remove() ? HistoryOp.UNLINK : HistoryOp.LINK, changes);
+        return ctx.appendHistory(history, link.remove()
+                ? entry.unlinking(project, HistoryEntity.ADR, row.id().value(), milestone.id())
+                : entry.linking(project, HistoryEntity.ADR, row.id().value(), milestone.id()));
     }
 
     private Optional<MilestoneRepository.Stored> findMilestoneByName(String project, String raw) {

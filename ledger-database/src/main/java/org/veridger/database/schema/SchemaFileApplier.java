@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import javax.sql.DataSource;
+import org.veridger.database.repository.HistoryMilestoneFillRepository;
 import org.veridger.database.repository.MigrationDataCheckRepository;
 import org.veridger.database.repository.MigrationDataCheckRepository.Conflict;
 import org.veridger.database.repository.MigrationDataCheckRepository.Refusal;
@@ -55,16 +56,20 @@ public class SchemaFileApplier {
     private final DataSource dataSource;
     private final SchemaHistoryRepository history;
     private final MigrationDataCheckRepository dataChecks;
+    private final HistoryMilestoneFillRepository historyMilestones;
 
-    public SchemaFileApplier(DataSource dataSource, SchemaHistoryRepository history, MigrationDataCheckRepository dataChecks) {
+    public SchemaFileApplier(DataSource dataSource, SchemaHistoryRepository history, MigrationDataCheckRepository dataChecks,
+            HistoryMilestoneFillRepository historyMilestones) {
         this.dataSource = dataSource;
         this.history = history;
         this.dataChecks = dataChecks;
+        this.historyMilestones = historyMilestones;
     }
 
     /**
-     * Claims the attempt, locks the tables of its data checks, runs the checks and then the file, and turns the claim to
-     * SUCCEEDED, in one transaction. The lock, the checks and the populator get their connection from Spring's
+     * Claims the attempt, locks the tables of its data checks, runs the checks, the file and the step that belongs to it
+     * ({@link HistoryMilestoneFillRepository#fillAfter}, nothing for most files), and turns the claim to SUCCEEDED, in one
+     * transaction. The lock, the checks, the populator and the step get their connection from Spring's
      * {@code DataSourceUtils}, so they run on the connection of the transaction, like the history statements. The file is applied
      * with {@link SqlBuilder#LONG_TEXT_TYPE} in place of {@value SqlBuilder#LONG_TEXT_PLACEHOLDER}: a plain text replacement made
      * before the file runs (the digest is of the file, so it does not depend on the type).
@@ -86,6 +91,7 @@ public class SchemaFileApplier {
         ResourceDatabasePopulator populator = new ResourceDatabasePopulator(false, false, "UTF-8",
                 new ByteArrayResource(sql.getBytes(StandardCharsets.UTF_8)));
         DatabasePopulatorUtils.execute(populator, dataSource);
+        historyMilestones.fillAfter(file.fileName());
         history.succeed(file.version(), attempt);
     }
 

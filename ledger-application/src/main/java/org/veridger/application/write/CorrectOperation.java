@@ -19,6 +19,7 @@ import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.Change;
 import org.veridger.application.history.ChangeSet;
+import org.veridger.application.history.EntryMilestones;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.history.Snapshot;
@@ -422,14 +423,39 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
             }
             String projectId = row.projectId() != null ? row.projectId() : primaryProject;
             ChangeSet changes = retraction ? ChangeSet.empty().with("retracted", null, "true") : ChangeSet.empty();
-            long newId = ctx.appendHistory(history, HistoryWriter.Entry.of(row.entity(), row.entityId(),
+            HistoryWriter.Entry entry = HistoryWriter.Entry.of(row.entity(), row.entityId(),
                     HistoryOp.CORRECT, changes).correcting(id).withAttachment(c.attachmentId())
-                    .withOwner(row.ownerKey()).withProject(projectId));
+                    .withOwner(row.ownerKey()).withProject(projectId);
+            long newId = ctx.appendHistory(history, withMilestones(entry, plan.endpoints()));
             if (retraction) {
                 retract(ctx, row.entityId(), newId);
             }
             return new CorrectResult(WriteStatus.COMMITTED, id, newId, ctx.author().value(), ctx.login());
         });
+    }
+
+    /**
+     * A correction of a row of a record is of the milestones of that record, and one of a link, a case or a deliverable is of
+     * those of the records it names. A verification record has no milestones.
+     */
+    private static HistoryWriter.Entry withMilestones(HistoryWriter.Entry entry, List<Endpoint> endpoints) {
+        return switch (entry.entity()) {
+            case ISSUE, SPEC, TASK, CRITERION, ADR, VERIFICATION -> entry;
+            case ADR_LINK -> entry.withMilestonesOf(HistoryKey.adrLinkEnds(entry.entityId()));
+            default -> entry.withMilestonesOf(endpoints.stream().map(CorrectOperation::item)
+                    .toArray(EntryMilestones.Item[]::new));
+        };
+    }
+
+    private static EntryMilestones.Item item(Endpoint endpoint) {
+        HistoryEntity kind = switch (endpoint) {
+            case Endpoint.IssueEnd _ -> HistoryEntity.ISSUE;
+            case Endpoint.SpecEnd _ -> HistoryEntity.SPEC;
+            case Endpoint.TaskEnd _ -> HistoryEntity.TASK;
+            case Endpoint.CriterionEnd _ -> HistoryEntity.CRITERION;
+            case Endpoint.AdrEnd _ -> HistoryEntity.ADR;
+        };
+        return new EntryMilestones.Item(kind, entityId(endpoint));
     }
 
     /** Writes the retraction of a verification record by the correction row {@code historyId} (a slot inside a batch). */

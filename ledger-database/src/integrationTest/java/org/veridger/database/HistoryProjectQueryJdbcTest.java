@@ -90,17 +90,16 @@ class HistoryProjectQueryJdbcTest {
     }
 
     @Test
-    @DisplayName("HistoryQueryRepository skips subqueries when project_id is populated and falls back when NULL rows exist")
-    void historyQueryUsesDirectProjectIdUnlessUnkeyedRowsExist() {
+    @DisplayName("the history of a project is the rows that store it: a row without a project is of none, only a list of all projects has it")
+    void aProjectHasTheRowsThatStoreIt() {
         Project p1 = seed.project();
         Project p2 = seed.project();
         Issue i1 = seed.issue(p1, 1, "h1", T0);
         Issue i2 = seed.issue(p2, 1, "h2", T0.plusSeconds(1));
 
         HistoryEntry e1 = insertHistory(HistoryEntity.ISSUE, i1.id().value(), p1.id().value(), T0);
-        insertHistory(HistoryEntity.ISSUE, i2.id().value(), p2.id().value(), T0.plusSeconds(1));
-
-        assertThat(historyQueries.hasUnkeyedProjectRows()).isFalse();
+        HistoryEntry e2 = insertHistory(HistoryEntity.ISSUE, i2.id().value(), p2.id().value(), T0.plusSeconds(1));
+        HistoryEntry unkeyed = insertHistory(HistoryEntity.ISSUE_CASE, i1.id().value() + "|1", null, T0.plusSeconds(2));
 
         Filter p1Filter = new Filter(List.of(), null, null, null, null, p1.id(), null, null, null, null);
         spy.clear();
@@ -111,22 +110,16 @@ class HistoryProjectQueryJdbcTest {
                 .filteredOn(s -> s.contains("FROM history h WHERE"))
                 .hasSize(2)
                 .allSatisfy(sql -> assertThat(sql)
-                        .contains("AND h.project_id = ?")
+                        .contains("h.project_id = ?")
                         .doesNotContain("h.project_id IS NULL")
                         .doesNotContain("SUBSTRING"));
 
-        // Inserting a legacy/unkeyed row activates the fallback without breaking keyed rows
-        HistoryEntry unkeyed = insertHistory(HistoryEntity.ISSUE_CASE, i1.id().value() + "|1", null, T0.plusSeconds(2));
-        assertThat(historyQueries.hasUnkeyedProjectRows()).isTrue();
-
-        spy.clear();
-        assertThat(historyQueries.count(p1Filter, DateQuery.NONE, null)).isEqualTo(2L);
-        assertThat(historyQueries.positions(p1Filter, MaxRows.DEFAULT, DateQuery.NONE, null).rows())
-                .extracting(HistoryQueryRepository.Position::id).containsExactly(e1.id(), unkeyed.id());
-        assertThat(spy.statements())
-                .filteredOn(s -> s.contains("FROM history h WHERE"))
-                .hasSize(2)
-                .allSatisfy(sql -> assertThat(sql).contains("h.project_id IS NULL"));
+        Filter both = new Filter(List.of(), null, null, null, null, null, null, null, null, null,
+                Set.of(p1.id(), p2.id()));
+        assertThat(historyQueries.positions(both, MaxRows.DEFAULT, DateQuery.NONE, null).rows())
+                .extracting(HistoryQueryRepository.Position::id).containsExactly(e1.id(), e2.id());
+        assertThat(historyQueries.positions(Filter.NONE, MaxRows.DEFAULT, DateQuery.NONE, null).rows())
+                .extracting(HistoryQueryRepository.Position::id).contains(e1.id(), e2.id(), unkeyed.id());
     }
 
     @Test

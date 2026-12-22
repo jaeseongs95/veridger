@@ -226,7 +226,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
                 .with("skip", null, Integer.toString(skip))
                 .with("flaky", null, Integer.toString(flaky));
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_RUN, runId, HistoryOp.CREATE,
-                changes).withOwner(runId).withProject(project.value()));
+                changes).withOwner(runId).withProject(project.value()).ofMilestone(milestone.id()));
         TestRunRepository.Run published = new TestRunRepository.Run(runId, project.value(), milestone.id(), runNo,
                 runKey, params, environment, open.source(), ciSubject, ciRef, ciCommit, 1, TestRunState.PUBLISHED,
                 seq, pass, fail, error, skip, flaky, ctx.author().value(), now, now, open.version() + 1);
@@ -371,7 +371,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
                 .with("skip", null, Integer.toString(counts.skip()))
                 .with("flaky", null, Integer.toString(counts.flaky()));
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_RUN, run.id(),
-                HistoryOp.CREATE, changes).withOwner(run.id()).withProject(project.value()));
+                HistoryOp.CREATE, changes).withOwner(run.id()).withProject(project.value()).ofMilestone(run.milestoneId()));
         TestRunRepository.Run published = new TestRunRepository.Run(run.id(), run.projectId(), run.milestoneId(),
                 run.runNo(), run.runKey(), run.paramsSha256(), run.environment(), run.source(),
                 run.ciSubject(), run.ciRef(), run.ciCommit(), run.expectedShards(), TestRunState.PUBLISHED, seq,

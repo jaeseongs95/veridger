@@ -220,7 +220,7 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
                 .with("members", Integer.toString(before), Integer.toString(members))
                 .with("reason", null, reason);
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_SCOPE, owner.id(),
-                HistoryOp.EDIT, changes).withOwner(owner.id()).withProject(project.value()));
+                HistoryOp.EDIT, changes).withOwner(owner.id()).withProject(project.value()).ofMilestone(milestone.id()));
         return new TestScopeResult(WriteStatus.COMMITTED, project.value(),
                 HistoryEntity.valueOf(owner.entity()).token(), owner.id(), milestone.id(), change.action().token(),
                 touched.selectorNo(), members, lost.size(), historyId, ctx.author().value(), ctx.login());

@@ -25,6 +25,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.mockito.InOrder;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.veridger.database.repository.HistoryMilestoneFillRepository;
 import org.veridger.database.repository.MigrationDataCheckRepository;
 import org.veridger.database.repository.MigrationDataCheckRepository.Conflict;
 import org.veridger.database.repository.MigrationDataCheckRepository.Refusal;
@@ -69,14 +70,16 @@ class SchemaFileApplierTest {
         MigrationDataCheckRepository checks = mock(MigrationDataCheckRepository.class);
         when(checks.conflictsBefore(FILE)).thenReturn(List.of(new Conflict("a.check", 2, Refusal.ROWS_LOST),
                 new Conflict("b.check", 3, Refusal.ROWS_LOST)));
+        HistoryMilestoneFillRepository after = mock(HistoryMilestoneFillRepository.class);
 
         InfrastructureException refused = catchThrowableOfType(InfrastructureException.class,
-                () -> new SchemaFileApplier(dataSource, history, checks).apply(file, 1, T0));
+                () -> new SchemaFileApplier(dataSource, history, checks, after).apply(file, 1, T0));
 
         assertThat(refused).as("the attempt is refused").isNotNull();
         assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_DATA_CONFLICT);
         assertThat(refused.args()).containsExactly("7", FILE, "a.check=2, b.check=3", "5");
         assertStoppedAtTheChecks(file, dataSource, history, checks);
+        verifyNoInteractions(after);
     }
 
     @Test
@@ -88,11 +91,13 @@ class SchemaFileApplierTest {
         MigrationDataCheckRepository checks = mock(MigrationDataCheckRepository.class);
         DataAccessResourceFailureException failure = new DataAccessResourceFailureException("check failed");
         when(checks.conflictsBefore(FILE)).thenThrow(failure);
+        HistoryMilestoneFillRepository after = mock(HistoryMilestoneFillRepository.class);
 
         Throwable thrown = catchThrowableOfType(DataAccessResourceFailureException.class,
-                () -> new SchemaFileApplier(dataSource, history, checks).apply(file, 1, T0));
+                () -> new SchemaFileApplier(dataSource, history, checks, after).apply(file, 1, T0));
 
         assertThat(thrown).isSameAs(failure);
         assertStoppedAtTheChecks(file, dataSource, history, checks);
+        verifyNoInteractions(after);
     }
 }

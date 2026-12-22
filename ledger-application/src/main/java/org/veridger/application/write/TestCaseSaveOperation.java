@@ -237,7 +237,8 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         // each link is a row of its milestone, as a later link is (the milestone is its owner)
         for (TestMilestones.Milestone m : targets) {
             ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, caseId, HistoryOp.LINK,
-                    ChangeSet.empty().with("milestone", null, m.name())).withOwner(m.id()).withProject(project.value()));
+                    ChangeSet.empty().with("milestone", null, m.name())).withOwner(m.id()).withProject(project.value())
+                    .ofMilestone(m.id()).linking(project.value(), HistoryEntity.TEST_CASE, caseId, m.id()));
         }
         for (SpecId spec : specIds) {
             specs.link(ctx, project, caseId, spec, now, null);

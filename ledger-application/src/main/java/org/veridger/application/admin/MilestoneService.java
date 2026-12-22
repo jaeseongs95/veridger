@@ -310,7 +310,7 @@ public class MilestoneService {
         boolean changed = attach ? milestones.linkItem(project.value(), kind, itemId, milestone.id())
                 : milestones.unlinkItem(project.value(), kind, itemId, milestone.id());
         if (changed) {
-            linkHistory.record(project.value(), kind, itemId, milestone.name(), attach);
+            linkHistory.record(project.value(), kind, itemId, milestone.id(), milestone.name(), attach);
         }
     }
 
@@ -359,6 +359,7 @@ public class MilestoneService {
         ChangeSet changes = ChangeSet.empty().withIfChanged("name", current.name(), name)
                 .withIfChanged("description", current.description(), description);
         if (!changes.isEmpty()) {
+            linkHistory.holdNumbers();
             milestones.update(project.value(), milestoneId, name, description);
             linkHistory.recordMilestone(project.value(), milestoneId, HistoryOp.EDIT, changes);
         }
@@ -469,6 +470,7 @@ public class MilestoneService {
             }
             if (metadataChanged) {
                 String newDescription = change.description() == null ? current.description() : description;
+                linkHistory.holdNumbers();
                 milestones.update(project.value(), current.id(), newName, newDescription);
                 changes = changes.withIfChanged("name", current.name(), newName)
                         .withIfChanged("description", current.description(), newDescription);
@@ -533,7 +535,10 @@ public class MilestoneService {
                 changed.put(order.get(i), value);
             }
         }
-        milestones.renumber(project.value(), changed);
+        if (!changed.isEmpty()) {
+            linkHistory.holdNumbers();
+            milestones.renumber(project.value(), changed);
+        }
         return at + 1L;
     }
 

@@ -11,9 +11,9 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.read.HistoryService;
+import org.veridger.application.read.HistoryService.HistoryPage;
 import org.veridger.application.read.HistoryService.HistoryQuery;
 import org.veridger.application.read.HistoryService.HistoryView;
-import org.veridger.application.read.Page;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.SaveService;
@@ -36,7 +36,7 @@ class HistoryOrderTest {
                 cursor);
     }
 
-    private static List<Long> ids(Page<HistoryView> page) {
+    private static List<Long> ids(HistoryPage page) {
         return page.items().stream().map(HistoryView::id).toList();
     }
 
@@ -59,7 +59,7 @@ class HistoryOrderTest {
         HistoryService history = s.bean(HistoryService.class);
         String project = s.projectId();
 
-        List<Page<HistoryView>> pages = List.of(
+        List<HistoryPage> pages = List.of(
                 history.history(query(null, null, project, null, null, null, null, 1000, null)),
                 history.history(query("issue", first.id(), null, null, null, null, null, 1000, null)),
                 history.history(query(null, null, project, "EDIT", null, null, null, 1000, null)),
@@ -67,7 +67,7 @@ class HistoryOrderTest {
                 history.history(query(null, null, project, "EDIT", Scenario.AUTHOR, null, null, 1000, null)),
                 history.history(query(null, null, project, null, null, FROM, TO, 1000, null)));
 
-        for (Page<HistoryView> page : pages) {
+        for (HistoryPage page : pages) {
             assertThat(page.items()).as("the filter finds rows").isNotEmpty();
             assertThat(ids(page)).isSorted();
             assertThat(ids(page)).doesNotHaveDuplicates();
@@ -89,7 +89,7 @@ class HistoryOrderTest {
         String cursor = null;
         int pagesRead = 0;
         do {
-            Page<HistoryView> page = history.history(query(null, null, project, null, null, null, null, 4, cursor));
+            HistoryPage page = history.history(query(null, null, project, null, null, null, null, 4, cursor));
             List<Long> pageIds = ids(page);
             assertThat(pageIds).isSorted();
             if (!joined.isEmpty()) {

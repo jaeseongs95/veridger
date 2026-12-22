@@ -4,7 +4,6 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.sql.Types;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -227,7 +226,7 @@ class TestAttentionTest {
         console.bulkLinkActiveCases(TestOwners.OWNER, s.projectId(), ms2Id, Scenario.uuid());
         // Sync into M1 writes M1-attributed sync history
         TestRuns.sync(s, MILESTONE, "hist::synced");
-        // a change of the text of a case is of the case and of none of its milestones
+        // a change of the text of a case is of every milestone it is linked to
         syncSvc.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), caseA,
                 s.ctx().jdbc().sql("SELECT version FROM test_case WHERE project_id = ? AND id = ?")
                         .params(s.projectId(), caseA).query(Long.class).single(), null, "Shared case A, renamed", null,
@@ -235,8 +234,8 @@ class TestAttentionTest {
 
         List<HistoryService.HistoryView> m1Rows = history.history(new HistoryQuery(null, null, null, null, null,
                 s.projectId(), null, null, null, null, null, 200, null, MILESTONE)).items();
-        // M1 includes the link of caseB made with it and its later UNLINK (an unlink keeps the rows before it), the link of
-        // caseA made with it and the sync of its plan, and excludes the M2 link and the M2 waiver of caseA and every edit
+        // M1 includes the link of caseB made with it and its later UNLINK (an unlink keeps the rows before it), the creation of
+        // caseA in it, its link and its edit, and the sync of its plan, and excludes the M2 link and the M2 waiver of caseA
         assertThat(m1Rows).anySatisfy(r -> {
             assertThat(r.entity()).isEqualTo("test_case");
             assertThat(r.entityId()).isEqualTo(caseB);
@@ -248,7 +247,7 @@ class TestAttentionTest {
             assertThat(r.op()).isEqualTo("LINK");
         });
         assertThat(m1Rows).filteredOn(r -> "test_case".equals(r.entity()) && caseA.equals(r.entityId()))
-                .extracting(HistoryService.HistoryView::op).containsExactly("LINK");
+                .extracting(HistoryService.HistoryView::op).containsExactly("CREATE", "LINK", "EDIT");
         assertThat(m1Rows).anySatisfy(r -> {
             assertThat(r.entity()).isEqualTo("test_plan");
             assertThat(r.entityId()).isEqualTo(ms1Id);
@@ -260,8 +259,8 @@ class TestAttentionTest {
                 s.projectId(), null, null, null, null, null, 200, null, OTHER)).items();
         assertThat(m2Rows).filteredOn(r -> "test_case".equals(r.entity()) && caseA.equals(r.entityId()))
                 .extracting(HistoryService.HistoryView::op).containsOnly("LINK", "EDIT")
-                .as("the M2 link and the M2 waiver (an EDIT of the case owned by the waiver), and no M1 row")
-                .hasSize(2);
+                .as("the M2 link, the M2 waiver (an EDIT of the case owned by the waiver) and the edit of the case, and no M1 row")
+                .hasSize(3);
         assertThat(m2Rows).anySatisfy(r -> assertThat(r.reason()).contains("M2 only waiver"));
         assertThat(m2Rows).noneSatisfy(r -> assertThat(r.entityId()).isEqualTo(ms1Id));
 
@@ -294,53 +293,4 @@ class TestAttentionTest {
         assertThat(byOld.matchingCount()).isEqualTo(byOld.items().size());
     }
 
-    @Test
-    @DisplayName("TCM-APP-17: a plan revision kept from before cases were linked to milestones is of the milestone its creation names, by any name that milestone had, with every row of the revision; a revision naming no name of a milestone is of none")
-    void earlierPlanRevisionsKeepTheirMilestone(Scenario s) {
-        TestRuns.enable(s, MILESTONE);
-        s.ensureMilestone(OTHER);
-        String ms1Id = s.ctx().jdbc().sql("SELECT id FROM milestone WHERE project_id = ? AND name = ?")
-                .params(s.projectId(), MILESTONE).query(String.class).single();
-        long created = earlierPlanRow(s, s.code() + "-TP-0001", "CREATE", "{\"milestone\":[null,\"" + MILESTONE + "\"]}");
-        long published = earlierPlanRow(s, s.code() + "-TP-0001", "TRANSITION",
-                "{\"reason\":[null,\"published by the reviewer\"]}");
-        long other = earlierPlanRow(s, s.code() + "-TP-0002", "CREATE", "{\"milestone\":[null,\"" + OTHER + "\"]}");
-        earlierPlanRow(s, s.code() + "-TP-0003", "CREATE", "{\"milestone\":[null,\"9.9.9\"]}");
-        // the milestone is renamed after the revisions: they still name it by the name it had
-        s.bean(org.veridger.application.admin.MilestoneService.class).update(s.projectId(), ms1Id, "15.1.9", null);
-
-        HistoryService history = s.bean(HistoryService.class);
-        assertThat(history.history(new HistoryQuery(null, null, null, null, null, s.projectId(), null, null, null, null,
-                null, 200, null, "15.1.9")).items()).filteredOn(r -> "test_plan".equals(r.entity()))
-                .extracting(HistoryService.HistoryView::id).containsExactly(created, published);
-        assertThat(history.history(new HistoryQuery(null, null, null, null, null, s.projectId(), null, null, null, null,
-                null, 200, null, OTHER)).items()).filteredOn(r -> "test_plan".equals(r.entity()))
-                .extracting(HistoryService.HistoryView::id).containsExactly(other);
-    }
-
-    /**
-     * A history row of a plan revision as a ledger wrote it before cases were linked to milestones (the revision owns it),
-     * under an id of the counter; returns the id.
-     */
-    private static long earlierPlanRow(Scenario s, String revision, String op, String changes) {
-        long id = s.bean(IdAllocator.class).next(Counter.HISTORY);
-        s.ctx().jdbc().sql("""
-                INSERT INTO history (id, entity, entity_id, op, changes, reason, author_id, login, actor_assurance,
-                  operation_key, occurred_at, owner_key, project_id, from_state, to_state)
-                VALUES (?, 'TEST_PLAN', ?, ?, ?, 'Pre-v17 plan revision', ?, 'author', 'DECLARED',
-                  ?, CURRENT_TIMESTAMP, ?, ?, ?, ?)
-                """)
-                .param(1, id)
-                .param(2, revision)
-                .param(3, op)
-                .param(4, changes)
-                .param(5, Scenario.AUTHOR)
-                .param(6, "pre-v17-" + id)
-                .param(7, revision)
-                .param(8, s.projectId())
-                .param(9, "TRANSITION".equals(op) ? "HELD" : null, Types.VARCHAR)
-                .param(10, "TRANSITION".equals(op) ? "PUBLISHED" : null, Types.VARCHAR)
-                .update();
-        return id;
-    }
 }

@@ -3,6 +3,7 @@
 package org.veridger.mcp.support;
 
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 
 /** One read tool with valid minimal arguments against a {@link Seed}. */
@@ -25,7 +26,7 @@ public record ReadCase(String tool, Function<Seed, Object> arguments) {
                 new ReadCase("ledger_spec", seed -> new Calls.IdOnly(seed.spec())),
                 new ReadCase("ledger_task", seed -> new Calls.IdOnly(seed.task())),
                 new ReadCase("ledger_criterion", seed -> new Calls.IdOnly(seed.criterion())),
-                new ReadCase("ledger_history", seed -> Calls.History.of(seed.project())),
+                new ReadCase("ledger_history", seed -> Map.of("project", seed.project(), "at_from", "2020-01-01T00:00:00Z")),
                 new ReadCase("ledger_search", _ -> new Calls.Search(List.of("first"))),
                 new ReadCase("ledger_issues", seed -> new Calls.ProjectOnly(seed.project())),
                 new ReadCase("ledger_specs", seed -> new Calls.ProjectOnly(seed.project())),

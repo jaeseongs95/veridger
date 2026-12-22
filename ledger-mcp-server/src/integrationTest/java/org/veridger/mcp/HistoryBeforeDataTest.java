@@ -5,6 +5,7 @@ package org.veridger.mcp;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -17,6 +18,7 @@ import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.WriteOutputs.Saved;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;
 
@@ -56,6 +58,25 @@ class HistoryBeforeDataTest {
         assertThat(session.mapper().convertValue(before.get("updated_at"), Instant.class)).isNotNull();
         // the camelCase names of the same fields are not on the wire
         assertThat(before).doesNotContainKeys("projectId", "rootCause", "caseSeq", "createdBy");
+    }
+
+    @Test
+    @DisplayName("a history call without at_from is answered with the start of the last seven days, also with a selection of fields; one for a single record has no period")
+    void theAppliedPeriodIsInTheAnswer(McpSession session, Scenario scenario) {
+        Saved created = session.ok("ledger_issue_save",
+                Calls.IssueSave.create(scenario.projectId(), "a title", Scenario.AUTHOR), Saved.class);
+
+        JsonNode listed = session.ok("ledger_history", Map.of("project", scenario.projectId(), "fields", List.of("items.id")),
+                JsonNode.class);
+        Instant from = Instant.parse(listed.at("/at_from").asString());
+        JsonNode later = session.ok("ledger_history", Map.of("project", scenario.projectId(), "at_to",
+                from.plus(Duration.ofDays(5)).toString()), JsonNode.class);
+        assertThat(Instant.parse(later.at("/at_from").asString())).isEqualTo(from.minus(Duration.ofDays(2)));
+        assertThat(Instant.parse(later.at("/at_to").asString())).isEqualTo(from.plus(Duration.ofDays(5)));
+
+        JsonNode ofRecord = session.ok("ledger_history", Map.of("entity_id", created.id()), JsonNode.class);
+        assertThat(ofRecord.at("/items")).hasSize(1);
+        assertThat(ofRecord.has("at_from")).isFalse();
     }
 
     /** The part of a history row this case looks at: the changes as the wire shows them, field to [before, after]. */

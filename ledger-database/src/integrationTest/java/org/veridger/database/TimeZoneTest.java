@@ -30,6 +30,7 @@ import org.veridger.database.repository.AttachmentStorageRepository;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.GrantStateRepository;
+import org.veridger.database.repository.HistoryMilestoneRepository;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.HostKeyRepository;
 import org.veridger.database.repository.HostKeyStateRepository;
@@ -138,6 +139,7 @@ import org.veridger.domain.value.StorageKey;
 import org.veridger.domain.value.TaskId;
 import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
@@ -209,6 +211,7 @@ class TimeZoneTest {
         context.getBeanFactory().registerSingleton("dataSource", ctx.pool());
         context.getBeanFactory().registerSingleton("jdbcClient",
                 org.springframework.jdbc.core.simple.JdbcClient.create(ctx.pool()));
+        context.getBeanFactory().registerSingleton("jdbcTemplate", new JdbcTemplate(ctx.pool()));
         context.getBeanFactory().registerSingleton("clock", Clock.systemUTC());
         context.register(LedgerSchemaGuardConfiguration.class);
         context.refresh();
@@ -257,6 +260,7 @@ class TimeZoneTest {
             expected.put("session_token.last_used_at", I.plusSeconds(4));
             expected.put("owner_audit.occurred_at", I);
             expected.put("history.occurred_at", I);
+            expected.put("history_milestone.occurred_at", I.plusSeconds(62));
             expected.put("request_receipt.created_at", I);
             expected.put("schema_history.applied_at", LedgerTestContext.START);
             expected.put("owner_passkey.registered_at", I);
@@ -499,6 +503,8 @@ class TimeZoneTest {
         });
         // the archive of a 12.x criterion link to another version, restored by the owner tool
         Criterion criterion = seed.criterion(project, project.code().value() + "-C-1", "1.0", "G1");
+        ctx.txVoid(() -> ctx.bean(HistoryMilestoneRepository.class).insert(List.of(new HistoryMilestoneRepository.Row(historyId,
+                criterion.milestoneId(), project.id().value(), "1.0", I.plusSeconds(62)))));
         ctx.txVoid(() -> ctx.bean(CriterionVersionArchiveRepository.class).insert(
                 new CriterionVersionArchiveRepository.Archived(
                         project.id().value(), criterion.id().value(), "0.9", "v-0.9", criterion.milestoneId(),

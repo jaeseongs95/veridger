@@ -179,7 +179,7 @@ class ArchitectureTest {
     void historyIsInsertAndReadOnly() {
         assertThat(Stream.of(HistoryRepository.class.getMethods()).map(Method::getName).collect(
                 java.util.stream.Collectors.toSet())).containsExactlyInAnyOrder("insert", "findById", "findByIdIn",
-                "findByEntityAndEntityIdOrderById", "findByOperationKeyOrderById");
+                "findByEntityAndEntityIdOrderById");
         assertThat(HistoryRepository.class.getInterfaces()).extracting(Class::getSimpleName)
                 .containsExactlyInAnyOrder("Repository", "Insertable");
     }

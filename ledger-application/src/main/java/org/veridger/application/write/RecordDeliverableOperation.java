@@ -14,6 +14,7 @@ import org.veridger.application.gate.Lookup;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
+import org.veridger.application.history.EntryMilestones;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.history.Snapshot;
@@ -441,7 +442,8 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
                 .with("check_result", null, name(checkResult));
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.DELIVERABLE, delivHistoryId,
                 HistoryOp.CREATE, changes).withEvidence(evidence).withAttachment(attachment)
-                .withOwner(targetId).withProject(projectId.value()));
+                .withOwner(targetId).withProject(projectId.value())
+                .withMilestonesOf(new EntryMilestones.Item(target.historyEntity(), targetId)));
         return new DeliverableWrite(deliverableId, historyId);
     }
 
@@ -468,7 +470,8 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
                 HistoryOp.EDIT, changes).withEvidence(evidence).withBefore(Snapshot.DeliverableRow.of(known))
                 .withAttachment(attachment)
                 .withOwner(known.targetId())
-                .withProject(projectId.value()));
+                .withProject(projectId.value())
+                .withMilestonesOf(new EntryMilestones.Item(known.targetEntity().historyEntity(), known.targetId())));
         return new DeliverableWrite(known.id(), historyId);
     }
 

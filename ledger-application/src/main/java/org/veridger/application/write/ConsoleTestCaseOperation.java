@@ -216,10 +216,9 @@ public class ConsoleTestCaseOperation {
             ChangeSet changes = ChangeSet.empty()
                     .with("milestone", null, target.name())
                     .withIfChanged("from_milestone", null, fromMilestoneName);
-            for (TestCaseRepository.MilestoneLink link : toAdd) {
-                history.append(ctx, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, link.caseId(), HistoryOp.LINK,
-                        changes).withEvidence(evidence).withOwner(target.id()).withProject(project.value()));
-            }
+            history.appendAll(toAdd.stream().map(link -> new HistoryWriter.BatchItem(ctx, HistoryWriter.Entry
+                    .of(HistoryEntity.TEST_CASE, link.caseId(), HistoryOp.LINK, changes).withEvidence(evidence)
+                    .withOwner(target.id()).withProject(project.value()).ofMilestone(target.id()))).toList());
         }
         return new BulkLinkResult(project.value(), target.id(), toAdd.size(), skipped);
     }

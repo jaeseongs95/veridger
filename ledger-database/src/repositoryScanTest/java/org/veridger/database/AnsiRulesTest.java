@@ -250,7 +250,8 @@ class AnsiRulesTest {
     @DisplayName("ANSI-005: identifiers are lower case, at most 30 characters, unquoted and not reserved")
     void identifiers(SqlText sql) {
         List<String> names = DdlModel.parse(sql.stripped()).identifiers();
-        assertThat(sql.raw()).doesNotContain("\"");
+        // a quote inside a text literal or a comment quotes no identifier
+        assertThat(sql.stripped()).doesNotContain("\"");
         assertThat(names).isNotEmpty().allMatch(n -> IDENTIFIER.matcher(n).matches() && n.length() <= 30);
         assertThat(names.stream().filter(RESERVED::contains)).isEmpty();
     }
@@ -265,7 +266,7 @@ class AnsiRulesTest {
 
     @ParameterizedTest
     @MethodSource("schemaFiles")
-    @DisplayName("ANSI-007: every column of a key is NOT NULL and an index is a plain list of columns")
+    @DisplayName("ANSI-007: every column of a key is NOT NULL and an index is a plain list of columns, each of which may be DESC")
     void keys(SqlText sql) {
         DdlModel model = DdlModel.parse(sql.stripped());
         assertThat(model.tables().stream().flatMap(t -> t.constraints().stream()
@@ -274,7 +275,7 @@ class AnsiRulesTest {
                         .noneMatch(column -> Objects.equals(column.name(), col) && column.notNull())))))
                 .as("nullable columns in keys").isEmpty();
         assertThat(model.indexes().stream().flatMap(i -> i.columns().stream())).allMatch(
-                c -> IDENTIFIER.matcher(c).matches());
+                c -> IDENTIFIER.matcher(c.endsWith(" DESC") ? c.substring(0, c.length() - " DESC".length()) : c).matches());
     }
 
     @ParameterizedTest

@@ -80,8 +80,8 @@ class PerformanceOptimizationTest {
     }
 
     @Test
-    @DisplayName("PERF-DB-01: V12__performance_indexes.sql creates all 14 secondary indexes")
-    void v12IndexesExistInSchema() throws Exception {
+    @DisplayName("PERF-DB-01: the schema has the secondary indexes of the links and lists, and the history has five indexes and no other")
+    void theIndexesExistInSchema() throws Exception {
         List<String> tables = List.of("criterion_link", "issue_task", "issue_spec", "spec_task", "issue_relation",
                 "history", "task", "milestone_criterion", "session_grant", "deliverable");
         Set<String> found = new TreeSet<>();
@@ -109,12 +109,14 @@ class PerformanceOptimizationTest {
                 "ix_issue_spec_spec",
                 "ix_spec_task_task",
                 "ix_issue_relation_b",
-                "ix_history_entity_occ",
                 "ix_task_state",
                 "ix_criterion_state",
                 "ix_criterion_page",
                 "ix_session_grant_live",
                 "ix_deliverable_attach");
+        assertThat(found.stream().filter(name -> name.startsWith("ix_history_") || name.startsWith("pk_history")))
+                .containsExactly("ix_history_attachment", "ix_history_entity_id", "ix_history_occurred", "ix_history_owner",
+                        "pk_history");
     }
 
     @Test

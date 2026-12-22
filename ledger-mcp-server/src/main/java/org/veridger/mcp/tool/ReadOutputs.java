@@ -325,6 +325,20 @@ public final class ReadOutputs {
             @JsonProperty("milestones") @Nullable List<MilestoneSummary> milestones) {
     }
 
+    /**
+     * One page of history rows and the period it was limited to: {@code at_from} and {@code at_to} as the call gave them, or the
+     * start of the default period when it gave none; an open end is absent.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record HistoryItems(@JsonProperty("items") List<History> items, @JsonProperty("truncated") boolean truncated,
+            @JsonProperty("next_cursor") @Nullable String nextCursor, @JsonProperty("at_from") @Nullable Instant atFrom,
+            @JsonProperty("at_to") @Nullable Instant atTo) {
+
+        public HistoryItems {
+            items = List.copyOf(items);
+        }
+    }
+
     /** One page of projects, with the definitions of the project attributes when they were asked for. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ProjectItems(@JsonProperty("items") List<ProjectRow> items, @JsonProperty("truncated") boolean truncated,
@@ -489,10 +503,11 @@ public final class ReadOutputs {
                 h.correctsId(), h.operationKey(), h.sourceRef(), h.attachmentId());
     }
 
-    /** The view of a history row for a call that asked, or did not ask ({@code null} is not), for {@code before_data}. */
-    public static Function<HistoryService.HistoryView, History> historyView(@Nullable Boolean includeBefore) {
+    /** A page of history rows for a call that asked, or did not ask ({@code null} is not), for {@code before_data}. */
+    public static HistoryItems history(HistoryService.HistoryPage found, @Nullable Boolean includeBefore) {
         boolean withBefore = Boolean.TRUE.equals(includeBefore);
-        return row -> history(row, withBefore);
+        return new HistoryItems(found.items().stream().map(row -> history(row, withBefore)).toList(), found.truncated(),
+                found.nextCursor(), found.period().atFrom(), found.period().atTo());
     }
 
     private static @Nullable String beforeData(HistoryService.HistoryView h, boolean includeBefore) {

@@ -6,12 +6,15 @@ import java.time.Clock;
 import javax.sql.DataSource;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.TransactionManager;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
 import org.veridger.database.repository.DatabaseEncodingRepository;
+import org.veridger.database.repository.HistoryMilestoneFillRepository;
+import org.veridger.database.repository.HistoryMilestoneRepository;
 import org.veridger.database.repository.MigrationDataCheckRepository;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SchemaPlacementRepository;
@@ -35,8 +38,10 @@ public final class SchemaServices {
     public static SchemaMigrator migrator(DataSource dataSource, SchemaProperties properties, Clock clock) {
         SqlBuilder sqlBuilder = new SqlBuilder(dataSource);
         SchemaHistoryRepository history = new SchemaHistoryRepository(JdbcClient.create(dataSource), dataSource);
+        JdbcClient jdbc = JdbcClient.create(dataSource);
         ProxyFactory proxy = new ProxyFactory(new SchemaFileApplier(dataSource, history,
-                new MigrationDataCheckRepository(JdbcClient.create(dataSource), sqlBuilder)));
+                new MigrationDataCheckRepository(jdbc, sqlBuilder), new HistoryMilestoneFillRepository(jdbc,
+                        new HistoryMilestoneRepository(jdbc, new JdbcTemplate(dataSource)))));
         proxy.setProxyTargetClass(true);
         // typed as TransactionManager on purpose: the overload for a PlatformTransactionManager is the deprecated one
         TransactionManager transactions = new DataSourceTransactionManager(dataSource);

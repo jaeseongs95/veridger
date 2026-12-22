@@ -28,6 +28,9 @@ import org.springframework.stereotype.Repository;
  * <li>{@code V61__test_case_numbers.sql} turns the selectors by test name or source path into selectors by case number. It can
  *     refuse no row, so it has no check, but its tables are locked: it copies {@code test_selector} and drops the old table, and a
  *     selector written in between would be lost.
+ * <li>{@code V62__history_milestones.sql} reads the links of the milestones and the history to tell which milestones each history
+ *     row is of. It refuses no row either. A link or a history row written in between would be left out, so the links are locked
+ *     first and the history last, in the order in which a write reaches them.
  * </ul>
  *
  * <p>The checks only hold when nothing writes the tables they read between the check and the statements of the file. So before
@@ -92,7 +95,10 @@ public class MigrationDataCheckRepository {
             "V59__test_case_alias_project_keys.sql", List.of(SqlBuilder.LockTable.TEST_CASE,
                     SqlBuilder.LockTable.TEST_CASE_ALIAS),
             "V61__test_case_numbers.sql", List.of(SqlBuilder.LockTable.TEST_SELECTOR,
-                    SqlBuilder.LockTable.TEST_SCOPE_MEMBER));
+                    SqlBuilder.LockTable.TEST_SCOPE_MEMBER),
+            "V62__history_milestones.sql", List.of(SqlBuilder.LockTable.MILESTONE,
+                    SqlBuilder.LockTable.MILESTONE_CRITERION, SqlBuilder.LockTable.MILESTONE_ITEM,
+                    SqlBuilder.LockTable.TEST_CASE_MILESTONE, SqlBuilder.LockTable.HISTORY));
 
     private static final Map<String, List<Check>> CHECKS = Map.of(
             "V57__oauth_pending_consent_state.sql", List.of(Check.TEST_CASE_NOT_NUMBERED),

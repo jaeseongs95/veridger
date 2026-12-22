@@ -6,6 +6,8 @@ import java.time.Clock;
 import java.time.Instant;
 import javax.sql.DataSource;
 import org.veridger.database.repository.DatabaseEncodingRepository;
+import org.veridger.database.repository.HistoryMilestoneFillRepository;
+import org.veridger.database.repository.HistoryMilestoneRepository;
 import org.veridger.database.repository.MigrationDataCheckRepository;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
@@ -23,6 +25,7 @@ import org.veridger.database.schema.SchemaVerifier;
 import org.veridger.database.schema.UtcSessionCheck;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.TransactionManager;
@@ -82,7 +85,7 @@ public final class TestSchemaServices {
             SqlBuilder sqlBuilder) {
         SchemaHistoryRepository history = history(dataSource);
         ProxyFactory proxy = new ProxyFactory(new SchemaFileApplier(dataSource, history,
-                new MigrationDataCheckRepository(JdbcClient.create(dataSource), sqlBuilder)));
+                new MigrationDataCheckRepository(JdbcClient.create(dataSource), sqlBuilder), historyMilestoneFill(dataSource)));
         proxy.setProxyTargetClass(true);
         // typed as TransactionManager on purpose: the overload for a PlatformTransactionManager is the deprecated one
         TransactionManager transactions = new DataSourceTransactionManager(dataSource);
@@ -103,6 +106,12 @@ public final class TestSchemaServices {
 
     public static SchemaVerifier verifier(DataSource dataSource, SchemaProperties properties) {
         return new SchemaVerifier(history(dataSource), new PathMatchingResourcePatternResolver(), properties);
+    }
+
+    /** The step after the schema file that made the table of the milestones of the history rows. */
+    public static HistoryMilestoneFillRepository historyMilestoneFill(DataSource dataSource) {
+        JdbcClient jdbc = JdbcClient.create(dataSource);
+        return new HistoryMilestoneFillRepository(jdbc, new HistoryMilestoneRepository(jdbc, new JdbcTemplate(dataSource)));
     }
 
     public static UtcSessionCheck utcCheck(DataSource dataSource, Clock clock) {

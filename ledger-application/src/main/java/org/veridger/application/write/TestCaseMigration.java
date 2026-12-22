@@ -273,14 +273,14 @@ public class TestCaseMigration {
 
     private void recordCase(WriteContext ctx, Renumbered r, Evidence evidence) {
         String project = r.after().projectId();
-        append(ctx, project, HistoryEntity.TEST_CASE, r.before().id(), HistoryOp.EDIT, r.before().id(), ChangeSet.empty()
+        ctx.appendHistory(history, entry(project, HistoryEntity.TEST_CASE, r.before().id(), HistoryOp.EDIT, r.before().id(), ChangeSet.empty()
                 .with("state", r.before().state().name(), TestCaseState.RETIRED.name())
-                .with("renumbered_to", null, r.after().id()), evidence);
-        append(ctx, project, HistoryEntity.TEST_CASE, r.after().id(), HistoryOp.CREATE, r.after().id(), ChangeSet.empty()
+                .with("renumbered_to", null, r.after().id()), evidence));
+        ctx.appendHistory(history, entry(project, HistoryEntity.TEST_CASE, r.after().id(), HistoryOp.CREATE, r.after().id(), ChangeSet.empty()
                 .with("renumbered_from", null, r.before().id())
                 .with("kind", null, r.after().kindCode())
                 .with("title", null, r.after().title())
-                .with("purpose", null, r.after().purpose()), evidence);
+                .with("purpose", null, r.after().purpose()), evidence));
     }
 
     private void moveMilestones(WriteContext ctx, Renumbered r, List<TestCaseRepository.CaseMilestone> links,
@@ -298,10 +298,12 @@ public class TestCaseMigration {
             waivers.moveStanding(project, milestone.id(), from, to);
             runs.deleteCaseState(project, milestone.id(), from);
             cases.unlinkCase(project, from, milestone.id());
-            append(ctx, project, HistoryEntity.TEST_CASE, from, HistoryOp.UNLINK, milestone.id(),
-                    ChangeSet.empty().with("milestone", milestone.name(), null), evidence);
-            append(ctx, project, HistoryEntity.TEST_CASE, to, HistoryOp.LINK, milestone.id(),
-                    ChangeSet.empty().with("milestone", null, milestone.name()), evidence);
+            ctx.appendHistory(history, entry(project, HistoryEntity.TEST_CASE, from, HistoryOp.UNLINK, milestone.id(),
+                    ChangeSet.empty().with("milestone", milestone.name(), null), evidence).ofMilestone(milestone.id())
+                    .unlinking(project, HistoryEntity.TEST_CASE, from, milestone.id()));
+            ctx.appendHistory(history, entry(project, HistoryEntity.TEST_CASE, to, HistoryOp.LINK, milestone.id(),
+                    ChangeSet.empty().with("milestone", null, milestone.name()), evidence).ofMilestone(milestone.id())
+                    .linking(project, HistoryEntity.TEST_CASE, to, milestone.id()));
         }
     }
 
@@ -312,14 +314,13 @@ public class TestCaseMigration {
                 old.createdAt());
         scopeRows.deleteSelector(new TestScopeRepository.Owner(old.ownerEntity(), old.ownerId()), old.selectorNo());
         scopeRows.insertSelector(renamed);
-        append(ctx, old.projectId(), HistoryEntity.TEST_SCOPE, old.ownerId(), HistoryOp.EDIT, old.ownerId(),
+        ctx.appendHistory(history, entry(old.projectId(), HistoryEntity.TEST_SCOPE, old.ownerId(), HistoryOp.EDIT, old.ownerId(),
                 ChangeSet.empty().with("selector", TestScopeOperation.describe(old), TestScopeOperation.describe(renamed)),
-                evidence);
+                evidence).ofMilestone(old.milestoneId()));
     }
 
-    private void append(WriteContext ctx, String project, HistoryEntity entity, String id, HistoryOp op, String ownerKey,
+    private static HistoryWriter.Entry entry(String project, HistoryEntity entity, String id, HistoryOp op, String ownerKey,
             ChangeSet changes, Evidence evidence) {
-        ctx.appendHistory(history, HistoryWriter.Entry.of(entity, id, op, changes).withEvidence(evidence)
-                .withOwner(ownerKey).withProject(project));
+        return HistoryWriter.Entry.of(entity, id, op, changes).withEvidence(evidence).withOwner(ownerKey).withProject(project);
     }
 }

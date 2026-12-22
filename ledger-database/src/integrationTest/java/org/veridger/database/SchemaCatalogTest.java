@@ -44,7 +44,8 @@ class SchemaCatalogTest {
 
     static final Set<String> TABLES = Set.of("project", "default_project", "task", "spec", "issue", "deliverable", "issue_case",
             "issue_task", "issue_spec", "spec_task", "issue_relation", "milestone_criterion", "criterion_link",
-            "adr", "adr_link", "ledger_session", "session_grant", "grant_preset", "grant_preset_scope", "session_key", "session_token", "host_key", "owner_audit", "history", "request_receipt", "common_code",
+            "adr", "adr_link", "ledger_session", "session_grant", "grant_preset", "grant_preset_scope", "session_key", "session_token",
+            "host_key", "owner_audit", "history", "history_milestone", "request_receipt", "common_code",
             "code_revision", "id_counter", "schema_history", "driver_audit_key", "owner_passkey_user",
             "owner_passkey", "owner_passkey_counter", "owner_passkey_revocation", "owner_passkey_code",
             "upload_staging", "upload_quota_gate", "attachment", "attachment_file", "attachment_storage", "attachment_location",
@@ -70,6 +71,7 @@ class SchemaCatalogTest {
             "session_grant.last_used_at", "grant_preset.created_at", "grant_preset.updated_at", "session_key.registered_at", "session_key.revoked_at",
             "session_token.issued_at", "session_token.expires_at", "session_token.revoked_at",
             "session_token.last_used_at", "host_key.registered_at", "host_key.revoked_at", "owner_audit.occurred_at", "history.occurred_at",
+            "history_milestone.occurred_at",
             "request_receipt.created_at", "schema_history.applied_at", "owner_passkey.registered_at",
             "project_attr_def.created_at", "project_attr.created_at",
             "owner_passkey_counter.updated_at", "owner_passkey_revocation.revoked_at", "owner_passkey_code.issued_at",

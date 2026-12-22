@@ -100,7 +100,8 @@ class SchemaPlacementTest {
         SqlBuilder sqlBuilder = new SqlBuilder(publicDs);
         SchemaHistoryRepository history = TestSchemaServices.history(publicDs);
         ProxyFactory proxy = new ProxyFactory(new SchemaFileApplier(publicDs, history,
-                new MigrationDataCheckRepository(JdbcClient.create(publicDs), sqlBuilder)));
+                new MigrationDataCheckRepository(JdbcClient.create(publicDs), sqlBuilder),
+                TestSchemaServices.historyMilestoneFill(publicDs)));
         proxy.setProxyTargetClass(true);
         TransactionManager transactions = new DataSourceTransactionManager(publicDs);
         proxy.addAdvice(new TransactionInterceptor(transactions, new AnnotationTransactionAttributeSource()));

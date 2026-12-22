@@ -14,6 +14,7 @@ import java.util.function.LongConsumer;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.gate.Target;
 import org.veridger.application.history.ChangeSet;
+import org.veridger.application.history.EntryMilestones;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
@@ -263,7 +264,8 @@ final class BatchBuffer {
                         .of(HistoryEntity.ISSUE_CASE, entityId, HistoryOp.CREATE, pc.changes())
                         .withAttachment(pc.attachment())
                         .withOwner(pc.issueId().value())
-                        .withProject(pc.projectId());
+                        .withProject(pc.projectId())
+                        .withMilestonesOf(new EntryMilestones.Item(HistoryEntity.ISSUE, pc.issueId().value()));
             }
         }
         List<HistoryWriter.BatchItem> historyItems = new ArrayList<>(pendingHistories.size());

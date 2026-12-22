@@ -219,7 +219,10 @@ class ReadQueryTest {
                 .param(s.ctx().jdbc().sql("SELECT MAX(id) FROM history").query(Long.class).single() + 1).param(i.id()).param(Scenario.uuid()).update();
         // SQL, not a service: the history counter moves past the id of the inserted row, as the import does it
         s.ctx().jdbc().sql("UPDATE id_counter SET issued_no = issued_no + 1 WHERE name = 'HISTORY'").update();
-        HistoryView imported = rows(s).stream().filter(h -> "IMPORT".equals(h.op())).findFirst().orElseThrow();
+        // the history of one record has no period: the imported row is older than the last seven days
+        assertThat(rows(s)).extracting(HistoryView::op).doesNotContain("IMPORT");
+        HistoryView imported = history(s).history(new HistoryQuery(null, null, null, null, i.id(), null, null, null, null, null,
+                null, null, null)).items().stream().filter(h -> "IMPORT".equals(h.op())).findFirst().orElseThrow();
         assertThat(imported.sourceRef()).isEqualTo("import-7");
         assertThat(imported.actorAssurance()).isEqualTo("IMPORTED_LOGIN");
         assertThat(imported.vendor()).isEqualTo("claude");
