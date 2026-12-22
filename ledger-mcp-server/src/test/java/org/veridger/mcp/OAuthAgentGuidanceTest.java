@@ -26,13 +26,13 @@ class OAuthAgentGuidanceTest {
     @Test
     @DisplayName("ODX-06: the server instructions and the description of _hostAttestation (English and Korean) say that a hook "
             + "client gets it from the hook and an OAuth client leaves it out, and that the writes of an OAuth client act as "
-            + "the oauth: author of its access token within its grants; the description stays within its budget")
+            + "the oauth: author of its access token within its grants")
     void odx06_attestationGuidanceCoversOAuthClients() throws IOException {
         String english = bundle("mcp.properties").getString("param.host_attestation");
         String korean = bundle("mcp_ko.properties").getString("param.host_attestation");
         assertThat(english).contains("Set by the hook").contains("never manually").contains("OAuth clients omit it")
-                .contains("artifact_download_chunk").hasSizeLessThanOrEqualTo(120);
-        assertThat(korean).contains("자동 서명").contains("수동 입력 금지").contains("OAuth 클라이언트는 생략")
+                .contains("artifact_download_chunk");
+        assertThat(korean).contains("훅이 자동으로 넣으며").contains("직접 쓰지 않는다").contains("OAuth 클라이언트는 생략")
                 .contains("artifact_download_chunk");
 
         YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();

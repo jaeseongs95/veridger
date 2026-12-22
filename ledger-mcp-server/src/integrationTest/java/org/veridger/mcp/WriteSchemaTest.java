@@ -261,8 +261,9 @@ class WriteSchemaTest {
         String description = session.tool("ledger_review").description();
 
         assertThat(description).contains("optional metadata").contains("actual deliverables")
-                .contains("resolved_by (ledger_issue)").contains("completed_by (ledger_spec/ledger_task)")
-                .contains("project verify", "RESOLVED issue → OPEN", "COMPLETED spec/task/criterion → ACTIVE",
+                .contains("resolved_by of ledger_issue").contains("completed_by of ledger_spec or ledger_task")
+                .contains("project verify", "a RESOLVED issue goes back to OPEN",
+                        "a COMPLETED specification, task or criterion goes back to ACTIVE",
                         "ledger_transition");
     }
 

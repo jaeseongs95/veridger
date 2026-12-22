@@ -135,7 +135,7 @@ class ToolDescriptionsTest {
         assertThat(ko("tool.ledger_task_save")).contains("project_id, title, purpose, success_condition", "빈 문자열");
         for (String field : List.of("field.purpose", "field.success_condition")) {
             assertThat(en(field)).as(field).contains("required when creating a task", "may be an empty string");
-            assertThat(ko(field)).as(field).contains("작업 생성 시 필수", "빈 문자열 허용");
+            assertThat(ko(field)).as(field).contains("작업을 만들 때 필수", "빈 문자열이어도 된다");
         }
     }
 
@@ -145,7 +145,7 @@ class ToolDescriptionsTest {
         for (String key : List.of("field.severity", "field.category")) {
             assertThat(en(key)).as(key).contains("Required when creating an issue").doesNotContain("NOT_AN_ISSUE")
                     .doesNotContain("MERGED").doesNotContain("UNRATED");
-            assertThat(ko(key)).as(key).contains("이슈 생성 시 필수").doesNotContain("NOT_AN_ISSUE");
+            assertThat(ko(key)).as(key).contains("이슈를 만들 때 필수").doesNotContain("NOT_AN_ISSUE");
         }
         assertThat(en("tool.ledger_issue_save")).contains("an active category and severity (both always required)");
     }
@@ -160,7 +160,7 @@ class ToolDescriptionsTest {
         assertThat(ko("tool.ledger_task_save")).contains("<PROJECT_CODE>-T-NNNN");
         assertThat(en("field.project_id")).contains("cannot move", "free text", "<PROJECT_CODE>-S-NNNN",
                 "<PROJECT_CODE>-T-NNNN", "child specs");
-        assertThat(ko("field.project_id")).contains("옮길 수 없습니다", "자유 형식", "하위 명세");
+        assertThat(ko("field.project_id")).contains("옮길 수 없다", "자유 형식", "자식 명세");
     }
 
     @Test
@@ -201,7 +201,7 @@ class ToolDescriptionsTest {
                 "attachments-upload send", "--url", "artifact_finish", "never send file bytes through artifact_chunk",
                 "session that writes this record");
         assertThat(ko("param.attachment_id")).contains("ledger-cli attachments-upload plan", "artifact_begin",
-                "attachments-upload send", "--url", "artifact_finish", "artifact_chunk로 보내지 마세요");
+                "attachments-upload send", "--url", "artifact_finish", "artifact_chunk로 보내지 않는다");
     }
 
     @Test
@@ -257,7 +257,7 @@ class ToolDescriptionsTest {
             assertThat(ko(key)).as(key).contains("OPERATION_CONFLICT");
         }
         assertThat(en("param.operation_key")).contains("does not consume the key", "scoped to the writing session");
-        assertThat(ko("param.operation_key")).contains("키를 소모하지 않아", "세션별");
+        assertThat(ko("param.operation_key")).contains("키를 소모하지 않는다", "세션별");
     }
 
     @Test
@@ -265,7 +265,7 @@ class ToolDescriptionsTest {
     void saveIdsStateTheRulesOfAGivenId() {
         for (String key : List.of("param.issue_save_id", "param.spec_save_id", "param.task_save_id")) {
             assertThat(en(key)).as(key).contains("canonical zero padding", "not above the next one", "ignoring case");
-            assertThat(ko(key)).as(key).contains("표준 0 채움", "다음 부여 번호", "대소문자");
+            assertThat(ko(key)).as(key).contains("표준 0 채움", "다음에 줄 번호", "대소문자");
         }
     }
 
@@ -406,7 +406,7 @@ class ToolDescriptionsTest {
     void listAndStatsTexts() {
         assertThat(en("tool.ledger_projects")).contains("case-insensitive substring of display_name", "list all readable projects",
                 "open/total item counts");
-        assertThat(ko("tool.ledger_projects")).contains("포함된 문구", "읽기 허용된 전체 나열", "미완료·전체 항목 건수");
+        assertThat(ko("tool.ledger_projects")).contains("포함된 문구", "읽기 허용된 프로젝트를 모두 나열", "미완료·전체 항목 건수");
         assertThat(en("tool.ledger_criteria")).contains("archived milestones");
         assertThat(en("tool.ledger_stats")).contains("archived milestones", "by state", "by severity", "per-UTC-day",
                 "open/total item counts");
@@ -690,8 +690,8 @@ class ToolDescriptionsTest {
                 .containsExactlyInAnyOrderElementsOf(views);
         assertThat(en("param.test_view")).contains("without id: catalog", "run for a run ID (<PROJECT_CODE>-TR-NNNN)",
                 "case for any other id");
-        assertThat(ko("param.test_view")).contains("id 없으면 catalog", "실행 ID(<PROJECT_CODE>-TR-NNNN)면 run",
-                "그 밖의 id면 case");
+        assertThat(ko("param.test_view")).contains("id가 없으면 기본값은 catalog", "실행 ID(<PROJECT_CODE>-TR-NNNN)는 run",
+                "그 밖의 id는 case");
     }
 
     @Test
@@ -840,7 +840,7 @@ class ToolDescriptionsTest {
     @DisplayName("an empty priority is described where it is accepted: it clears the priority on an edit")
     void theEmptyPriorityIsDescribedAndAccepted() {
         assertThat(en("param.tc_priority")).contains("P1, P2, or P3", "\"\" clears on edit");
-        assertThat(ko("param.tc_priority")).contains("P1, P2, P3", "수정 시 \"\" 비움");
+        assertThat(ko("param.tc_priority")).contains("P1, P2, P3", "고칠 때 \"\"는 비운다");
 
         List<AnnotatedElement> declared = List.of(
                 Arrays.stream(toolMethods().get("ledger_test_case_save").getParameters())
@@ -858,23 +858,23 @@ class ToolDescriptionsTest {
     void bothLanguagesStateTheSameConditions() {
         assertThat(en("tool.ledger_adr_save")).contains("starts PROPOSED unless status is ACCEPTED or REJECTED",
                 "need adr_update, also on create");
-        assertThat(ko("tool.ledger_adr_save")).contains("status가 ACCEPTED·REJECTED가 아니면 PROPOSED로 시작",
-                "생성할 때도 adr_update 필요");
+        assertThat(ko("tool.ledger_adr_save")).contains("status가 ACCEPTED나 REJECTED가 아니면 기록은 PROPOSED로 시작",
+                "만들 때도 adr_update가 필요");
         assertThat(en("param.adr_status")).contains("may be created ACCEPTED or REJECTED at once");
-        assertThat(ko("param.adr_status")).contains("바로 ACCEPTED 또는 REJECTED로 만들 수 있음");
+        assertThat(ko("param.adr_status")).contains("바로 ACCEPTED 또는 REJECTED로 만들 수 있다");
 
         assertThat(en("param.ops")).contains("defaults to the one its selectors read, else the item's only one",
                 "the item must be in that milestone", "case_id of an active linked case",
                 "a reviewer decides with ledger_review");
-        assertThat(ko("param.ops")).contains("선택자가 읽는 마일스톤, 선택자가 없으면 항목의 유일한 마일스톤",
-                "항목이 그 마일스톤에 있어야 함", "활성 연결 케이스의 case_id", "검토자가 ledger_review로 결정");
+        assertThat(ko("param.ops")).contains("선택자가 읽는 마일스톤이고, 선택자가 없으면 항목의 유일한 마일스톤",
+                "항목이 그 마일스톤에 있어야 한다", "연결된 활성 케이스의 case_id", "검토자가 ledger_review로 결정한다");
 
         for (ResourceBundle bundle : List.of(EN, KO)) {
             assertThat(bundle.getString("param.test_view_id")).contains("<PROJECT_CODE>-TC-<KIND>-<NNNN>",
                     "<PROJECT_CODE>-TR-NNNN");
         }
         assertThat(en("param.test_view_id")).contains("a pre-17 ID <PROJECT_CODE>-TC-<6+ digits> finds the case that replaced it");
-        assertThat(ko("param.test_view_id")).contains("17 이전 ID <PROJECT_CODE>-TC-<6자리 이상 숫자>는 이를 대체한 케이스를 찾음");
+        assertThat(ko("param.test_view_id")).contains("17 이전 ID <PROJECT_CODE>-TC-<6자리 이상 숫자>는 이를 대체한 케이스를 찾는다");
         assertThat(TestCaseId.isPreV17Format("APP-TC-000001")).isTrue();
         assertThat(TestCaseId.isPreV17Format("APP-TC-00001")).isFalse();
     }

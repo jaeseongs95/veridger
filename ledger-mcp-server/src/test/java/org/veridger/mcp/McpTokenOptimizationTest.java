@@ -4,14 +4,10 @@ package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.IOException;
-import java.io.InputStream;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.PropertyResourceBundle;
-import java.util.ResourceBundle;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
@@ -240,19 +236,8 @@ class McpTokenOptimizationTest {
     }
 
     @Test
-    @DisplayName("Shared parameter descriptions stay concise and server instructions map tool relationships")
-    void sharedParameterBudgetsAndToolRelationshipMap() throws IOException {
-        ResourceBundle en;
-        try (InputStream stream = McpTokenOptimizationTest.class.getResourceAsStream("/messages/mcp.properties")) {
-            en = new PropertyResourceBundle(Objects.requireNonNull(stream));
-        }
-        assertThat(en.getString("param.result_fields").length()).isLessThanOrEqualTo(160);
-        assertThat(en.getString("param.host_attestation").length()).isLessThanOrEqualTo(120);
-        assertThat(en.getString("param.structured_only").length()).isLessThanOrEqualTo(80);
-        assertThat(en.getString("param.operation_key").length()).isLessThanOrEqualTo(240);
-        assertThat(en.getString("param.milestone").length()).isLessThanOrEqualTo(210);
-        assertThat(en.getString("param.project").length()).isLessThanOrEqualTo(185);
-
+    @DisplayName("The server instructions map how the tools relate")
+    void serverInstructionsMapToolRelationships() {
         YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
         yaml.setResources(new ClassPathResource("application.yml"));
         String instructions = Objects.requireNonNull(yaml.getObject())

@@ -61,15 +61,15 @@ class AttachmentTransferTextsTest {
     void koreanTexts() throws IOException {
         ResourceBundle korean = messages("/messages/mcp_ko.properties");
 
-        assertThat(korean.getString("tool.artifact_chunk")).startsWith("서버로 가는 HTTP 경로가 없는 클라이언트 전용입니다.")
-                .contains("ARTIFACT_MCP_CHUNK_DISABLED", SETTING, "아무것도 저장하지 않습니다");
-        assertThat(korean.getString("tool.artifact_begin")).contains("transferUrl", "--url=<서버 주소>", "artifact_chunk를 거절합니다");
+        assertThat(korean.getString("tool.artifact_chunk")).startsWith("서버로 가는 HTTP 경로가 없는 클라이언트 전용이다.")
+                .contains("ARTIFACT_MCP_CHUNK_DISABLED", SETTING, "아무것도 저장하지 않는다");
+        assertThat(korean.getString("tool.artifact_begin")).contains("transferUrl", "--url=<서버 주소>", "artifact_chunk를 거절한다");
         assertThat(korean.getString("tool.artifact_read")).contains("transferUrl", "--url=<서버 주소>", "attachments-download");
-        assertThat(korean.getString("tool.artifact_finish")).contains("attachments-upload send를 다시 실행하세요")
+        assertThat(korean.getString("tool.artifact_finish")).contains("attachments-upload send를 다시 실행하면")
                 .doesNotContain("artifact_chunk");
         assertThat(korean.getString("tool.artifact_status")).contains("attachments-upload send", "artifact_chunk를 허용한 곳에서만");
         assertThat(korean.getString("param.artifact_data")).contains("artifact_chunk를 허용한");
-        assertThat(korean.getString("param.attachment_id")).contains("transferUrl을 주지 않았을 때만")
+        assertThat(korean.getString("param.attachment_id")).contains("transferUrl이 없을 때만")
                 .doesNotContain("이 컴퓨터에서 돌지 않으면");
     }
 
