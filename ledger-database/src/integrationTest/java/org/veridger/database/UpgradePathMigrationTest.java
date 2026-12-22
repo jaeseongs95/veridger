@@ -39,7 +39,7 @@ import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
 
 /**
- * CMP-13 .. CMP-16: {@code migrate} upgrades a database only from the last release of the previous major version
+ * CMP-13 to CMP-16: {@code migrate} upgrades a database only from the last release of the previous major version
  * ({@link UpgradePath}): a database that an older release migrated last (its highest schema version is below the one of that
  * release) is refused before anything is changed, with the release to upgrade to first; a database of that release, a database
  * of this major version and a new database are migrated. The older databases are made on the PostgreSQL of the test PC by the

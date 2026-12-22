@@ -723,7 +723,7 @@ class QueryRepositoriesBoundaryTest {
         assertThat(links.criteriaOfTasks(List.of(task.id().value()))).containsEntry(task.id().value(), List.of(crit.id().value()));
         assertThat(links.linksOfCriteria(List.of(crit.id().value()))).containsKey(crit.id().value());
 
-        // relationsOfIssues: both ends, only a, and only b
+        // relationsOfIssues: both ends, only the first end, and only the second end
         assertThat(links.relationsOfIssues(List.of(i1.id().value(), i2.id().value())))
                 .containsEntry(i1.id().value(), List.of(rel))
                 .containsEntry(i2.id().value(), List.of(rel));

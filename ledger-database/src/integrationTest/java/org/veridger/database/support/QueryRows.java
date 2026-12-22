@@ -86,6 +86,18 @@ public final class QueryRows {
         assertThat(rights(owner, schema, account)).as("the migration grants nothing").isEqualTo(before);
     }
 
+    /**
+     * Gives {@code account} what it had in an installation of the version that {@code schema} is at: the use of the schema and the
+     * lines of the grant template for its tables that satisfy {@code includeTable}. Answers the table rights it then has.
+     */
+    public static Map<String, TreeSet<String>> grantAsInstalled(UpgradeSchema schema, String account,
+            Predicate<String> includeTable) {
+        schema.allowUsage(account);
+        DataSource owner = schema.dataSource();
+        grantExisting(owner, account, includeTable);
+        return rights(JdbcClient.create(owner), schema.name(), account);
+    }
+
     /** The table rights of {@code account} in {@code schema}, per table, as sorted privilege names. */
     public static Map<String, TreeSet<String>> rights(JdbcClient owner, String schema, String account) {
         Map<String, TreeSet<String>> rights = new TreeMap<>();

@@ -22,7 +22,7 @@ import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.Sha256;
 
 /**
- * SCH-030 (SchemaHistory): the one judgement of a schema file against {@code schema_history} that the migrator and the
+ * SCH-030 (SchemaHistory): the one judgment of a schema file against {@code schema_history} that the migrator and the
  * verifier share. No database: the history is a value, so every state is a list of rows. A row is one attempt of a version
  * (the key is the version and the attempt, the common form of the three products).
  */

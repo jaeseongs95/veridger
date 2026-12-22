@@ -38,11 +38,6 @@ public final class UpgradeSchema implements AutoCloseable {
         return Objects.requireNonNull(copy.schema(), "copy schema");
     }
 
-    /** The JDBC URL of the database (for the code under test that connects by itself). */
-    public String url() {
-        return copy.url();
-    }
-
     /** The owner account's connections, all in the schema of the tables. */
     public DataSource dataSource() {
         return new SchemaDataSource(copy.owner(), name());

@@ -21,6 +21,7 @@ import org.veridger.domain.model.OAuthKeyRequest;
 class OAuthKeyRequestRepositoryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-10T09:00:00Z");
+    private static final String REQUESTER = "token:owner";
 
     private static @Nullable LedgerTestContext ctx;
     private static @Nullable OAuthKeyRequestRepository requests;
@@ -66,11 +67,12 @@ class OAuthKeyRequestRepositoryTest {
         if (current == null) {
             throw new IllegalStateException("ctx");
         }
-        current.tx(() -> current.bean(JdbcClient.class).sql("DELETE FROM oauth_key_request").update());
+        current.tx(() -> current.bean(JdbcClient.class).sql("DELETE FROM oauth_key_request WHERE requested_by = :requester")
+                .param("requester", REQUESTER).update());
     }
 
     private static OAuthKeyRequest request(String id, Instant at, @Nullable String note) {
-        OAuthKeyRequest request = new OAuthKeyRequest(id, "token:owner", at, null, null, note);
+        OAuthKeyRequest request = new OAuthKeyRequest(id, REQUESTER, at, null, null, note);
         txVoid(() -> requests().insert(request));
         return request;
     }

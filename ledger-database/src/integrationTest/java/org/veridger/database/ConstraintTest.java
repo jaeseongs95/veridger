@@ -43,7 +43,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-/** REPO-021, REPO-022: normalised link keys, unique keys, checks and foreign keys. */
+/** REPO-021, REPO-022: normalized link keys, unique keys, checks and foreign keys. */
 @DatabaseTest
 class ConstraintTest {
 

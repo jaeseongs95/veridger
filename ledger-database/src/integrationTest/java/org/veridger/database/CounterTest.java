@@ -48,7 +48,7 @@ import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.ProjectCode;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-/** REPO-009 .. REPO-014 and REPO-035: counters hand out unique numbers without gaps and without deadlocks. */
+/** REPO-009 to REPO-014 and REPO-035: counters hand out unique numbers without gaps and without deadlocks. */
 @DatabaseTest
 class CounterTest {
 

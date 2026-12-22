@@ -75,7 +75,8 @@ class ProjectAttrRepositoryTest {
         if (current == null) {
             throw new IllegalStateException("ctx");
         }
-        current.tx(() -> current.bean(JdbcClient.class).sql("DELETE FROM project_attr").update());
+        current.tx(() -> current.bean(JdbcClient.class).sql("DELETE FROM project_attr WHERE created_by = :author")
+                .param("author", AuthorId.OWNER.value()).update());
     }
 
     private static void kinds(Project project, String main, String... others) {

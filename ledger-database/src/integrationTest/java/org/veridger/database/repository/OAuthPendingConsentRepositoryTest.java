@@ -79,7 +79,8 @@ class OAuthPendingConsentRepositoryTest {
         if (current == null) {
             throw new IllegalStateException("ctx");
         }
-        current.tx(() -> current.bean(JdbcClient.class).sql("DELETE FROM oauth_pending_consent").update());
+        current.tx(() -> current.bean(JdbcClient.class).sql("DELETE FROM oauth_pending_consent WHERE owner_identity = :owner")
+                .param("owner", OWNER).update());
     }
 
     private static OAuthPendingConsent consent(String id, String client, Instant createdAt, Instant expiresAt,

@@ -5,9 +5,7 @@ package org.veridger.database.repository;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,7 +14,7 @@ import org.veridger.database.repository.TestWaiverRepository.Waiver;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
-import org.veridger.database.time.UtcTime;
+import org.veridger.database.support.TestCaseRows;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.TestWaiverKind;
 import org.veridger.domain.rule.TestWaiverState;
@@ -28,7 +26,6 @@ class TestWaiverRepositoryTest {
     private static final Instant T0 = Instant.parse("2026-12-10T09:00:00.250000Z");
 
     private TestWaiverRepository waivers;
-    private JdbcClient jdbc;
     private String project;
     private String code;
     private String milestone;
@@ -38,33 +35,13 @@ class TestWaiverRepositoryTest {
     @BeforeEach
     void setUp(LedgerTestContext context) {
         waivers = context.bean(TestWaiverRepository.class);
-        jdbc = context.bean(JdbcClient.class);
         Project created = new Seed(context).project();
+        TestCaseRows rows = new TestCaseRows(context.bean(JdbcClient.class), created, T0);
         project = created.id().value();
         code = created.code().value();
-        milestone = milestone("1.0", 1);
-        later = milestone("2.0", 2);
-        cases = cases();
-    }
-
-    private String milestone(String name, long sortOrder) {
-        String id = project + "|" + name;
-        jdbc.sql("INSERT INTO milestone (id, project_id, name, sort_order, status) VALUES (:id, :project, :name, :sort, 'ACTIVE')")
-                .param("id", id).param("project", project).param("name", name).param("sort", sortOrder).update();
-        return id;
-    }
-
-    private List<String> cases() {
-        List<String> ids = new ArrayList<>();
-        for (int n = 1; n <= 3; n++) {
-            String id = code + "-TC-UNIT-" + String.format(Locale.ROOT, "%04d", n);
-            jdbc.sql("INSERT INTO test_case (id, project_id, kind_code, kind_seq, case_no, title, purpose, test_ref_key, state, version, "
-                    + "created_by, created_at, updated_by, updated_at) VALUES (:id, :project, 'UNIT', :n, :n, 'a case', 'a purpose', "
-                    + ":ref, 'ACTIVE', 0, 'user:owner', :at, 'user:owner', :at)").param("id", id).param("project", project)
-                    .param("n", n).param("ref", "manual:" + id).param("at", UtcTime.toDb(T0)).update();
-            ids.add(id);
-        }
-        return ids;
+        milestone = rows.milestone("1.0", 1);
+        later = rows.milestone("2.0", 2);
+        cases = rows.cases(3);
     }
 
     /** A waiver id of this test's project: the ids are unique over every project. */

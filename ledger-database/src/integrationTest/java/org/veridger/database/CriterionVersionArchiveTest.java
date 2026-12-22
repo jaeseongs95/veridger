@@ -39,7 +39,7 @@ import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchemaServices;
 
 /**
- * CVL-01 .. CVL-04 and V60 checks: the read-only archive of the 12.x links of a release criterion to another version (V39) and
+ * CVL-01 to CVL-04 and V60 checks: the read-only archive of the 12.x links of a release criterion to another version (V39) and
  * the history reads that fill it, on the PostgreSQL of the test PC, each case in schemas of its own: the upgrade of a V38
  * database keeps its rows and makes the shared audit CHECK take the two new operations, the table keeps its own rules, the
  * application account may only read it, and the archive repository reads and writes what it is given (including {@code history}
@@ -185,13 +185,11 @@ class CriterionVersionArchiveTest {
         TestDatabase database = TestDatabase.shared();
         String account = database.settings().appUser();
         try (UpgradeSchema schema = UpgradeSchema.at(38)) {
-            schema.allowUsage(account);
+            // the grants of an installation before this file: the lines of the template for the tables that V38 has
+            Map<String, TreeSet<String>> before = QueryRows.grantAsInstalled(schema, account, _ -> true);
+            assertThat(before).containsKey("milestone_criterion").doesNotContainKey("criterion_version_link");
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
-            // the grants of an installation before this file: the lines of the template for the tables that V38 has
-            QueryRows.grantExisting(owner, account, _ -> true);
-            Map<String, TreeSet<String>> before = rights(jdbc, schema.name(), account);
-            assertThat(before).containsKey("milestone_criterion").doesNotContainKey("criterion_version_link");
 
             QueryRows.assertGrantsNothing(() -> migrator(owner, schema.name(), shippedFilesUpTo(39)).migrate(), jdbc, schema.name(),
                     account, before);

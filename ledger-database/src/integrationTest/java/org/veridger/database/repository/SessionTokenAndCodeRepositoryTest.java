@@ -268,7 +268,7 @@ class SessionTokenAndCodeRepositoryTest {
         assertThat(isolated.catalog(CodeGroup.ISSUE_CATEGORY).entries()).isEmpty();
         // Subsequent stable read (2 -> 2) caches snapshot
         assertThat(isolated.catalog(CodeGroup.ISSUE_CATEGORY).entries()).isEmpty();
-        // Lower revision seen afterwards (1 -> 1) does not regress cache via accumulateAndGet
+        // Lower revision seen after that (1 -> 1) does not regress cache via accumulateAndGet
         when(revQuery.optional()).thenReturn(Optional.of(1L)).thenReturn(Optional.of(1L));
         assertThat(isolated.catalog(CodeGroup.ISSUE_CATEGORY).entries()).isEmpty();
     }

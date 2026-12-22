@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.support.DdlModel;
 import org.veridger.database.support.SqlText;
@@ -29,7 +30,7 @@ import org.veridger.database.support.SqlText.Group;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** ANSI-001 .. ANSI-015, REPO-004 and ARC-012 (text part): static checks of every SQL file and SQL string. */
+/** ANSI-001 to ANSI-015, REPO-004 and ARC-012 (text part): static checks of every SQL file and SQL string. */
 class AnsiRulesTest {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnsiRulesTest.class);
@@ -157,7 +158,8 @@ class AnsiRulesTest {
                         .isTrue();
             }
         }
-        SqlBuilder builder = new SqlBuilder(null);
+        // a data source of no database: the text is refused before a connection is asked for
+        SqlBuilder builder = new SqlBuilder(new DriverManagerDataSource());
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> builder.applyLimit("SELECT 1 FROM history", "1"))
                 .isInstanceOf(IllegalArgumentException.class);
     }

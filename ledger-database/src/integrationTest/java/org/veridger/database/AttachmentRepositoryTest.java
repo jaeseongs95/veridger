@@ -16,7 +16,6 @@ import org.veridger.database.repository.AttachmentStorageRepository.StoredKeySta
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.database.repository.UploadStagingRepository.QuotaCounters;
 import org.veridger.database.support.DatabaseTest;
-import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.domain.model.Attachment;
 import org.veridger.domain.model.AttachmentFile;
@@ -88,7 +87,7 @@ class AttachmentRepositoryTest {
      * test runs on a schema of its own: rows that other tests leave in the shared schema would change them.
      */
     @Test
-    void storageCopiesTrackCurrentRevisionAndReplacementGrace(Databases databases) {
+    void storageCopiesTrackCurrentRevisionAndReplacementGrace() {
         try (LedgerTestContext ctx = LedgerTestContext.create()) {
             AttachmentRepository attachments = ctx.bean(AttachmentRepository.class);
             AttachmentFileRepository files = ctx.bean(AttachmentFileRepository.class);

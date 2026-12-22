@@ -26,7 +26,7 @@ import org.veridger.testing.files.FaultFileSystem;
 import org.veridger.testing.files.FaultFileSystem.Operation;
 
 /**
- * OCV-23 .. OCV-24: what the driver loader does when the file system fails it, with the faults put into the host's own
+ * OCV-23 to OCV-24: what the driver loader does when the file system fails it, with the faults put into the host's own
  * file system ({@link FaultFileSystem}) or made with real folders: each failure is DRIVER_INVALID naming what went
  * wrong, the jar is never loaded and no private copy of it is left behind.
  */

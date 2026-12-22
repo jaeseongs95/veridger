@@ -31,7 +31,7 @@ import org.veridger.domain.value.AdrId;
 import org.veridger.testing.database.LockWaits;
 
 /**
- * ADR-05 .. ADR-08: the repository of architecture decision records on the database: numbering, the conditional update,
+ * ADR-05 to ADR-08: the repository of architecture decision records on the database: numbering, the conditional update,
  * the page of a filter (newest number first, statuses, a text of the id or title with LIKE wildcards taken literally), the
  * counts, the records a record superseded, and the links with their kinds, titles and states.
  */

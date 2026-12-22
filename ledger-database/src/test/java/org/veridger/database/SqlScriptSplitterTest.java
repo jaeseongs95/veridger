@@ -17,7 +17,7 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
 /**
- * (, edition 12.0.0): the reader that splits the schema file of the owner key into the statements that
+ * The reader that splits the schema file of the owner key (edition 12.0.0) into the statements that
  * the migration runs and the import of an older ledger runs again. It is no wider than the constructs of the files (comments,
  * strings, quoted names) and every one of them is held here.
  */
@@ -62,7 +62,7 @@ class SqlScriptSplitterTest {
         assertThat(SqlScriptSplitter.split("SELECT \"a;b\"\"c\" FROM t; SELECT 'it''s'")).containsExactly("SELECT \"a;b\"\"c\" FROM t",
                 "SELECT 'it''s'");
         assertThat(SqlScriptSplitter.split("SELECT '''';")).containsExactly("SELECT ''''");
-        // 'a''' is the string a' (a doubled quote, then the closing one): closed, so the semicolon after it ends the statement
+        // a letter, a doubled quote and the closing quote make a closed string, so the semicolon after it ends the statement
         assertThat(SqlScriptSplitter.split("SELECT 'a'''; SELECT 2")).containsExactly("SELECT 'a'''", "SELECT 2");
     }
 

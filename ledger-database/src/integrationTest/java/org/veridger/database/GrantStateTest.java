@@ -64,7 +64,7 @@ class GrantStateTest {
     /** One grant, one question: does the check admit the asker. */
     private record Admission(String name, @Nullable Instant expiresAt, Scope asked, AuthorId asker,
             boolean otherProject, boolean admitted) {
-        /** The last-use stamp the grant must carry afterwards: the clock value when admitted, otherwise none. */
+        /** The last-use stamp the grant must carry after the check: the clock value when admitted, otherwise none. */
         @Nullable Instant stamp() {
             return admitted ? NOW : null;
         }

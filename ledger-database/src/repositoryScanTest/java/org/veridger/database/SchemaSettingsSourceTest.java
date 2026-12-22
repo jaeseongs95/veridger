@@ -24,7 +24,7 @@ import org.junit.jupiter.api.Test;
 /**
  * RUN-005, RUN-018 and RUN-030: what the schema work no longer has is named nowhere in the sources of the product: not in the code, the
  * tests, the settings, the installers, the READMEs and the documents. These are source scans (the text of every file under the
- * repository but the build output and this file), so a module that still names a removed setting, or a document that still
+ * repository but the build output and this file). A module that still names a removed setting, or a document that still
  * describes it, is found here and not by a reader.
  */
 class SchemaSettingsSourceTest {

@@ -32,9 +32,9 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.testing.database.LockWaits;
 
 /**
- * LKO-09 .. LKO-11: the cleanup of unused dynamic clients locks each client row before it reads its references. The
+ * LKO-09 to LKO-11: the cleanup of unused dynamic clients locks each client row before it reads its references. The
  * client rows of this class are dated in 2000, after the rows of the other cleanup test of the shared schema and decades
- * before every other row, and a cleanup of the range runs before each test, so the cutoff here reaches only them.
+ * before every other row. A cleanup of the range runs before each test, so the cutoff here reaches only them.
  */
 @DatabaseTest
 class OAuthClientCleanupLockTest {

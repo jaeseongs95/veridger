@@ -3,9 +3,9 @@
 package org.veridger.database.fake;
 
 /**
- * Second driver of the jar: must never be initialised when only {@link FakeDriverA} is registered. Its initialisation fails, so
- * a loader that initialises it (as a scan of the services of the jar would) fails the description instead of leaving a mark in
- * the JVM; loading the class without initialising it (ClassLoader.loadClass) still works.
+ * Second driver of the jar: must never be initialized when only {@link FakeDriverA} is registered. Its initialization fails, so
+ * a loader that initializes it (as a scan of the services of the jar would) fails the description instead of leaving a mark in
+ * the JVM; loading the class without initializing it (ClassLoader.loadClass) still works.
  */
 public final class FakeDriverB extends BaseFakeDriver {
 

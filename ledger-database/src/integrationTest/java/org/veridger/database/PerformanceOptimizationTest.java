@@ -149,9 +149,7 @@ class PerformanceOptimizationTest {
         assertThat(state.hasLive(author, project.id(), Scope.ISSUE, T0.plusSeconds(3600))).isFalse();
 
         Instant usedAt = T0.plusSeconds(5);
-        ctx.txVoid(() -> {
-            state.markUsed(author, project.id(), Scope.ISSUE, usedAt);
-        });
+        ctx.txVoid(() -> state.markUsed(author, project.id(), Scope.ISSUE, usedAt));
         assertThat(grants.findById(liveId).orElseThrow().lastUsedAt()).isEqualTo(usedAt);
     }
 

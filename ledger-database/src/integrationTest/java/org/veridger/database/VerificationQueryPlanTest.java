@@ -135,11 +135,7 @@ class VerificationQueryPlanTest {
         // 1. Global latestOnly page on 1,001 records: no quadratic (loops > 1) Seq Scan on verification_target.
         ctx.spy().clear();
         queries.page(latestGlobalFilter, MaxRows.DEFAULT, null);
-        String globalPageSql = ctx.spy().statements().stream()
-                .filter(s -> s.startsWith("SELECT v.id, v.project_id"))
-                .findFirst().orElseThrow();
-
-        List<String> pagePlan = explain(ctx, globalPageSql);
+        List<String> pagePlan = explain(ctx, pageStatement(ctx));
         String pagePlanText = String.join("\n", pagePlan);
         LOG.info("EXPLAIN (ANALYZE, BUFFERS) global latestOnly page:\n{}", pagePlanText);
 
@@ -170,10 +166,7 @@ class VerificationQueryPlanTest {
         ctx.spy().clear();
         KeysetPage<Row> singlePage = queries.page(singleTargetFilter, MaxRows.DEFAULT, null);
         assertThat(singlePage.rows()).hasSize(1);
-        String singleTargetSql = ctx.spy().statements().stream()
-                .filter(s -> s.startsWith("SELECT v.id, v.project_id"))
-                .findFirst().orElseThrow();
-        List<String> singlePlan = explain(ctx, singleTargetSql);
+        List<String> singlePlan = explain(ctx, pageStatement(ctx));
         String singlePlanText = String.join("\n", singlePlan);
         LOG.info("EXPLAIN (ANALYZE, BUFFERS) single-target latestOnly page:\n{}", singlePlanText);
         assertThat(singlePlanText).contains("ix_vt_task");
@@ -182,10 +175,7 @@ class VerificationQueryPlanTest {
         // 4. Global unfiltered page uses V40 global ordering index ix_verification_rec.
         ctx.spy().clear();
         queries.page(Filter.NONE, MaxRows.DEFAULT, null);
-        String unfilteredGlobalSql = ctx.spy().statements().stream()
-                .filter(s -> s.startsWith("SELECT v.id, v.project_id"))
-                .findFirst().orElseThrow();
-        List<String> unfilteredPlan = explain(ctx, unfilteredGlobalSql);
+        List<String> unfilteredPlan = explain(ctx, pageStatement(ctx));
         String unfilteredPlanText = String.join("\n", unfilteredPlan);
         LOG.info("EXPLAIN (ANALYZE, BUFFERS) global unfiltered page:\n{}", unfilteredPlanText);
         assertThat(unfilteredPlanText).contains("ix_verification_rec");
@@ -230,6 +220,13 @@ class VerificationQueryPlanTest {
         assertThat(page.rows()).extracting(Row::id).containsExactly(higherVerLowerId);
         assertThat(counts.passed()).isEqualTo(1L);
         assertThat(counts.failed()).isZero();
+    }
+
+    /** The statement of a page of records that the repository ran since the spy was last cleared. */
+    private static String pageStatement(LedgerTestContext ctx) {
+        return ctx.spy().statements().stream()
+                .filter(s -> s.startsWith("SELECT v.id, v.project_id"))
+                .findFirst().orElseThrow();
     }
 
     /** The plan of a statement that the repository ran last with these values. */

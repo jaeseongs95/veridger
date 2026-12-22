@@ -37,6 +37,7 @@ import org.veridger.database.repository.TaskQueryRepository;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
+import org.veridger.domain.model.Criterion;
 import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.HistoryEntry;
@@ -81,7 +82,7 @@ class ReadQueryRepositoryTest {
         return history(entity, entityId, null, op, author, at);
     }
 
-    /** A history row that stores {@code ownerKey} as its owner (null: none), as the write of a case, link or deliverable does. */
+    /** A history row that stores {@code ownerKey} as its owner (null: none), as recording a case, link or deliverable does. */
     private HistoryEntry history(HistoryEntity entity, String entityId, @Nullable String ownerKey, HistoryOp op,
             String author, Instant at) {
         IdAllocator ids = ctx.bean(IdAllocator.class);
@@ -91,22 +92,36 @@ class ReadQueryRepositoryTest {
                 null, new OperationKey(UUID.randomUUID().toString()), null, null, ownerKey)));
     }
 
+    /** One issue, spec, task and criterion of a new project. */
+    private record OneOfEach(Project project, Issue issue, Spec spec, Task task, Criterion criterion) {
+    }
+
+    private OneOfEach oneOfEach() {
+        Project project = seed.project();
+        return new OneOfEach(project, seed.issue(project, 1, "i", T0), seed.spec(project, 1, "s", T0),
+                seed.task(project, 1, "t"), seed.criterion(project, project.code().value() + "-C-1", "r", "c"));
+    }
+
+    /** Links {@code criterion} to an issue, a spec and a task, each link in a transaction of its own. */
+    private void linkCriterion(LinkRepository links, Criterion criterion, Issue issue, Spec spec, Task task) {
+        ctx.tx(() -> links.add(CriterionLink.toIssue(criterion.id(), issue.id(), Seed.ALICE)));
+        ctx.tx(() -> links.add(CriterionLink.toSpec(criterion.id(), spec.id(), Seed.ALICE)));
+        ctx.tx(() -> links.add(CriterionLink.toTask(criterion.id(), task.id(), Seed.ALICE)));
+    }
+
     @Test
     void lookupFindsTheIdsOfEachKindAndIgnoresTheRest() {
-        Project project = seed.project();
-        Issue issue = seed.issue(project, 1, "i", T0);
-        Spec spec = seed.spec(project, 1, "s", T0);
-        Task task = seed.task(project, 1, "t");
-        var criterion = seed.criterion(project, project.code().value() + "-C-1", "r", "c");
+        OneOfEach one = oneOfEach();
+        Issue issue = one.issue();
         EntityLookupRepository lookup = ctx.bean(EntityLookupRepository.class);
-        List<String> ids = List.of(issue.id().value(), spec.id().value(), task.id().value(), criterion.id().value(),
-                "NOPE-I-0001", issue.id().value().toLowerCase());
+        List<String> ids = List.of(issue.id().value(), one.spec().id().value(), one.task().id().value(),
+                one.criterion().id().value(), "NOPE-I-0001", issue.id().value().toLowerCase());
         assertThat(lookup.issues(ids)).extracting(EntityLookupRepository.Found::id)
                 .containsExactly(issue.id().value());
         assertThat(lookup.specs(ids)).extracting(EntityLookupRepository.Found::state).containsExactly("PLANNED");
         assertThat(lookup.tasks(ids)).extracting(EntityLookupRepository.Found::state).containsExactly("PLANNED");
         assertThat(lookup.criteria(ids)).extracting(EntityLookupRepository.Found::version).containsExactly(1L);
-        assertThat(lookup.issues(ids).getFirst().projectId()).isEqualTo(project.id().value());
+        assertThat(lookup.issues(ids).getFirst().projectId()).isEqualTo(one.project().id().value());
     }
 
     @Test
@@ -379,18 +394,16 @@ class ReadQueryRepositoryTest {
 
     @Test
     void linkListsFindTheOtherSide() {
-        Project project = seed.project();
-        Issue issue = seed.issue(project, 1, "i", T0);
-        Spec spec = seed.spec(project, 1, "s", T0);
-        Task task = seed.task(project, 1, "t");
-        var criterion = seed.criterion(project, project.code().value() + "-C-1", "r", "c");
+        OneOfEach one = oneOfEach();
+        Issue issue = one.issue();
+        Spec spec = one.spec();
+        Task task = one.task();
+        Criterion criterion = one.criterion();
         LinkRepository links = ctx.bean(LinkRepository.class);
         ctx.tx(() -> links.add(new IssueTaskLink(issue.id(), task.id(), Seed.ALICE)));
         ctx.tx(() -> links.add(new IssueSpecLink(issue.id(), spec.id(), Seed.ALICE)));
         ctx.tx(() -> links.add(new SpecTaskLink(spec.id(), task.id(), Seed.ALICE)));
-        ctx.tx(() -> links.add(CriterionLink.toIssue(criterion.id(), issue.id(), Seed.ALICE)));
-        ctx.tx(() -> links.add(CriterionLink.toSpec(criterion.id(), spec.id(), Seed.ALICE)));
-        ctx.tx(() -> links.add(CriterionLink.toTask(criterion.id(), task.id(), Seed.ALICE)));
+        linkCriterion(links, criterion, issue, spec, task);
         assertThat(links.issuesOfTask(task.id())).containsExactly(issue.id().value());
         assertThat(links.specsOfIssue(issue.id())).containsExactly(spec.id().value());
         assertThat(links.tasksOfSpec(spec.id())).containsExactly(task.id().value());
@@ -419,9 +432,7 @@ class ReadQueryRepositoryTest {
         ctx.tx(() -> links.add(new IssueTaskLink(i1.id(), t1.id(), Seed.ALICE)));
         ctx.tx(() -> links.add(new IssueTaskLink(i2.id(), t1.id(), Seed.ALICE)));
         ctx.tx(() -> links.add(new IssueTaskLink(i3.id(), t2.id(), Seed.ALICE)));
-        ctx.tx(() -> links.add(CriterionLink.toIssue(c1.id(), i1.id(), Seed.ALICE)));
-        ctx.tx(() -> links.add(CriterionLink.toSpec(c1.id(), spec.id(), Seed.ALICE)));
-        ctx.tx(() -> links.add(CriterionLink.toTask(c1.id(), t1.id(), Seed.ALICE)));
+        linkCriterion(links, c1, i1, spec, t1);
 
         IssueQueryRepository issueQueries = ctx.bean(IssueQueryRepository.class);
         var byTask1 = issueQueries.page(project.id(),

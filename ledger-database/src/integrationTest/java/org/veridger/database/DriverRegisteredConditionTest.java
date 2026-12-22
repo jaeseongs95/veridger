@@ -30,19 +30,23 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 
 /**
- * DRV-050 .. DRV-054: the one condition of the admin web and the command line tool, tested with the Spring Boot
+ * DRV-050 to DRV-054: the one condition of the admin web and the command line tool, tested with the Spring Boot
  * {@code ApplicationContextRunner} (principle 7.2: the condition of a bean is tested with the runner): a bean behind it
  * exists only with a registered driver that the loader accepts, and the driver is loaded once per context.
  */
 class DriverRegisteredConditionTest {
+
+    /** What a configuration behind the condition makes: there exactly when the condition holds. */
+    static final class Marker {
+    }
 
     /** The marker of the database: the bean that exists only when the condition holds. */
     @Configuration(proxyBeanMethods = false)
     @Conditional(DriverRegisteredCondition.class)
     static class Guarded {
         @Bean
-        String database() {
-            return "database";
+        Marker database() {
+            return new Marker();
         }
     }
 
@@ -68,8 +72,8 @@ class DriverRegisteredConditionTest {
     @Conditional(NeverNeedsTheDatabase.class)
     static class GuardedByAProgramThatDoesNotNeedIt {
         @Bean
-        String database() {
-            return "database";
+        Marker database() {
+            return new Marker();
         }
     }
 

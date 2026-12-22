@@ -22,7 +22,7 @@ import org.veridger.database.support.LedgerTestContext;
 import org.veridger.domain.model.HostKey;
 
 /**
- * REPO-HK-01 .. REPO-HK-05 (V26): the host key table (one live key per label and per fingerprint, rows never deleted,
+ * REPO-HK-01 to REPO-HK-05 (V26): the host key table (one live key per label and per fingerprint, rows never deleted,
  * the id counter and the owner audit operations of the owner's key commands).
  */
 @DatabaseTest

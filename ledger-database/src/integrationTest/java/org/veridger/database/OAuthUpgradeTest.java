@@ -34,17 +34,17 @@ import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchemaServices;
 
 /**
- * OCV-06 .. OCV-07: the upgrade of a 14.1 database (schema V34) that holds data to V35 (the OAuth 2.1 server), on the
- * PostgreSQL of the test PC in a schema of its own. The data of the earlier versions comes through unchanged, the two
- * CHECK lists that V35 replaces accept every earlier value and the new ones, and the application account gets the
- * rights of the grant template only after the operator's grant step, with no right on an earlier table widened.
+ * OCV-06 to OCV-07: the upgrade of a 14.1 database (schema V34) that holds data to V35 (the OAuth 2.1 server), on the
+ * PostgreSQL of the test PC in a schema of its own. The data of the earlier versions comes through unchanged, and the value
+ * lists of the two CHECK constraints that V35 replaces accept every earlier value and the new ones. The application account
+ * gets the rights of the grant template only after the operator's grant step, with no right on an earlier table widened.
  */
 @ExtendWith(LedgerDatabaseExtension.class)
 class OAuthUpgradeTest {
 
     private static final Instant T0 = Instant.parse("2026-11-05T10:00:00Z");
 
-    /** Every owner audit operation that V34 allows (the CHECK list before V35). */
+    /** Every owner audit operation that V34 allows (the value list of the CHECK constraint before V35). */
     private static final List<String> V34_OPERATIONS = List.of("GRANT_ISSUED", "GRANT_REVOKED", "SESSION_ALIAS_SET",
             "KEY_REGISTERED", "KEY_REPLACED", "KEY_REVOKED", "HOST_KEY_REGISTERED", "HOST_KEY_REVOKED", "TOKEN_ISSUED",
             "TOKEN_REVOKED", "CODE_SET", "PROJECT_ADDED", "PROJECT_RENAMED", "PROJECT_EDITED", "MILESTONE_CLOSED",
@@ -178,12 +178,11 @@ class OAuthUpgradeTest {
         TestDatabase database = TestDatabase.shared();
         String account = database.settings().appUser();
         try (UpgradeSchema schema = UpgradeSchema.at(34)) {
-            schema.allowUsage(account);
+            Map<String, TreeSet<String>> before = QueryRows.grantAsInstalled(schema, account,
+                    table -> !table.startsWith("oauth_"));
+            assertThat(before).as("the 14.1 grants").containsKey("owner_audit").doesNotContainKeys("oauth_client");
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
-            QueryRows.grantExisting(owner, account, table -> !table.startsWith("oauth_"));
-            Map<String, TreeSet<String>> before = rights(jdbc, schema.name(), account);
-            assertThat(before).as("the 14.1 grants").containsKey("owner_audit").doesNotContainKeys("oauth_client");
 
             QueryRows.assertGrantsNothing(() -> migrator(owner, schema.name(), shippedFilesUpTo(35)).migrate(), jdbc, schema.name(),
                     account, before);

@@ -70,7 +70,7 @@ import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
 
-/** SCH-001 .. SCH-011, SCH-015, SCH-020, SCH-021, SCH-034: the schema runner on the PostgreSQL of the test PC, one schema per test. */
+/** SCH-001 to SCH-011, SCH-015, SCH-020, SCH-021, SCH-034: the schema runner on the PostgreSQL of the test PC, one schema per test. */
 @ExtendWith(LedgerDatabaseExtension.class)
 class SchemaMigratorTest {
 
@@ -368,7 +368,7 @@ class SchemaMigratorTest {
     /**
      * RUN-022: the dialect is asked before any statement that changes the database. The builder of the migrator reports a product
      * that has no dialect (the database itself is the test PostgreSQL), and the migrator names a schema to create: it is refused with
-     * DATABASE_PRODUCT_UNSUPPORTED and neither that schema nor the history table exists afterwards.
+     * DATABASE_PRODUCT_UNSUPPORTED and neither that schema nor the history table exists after that.
      */
     @DisplayName("RUN-022: a product without a dialect is refused before any schema or table is made")
     @Test
@@ -397,7 +397,7 @@ class SchemaMigratorTest {
     }
 
     /**
-     * RUN-011: one attempt is one transaction that starts with its own row (FAILED, the claim) and ends by turning that one row to
+     * RUN-011: one attempt is one transaction that starts with its own row (FAILED, the claim) and ends when that one row becomes
      * SUCCEEDED. The file reads the history from inside its own transaction: it sees its claim as FAILED, and the version before it
      * already SUCCEEDED; after the commit both are SUCCEEDED, and no other row was touched.
      */
@@ -655,7 +655,7 @@ class SchemaMigratorTest {
     @DisplayName("SCH-034: the cause survives a failure to record the failure")
     @Test
     void sch034_theCauseSurvivesAFailureToRecordTheFailure() {
-        // the statement of the file fails, the attempt is rolled back, and then the database cannot be reached any more, so the FAILED
+        // the statement of the file fails, the attempt is rolled back, and from then on the database cannot be reached, so the FAILED
         // row cannot be written: the failure of the file is what the caller learns, the failure of recording it is attached to it
         String failing = "INSERT INTO no_such_table (id) VALUES (1);\n";
         migrator(files(Map.of("V1__one.sql", ONE))).migrate();
@@ -699,7 +699,7 @@ class SchemaMigratorTest {
 
     /**
      * RUN-029: the encoding of the test database is proved by the probe query of {@code SqlBuilder}: the text of three code points
-     * comes back whole, which the judgement accepts. The real database and the real {@code SqlBuilder} (the product name from the
+     * comes back whole, which the judgment accepts. The real database and the real {@code SqlBuilder} (the product name from the
      * connection) answer; nothing is replaced.
      */
     @DisplayName("RUN-029: the test database answers the encoding probe with the text whole")
@@ -950,10 +950,10 @@ class SchemaMigratorTest {
         verifier(crlf).verify();
     }
 
-    @DisplayName("SCH-015: a neighbour schema is left untouched")
+    @DisplayName("SCH-015: a neighbor schema is left untouched")
     @Test
     void sch015_aNeighbourSchemaIsLeftUntouched() {
-        // the neighbour schema is another program's schema with a table of its own; the schema of the product is the one the
+        // the neighbor schema is another program's schema with a table of its own; the schema of the product is the one the
         // migrator creates
         DataSource database = databases.database().pool();
         String neighbour = databases.newSchema().name();
@@ -975,7 +975,7 @@ class SchemaMigratorTest {
                 .param("schema", named).query(Integer.class).single()).isEqualTo(SchemaCatalogTest.TABLES.size());
     }
 
-    /** The migration files that the product ships (V1 .. Vn of {@code classpath:db/}), as the migrator reads them. */
+    /** The migration files that the product ships (V1 to Vn of {@code classpath:db/}), as the migrator reads them. */
     private static List<MigrationFile> shippedFiles() {
         return MigrationFile.load(new PathMatchingResourcePatternResolver(SchemaMigratorTest.class.getClassLoader()),
                 SchemaProperties.DEFAULT_LOCATION);

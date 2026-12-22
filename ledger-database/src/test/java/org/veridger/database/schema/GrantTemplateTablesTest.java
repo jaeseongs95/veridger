@@ -25,8 +25,8 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
 /**
- * The grant template read as the one list of the tables of the application account (what the grant step applies is what the
- * start check reads), and the start check of a configured schema that the account of the connection may not use.
+ * The grant template read as the one list of the tables of the application account: what the grant step applies is what the
+ * start check reads. Then the start check of a configured schema that the account of the connection may not use.
  */
 class GrantTemplateTablesTest {
 
@@ -77,17 +77,17 @@ class GrantTemplateTablesTest {
                 .isInstanceOf(UncheckedIOException.class).hasMessageContaining(GrantTemplate.LOCATION);
     }
 
-    /** A history that is up to date, in the schema {@code schema} as account {@code account}, where {@code exists} schemas are. */
+    /** A history that is up to date, in the schema {@code schema} as the account {@link #ACCOUNT}, where {@code exists} schemas are. */
     private static final class Session extends SchemaHistoryRepository {
 
-        private final String account;
+        private static final String ACCOUNT = "app";
+
         private final @Nullable String schema;
         private final Set<String> exists;
         private final List<String> asked = new ArrayList<>();
 
-        Session(String account, @Nullable String schema, Set<String> exists) {
+        Session(@Nullable String schema, Set<String> exists) {
             super(mock(JdbcClient.class), mock(DataSource.class));
-            this.account = account;
             this.schema = schema;
             this.exists = exists;
         }
@@ -95,7 +95,7 @@ class GrantTemplateTablesTest {
         @Override
         public SchemaHistoryRepository.Session session() {
             asked.add("session");
-            return new SchemaHistoryRepository.Session(account, schema);
+            return new SchemaHistoryRepository.Session(ACCOUNT, schema);
         }
 
         @Override
@@ -144,20 +144,20 @@ class GrantTemplateTablesTest {
     @Test
     @DisplayName("FUP-31: with a configured schema the connection must be in it: in it (in any letter case) the check goes on; in no schema or another one while the schema is there it is SCHEMA_NOT_USABLE naming the account and the schema, before the history is looked for; with the schema missing it is SCHEMA_HISTORY_MISSING; without a configured schema the connection is not asked")
     void aConfiguredSchemaMustBeTheSchemaOfTheConnection(@TempDir Path directory) {
-        Session inIt = new Session("app", "LEDGER", Set.of("ledger"));
+        Session inIt = new Session("LEDGER", Set.of("ledger"));
         verifier(directory, inIt).verify();
         assertThat(inIt.asked).containsExactly("session", "tableExists");
 
         for (@Nullable String current : new @Nullable String[] {null, "public"}) {
-            Session refused = new Session("app", current, Set.of("ledger"));
+            Session refused = new Session(current, Set.of("ledger"));
             InfrastructureException notUsable = catchThrowableOfType(InfrastructureException.class,
                     verifier(directory, refused)::verify);
             assertThat(notUsable.code()).as(current).isEqualTo(InfrastructureCode.SCHEMA_NOT_USABLE);
-            assertThat(notUsable.args()).containsExactly("app", "ledger");
+            assertThat(notUsable.args()).containsExactly(Session.ACCOUNT, "ledger");
             assertThat(refused.asked).containsExactly("session", "schemaExists ledger");
         }
 
-        Session missing = new Session("app", null, Set.of());
+        Session missing = new Session(null, Set.of());
         InfrastructureException none = catchThrowableOfType(InfrastructureException.class,
                 verifier(directory, missing)::verify);
         assertThat(none.code()).isEqualTo(InfrastructureCode.SCHEMA_HISTORY_MISSING);

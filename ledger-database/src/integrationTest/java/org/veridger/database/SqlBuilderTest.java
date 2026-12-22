@@ -28,7 +28,7 @@ import org.veridger.domain.error.InfrastructureException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
- * SQB-002 .. SQB-006: {@link SqlBuilder} without a real database, on a DataSource whose connection reports a given product name
+ * SQB-002 to SQB-006: {@link SqlBuilder} without a real database, on a DataSource whose connection reports a given product name
  * (the connection to the real PostgreSQL is SqlBuilderConnectionTest). PostgreSQL is the one product the builder writes SQL for:
  * every statement is PostgreSQL's, and a connection of any other product gets none.
  */

@@ -37,7 +37,7 @@ import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * SQB-009 .. SQB-011: {@link SqlBuilder} on the PostgreSQL of the test PC (the shared pool of the test database support, which is
+ * SQB-009 to SQB-011: {@link SqlBuilder} on the PostgreSQL of the test PC (the shared pool of the test database support, which is
  * a DataSource bean of the application in the same way): the product is detected from the real connection, once, also when
  * threads ask at the same moment and when the only connection of the pool is held by a transaction; and a query with the limit
  * of the builder returns at most the rows it was asked for.
@@ -104,7 +104,7 @@ class SqlBuilderConnectionTest {
             try {
                 return method.invoke(target, args);
             } catch (InvocationTargetException e) {
-                // rethrown unchanged: a proxy must show the caller the exception of the real call
+                // rethrown unchanged: a proxy must show the caller the exception that the real call threw
                 throw e.getCause();
             }
         }

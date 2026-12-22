@@ -17,7 +17,6 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.repository.DefaultProjectRepository;
 import org.veridger.database.schema.SchemaMigrator;
-import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.SchemaFiles;
@@ -37,15 +36,12 @@ class DefaultProjectMigrationAndRepositoryTest {
     @TempDir
     Path temp;
 
-    private Path filesUpTo(int last) {
-        return SchemaFiles.shippedUpTo(temp.resolve("v" + last), last);
-    }
-
     @Test
     @DisplayName("V54 -> V55 upgrade seeds singleton default_project row, enforces CHECK/FK constraints, filters inactive projects, and grants SELECT/UPDATE only to the app account")
     void v54ToV55UpgradeRepositoryAndLeastPrivilege(Databases databases) {
         TestSchema schema = databases.newSchema();
-        SchemaMigrator to54 = SchemaFiles.migrator(schema.dataSource(), schema.name(), filesUpTo(54).toUri().toString(), T0);
+        Path files = SchemaFiles.shippedUpTo(temp.resolve("v54"), 54);
+        SchemaMigrator to54 = SchemaFiles.migrator(schema.dataSource(), schema.name(), files.toUri().toString(), T0);
         assertThat(to54.migrate()).hasSize(54);
 
         JdbcClient ownerJdbc = JdbcClient.create(schema.dataSource());
@@ -54,13 +50,7 @@ class DefaultProjectMigrationAndRepositoryTest {
         ownerJdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES ('p2', 'P2', 'Second', 1, 'user:owner')")
                 .update();
 
-        SchemaMigrator to55 = SchemaFiles.migrator(schema.dataSource(), schema.name(), filesUpTo(55).toUri().toString(), T0);
-        assertThat(to55.migrate()).containsExactly(55);
-        // the files of 17.0.2, the release this one upgrades from (UpgradePath)
-        SchemaMigrator to56 = SchemaFiles.migrator(schema.dataSource(), schema.name(), filesUpTo(56).toUri().toString(), T0);
-        assertThat(to56.migrate()).containsExactly(56);
-        SchemaMigrator toLatest = SchemaFiles.migrator(schema.dataSource(), schema.name(), SchemaProperties.DEFAULT_LOCATION, T0);
-        toLatest.migrate();
+        SchemaFiles.upgradeFromV54(schema, temp, T0);
 
         String appAccount = TestDatabase.shared().settings().appUser();
         schema.allowUsage(appAccount);

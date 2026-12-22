@@ -14,7 +14,7 @@ import org.veridger.testing.database.TestSchemaServices;
 
 /**
  * DBN-001: the schema and table names that the repositories give to {@code DatabaseMetaData.getTables} are LIKE
- * patterns (JDBC), where {@code _} and {@code %} are wildcards. A neighbour schema that differs from the ledger schema
+ * patterns (JDBC), where {@code _} and {@code %} are wildcards. A neighbor schema that differs from the ledger schema
  * only where the ledger name has an {@code _} must not be taken for it. On the PostgreSQL of the test PC.
  */
 @DatabaseTest

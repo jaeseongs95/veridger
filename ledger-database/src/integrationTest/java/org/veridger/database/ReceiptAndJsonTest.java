@@ -13,6 +13,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -45,6 +46,7 @@ import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.Sha256;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -53,6 +55,8 @@ import tools.jackson.databind.json.JsonMapper;
 class ReceiptAndJsonTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
+    /** The response of a call that was committed, as a receipt keeps it. */
+    private static final JsonDocument COMMITTED = JsonDocument.of("{\"status\":\"COMMITTED\"}");
 
     private LedgerTestContext ctx;
     private ReceiptRepository receipts;
@@ -76,54 +80,52 @@ class ReceiptAndJsonTest {
         assertThatThrownBy(() -> ctx.tx(() -> receipts.insert(reserve(id)))).isInstanceOf(DuplicateKeyException.class);
     }
 
-    @DisplayName("REPO-018: a duplicate waits for the first inserter and succeeds after its rollback")
-    @Test
-    void repo018_aDuplicateWaitsForTheFirstInserterAndSucceedsAfterItsRollback() throws Exception {
-        TransactionTemplate tx = ctx.bean(TransactionTemplate.class);
-        org.springframework.jdbc.core.simple.JdbcClient jdbc = ctx.bean(org.springframework.jdbc.core.simple.JdbcClient.class);
-        OperationKey id = new OperationKey(UUID.randomUUID().toString());
-        CountDownLatch inserted = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        AtomicInteger holderPid = new AtomicInteger();
-        Future<Void> first = Parallel.start(() -> tx.execute(status -> {
-            receipts.insert(reserve(id));
-            holderPid.set(LockWaits.backendPid(jdbc));
-            inserted.countDown();
-            awaitRelease(release);
-            status.setRollbackOnly();
-            return null;
-        }));
-        assertThat(inserted.await(10, TimeUnit.SECONDS)).isTrue();
-        Future<Receipt> second = Parallel.start(() -> tx.execute(_ -> receipts.insert(reserve(id))));
-        LockWaits.awaitWaitingFor(jdbc, holderPid.get());
-        release.countDown();
-        first.get(10, TimeUnit.SECONDS);
-        // the first inserter rolled back, so the second one succeeds
-        assertThat(second.get(10, TimeUnit.SECONDS).operationKey()).isEqualTo(id);
+    /** Two inserts of one operation key: the second one waited for the first one, which has been told to end. */
+    private record TwoInserts(Future<Receipt> first, Future<Receipt> second) {
     }
 
-    @DisplayName("REPO-018: a duplicate of a committed receipt fails after the wait")
-    @Test
-    void repo018_aDuplicateOfACommittedReceiptFailsAfterTheWait() throws Exception {
+    /**
+     * Inserts a receipt of {@code id} in a transaction that stays open until a second insert of the same key waits for it, and then
+     * lets it end; {@code beforeTheEnd} acts on the first transaction before it ends.
+     */
+    private TwoInserts insertTwice(OperationKey id, Consumer<TransactionStatus> beforeTheEnd) throws Exception {
         TransactionTemplate tx = ctx.bean(TransactionTemplate.class);
-        org.springframework.jdbc.core.simple.JdbcClient jdbc = ctx.bean(org.springframework.jdbc.core.simple.JdbcClient.class);
-        OperationKey id = new OperationKey(UUID.randomUUID().toString());
+        JdbcClient jdbc = ctx.bean(JdbcClient.class);
         CountDownLatch inserted = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         AtomicInteger holderPid = new AtomicInteger();
-        Future<Receipt> first = Parallel.start(() -> tx.execute(_ -> {
+        Future<Receipt> first = Parallel.start(() -> tx.execute(status -> {
             Receipt stored = receipts.insert(reserve(id));
             holderPid.set(LockWaits.backendPid(jdbc));
             inserted.countDown();
             awaitRelease(release);
+            beforeTheEnd.accept(status);
             return stored;
         }));
         assertThat(inserted.await(10, TimeUnit.SECONDS)).isTrue();
         Future<Receipt> second = Parallel.start(() -> tx.execute(_ -> receipts.insert(reserve(id))));
         LockWaits.awaitWaitingFor(jdbc, holderPid.get());
         release.countDown();
-        assertThat(first.get(10, TimeUnit.SECONDS).operationKey()).isEqualTo(id);
-        assertThatThrownBy(() -> second.get(10, TimeUnit.SECONDS)).hasCauseInstanceOf(DuplicateKeyException.class);
+        return new TwoInserts(first, second);
+    }
+
+    @DisplayName("REPO-018: a duplicate waits for the first inserter and succeeds after its rollback")
+    @Test
+    void repo018_aDuplicateWaitsForTheFirstInserterAndSucceedsAfterItsRollback() throws Exception {
+        OperationKey id = new OperationKey(UUID.randomUUID().toString());
+        TwoInserts inserts = insertTwice(id, TransactionStatus::setRollbackOnly);
+        inserts.first().get(10, TimeUnit.SECONDS);
+        // the first inserter rolled back, so the second one succeeds
+        assertThat(inserts.second().get(10, TimeUnit.SECONDS).operationKey()).isEqualTo(id);
+    }
+
+    @DisplayName("REPO-018: a duplicate of a committed receipt fails after the wait")
+    @Test
+    void repo018_aDuplicateOfACommittedReceiptFailsAfterTheWait() throws Exception {
+        OperationKey id = new OperationKey(UUID.randomUUID().toString());
+        TwoInserts inserts = insertTwice(id, _ -> { });
+        assertThat(inserts.first().get(10, TimeUnit.SECONDS).operationKey()).isEqualTo(id);
+        assertThatThrownBy(() -> inserts.second().get(10, TimeUnit.SECONDS)).hasCauseInstanceOf(DuplicateKeyException.class);
     }
 
     private static void awaitRelease(CountDownLatch latch) {
@@ -141,20 +143,18 @@ class ReceiptAndJsonTest {
         OperationKey storedId = new OperationKey(UUID.randomUUID().toString());
         ctx.tx(() -> receipts.insert(reserve(reservedId)));
         Receipt stored = new Receipt(storedId, ReceiptOperation.TRANSITION, Sha256.of("b".repeat(64)),
-                ActorId.ofStored("claude:1"), "ledger_author", JsonDocument.of(json(new Response("COMMITTED"))),
-                LedgerTestContext.START);
+                ActorId.ofStored("claude:1"), "ledger_author", COMMITTED, LedgerTestContext.START);
         ctx.tx(() -> receipts.insert(stored));
         // OPK-020 change: a receipt is read and finished by the pair (author, operation key), not by the key alone
         assertThat(receipts.findByAuthorIdAndOperationKey(Seed.ALICE, reservedId).orElseThrow().response()).isNull();
         assertThat(receipts.findByAuthorIdAndOperationKey(stored.authorId(), storedId)).hasValue(stored);
 
         ReceiptCompletionRepository completion = ctx.bean(ReceiptCompletionRepository.class);
-        JsonDocument response = JsonDocument.of(json(new Response("COMMITTED")));
-        assertThat(ctx.tx(() -> completion.finish(Seed.ALICE, reservedId, response))).isTrue();
-        assertThat(ctx.tx(() -> completion.finish(Seed.ALICE, reservedId, response))).as("only once").isFalse();
+        assertThat(ctx.tx(() -> completion.finish(Seed.ALICE, reservedId, COMMITTED))).isTrue();
+        assertThat(ctx.tx(() -> completion.finish(Seed.ALICE, reservedId, COMMITTED))).as("only once").isFalse();
         assertThat(receipts.findByAuthorIdAndOperationKey(Seed.ALICE, reservedId).orElseThrow().response())
-                .isEqualTo(response);
-        assertThat(ctx.tx(() -> completion.finish(stored.authorId(), storedId, response)))
+                .isEqualTo(COMMITTED);
+        assertThat(ctx.tx(() -> completion.finish(stored.authorId(), storedId, COMMITTED)))
                 .as("a stored response is never replaced").isFalse();
     }
 
@@ -188,12 +188,11 @@ class ReceiptAndJsonTest {
         assertThat(receipts.findByAuthorIdAndOperationKey(alice, key.derive(0))).isEmpty();
 
         ReceiptCompletionRepository completion = ctx.bean(ReceiptCompletionRepository.class);
-        JsonDocument response = JsonDocument.of(json(new Response("COMMITTED")));
-        assertThat(ctx.tx(() -> completion.finish(other, key, response))).isTrue();
+        assertThat(ctx.tx(() -> completion.finish(other, key, COMMITTED))).isTrue();
         assertThat(receipts.findByAuthorIdAndOperationKey(alice, key).orElseThrow().response())
                 .as("the receipt of the other author is untouched").isNull();
-        assertThat(receipts.findByAuthorIdAndOperationKey(other, key).orElseThrow().response()).isEqualTo(response);
-        assertThat(ctx.tx(() -> completion.finish(ActorId.ofStored("claude:nobody"), key, response))).isFalse();
+        assertThat(receipts.findByAuthorIdAndOperationKey(other, key).orElseThrow().response()).isEqualTo(COMMITTED);
+        assertThat(ctx.tx(() -> completion.finish(ActorId.ofStored("claude:nobody"), key, COMMITTED))).isFalse();
     }
 
     /** OPK-013: an operation key of the full 128 characters round-trips through the receipt and the history row. */
@@ -247,9 +246,6 @@ class ReceiptAndJsonTest {
             assertThat(Objects.requireNonNull(read.operationKey(), "read.operationKey").value()).isEqualTo(stored);
             assertThat(history.findByOperationKeyOrderById(key)).extracting(HistoryEntry::id).containsExactly(id);
         }
-    }
-
-    private record Response(String status) {
     }
 
     private static String json(Object value) {

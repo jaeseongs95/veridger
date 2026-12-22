@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -66,55 +67,78 @@ class DatabaseAuditRegressionTest {
 
     private LedgerTestContext ctx;
     private Seed seed;
+    private IdAllocator ids;
+    private ProjectAttrRepository attrs;
+
+    // a project with one milestone and one open issue; the test case of the tests has its id, but no row yet
+    private Project project;
+    private String pid;
+    private String code;
+    private String msId;
+    private String caseId;
+    private Issue issue;
+    private TestCaseRepository cases;
+    private TestScopeRepository scopes;
+    private TestRunRepository runs;
+    private AttentionQueryRepository attention;
 
     @BeforeEach
     void setUp(LedgerTestContext ctx) {
         this.ctx = ctx;
         this.seed = new Seed(ctx);
+        this.ids = ctx.bean(IdAllocator.class);
+        this.attrs = ctx.bean(ProjectAttrRepository.class);
+
+        project = seed.project();
+        pid = project.id().value();
+        code = project.code().value();
+        msId = "ms-" + UUID.randomUUID().toString().substring(0, 8);
+        caseId = code + "-TC-UNIT-0001";
+        ctx.txVoid(() -> ctx.bean(MilestoneRepository.class).insert(pid, msId, "1.0", "first"));
+        issue = seed.issue(project, 1, "completed issue", T0);
+        cases = ctx.bean(TestCaseRepository.class);
+        scopes = ctx.bean(TestScopeRepository.class);
+        runs = ctx.bean(TestRunRepository.class);
+        attention = ctx.bean(AttentionQueryRepository.class);
+    }
+
+    /** The history row of a change of state ten seconds after {@link #T0}. */
+    private void recordTransition(HistoryEntity entity, String entityId, String from, String to, String reason) {
+        ctx.bean(HistoryRepository.class).insert(new HistoryEntry(ids.next(Counter.HISTORY), T0.plusSeconds(10), Seed.ALICE,
+                Channel.AUTHOR.login(), ActorAssurance.DECLARED, entity, entityId, HistoryOp.TRANSITION, from, to,
+                JsonDocument.EMPTY_OBJECT, null, reason, null, null, null,
+                OperationKey.parse(UUID.randomUUID().toString()), null, null));
+    }
+
+    /** Resolves the issue ten seconds after {@link #T0}, with its history row. */
+    private void resolveIssue(String reason) {
+        ctx.bean(IssueRepository.class).save(issue.transitioned(IssueStatus.RESOLVED, null, T0.plusSeconds(10)));
+        recordTransition(HistoryEntity.ISSUE, issue.id().value(), IssueStatus.OPEN.name(), IssueStatus.RESOLVED.name(), reason);
+    }
+
+    /** Inserts the test case, links it to the milestone, puts it into the scope of the issue and answers the summary of the milestone. */
+    private TestRunRepository.Summary insertCaseInScope(String title, String purpose, String ref) {
+        String refHash = Sha256.ofText(ref).hex();
+        cases.insertCases(List.of(new TestCaseRepository.Case(caseId, pid, "UNIT", 1, 1, title,
+                purpose, null, null, null, null, ref, refHash, refHash,
+                "junit5", null, null, null, TestCaseState.ACTIVE, 0, Seed.ALICE.value(), T0,
+                Seed.ALICE.value(), T0)));
+        TestRunRepository.Summary summary = runs.ensureSummary(pid, msId);
+        cases.linkCases(List.of(new TestCaseRepository.MilestoneLink(pid, caseId, msId, false, summary.publishSeq(),
+                Seed.ALICE.value(), T0)));
+        scopes.replaceMembers(new TestScopeRepository.Owner("ISSUE", issue.id().value()), pid, msId, List.of(caseId));
+        return summary;
     }
 
     @Test
     @DisplayName("AttentionSql enforces linked_seq on relinked cases, honors waivers, and keeps local failures visible after CI runs when test_ci_gate=N")
     void attentionSqlChecksLinkedSeqWaiversAndNonCiLatestOutcome() {
-        Project project = seed.project();
-        String pid = project.id().value();
-        String code = project.code().value();
-        String msId = "ms-" + UUID.randomUUID().toString().substring(0, 8);
-        ctx.txVoid(() -> ctx.bean(MilestoneRepository.class).insert(pid, msId, "1.0", "first"));
-        Issue issue = seed.issue(project, 1, "completed issue", T0);
-
-        TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
-        TestScopeRepository scopes = ctx.bean(TestScopeRepository.class);
-        TestRunRepository runs = ctx.bean(TestRunRepository.class);
         TestWaiverRepository waivers = ctx.bean(TestWaiverRepository.class);
-        IssueRepository issues = ctx.bean(IssueRepository.class);
-        HistoryRepository history = ctx.bean(HistoryRepository.class);
-        IdAllocator ids = ctx.bean(IdAllocator.class);
-        ProjectAttrRepository attrs = ctx.bean(ProjectAttrRepository.class);
-        AttentionQueryRepository attention = ctx.bean(AttentionQueryRepository.class);
-
-        String caseId = code + "-TC-UNIT-0001";
         long[] seqs = new long[2];
 
         LedgerTestContext.asVoid(Seed.ALICE, () -> ctx.txVoid(() -> {
-            // Resolve the issue at T0 + 10s
-            issues.save(issue.transitioned(IssueStatus.RESOLVED, null, T0.plusSeconds(10)));
-            history.insert(new HistoryEntry(ids.next(Counter.HISTORY), T0.plusSeconds(10), Seed.ALICE,
-                    Channel.AUTHOR.login(), ActorAssurance.DECLARED, HistoryEntity.ISSUE, issue.id().value(),
-                    HistoryOp.TRANSITION, IssueStatus.OPEN.name(), IssueStatus.RESOLVED.name(),
-                    JsonDocument.EMPTY_OBJECT, null, "resolved before failure", null, null, null,
-                    OperationKey.parse(UUID.randomUUID().toString()), null, null));
-
-            String refHash = Sha256.ofText("pkg.A.t1()").hex();
-            cases.insertCases(List.of(new TestCaseRepository.Case(caseId, pid, "UNIT", 1, 1, "T1",
-                    "Verify T1 failure tracking", null, null, null, null, "pkg.A.t1()", refHash, refHash,
-                    "junit5", null, null, null, TestCaseState.ACTIVE, 0, Seed.ALICE.value(), T0,
-                    Seed.ALICE.value(), T0)));
-            TestRunRepository.Summary s0 = runs.ensureSummary(pid, msId);
-            cases.linkCases(List.of(new TestCaseRepository.MilestoneLink(pid, caseId, msId, false, s0.publishSeq(),
-                    Seed.ALICE.value(), T0)));
-            scopes.replaceMembers(new TestScopeRepository.Owner("ISSUE", issue.id().value()), pid, msId,
-                    List.of(caseId));
+            resolveIssue("resolved before failure");
+            TestRunRepository.Summary s0 = insertCaseInScope("T1", "Verify T1 failure tracking", "pkg.A.t1()");
 
             // 1) Local FAIL after completion
             long seq1 = runs.nextPublishSeq(s0);
@@ -187,53 +211,18 @@ class DatabaseAuditRegressionTest {
     @Test
     @DisplayName("AttentionSql ignores post-completion CI failures when test_ci_gate=N and surfaces them only when test_ci_gate=Y")
     void attentionSqlIgnoresCiFailuresWhenCiGateIsOff() {
-        Project project = seed.project();
-        String pid = project.id().value();
-        String code = project.code().value();
-        String msId = "ms-" + UUID.randomUUID().toString().substring(0, 8);
-        ctx.txVoid(() -> ctx.bean(MilestoneRepository.class).insert(pid, msId, "1.0", "first"));
-        Issue issue = seed.issue(project, 1, "completed issue", T0);
         Task task = seed.task(project, 1, "completed task");
-
-        TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
-        TestScopeRepository scopes = ctx.bean(TestScopeRepository.class);
-        TestRunRepository runs = ctx.bean(TestRunRepository.class);
-        IssueRepository issues = ctx.bean(IssueRepository.class);
         TaskRepository tasks = ctx.bean(TaskRepository.class);
-        HistoryRepository history = ctx.bean(HistoryRepository.class);
-        IdAllocator ids = ctx.bean(IdAllocator.class);
-        ProjectAttrRepository attrs = ctx.bean(ProjectAttrRepository.class);
-        AttentionQueryRepository attention = ctx.bean(AttentionQueryRepository.class);
-
-        String caseId = code + "-TC-UNIT-0001";
         long[] seqs = new long[2];
 
         LedgerTestContext.asVoid(Seed.ALICE, () -> ctx.txVoid(() -> {
-            issues.save(issue.transitioned(IssueStatus.RESOLVED, null, T0.plusSeconds(10)));
-            history.insert(new HistoryEntry(ids.next(Counter.HISTORY), T0.plusSeconds(10), Seed.ALICE,
-                    Channel.AUTHOR.login(), ActorAssurance.DECLARED, HistoryEntity.ISSUE, issue.id().value(),
-                    HistoryOp.TRANSITION, IssueStatus.OPEN.name(), IssueStatus.RESOLVED.name(),
-                    JsonDocument.EMPTY_OBJECT, null, "resolved before CI failure", null, null, null,
-                    OperationKey.parse(UUID.randomUUID().toString()), null, null));
+            resolveIssue("resolved before CI failure");
 
             tasks.save(task.transitioned(TaskState.COMPLETED, T0.plusSeconds(10)));
-            history.insert(new HistoryEntry(ids.next(Counter.HISTORY), T0.plusSeconds(10), Seed.ALICE,
-                    Channel.AUTHOR.login(), ActorAssurance.DECLARED, HistoryEntity.TASK, task.id().value(),
-                    HistoryOp.TRANSITION, TaskState.ACTIVE.name(), TaskState.COMPLETED.name(),
-                    JsonDocument.EMPTY_OBJECT, null, "completed before CI failure", null, null, null,
-                    OperationKey.parse(UUID.randomUUID().toString()), null, null));
+            recordTransition(HistoryEntity.TASK, task.id().value(), TaskState.ACTIVE.name(), TaskState.COMPLETED.name(),
+                    "completed before CI failure");
 
-            String refHash = Sha256.ofText("pkg.B.t1()").hex();
-            cases.insertCases(List.of(new TestCaseRepository.Case(caseId, pid, "UNIT", 1, 1, "B1",
-                    "Verify B1 CI gate isolation", null, null, null, null, "pkg.B.t1()", refHash, refHash,
-                    "junit5", null, null, null, TestCaseState.ACTIVE, 0, Seed.ALICE.value(), T0,
-                    Seed.ALICE.value(), T0)));
-            TestRunRepository.Summary s0 = runs.ensureSummary(pid, msId);
-            cases.linkCases(List.of(new TestCaseRepository.MilestoneLink(pid, caseId, msId, false, s0.publishSeq(),
-                    Seed.ALICE.value(), T0)));
-
-            scopes.replaceMembers(new TestScopeRepository.Owner("ISSUE", issue.id().value()), pid, msId,
-                    List.of(caseId));
+            TestRunRepository.Summary s0 = insertCaseInScope("B1", "Verify B1 CI gate isolation", "pkg.B.t1()");
             scopes.replaceMembers(new TestScopeRepository.Owner("TASK", task.id().value()), pid, msId,
                     List.of(caseId));
 
@@ -301,7 +290,7 @@ class DatabaseAuditRegressionTest {
 
     @Test
     @DisplayName("OAuthSettingRepository.readRow handles BigDecimal, Long, Integer, and null JDBC column types")
-    void oauthSettingRepositoryReadsPortableNumbers() throws Exception {
+    void oauthSettingRepositoryReadsPortableNumbers() throws SQLException {
         ResultSet rs = mock(ResultSet.class);
         when(rs.getString("op_state")).thenReturn("ON");
         when(rs.getObject("dcr_enabled")).thenReturn(BigDecimal.ONE);
@@ -343,8 +332,6 @@ class DatabaseAuditRegressionTest {
         WorkRuleReadRepository wrRead = ctx.bean(WorkRuleReadRepository.class);
         GrantStateRepository grantState = ctx.bean(GrantStateRepository.class);
         SessionGrantRepository grants = ctx.bean(SessionGrantRepository.class);
-        ProjectAttrRepository attrs = ctx.bean(ProjectAttrRepository.class);
-        IdAllocator ids = ctx.bean(IdAllocator.class);
 
         String setCode = "SHR" + p1.code().value();
         String ruleId = setCode + "-WR-0001";

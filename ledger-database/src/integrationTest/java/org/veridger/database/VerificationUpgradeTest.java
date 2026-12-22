@@ -34,8 +34,9 @@ import org.veridger.testing.database.TestSchemaServices;
 /**
  * VER-27: the upgrade of a database of the version before the verification records, holding projects, issues, history rows and
  * grants, to the version with them. Every existing project requires verification records from then on (the rule is on by default
- * for existing projects as well), nothing that was there changes, the three CHECK lists that the file restates accept every
- * earlier value and the new one, and the application account gets only SELECT and INSERT on the new tables, after the grant step.
+ * for existing projects as well), and nothing that was there changes. The value lists of the three CHECK constraints that the
+ * file restates accept every earlier value and the new one. The application account gets only SELECT and INSERT on the new
+ * tables, after the grant step.
  */
 @ExtendWith(LedgerDatabaseExtension.class)
 class VerificationUpgradeTest {

@@ -31,7 +31,7 @@ import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 
 /**
- * GRX-01 .. GRX-03: the orders of the grants list (alias, latest use, earliest end of a live grant), each read page by page
+ * GRX-01 to GRX-03: the orders of the grants list (alias, latest use, earliest end of a live grant), each read page by page
  * after the place of the last session of the page before, with equal values and sessions without a value; the narrowing by
  * the status of the live grants and by one exact session. Each test gives its sessions a host of its own.
  */
@@ -61,6 +61,15 @@ class SessionListOrderTest {
 
     private static String newHost() {
         return "ord" + SEQUENCE.incrementAndGet();
+    }
+
+    /** The authors of five sessions on a host of their own; their names sort from {@code a} to {@code e}. */
+    private record Authors(String host, String a, String b, String c, String d, String e) {
+
+        static Authors onANewHost() {
+            String host = newHost();
+            return new Authors(host, host + ":a", host + ":b", host + ":c", host + ":d", host + ":e");
+        }
     }
 
     private void session(String author, @Nullable String alias) {
@@ -95,23 +104,18 @@ class SessionListOrderTest {
     @DisplayName("GRX-01: the latest use orders the sessions most recent first, equal uses by author, never-used sessions last by author; every page size reads each session exactly once")
     void grx01_recentOrderPagesWithoutGapsOrRepeats() {
         Project p = seed.project();
-        String host = newHost();
-        String a = host + ":a";
-        String b = host + ":b";
-        String c = host + ":c";
-        String d = host + ":d";
-        String e = host + ":e";
-        for (String author : List.of(a, b, c, d, e)) {
+        Authors by = Authors.onANewHost();
+        for (String author : List.of(by.a(), by.b(), by.c(), by.d(), by.e())) {
             session(author, null);
             grant(p, author, Scope.ISSUE, null);
         }
         Instant early = NOW.minusSeconds(3600);
         Instant late = NOW.minusSeconds(60);
-        used(p, c, late);
-        used(p, a, early);
-        used(p, d, early);
-        SessionFilter byHost = new SessionFilter(null, host, null, null);
-        List<String> expected = List.of(c, a, d, b, e);
+        used(p, by.c(), late);
+        used(p, by.a(), early);
+        used(p, by.d(), early);
+        SessionFilter byHost = new SessionFilter(null, by.host(), null, null);
+        List<String> expected = List.of(by.c(), by.a(), by.d(), by.b(), by.e());
 
         List<ListedSession> all = sessions.listedPage(byHost, NOW, SessionSort.RECENT, null, 10);
         assertThat(all).extracting(row -> row.session().author()).containsExactly(expected.toArray(String[]::new));
@@ -127,34 +131,29 @@ class SessionListOrderTest {
     void grx02_expiryAndAliasOrdersPageWithoutGapsOrRepeats() {
         Project p = seed.project();
         Project q = seed.project();
-        String host = newHost();
-        String a = host + ":a";
-        String b = host + ":b";
-        String c = host + ":c";
-        String d = host + ":d";
-        String e = host + ":e";
-        session(a, "beta");
-        session(b, "Alpha");
-        session(c, null);
-        session(d, "alpha");
-        session(e, "Gamma");
+        Authors by = Authors.onANewHost();
+        session(by.a(), "beta");
+        session(by.b(), "Alpha");
+        session(by.c(), null);
+        session(by.d(), "alpha");
+        session(by.e(), "Gamma");
         Instant soon = NOW.plusSeconds(3600);
         Instant later = NOW.plusSeconds(7200);
-        grant(p, a, Scope.ISSUE, later);
-        grant(q, a, Scope.SPEC, null);
-        grant(p, b, Scope.ISSUE, soon);
-        grant(p, c, Scope.ISSUE, soon);
-        SessionGrant revoked = grant(p, d, Scope.ISSUE, NOW.plusSeconds(60));
+        grant(p, by.a(), Scope.ISSUE, later);
+        grant(q, by.a(), Scope.SPEC, null);
+        grant(p, by.b(), Scope.ISSUE, soon);
+        grant(p, by.c(), Scope.ISSUE, soon);
+        SessionGrant revoked = grant(p, by.d(), Scope.ISSUE, NOW.plusSeconds(60));
         ctx.tx(() -> state.revoke(revoked.id(), NOW));
-        grant(q, d, Scope.SPEC, NOW);
-        grant(p, e, Scope.ISSUE, null);
-        SessionFilter byHost = new SessionFilter(null, host, null, null);
+        grant(q, by.d(), Scope.SPEC, NOW);
+        grant(p, by.e(), Scope.ISSUE, null);
+        SessionFilter byHost = new SessionFilter(null, by.host(), null, null);
 
-        List<String> byExpiry = List.of(b, c, a, d, e);
+        List<String> byExpiry = List.of(by.b(), by.c(), by.a(), by.d(), by.e());
         List<ListedSession> all = sessions.listedPage(byHost, NOW, SessionSort.EXPIRY, null, 10);
         assertThat(all).extracting(row -> row.session().author()).containsExactlyElementsOf(byExpiry);
         assertThat(all).extracting(ListedSession::earliestExpiry).containsExactly(soon, soon, later, null, null);
-        List<String> byAlias = List.of(b, d, a, e, c);
+        List<String> byAlias = List.of(by.b(), by.d(), by.a(), by.e(), by.c());
         for (int limit = 1; limit <= 5; limit++) {
             assertThat(pageByPage(byHost, SessionSort.EXPIRY, limit)).as("expiry, pages of %d", limit)
                     .containsExactlyElementsOf(byExpiry);

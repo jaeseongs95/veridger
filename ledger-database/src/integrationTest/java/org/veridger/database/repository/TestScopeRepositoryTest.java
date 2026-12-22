@@ -6,9 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -20,7 +18,7 @@ import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.RecordingDataSource;
 import org.veridger.database.support.Seed;
-import org.veridger.database.time.UtcTime;
+import org.veridger.database.support.TestCaseRows;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestSelectorMode;
@@ -32,10 +30,9 @@ class TestScopeRepositoryTest {
     private static final Instant T0 = Instant.parse("2026-12-10T09:00:00.123456Z");
 
     private TestScopeRepository scopes;
-    private JdbcClient jdbc;
+    private TestCaseRows rows;
     private RecordingDataSource spy;
     private String project;
-    private String code;
     private String milestone;
     private Owner issue;
     private Owner task;
@@ -43,34 +40,13 @@ class TestScopeRepositoryTest {
     @BeforeEach
     void setUp(LedgerTestContext context) {
         scopes = context.bean(TestScopeRepository.class);
-        jdbc = context.bean(JdbcClient.class);
         spy = context.spy();
         Project created = new Seed(context).project();
+        rows = new TestCaseRows(context.bean(JdbcClient.class), created, T0);
         project = created.id().value();
-        code = created.code().value();
-        milestone = milestone("1.0", 1);
+        milestone = rows.milestone("1.0", 1);
         issue = new Owner("ISSUE", created.code().value() + "-I-0001");
         task = new Owner("TASK", created.code().value() + "-T-0001");
-    }
-
-    private String milestone(String name, long sortOrder) {
-        String id = project + "|" + name;
-        jdbc.sql("INSERT INTO milestone (id, project_id, name, sort_order, status) VALUES (:id, :project, :name, :sort, 'ACTIVE')")
-                .param("id", id).param("project", project).param("name", name).param("sort", sortOrder).update();
-        return id;
-    }
-
-    private List<String> cases(int count) {
-        List<String> ids = new ArrayList<>();
-        for (int n = 1; n <= count; n++) {
-            String id = code + "-TC-UNIT-" + String.format(Locale.ROOT, "%04d", n);
-            jdbc.sql("INSERT INTO test_case (id, project_id, kind_code, kind_seq, case_no, title, purpose, test_ref_key, state, version, "
-                    + "created_by, created_at, updated_by, updated_at) VALUES (:id, :project, 'UNIT', :n, :n, 'a case', 'a purpose', "
-                    + ":ref, 'ACTIVE', 0, 'user:owner', :at, 'user:owner', :at)").param("id", id).param("project", project)
-                    .param("n", n).param("ref", "manual:" + id).param("at", UtcTime.toDb(T0)).update();
-            ids.add(id);
-        }
-        return ids;
     }
 
     private Selector selector(Owner owner, int number, TestSelectorMode mode, TestPatternKind kind, String pattern) {
@@ -94,7 +70,7 @@ class TestScopeRepositoryTest {
         assertThat(scopes.nextSelectorNo(task)).isEqualTo(2);
         assertThat(scopes.selectorsOfMilestone(project, milestone)).containsExactly(entry(issue, List.of(first, second)),
                 entry(task, List.of(ofTask)));
-        assertThat(scopes.selectorsOfMilestone(project, milestone("2.0", 2))).isEmpty();
+        assertThat(scopes.selectorsOfMilestone(project, rows.milestone("2.0", 2))).isEmpty();
 
         assertThat(scopes.deleteSelector(issue, 1)).isTrue();
         assertThat(scopes.deleteSelector(issue, 1)).isFalse();
@@ -105,7 +81,7 @@ class TestScopeRepositoryTest {
     @DisplayName("the members of an owner are replaced as a whole, in case order; an empty set leaves none; a member is added once and "
             + "removed by its case")
     void membersOfAnOwner() {
-        List<String> ids = cases(4);
+        List<String> ids = rows.cases(4);
         scopes.replaceMembers(issue, project, milestone, List.of(ids.get(2), ids.get(0)));
         assertThat(scopes.members(issue)).containsExactly(ids.get(0), ids.get(2));
         assertThat(scopes.memberCount(issue)).isEqualTo(2);
@@ -132,7 +108,7 @@ class TestScopeRepositoryTest {
     @Test
     @DisplayName("the members of an owner are paged after a case, at most as many as asked for")
     void membersArePaged() {
-        List<String> ids = cases(5);
+        List<String> ids = rows.cases(5);
         scopes.replaceMembers(task, project, milestone, ids);
 
         assertThat(scopes.memberPage(task, "", 2)).containsExactly(ids.get(0), ids.get(1));
@@ -145,8 +121,8 @@ class TestScopeRepositoryTest {
     @DisplayName("the owners of a case are found in the project, at most as many as asked for, and in a milestone; the members of a "
             + "milestone are grouped by owner")
     void ownersOfACase() {
-        List<String> ids = cases(2);
-        String later = milestone("2.0", 2);
+        List<String> ids = rows.cases(2);
+        String later = rows.milestone("2.0", 2);
         scopes.replaceMembers(issue, project, milestone, ids);
         scopes.replaceMembers(task, project, later, List.of(ids.getFirst()));
 
@@ -162,8 +138,8 @@ class TestScopeRepositoryTest {
     @Test
     @DisplayName("a case leaves the scopes of one milestone, or every scope of its project")
     void aCaseLeavesTheScopes() {
-        List<String> ids = cases(2);
-        String later = milestone("2.0", 2);
+        List<String> ids = rows.cases(2);
+        String later = rows.milestone("2.0", 2);
         scopes.replaceMembers(issue, project, milestone, ids);
         scopes.replaceMembers(task, project, later, ids);
 

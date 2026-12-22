@@ -262,11 +262,9 @@ class OAuthRepositoryTest {
     void authCodeClientStateAllowsUpTo4096CharsAndRejects4097() {
         String clientId = "cid-state-" + UUID.randomUUID();
         AuthorId author = AuthorId.of("oauth:st-" + UUID.randomUUID().toString().substring(0, 8));
-        ctx.txVoid(() -> {
-            clients.insert(new ClientRow(clientId, null, "Long State Client",
-                    JsonDocument.of("[\"http://127.0.0.1:8080/cb\"]"),
-                    OAuthRegistrationKind.DCR, OAuthClientAuthMethod.NONE, START, "dcr:anonymous", null, null));
-        });
+        ctx.txVoid(() -> clients.insert(new ClientRow(clientId, null, "Long State Client",
+                JsonDocument.of("[\"http://127.0.0.1:8080/cb\"]"),
+                OAuthRegistrationKind.DCR, OAuthClientAuthMethod.NONE, START, "dcr:anonymous", null, null)));
 
         String state1500 = "a".repeat(1500);
         String handoff1500 = Sha256.ofText("h1500-" + UUID.randomUUID()).hex();
@@ -287,12 +285,12 @@ class OAuthRepositoryTest {
 
         String state4097 = "c".repeat(4097);
         String handoff4097 = Sha256.ofText("h4097-" + UUID.randomUUID()).hex();
-        assertThatThrownBy(() -> ctx.txVoid(() -> {
-            authCodes.insertHandoff(new OAuthAuthCode(ids.next(Counter.OAUTH_AUTH_CODE), handoff4097, null, clientId,
-                    author, "passkey:owner", "http://127.0.0.1:8080/cb", state4097, "challenge-4097",
-                    "https://mcp.example.test/mcp", "mcp:tools", START, START.plusSeconds(60), null,
-                    START.plusSeconds(120), null, null));
-        })).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> ctx.txVoid(() -> authCodes.insertHandoff(new OAuthAuthCode(
+                ids.next(Counter.OAUTH_AUTH_CODE), handoff4097, null, clientId,
+                author, "passkey:owner", "http://127.0.0.1:8080/cb", state4097, "challenge-4097",
+                "https://mcp.example.test/mcp", "mcp:tools", START, START.plusSeconds(60), null,
+                START.plusSeconds(120), null, null))))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
     }
 
     @Test

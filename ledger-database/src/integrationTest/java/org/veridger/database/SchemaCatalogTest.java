@@ -35,7 +35,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-/** REPO-001 .. REPO-003, REPO-005, SCH-012, SCH-016 .. SCH-018 and the catalog half of ANSI-004 / ANSI-014. */
+/** REPO-001 to REPO-003, REPO-005, SCH-012, SCH-016 to SCH-018 and the catalog half of ANSI-004 / ANSI-014. */
 @DatabaseTest
 class SchemaCatalogTest {
 
@@ -456,9 +456,9 @@ class SchemaCatalogTest {
     }
 
     /**
-     * ATA-015 (design 5): V8 holds the metadata of the attachments and no body: no column of a BLOB, BYTEA, CLOB or long text
-     * type, no foreign key on the two tables or on history.attachment_id, the key of an operation is unique per owner, the state
-     * is checked, and the attachment column of history is a nullable VARCHAR.
+     * ATA-015 (design 5): V8 holds the metadata of the attachments and not their content: no column of a BLOB, BYTEA, CLOB or
+     * long text type, no foreign key on the two tables or on history.attachment_id, the key of an operation is unique per owner,
+     * the state is checked, and the attachment column of history is a nullable VARCHAR.
      */
     @DisplayName("ATA-015: the attachment tables hold metadata only")
     @Test

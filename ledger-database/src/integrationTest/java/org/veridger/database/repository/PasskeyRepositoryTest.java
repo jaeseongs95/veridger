@@ -23,6 +23,9 @@ import org.veridger.domain.model.PasskeyUser;
 class PasskeyRepositoryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-10T09:00:00.654321Z");
+    private static final String REGISTRAR = "cli:owner";
+    private static final String FIRST_HANDLE = "handle-B";
+    private static final String SECOND_HANDLE = "handle-C";
 
     private static @Nullable LedgerTestContext ctx;
     private static @Nullable PasskeyRepository passkeys;
@@ -69,15 +72,21 @@ class PasskeyRepositoryTest {
         }
         JdbcClient jdbc = current.bean(JdbcClient.class);
         current.txVoid(() -> {
-            for (String table : List.of("owner_passkey_revocation", "owner_passkey_counter", "owner_passkey", "owner_passkey_user")) {
-                jdbc.sql("DELETE FROM " + table).update();
-            }
+            jdbc.sql("DELETE FROM owner_passkey_revocation WHERE credential_id IN "
+                    + "(SELECT credential_id FROM owner_passkey WHERE registered_by = :registrar)")
+                    .param("registrar", REGISTRAR).update();
+            jdbc.sql("DELETE FROM owner_passkey_counter WHERE credential_id IN "
+                    + "(SELECT credential_id FROM owner_passkey WHERE registered_by = :registrar)")
+                    .param("registrar", REGISTRAR).update();
+            jdbc.sql("DELETE FROM owner_passkey WHERE registered_by = :registrar").param("registrar", REGISTRAR).update();
+            jdbc.sql("DELETE FROM owner_passkey_user WHERE user_id IN (:handles)")
+                    .param("handles", List.of(FIRST_HANDLE, SECOND_HANDLE)).update();
         });
     }
 
     private static OwnerPasskey passkey(String id, long count, Instant registeredAt) {
         OwnerPasskey passkey = new OwnerPasskey(id, "user-handle", "cHVibGljLWtleQ", count, 1, 1, 0, "usb,nfc", "YXR0ZXN0",
-                "key " + id, "AABB-CCDD-EEFF-0011", "cli:owner", registeredAt);
+                "key " + id, "AABB-CCDD-EEFF-0011", REGISTRAR, registeredAt);
         txVoid(() -> passkeys().insert(passkey));
         return passkey;
     }
@@ -143,14 +152,14 @@ class PasskeyRepositoryTest {
             + "display name")
     void theOwnerAsUserEntity() {
         assertThat(passkeys().findUser()).isEmpty();
-        PasskeyUser owner = new PasskeyUser("handle-B", "owner", null);
+        PasskeyUser owner = new PasskeyUser(FIRST_HANDLE, "owner", null);
         txVoid(() -> {
             passkeys().insertUser(owner);
-            passkeys().insertUser(new PasskeyUser("handle-C", "second", "Second"));
+            passkeys().insertUser(new PasskeyUser(SECOND_HANDLE, "second", "Second"));
         });
 
         assertThat(passkeys().findUser()).contains(owner);
-        assertThat(passkeys().findUserById("handle-C")).contains(new PasskeyUser("handle-C", "second", "Second"));
+        assertThat(passkeys().findUserById(SECOND_HANDLE)).contains(new PasskeyUser(SECOND_HANDLE, "second", "Second"));
         assertThat(passkeys().findUserById("handle-b")).isEmpty();
     }
 }

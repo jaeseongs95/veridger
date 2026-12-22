@@ -40,7 +40,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * DRV-040 .. DRV-045 (F3, principle 4.4): the registration file is replaced after the audit row has committed, never
+ * DRV-040 to DRV-045 (F3, principle 4.4): the registration file is replaced after the audit row has committed, never
  * inside its transaction. The audit row is a real row of {@code owner_audit} in the PostgreSQL of the test, the transaction a real
  * Spring transaction on it; only the commit can be made to fail.
  */

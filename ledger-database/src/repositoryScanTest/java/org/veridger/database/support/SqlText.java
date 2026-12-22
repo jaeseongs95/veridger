@@ -23,7 +23,7 @@ public record SqlText(String name, String raw) {
         VENDOR_SYNTAX, DDL_OBJECT, SESSION_STATEMENT, TIME_FUNCTION
     }
 
-    /** One banned construct with the pattern that finds it (ANSI-001 .. ANSI-003, ANSI-012, ANSI-014). */
+    /** One banned construct with the pattern that finds it (ANSI-001 to ANSI-003, ANSI-012, ANSI-014). */
     public enum Banned {
         LIMIT(Group.VENDOR_SYNTAX, "\\bLIMIT\\b"),
         ROWNUM(Group.VENDOR_SYNTAX, "\\bROWNUM\\b"),

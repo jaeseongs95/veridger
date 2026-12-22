@@ -65,7 +65,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.dao.OptimisticLockingFailureException;
 
 /**
- * REPO-006 .. REPO-008 and round trip of every aggregate through the real schema.
+ * REPO-006 to REPO-008 and round trip of every aggregate through the real schema.
  */
 @LedgerDataJdbcTest
 class AggregateRepositoryTest {

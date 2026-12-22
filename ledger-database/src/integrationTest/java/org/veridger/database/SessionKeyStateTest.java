@@ -20,7 +20,7 @@ import org.veridger.domain.model.SessionPublicKey;
 import org.veridger.domain.value.AuthorId;
 import org.springframework.dao.DuplicateKeyException;
 
-/** REPO-050 .. REPO-053: the session key table (one live key per author, one author per live key, rows never deleted). */
+/** REPO-050 to REPO-053: the session key table (one live key per author, one author per live key, rows never deleted). */
 @DatabaseTest
 class SessionKeyStateTest {
 

@@ -55,7 +55,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
- * REPO-025 .. REPO-028, REPO-034, REPO-036: row limits, keyset pages, search, day ranges, counts, merge chains.
+ * REPO-025 to REPO-028, REPO-034, REPO-036: row limits, keyset pages, search, day ranges, counts, merge chains.
  */
 @LedgerDataJdbcTest
 class QueryRepositoryTest {
@@ -232,17 +232,10 @@ class QueryRepositoryTest {
     @Test
     void repo034_countsAndTheSixAttentionKinds() {
         Project project = seed.project();
-        Issue openWithDeliv = seed.issue(project, 1, "open with deliverable", LedgerTestContext.START);
-        Issue openNoOwner = seed.issue(project, 2, "open no owner", LedgerTestContext.START);
-        Issue resolvedNoDeliv = LedgerTestContext.as(Seed.ALICE, () -> issues.save(
-                seed.issue(project, 3, "resolved", LedgerTestContext.START)
-                        .transitioned(IssueStatus.RESOLVED, null, LedgerTestContext.START)));
+        Seed.AttentionIssues seeded = seed.attentionIssues(project);
         Issue verifiedWithDeliv = LedgerTestContext.as(Seed.ALICE, () -> issues.save(
                 seed.issue(project, 4, "verified", LedgerTestContext.START)
                         .transitioned(IssueStatus.VERIFIED, null, LedgerTestContext.START)));
-        deliverables.insert(Deliverable.record(ids.next(Counter.DELIVERABLE), DeliverableTarget.ISSUE,
-                openWithDeliv.id().value(), CodeValue.of("CODE_PATCH"), "d".repeat(40), null, "first deliverable",
-                null, null, null, null, Seed.ALICE, LedgerTestContext.START));
         deliverables.insert(Deliverable.record(ids.next(Counter.DELIVERABLE), DeliverableTarget.ISSUE,
                 verifiedWithDeliv.id().value(), CodeValue.of("CODE_PATCH"), "e".repeat(40), null, "second deliverable",
                 null, null, null, null, Seed.ALICE, LedgerTestContext.START));
@@ -263,10 +256,11 @@ class QueryRepositoryTest {
         List<AttentionQueryRepository.Item> attention = attentionQueries
                 .page(project.id(), null, MaxRows.DEFAULT, null).rows();
         assertThat(attention).extracting(AttentionQueryRepository.Item::kind, AttentionQueryRepository.Item::id)
-                .contains(tuple(AttentionKind.OPEN_WITH_DELIVERABLE, openWithDeliv.id().value()),
-                        tuple(AttentionKind.OPEN_NO_OWNER, openNoOwner.id().value()),
-                        tuple(AttentionKind.OPEN_NO_OWNER, openWithDeliv.id().value()),
-                        tuple(AttentionKind.RESOLVED_WITHOUT_DELIVERABLE, resolvedNoDeliv.id().value()),
+                .contains(tuple(AttentionKind.OPEN_WITH_DELIVERABLE, seeded.openWithDeliverable().id().value()),
+                        tuple(AttentionKind.OPEN_NO_OWNER, seeded.openWithoutDeliverable().id().value()),
+                        tuple(AttentionKind.OPEN_NO_OWNER, seeded.openWithDeliverable().id().value()),
+                        tuple(AttentionKind.RESOLVED_WITHOUT_DELIVERABLE,
+                                seeded.resolvedWithoutDeliverable().id().value()),
                         tuple(AttentionKind.SPEC_COMPLETED_NOT_VERIFIED, completedSpec.id().value()),
                         tuple(AttentionKind.TASK_UNKNOWN, unknownTask.id().value()),
                         tuple(AttentionKind.DONE_NOT_VERIFIED, doneTask.id().value()));
@@ -275,7 +269,7 @@ class QueryRepositoryTest {
         assertThat(attention).hasSize(7);
         assertThat(queries.page(project.id(), new Filter(null, null, null, null, null,
                 null, AttentionKind.RESOLVED_WITHOUT_DELIVERABLE), MaxRows.DEFAULT, Order.OLDEST_FIRST, null).rows())
-                .extracting(IssueSummary::id).containsExactly(resolvedNoDeliv.id());
+                .extracting(IssueSummary::id).containsExactly(seeded.resolvedWithoutDeliverable().id());
         assertThatThrownBy(() -> queries.page(project.id(), new Filter(null, null, null,
                 null, null, null, AttentionKind.TASK_UNKNOWN), MaxRows.DEFAULT, Order.OLDEST_FIRST, null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("issue attention kind");

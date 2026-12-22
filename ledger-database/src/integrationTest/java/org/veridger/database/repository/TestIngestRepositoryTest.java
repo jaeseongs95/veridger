@@ -108,8 +108,9 @@ class TestIngestRepositoryTest {
         }
         JdbcClient jdbc = current.bean(JdbcClient.class);
         current.txVoid(() -> {
-            jdbc.sql("DELETE FROM test_ingest_file").update();
-            jdbc.sql("DELETE FROM test_ingest").update();
+            jdbc.sql("DELETE FROM test_ingest_file WHERE ingest_id IN (SELECT id FROM test_ingest WHERE project_id = :project)")
+                    .param("project", project()).update();
+            jdbc.sql("DELETE FROM test_ingest WHERE project_id = :project").param("project", project()).update();
         });
     }
 

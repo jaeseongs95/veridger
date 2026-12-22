@@ -34,9 +34,9 @@ import org.veridger.testing.database.TestDatabaseSettings;
 import org.veridger.testing.database.TestSchema;
 
 /**
- * Verifies that tests run against the local PostgreSQL instance, the schema of a test
- * exists while it runs and is gone after, the credentials come from a file by its path, and the application account is
- * never replaced by the owner account.
+ * Verifies that tests run against the local PostgreSQL instance and that the schema of a test exists while it runs and is
+ * gone after. The credentials come from a file by its path, and the application account is never replaced by the owner
+ * account.
  */
 @ExtendWith(LedgerDatabaseExtension.class)
 class TestDatabaseTest {
@@ -94,7 +94,7 @@ class TestDatabaseTest {
         Duration cutoff = TestDatabase.LEFTOVER_AGE;
         TestSchema young = databases.newSchema();
 
-        // the sweep drops the old schema; closing it afterwards is a drop of a schema that is gone, which ends quietly
+        // the sweep drops the old schema; closing it after that is a drop of a schema that is gone, which ends quietly
         try (TestSchema old = database.newSchema(Instant.now().minus(cutoff.plus(Duration.ofHours(1))));
                 TestSchema oldButActive = database.newSchema(Instant.now().minus(cutoff.plus(Duration.ofHours(1))));
                 Connection holder = database.pool().getConnection()) {
@@ -180,7 +180,7 @@ class TestDatabaseTest {
     @DisplayName("TDB-005 a drop of a schema that another session drops at the same time ends without an error: two test JVMs sweep the same leftover")
     void aDropRacingAnotherDropOfTheSameSchemaEndsQuietly(Databases databases) throws Exception {
         TestDatabase database = databases.database();
-        // both drops end the schema; closing it afterwards is a drop of a schema that is gone, which ends quietly
+        // both drops end the schema; closing it after that is a drop of a schema that is gone, which ends quietly
         try (TestSchema leftover = database.newSchema(
                 Instant.now().minus(TestDatabase.LEFTOVER_AGE.plus(Duration.ofHours(1))))) {
             String name = leftover.name();

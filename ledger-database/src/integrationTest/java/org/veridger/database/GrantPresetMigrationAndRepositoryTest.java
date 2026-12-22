@@ -19,7 +19,6 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.repository.GrantPresetRepository;
 import org.veridger.database.schema.SchemaMigrator;
-import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.SchemaFiles;
@@ -63,13 +62,7 @@ class GrantPresetMigrationAndRepositoryTest {
 
         SchemaMigrator to54 = SchemaFiles.migrator(schema.dataSource(), schema.name(), filesUpTo(54).toUri().toString(), T0);
         assertThat(to54.migrate()).containsExactly(54);
-        SchemaMigrator to55 = SchemaFiles.migrator(schema.dataSource(), schema.name(), filesUpTo(55).toUri().toString(), T0);
-        assertThat(to55.migrate()).containsExactly(55);
-        // the files of 17.0.2, the release this one upgrades from (UpgradePath)
-        SchemaMigrator to56 = SchemaFiles.migrator(schema.dataSource(), schema.name(), filesUpTo(56).toUri().toString(), T0);
-        assertThat(to56.migrate()).containsExactly(56);
-        SchemaMigrator toLatest = SchemaFiles.migrator(schema.dataSource(), schema.name(), SchemaProperties.DEFAULT_LOCATION, T0);
-        toLatest.migrate();
+        SchemaFiles.upgradeFromV54(schema, temp, T0);
 
         // Existing session_grant untouched
         assertThat(jdbc.sql("SELECT COUNT(*) FROM session_grant WHERE author_id = 'claude:live'")

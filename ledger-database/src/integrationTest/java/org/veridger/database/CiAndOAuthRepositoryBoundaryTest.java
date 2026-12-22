@@ -199,11 +199,9 @@ class CiAndOAuthRepositoryBoundaryTest {
 
         // Pending consent consume replay & batchSize <= 0 guard
         String consentId = "ocn_" + UUID.randomUUID().toString().substring(0, 12);
-        ctx.txVoid(() -> {
-            pendingConsents.insert(new OAuthPendingConsent(consentId, cidManual, "passkey:owner",
-                    "http://127.0.0.1:8080/cb", "st", "challenge", "https://mcp.example/mcp", "mcp:tools",
-                    START, START.plusSeconds(600), null));
-        });
+        ctx.txVoid(() -> pendingConsents.insert(new OAuthPendingConsent(consentId, cidManual, "passkey:owner",
+                "http://127.0.0.1:8080/cb", "st", "challenge", "https://mcp.example/mcp", "mcp:tools",
+                START, START.plusSeconds(600), null)));
         assertThat(ctx.tx(() -> pendingConsents.consume(consentId, "passkey:owner", START.plusSeconds(10)))).isTrue();
         assertThat(ctx.tx(() -> pendingConsents.consume(consentId, "passkey:owner", START.plusSeconds(15)))).isFalse();
         assertThat(ctx.tx(() -> pendingConsents.pruneExpiredOrConsumed(START.plusSeconds(20), 0))).isZero();

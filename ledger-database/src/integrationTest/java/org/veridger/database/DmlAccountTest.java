@@ -70,7 +70,7 @@ import org.veridger.domain.value.Sha256;
 
 /**
  * REPO-023, REPO-024, REPO-038 and SCH-014: the application runs on a least-privilege account (the owner applies
- * the schema and the grants of {@code db-templates/dml-grants.sql} through {@code GrantApplier}, INS-001 .. INS-003); the history cannot be changed through it.
+ * the schema and the grants of {@code db-templates/dml-grants.sql} through {@code GrantApplier}, INS-001 to INS-003); the history cannot be changed through it.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @ExtendWith(LedgerDatabaseExtension.class)
@@ -177,7 +177,7 @@ class DmlAccountTest {
                         + "', '44444444-4444-4444-4444-444444444444', TIMESTAMP '2026-12-05 10:00:00')",
                 "DELETE FROM oauth_refresh_token WHERE family_id = '44444444-4444-4444-4444-444444444444'",
                 "DELETE FROM oauth_token_family WHERE family_id = '44444444-4444-4444-4444-444444444444'",
-                // the retention cleanup deletes dynamically registered clients that nothing refers to any more
+                // the retention cleanup deletes dynamically registered clients that nothing refers to
                 "DELETE FROM oauth_client WHERE client_id = 'cid-1' AND reg_kind = 'DCR'",
                 // VER-26: the verification records are read and appended (an INSERT that selects no row needs the right to insert)
                 "SELECT COUNT(*) FROM verification", "SELECT COUNT(*) FROM verification_target",
@@ -210,7 +210,7 @@ class DmlAccountTest {
                 "INSERT INTO project_rules_rev_set SELECT * FROM project_rules_rev_set WHERE 1 = 0",
                 "INSERT INTO work_rule_ack SELECT * FROM work_rule_ack WHERE 1 = 0",
                 "INSERT INTO work_rule_waiver SELECT * FROM work_rule_waiver WHERE 1 = 0",
-                // Written-once test tables (V44..V56): read and append only
+                // Written-once test tables (V44 to V56): read and append only
                 "SELECT COUNT(*) FROM test_case_alias",
                 "SELECT COUNT(*) FROM test_run_shard",
                 "SELECT COUNT(*) FROM test_result",
@@ -295,7 +295,7 @@ class DmlAccountTest {
                 "UPDATE work_rule_waiver SET reason = reason",
                 "DELETE FROM work_rule_waiver",
                 "TRUNCATE TABLE work_rule_waiver",
-                // Written-once test tables (V44..V56) and append-only audit/passkey tables: never updated or deleted
+                // Written-once test tables (V44 to V56) and append-only audit/passkey tables: never updated or deleted
                 "UPDATE test_case_alias SET new_case_id = new_case_id",
                 "DELETE FROM test_case_alias",
                 "TRUNCATE TABLE test_case_alias",

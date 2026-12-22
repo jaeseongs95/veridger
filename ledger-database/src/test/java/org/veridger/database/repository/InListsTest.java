@@ -9,6 +9,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.IntStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -78,12 +79,17 @@ class InListsTest {
         assertThat(ProjectScope.excludesAll(null, Set.of("p1"))).isFalse();
     }
 
+    /** A chosen project and an allow-list, either of which may be missing, and whether the query spans the list. */
+    private record Spanning(@Nullable String project, @Nullable Set<String> allowed, boolean spans) {
+    }
+
     @Test
     @DisplayName("ProjectScope: only a query with no chosen project and an allow-list spans the list chunk by chunk")
     void scopeSpansAllowed() {
-        assertThat(ProjectScope.spansAllowed(null, Set.of("p1"))).isTrue();
-        assertThat(ProjectScope.spansAllowed("p1", Set.of("p1"))).isFalse();
-        assertThat(ProjectScope.spansAllowed(null, null)).isFalse();
+        assertThat(List.of(new Spanning(null, Set.of("p1"), true), new Spanning("p1", Set.of("p1"), false),
+                new Spanning(null, null, false)))
+                .allSatisfy(query -> assertThat(ProjectScope.spansAllowed(query.project(), query.allowed()))
+                        .isEqualTo(query.spans()));
     }
 
     @Test

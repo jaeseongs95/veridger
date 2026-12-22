@@ -30,9 +30,9 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
 /**
- * The start check reads every table that the grant template gives the application account, so that an account that lost its
- * grants on a table an upgrade made again, or never got them on a table an upgrade added, is refused at start with the table
- * named, and a connection lost during that read is the unreachable database it is.
+ * The start check reads every table that the grant template gives the application account. An account that lost its grants on a
+ * table an upgrade made again, or never got them on a table an upgrade added, is refused at start with the table named. A
+ * connection lost during that read is the unreachable database it is.
  */
 class SchemaGrantProbeTest {
 
@@ -44,8 +44,9 @@ class SchemaGrantProbeTest {
         private final @Nullable String refusedTable;
         private final List<String> probed = new ArrayList<>();
 
-        History(boolean tablesPresent, @Nullable RuntimeException read) {
-            this(tablesPresent, read, null);
+        /** Every table of the template is there; {@code read} refuses every read, null none. */
+        History(@Nullable RuntimeException read) {
+            this(true, read, null);
         }
 
         /** {@code refusedTable} null refuses every read with {@code read}; otherwise only the read of that table. */
@@ -108,7 +109,7 @@ class SchemaGrantProbeTest {
                 "verification_item", "verification_evidence", "verification_retraction", "verification_waiver",
                 "schema_history");
 
-        History readable = new History(true, null);
+        History readable = new History(null);
         verifier(directory, readable).verify();
         List<String> historyFirst = new ArrayList<>(List.of("schema_history"));
         template.stream().filter(table -> !"schema_history".equals(table)).forEach(historyFirst::add);
@@ -126,7 +127,7 @@ class SchemaGrantProbeTest {
 
         CannotGetJdbcConnectionException lost = new CannotGetJdbcConnectionException("lost", new SQLException("gone"));
         InfrastructureException unreachable = catchThrowableOfType(InfrastructureException.class,
-                verifier(directory, new History(true, lost))::verify);
+                verifier(directory, new History(lost))::verify);
         assertThat(unreachable.code()).isEqualTo(InfrastructureCode.SCHEMA_DATABASE_UNREACHABLE);
         assertThat(unreachable.getCause()).isSameAs(lost);
 

@@ -109,7 +109,7 @@ class DriverJarChangedWhileReadTest {
         Path jar = largeFile("changing-size.jar");
         int[] attempt = new int[1];
 
-        whileChanging((file, step) -> Files.write(file, new byte[] {1}, StandardOpenOption.APPEND), jar,
+        whileChanging((file, _) -> Files.write(file, new byte[] {1}, StandardOpenOption.APPEND), jar,
                 () -> attempt[0] = attemptsUntilRefusedAsChanged(jar));
 
         assertThat(attempt[0]).as("a refusal as changed while it was read within %d attempts", ATTEMPTS).isPositive();

@@ -26,10 +26,10 @@ public final class RecordingDataSource extends DelegatingDataSource {
     public record Binding(String sql, String setter, @Nullable Class<?> type) {
     }
 
-    // adding is constant time (a write of 100,000 rows binds millions of parameters); reading copies under the lock
+    // adding is constant time (writing 100,000 rows binds millions of parameters); reading copies under the lock
     private final List<String> statements = Collections.synchronizedList(new ArrayList<>());
     private final List<Binding> bindings = Collections.synchronizedList(new ArrayList<>());
-    /** The values last bound to each statement by their index: a write of many rows keeps only its last one. */
+    /** The values last bound to each statement by their index: of many rows written, only the last one is kept. */
     private final Map<String, Map<Integer, Object>> values = new ConcurrentHashMap<>();
 
     public RecordingDataSource(DataSource target) {
@@ -125,7 +125,7 @@ public final class RecordingDataSource extends DelegatingDataSource {
         try {
             return method.invoke(target, args);
         } catch (InvocationTargetException e) {
-            // rethrown unchanged: a proxy must show the caller the exception of the real call, not the reflection wrapper
+            // rethrown unchanged: a proxy must show the caller the exception that the real call threw, not the reflection wrapper
             throw e.getCause();
         }
     }

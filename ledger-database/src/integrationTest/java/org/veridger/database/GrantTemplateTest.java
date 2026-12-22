@@ -43,8 +43,8 @@ import org.veridger.testing.database.TestSchemaServices;
 import org.springframework.core.io.ClassPathResource;
 
 /**
- * INS-007 .. INS-010: the grant template of the application account read as text (GRANT statements and nothing else, every table
- * in the current schema, never a write on the history), the account name (the one value that enters the SQL) and
+ * INS-007 to INS-010: the grant template of the application account read as text (GRANT statements and nothing else, every table
+ * in the current schema, never the right to change the history), the account name (the one value that enters the SQL) and
  * the application of the template through {@link GrantApplier} on the application account of the tests
  * ({@code ledger.test.app-user}) in a schema of its own. That the account runs every path of the applications and cannot
  * change the history is {@code DmlAccountTest}.
@@ -130,7 +130,7 @@ class GrantTemplateTest {
                 .hasMessageNotContaining(name.isEmpty() ? "\0" : name);
     }
 
-    /** A data source whose every use fails the test: what a refusal before any statement must leave alone. */
+    /** A data source that fails the test on every use: what a refusal before any statement must leave alone. */
     private static DataSource untouchedDataSource() {
         return (DataSource) Proxy.newProxyInstance(GrantTemplateTest.class.getClassLoader(),
                 new Class<?>[] {DataSource.class},

@@ -159,9 +159,7 @@ class SqlBuilderKeyedWriteTest {
     @DisplayName("two pins of a milestone without a summary row at once: the second waits for the row the first inserts and, once it commits, pins that row; its transaction stays usable")
     void twoPinsCreateTheSummaryRowOnce() throws Exception {
         String milestone = project + "|pin";
-        ctx.txVoid(() -> {
-            ctx.bean(MilestoneRepository.class).insert(project, milestone, "pin", null);
-        });
+        ctx.txVoid(() -> ctx.bean(MilestoneRepository.class).insert(project, milestone, "pin", null));
         TestMilestonePin pin = ctx.bean(TestMilestonePin.class);
         TestRunRepository runs = ctx.bean(TestRunRepository.class);
 
@@ -179,9 +177,7 @@ class SqlBuilderKeyedWriteTest {
     @DisplayName("two ensures of a missing summary row at once: the second waits for the row the first inserts and returns it once that one commits, instead of failing at the key")
     void twoEnsuresOfASummaryReturnTheOneRow() throws Exception {
         String milestone = project + "|ensure";
-        ctx.txVoid(() -> {
-            ctx.bean(MilestoneRepository.class).insert(project, milestone, "ensure", null);
-        });
+        ctx.txVoid(() -> ctx.bean(MilestoneRepository.class).insert(project, milestone, "ensure", null));
         TestRunRepository runs = ctx.bean(TestRunRepository.class);
 
         TestRunRepository.Summary second = whileHeld(() -> runs.ensureSummary(project, milestone), true,

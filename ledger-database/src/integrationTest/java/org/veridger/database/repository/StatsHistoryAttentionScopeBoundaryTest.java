@@ -155,6 +155,11 @@ class StatsHistoryAttentionScopeBoundaryTest {
         assertThat(t2.id()).isNotNull();
     }
 
+    private static void assertNoHistory(HistoryQueryRepository history, HistoryQueryRepository.Filter filter) {
+        assertThat(history.positions(filter, MaxRows.DEFAULT, DateQuery.NONE, null).rows()).isEmpty();
+        assertThat(history.count(filter, DateQuery.NONE, null)).isZero();
+    }
+
     @Test
     @DisplayName("HistoryQueryRepository covers empty scopes, multi-chunk positions sorting/truncation, counts, and unkeyed allowedProjects fallback")
     void historyQueryCoversMultiChunkAndUnkeyedAllowedProjects() {
@@ -171,15 +176,10 @@ class StatsHistoryAttentionScopeBoundaryTest {
         HistoryQueryRepository history = ctx.bean(HistoryQueryRepository.class);
 
         // Empty allowedProjects & disallowed project short-circuits
-        HistoryQueryRepository.Filter emptyAllowed = new HistoryQueryRepository.Filter(
-                List.of(), null, null, null, null, null, null, null, null, null, Set.of());
-        assertThat(history.positions(emptyAllowed, MaxRows.DEFAULT, DateQuery.NONE, null).rows()).isEmpty();
-        assertThat(history.count(emptyAllowed, DateQuery.NONE, null)).isZero();
-
-        HistoryQueryRepository.Filter disallowedProject = new HistoryQueryRepository.Filter(
-                List.of(), null, null, null, null, p1.id(), null, null, null, null, Set.of(p2.id()));
-        assertThat(history.positions(disallowedProject, MaxRows.DEFAULT, DateQuery.NONE, null).rows()).isEmpty();
-        assertThat(history.count(disallowedProject, DateQuery.NONE, null)).isZero();
+        assertNoHistory(history, new HistoryQueryRepository.Filter(
+                List.of(), null, null, null, null, null, null, null, null, null, Set.of()));
+        assertNoHistory(history, new HistoryQueryRepository.Filter(
+                List.of(), null, null, null, null, p1.id(), null, null, null, null, Set.of(p2.id())));
 
         HistoryQueryRepository.Filter allowedSingle = new HistoryQueryRepository.Filter(
                 List.of(), null, null, null, null, p1.id(), null, null, null, null, Set.of(p1.id()));

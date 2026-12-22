@@ -36,8 +36,8 @@ import org.veridger.domain.value.Token;
 /**
  * The value lists of the enumerated columns have one source, the Java enums: no CHECK of the latest schema lists exactly the
  * constant names or the tokens of an enum of the domain or of this module (V58 dropped those that did). A CHECK that states a
- * rule (a subset of an enum, a list that no enum holds, a rule over more than one column) is not a copy of an enum and may stay,
- * and the rule it states is held to the enum it is a subset of. The table schema_history is left out: the migration runners
+ * rule (a subset of an enum, a list that no enum holds, a rule over more than one column) is not a copy of an enum and may stay.
+ * The rule it states is held to the enum it is a subset of. The table schema_history is left out: the migration runners
  * coordinate on it, and altering it inside a migration deadlocks two runners that migrate at the same time (SCH-009).
  */
 @DatabaseTest
@@ -93,8 +93,8 @@ class EnumValueListSourceTest {
     }
 
     /**
-     * The constant names of every enum of the domain and of this module, read without initialising the classes, and the tokens of
-     * those that are {@link Token}s (which initialises them).
+     * The constant names of every enum of the domain and of this module, read without initializing the classes, and the tokens of
+     * those that are {@link Token}s (which initializes them).
      */
     private static Map<Set<String>, List<String>> enumConstants()
             throws IOException, URISyntaxException, ClassNotFoundException {

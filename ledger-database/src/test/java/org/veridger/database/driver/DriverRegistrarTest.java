@@ -5,9 +5,9 @@ package org.veridger.database.driver;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.io.IOException;
-import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -131,39 +131,15 @@ class DriverRegistrarTest {
     }
 
     private static Path syntheticSingleSegmentPath(String segmentName) {
-        Path segment = (Path) Proxy.newProxyInstance(
-                DriverRegistrarTest.class.getClassLoader(),
-                new Class<?>[] { Path.class },
-                (proxy, method, args) -> {
-                    if ("toString".equals(method.getName())) {
-                        return segmentName;
-                    }
-                    if ("equals".equals(method.getName())) {
-                        return args != null && args.length == 1 && proxy == args[0];
-                    }
-                    if ("hashCode".equals(method.getName())) {
-                        return System.identityHashCode(proxy);
-                    }
-                    return null;
-                });
-        return (Path) Proxy.newProxyInstance(
-                DriverRegistrarTest.class.getClassLoader(),
-                new Class<?>[] { Path.class },
-                (proxy, method, args) -> {
-                    if ("iterator".equals(method.getName())) {
-                        return List.of(segment).iterator();
-                    }
-                    if ("toString".equals(method.getName())) {
-                        return segmentName;
-                    }
-                    if ("equals".equals(method.getName())) {
-                        return args != null && args.length == 1 && proxy == args[0];
-                    }
-                    if ("hashCode".equals(method.getName())) {
-                        return System.identityHashCode(proxy);
-                    }
-                    return null;
-                });
+        return syntheticPath(segmentName, List.of(syntheticPath(segmentName, List.of())));
+    }
+
+    /** A path that shows {@code text} and iterates over {@code segments}, also where the host's file system refuses such a name. */
+    private static Path syntheticPath(String text, List<Path> segments) {
+        Path path = mock(Path.class);
+        when(path.iterator()).thenAnswer(_ -> segments.iterator());
+        when(path.toString()).thenReturn(text);
+        return path;
     }
 
     @Test
