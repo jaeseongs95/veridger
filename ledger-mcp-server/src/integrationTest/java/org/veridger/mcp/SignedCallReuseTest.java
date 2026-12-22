@@ -13,12 +13,13 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.veridger.attestation.ArgumentsDigest;
 import org.veridger.attestation.PublicKeys;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
@@ -34,7 +35,7 @@ import org.veridger.mcp.support.WriteCase;
 import org.veridger.mcp.tool.WriteOutputs;
 
 /**
- * MCW-041 .. MCW-044: what a captured signed call cannot be used for. The token of the hook is bound to the tool, the
+ * MCW-041 to MCW-044: what a captured signed call cannot be used for. The token of the hook is bound to the tool, the
  * operation key and the digest of the arguments; a call sent with other content, another key or an integer that the digest
  * cannot tell apart is refused with the same few answers whatever the tool is, and nothing is written for it.
  */
@@ -46,35 +47,14 @@ class SignedCallReuseTest {
     private static final String MISMATCH = "ATTESTATION_BINDING_MISMATCH";
     private static final long TWO_TO_THE_53 = 1L << 53;
 
-    /** The call as a hook of {@code signer} sends it: the author of {@code plain} is replaced by the signed token. */
-    private static Args signed(Args plain, KeyPair signer, String keyId, String tool, String claimedKey, Instant issuedAt) {
-        Map<String, Object> call = new LinkedHashMap<>(plain.values());
-        String author = (String) call.get(ATTESTATION);
-        String digest = ArgumentsDigest.of(call);
-        call.put(ATTESTATION, KeyRing.token(signer, keyId, author, tool, claimedKey, digest, issuedAt));
-        return new Args(call);
-    }
-
-    private static ToolError refused(McpSession session, String tool, Args call, String code, String... mustNotShow) {
-        CallToolResult result = session.callUnsigned(tool, call);
-        assertThat(result.isError()).as("%s must be refused with %s", tool, code).isTrue();
-        ToolError error = session.error(result);
-        assertThat(error.code()).isEqualTo(code);
-        for (String secret : mustNotShow) {
-            assertThat(error.message()).doesNotContain(secret);
-            assertThat(error.details().toString()).doesNotContain(secret);
-        }
-        return error;
-    }
-
     private static Args opsOf(McpSession session, Calls.Batch batch) {
         return Args.from(session.mapper(), batch);
     }
 
     private static Args reversed(Args call) {
-        List<Map.Entry<String, Object>> entries = new ArrayList<>(call.values().entrySet());
+        List<Map.Entry<String, @Nullable Object>> entries = new ArrayList<>(call.values().entrySet());
         Collections.reverse(entries);
-        Map<String, Object> turned = new LinkedHashMap<>();
+        Map<String, @Nullable Object> turned = new LinkedHashMap<>();
         entries.forEach(entry -> turned.put(entry.getKey(), entry.getValue()));
         return new Args(turned);
     }
@@ -102,9 +82,9 @@ class SignedCallReuseTest {
         Calls.Op one = Calls.Op.save("issue", Calls.Fields.issue(project, "batch one"));
         Calls.Op two = Calls.Op.save("issue", Calls.Fields.issue(project, "batch two"));
         Calls.Op extra = Calls.Op.save("issue", Calls.Fields.issue(project, "batch extra"));
-        Calls.Batch legitimate = Calls.Batch.of(author, one, two);
-        String batchKey = legitimate.operationKey();
-        Args captured = signed(opsOf(session, legitimate), keys.host(), keys.keyId(), "ledger_batch", batchKey,
+        String batchKey = Calls.freshKey();
+        Calls.Batch legitimate = new Calls.Batch(List.of(one, two), batchKey, author);
+        Args captured = KeyRing.signed(opsOf(session, legitimate), keys.host(), keys.keyId(), "ledger_batch", batchKey,
                 keys.clock().instant());
         List<Args> variants = List.of(
                 captured.with("ops", opsOf(session, Calls.Batch.of(author, extra)).values().get("ops")),
@@ -113,7 +93,7 @@ class SignedCallReuseTest {
         int before = Ledger.history(session, project).size();
 
         for (Args variant : variants) {
-            ToolError error = refused(session, "ledger_batch", variant, MISMATCH);
+            ToolError error = session.refusedUnsigned("ledger_batch", variant, MISMATCH);
             assertThat(error.details()).containsEntry("field", List.of("arguments")).doesNotContainKey("op_index");
         }
         assertThat(Ledger.history(session, project)).hasSize(before);
@@ -126,7 +106,7 @@ class SignedCallReuseTest {
         assertThat(Ledger.history(session, project)).hasSize(before + 2);
 
         for (Args variant : variants) {
-            ToolError error = refused(session, "ledger_batch", variant, MISMATCH);
+            ToolError error = session.refusedUnsigned("ledger_batch", variant, MISMATCH);
             assertThat(error.details()).containsEntry("field", List.of("arguments")).doesNotContainKey("op_index");
         }
         BatchResults again = session.read(session.callUnsigned("ledger_batch", captured), BatchResults.class);
@@ -147,13 +127,13 @@ class SignedCallReuseTest {
         Instant now = keys.clock().instant();
         String operationKey = UUID.randomUUID().toString();
         Args plain = write.call(session, seed).with(OPERATION_KEY, operationKey);
-        Args good = signed(plain, keys.host(), keys.keyId(), write.tool(), operationKey, now);
+        Args good = KeyRing.signed(plain, keys.host(), keys.keyId(), write.tool(), operationKey, now);
         int before = Ledger.history(session, seed.project()).size();
 
-        ToolError content = refused(session, write.tool(), changed(session, write, seed, good), MISMATCH);
+        ToolError content = session.refusedUnsigned(write.tool(), changed(session, write, seed, good), MISMATCH);
         assertThat(content.details()).containsEntry("field", List.of("arguments"));
-        Args otherKey = signed(plain, keys.host(), keys.keyId(), write.tool(), "not-the-key-of-the-call", now);
-        ToolError key = refused(session, write.tool(), otherKey, MISMATCH);
+        Args otherKey = KeyRing.signed(plain, keys.host(), keys.keyId(), write.tool(), "not-the-key-of-the-call", now);
+        ToolError key = session.refusedUnsigned(write.tool(), otherKey, MISMATCH);
         assertThat(key.details()).containsEntry("field", List.of("operationKey"));
         assertThat(Ledger.history(session, seed.project())).hasSize(before);
         assertThat(Ledger.receipts(scenario, operationKey)).isZero();
@@ -182,14 +162,14 @@ class SignedCallReuseTest {
             if (write.hasOperationKey()) {
                 plain = plain.with(OPERATION_KEY, operationKey);
             }
-            Args unregistered = signed(plain, stranger, strangerId, write.tool(), operationKey, now);
-            Args registeredId = signed(plain, stranger, keys.keyId(), write.tool(), operationKey, now);
-            Args proper = signed(plain, keys.host(), keys.keyId(), write.tool(), operationKey, now);
-            String text = (String) proper.values().get(ATTESTATION);
+            Args unregistered = KeyRing.signed(plain, stranger, strangerId, write.tool(), operationKey, now);
+            Args registeredId = KeyRing.signed(plain, stranger, keys.keyId(), write.tool(), operationKey, now);
+            Args proper = KeyRing.signed(plain, keys.host(), keys.keyId(), write.tool(), operationKey, now);
+            String text = (String) Objects.requireNonNull(proper.values().get(ATTESTATION));
             Args zero = proper.with(ATTESTATION, text.substring(0, text.lastIndexOf('.') + 1) + zeroSignature);
             for (Args call : List.of(unregistered, registeredId, zero)) {
-                ToolError error = refused(session, write.tool(), call, "ATTESTATION_SIGNATURE_INVALID", write.actor(),
-                        strangerId, keys.keyId());
+                ToolError error = session.refusedUnsigned(write.tool(), call, "ATTESTATION_SIGNATURE_INVALID",
+                        write.actor(), strangerId, keys.keyId());
                 if (reference == null) {
                     reference = error;
                 }
@@ -210,14 +190,16 @@ class SignedCallReuseTest {
         String author = scenario.actorWith("n2", "issue");
         WriteOutputs.Saved issue = session.ok("ledger_issue_save",
                 Calls.IssueSave.create(scenario.projectId(), "to edit", author), WriteOutputs.Saved.class);
-        Args plain = Args.from(session.mapper(), Calls.IssueSave.editTitle(issue.id(), issue.version(), "edited", author));
-        String operationKey = (String) plain.values().get(OPERATION_KEY);
-        Args decimal = signed(plain.with("expected_version", (double) TWO_TO_THE_53), keys.host(), keys.keyId(),
+        String operationKey = Calls.freshKey();
+        Args plain = Args.from(session.mapper(), Calls.IssueSave.editTitle(issue.id(), issue.version(), "edited", author)
+                .withOperationKey(operationKey));
+        Args decimal = KeyRing.signed(plain.with("expected_version", (double) TWO_TO_THE_53), keys.host(), keys.keyId(),
                 "ledger_issue_save", operationKey, keys.clock().instant());
         int before = Ledger.history(session, scenario.projectId()).size();
 
         for (long integer : new long[] {TWO_TO_THE_53 + 1, TWO_TO_THE_53}) {
-            ToolError error = refused(session, "ledger_issue_save", decimal.with("expected_version", integer), MISMATCH);
+            ToolError error = session.refusedUnsigned("ledger_issue_save", decimal.with("expected_version", integer),
+                    MISMATCH);
             assertThat(error.details()).containsEntry("field", List.of("arguments"));
         }
         assertThat(Ledger.history(session, scenario.projectId())).hasSize(before);

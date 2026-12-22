@@ -49,7 +49,8 @@ class AttachmentTransferTextsTest {
                 .doesNotContain("artifact_chunk", "unless the server runs on this machine");
         assertThat(english.getString("tool.artifact_status")).contains("attachments-upload send", "only where the owner allowed artifact_chunk");
         assertThat(english.getString("param.artifact_data")).contains("only where the owner allowed artifact_chunk");
-        assertThat(english.getString("param.attachment_id")).contains("only when artifact_begin returned no transferUrl")
+        assertThat(english.getString("param.attachment_id"))
+                .contains("only when the answer of artifact_begin has no transferUrl")
                 .doesNotContain("unless the server runs on this machine");
         assertThat(english.getString("tool.artifact_begin")).doesNotContain("unless the server runs on this machine");
         assertThat(english.getString("tool.artifact_read")).doesNotContain("unless the server runs on this machine");

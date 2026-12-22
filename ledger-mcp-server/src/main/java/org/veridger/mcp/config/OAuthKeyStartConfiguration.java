@@ -2,6 +2,8 @@
 
 package org.veridger.mcp.config;
 
+import java.nio.file.Path;
+import java.util.Objects;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -23,20 +25,20 @@ public class OAuthKeyStartConfiguration implements ApplicationRunner {
 
     private final OAuthKeyStore keyStore;
     private final OAuthKeyBootstrapService bootstrap;
-    private final LedgerMcpProperties properties;
+    private final Path keyDirectory;
 
     public OAuthKeyStartConfiguration(OAuthKeyStore keyStore, OAuthKeyBootstrapService bootstrap,
             LedgerMcpProperties properties) {
         this.keyStore = keyStore;
         this.bootstrap = bootstrap;
-        this.properties = properties;
+        // the validation of the settings refuses OAuth without a key directory
+        this.keyDirectory = Objects.requireNonNull(properties.oauth().keyDirectory(), "ledger.mcp.oauth.key-directory");
     }
 
     @Override
     public void run(ApplicationArguments args) {
         boolean rotateRequested = bootstrap.hasPendingRotationRequest();
-        PreparedKeys prepared = keyStore.prepareOnDisk(properties.oauth().keyDirectory(),
-                bootstrap.retiredKeyIds(), rotateRequested);
+        PreparedKeys prepared = keyStore.prepareOnDisk(keyDirectory, bootstrap.retiredKeyIds(), rotateRequested);
         OAuthSigningKey active = bootstrap.reconcileDatabase(prepared.keys(), prepared.newlyGeneratedKeyId());
         keyStore.selectActiveKey(active.keyId());
     }

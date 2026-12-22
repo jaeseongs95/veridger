@@ -55,9 +55,9 @@ public final class McpSession implements AutoCloseable {
         this.wire = new JacksonMcpJsonMapper(mapper);
         HttpClientStreamableHttpTransport transport = HttpClientStreamableHttpTransport
                 .builder("http://localhost:" + port).endpoint("/mcp").jsonMapper(wire)
-                .addHttpRequestCustomizer((request, method, uri, body, context) ->
+                .addHttpRequestCustomizer((request, _, _, _, _) ->
                         request.header("Authorization", "Bearer " + bearer))
-                .addAsyncHttpRequestCustomizer((request, method, uri, body, context) -> {
+                .addAsyncHttpRequestCustomizer((request, method, _, _, _) -> {
                     if (!"GET".equals(method)) {
                         return Mono.just(request);
                     }
@@ -95,7 +95,7 @@ public final class McpSession implements AutoCloseable {
 
     /**
      * Opens a session on the server of the context with the test token and test attester, and returns it once the server
-     * has its listening stream, so every notification sent afterwards reaches it.
+     * has its listening stream, so every notification sent afterward reaches it.
      */
     public static McpSession open(ApplicationContext context) {
         return open(context, Duration.ZERO);
@@ -189,8 +189,17 @@ public final class McpSession implements AutoCloseable {
         return Objects.requireNonNull(envelope.error());
     }
 
-    public @Nullable List<Tool> nextListChange(Duration within) throws InterruptedException {
-        return listChanges.poll(within.toNanos(), TimeUnit.NANOSECONDS);
+    /** Sends the call as it is and expects the refusal, whose text and details show none of the secrets. */
+    public ToolError refusedUnsigned(String tool, Object arguments, String code, String... secrets) {
+        CallToolResult result = callUnsigned(tool, arguments);
+        assertThat(result.isError()).as("%s must be refused with %s", tool, code).isTrue();
+        ToolError refusal = error(result);
+        assertThat(refusal.code()).isEqualTo(code);
+        for (String secret : secrets) {
+            assertThat(refusal.message()).doesNotContain(secret);
+            assertThat(refusal.details().toString()).doesNotContain(secret);
+        }
+        return refusal;
     }
 
     public List<Tool> awaitListChange(Duration within) {
@@ -223,10 +232,6 @@ public final class McpSession implements AutoCloseable {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("interrupted while waiting for silence", failure);
         }
-    }
-
-    public int pendingListChanges() {
-        return listChanges.size();
     }
 
     @Override

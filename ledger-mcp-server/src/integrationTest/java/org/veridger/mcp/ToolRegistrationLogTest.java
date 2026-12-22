@@ -50,7 +50,7 @@ class ToolRegistrationLogTest {
 
         @Bean
         static BeanFactoryPostProcessor sdkLogCapture() {
-            return beanFactory -> {
+            return _ -> {
                 EVENTS.start();
                 SDK.addAppender(EVENTS);
             };

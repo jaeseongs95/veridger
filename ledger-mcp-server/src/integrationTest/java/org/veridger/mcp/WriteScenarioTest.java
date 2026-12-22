@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
@@ -46,23 +45,23 @@ class WriteScenarioTest {
     private static final String AUTHOR_LOGIN = "ledger_author";
     private static final String REVIEWER_LOGIN = "ledger_reviewer";
 
-    private McpSession session;
-    private Scenario scenario;
-    private String operationKey;
-    private String authorAttachment;
-    private String reviewerAttachment;
+    private final McpSession session;
+    private final Scenario scenario;
+    private final String operationKey;
+    private final String authorAttachment;
+    private final String reviewerAttachment;
+    private final String issue;
+    private final String spec;
+    private final String task;
+    private final String criterion;
+    private final String secondIssue;
     private long lastHistoryId;
-    private String issue;
-    private String spec;
-    private String task;
-    private String criterion;
-    private String secondIssue;
     private long firstIssueHistoryId;
 
-    @BeforeAll
-    void open(McpSession openedSession, Scenario openedScenario) {
-        this.session = openedSession;
-        this.scenario = openedScenario;
+    /** All steps share one instance, and with it one session and one project. */
+    WriteScenarioTest(McpSession session, Scenario scenario) {
+        this.session = session;
+        this.scenario = scenario;
         this.issue = scenario.issueId(1);
         this.spec = scenario.specId(1);
         this.task = scenario.taskId(1);
@@ -80,8 +79,8 @@ class WriteScenarioTest {
         this.lastHistoryId = historyId;
     }
 
-    private static Saved saved(String entity, String id, long version, String author) {
-        return new Saved(WriteStatus.COMMITTED, entity, id, version, 0, author, AUTHOR_LOGIN, null);
+    private static Saved savedByTheAuthor(String entity, String id, long version) {
+        return new Saved(WriteStatus.COMMITTED, entity, id, version, 0, Scenario.AUTHOR, AUTHOR_LOGIN, null);
     }
 
     @Test
@@ -94,7 +93,7 @@ class WriteScenarioTest {
                 Saved.class);
 
         assertThat(result).usingRecursiveComparison().ignoringFields("historyId")
-                .isEqualTo(saved("issue", issue, 1, Scenario.AUTHOR));
+                .isEqualTo(savedByTheAuthor("issue", issue, 1));
         advance(result.historyId());
         this.firstIssueHistoryId = result.historyId();
     }
@@ -110,7 +109,7 @@ class WriteScenarioTest {
 
         assertThat(replay.historyId()).isEqualTo(firstIssueHistoryId);
         assertThat(replay).usingRecursiveComparison().ignoringFields("historyId")
-                .isEqualTo(saved("issue", issue, 1, Scenario.AUTHOR));
+                .isEqualTo(savedByTheAuthor("issue", issue, 1));
     }
 
     @Test
@@ -124,7 +123,7 @@ class WriteScenarioTest {
 
         assertThat(stale.code()).isEqualTo("VERSION_CONFLICT");
         assertThat(edited).usingRecursiveComparison().ignoringFields("historyId")
-                .isEqualTo(saved("issue", issue, 2, Scenario.AUTHOR));
+                .isEqualTo(savedByTheAuthor("issue", issue, 2));
         advance(edited.historyId());
     }
 
@@ -189,7 +188,7 @@ class WriteScenarioTest {
                 Ledger.withAttachment(session, Calls.Review.of("spec", spec, 2, "VERIFIED", Scenario.REVIEWER), reviewerAttachment), Transitioned.class);
 
         assertThat(created).usingRecursiveComparison().ignoringFields("historyId")
-                .isEqualTo(saved("spec", spec, 1, Scenario.AUTHOR));
+                .isEqualTo(savedByTheAuthor("spec", spec, 1));
         assertThat(withoutEvidence.code()).isEqualTo("EVIDENCE_REQUIRED");
         assertThat(completed.targetState()).isEqualTo("COMPLETED");
         assertThat(selfReview.code()).isEqualTo("SAME_SESSION");
@@ -215,7 +214,7 @@ class WriteScenarioTest {
                 Ledger.withAttachment(session, Calls.Review.of("task", task, 3, "VERIFIED", Scenario.REVIEWER), reviewerAttachment), Transitioned.class);
 
         assertThat(created).usingRecursiveComparison().ignoringFields("historyId")
-                .isEqualTo(saved("task", task, 1, Scenario.AUTHOR));
+                .isEqualTo(savedByTheAuthor("task", task, 1));
         assertThat(List.of(active, done, verified)).usingRecursiveFieldByFieldElementComparatorIgnoringFields(
                 "historyId").containsExactly(
                         new Transitioned(WriteStatus.COMMITTED, "task", task, "PLANNED", "ACTIVE", 2, 0,
@@ -238,7 +237,7 @@ class WriteScenarioTest {
                 Ledger.withAttachment(session, Calls.Review.of("criterion", criterion, 1, "MET", Scenario.REVIEWER), reviewerAttachment), Transitioned.class);
 
         assertThat(created).usingRecursiveComparison().ignoringFields("historyId")
-                .isEqualTo(saved("criterion", criterion, 1, Scenario.AUTHOR));
+                .isEqualTo(savedByTheAuthor("criterion", criterion, 1));
         assertThat(met).usingRecursiveComparison().ignoringFields("historyId")
                 .isEqualTo(new Transitioned(WriteStatus.COMMITTED, "criterion", criterion, "UNKNOWN", "MET", 2, 0,
                         Scenario.REVIEWER, REVIEWER_LOGIN, null));

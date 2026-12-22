@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.mcp.support.Args;
@@ -36,9 +37,9 @@ class MilestoneOrderContractTest {
     }
 
     private static List<ReadOutputs.MilestoneSummary> milestones(McpSession session, String project) {
-        return session.readItems(session.call("ledger_projects", Args.of().with("project", project)
+        return Objects.requireNonNull(session.readItems(session.call("ledger_projects", Args.of().with("project", project)
                 .with("include_milestones", true).with("include_inactive", true)), ReadOutputs.ProjectRow.class)
-                .items().getFirst().milestones();
+                .items().getFirst().milestones());
     }
 
     @Test

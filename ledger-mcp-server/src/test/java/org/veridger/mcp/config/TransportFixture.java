@@ -9,12 +9,15 @@ import static org.mockito.Mockito.when;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.extension.AfterEachCallback;
+import org.junit.jupiter.api.extension.ExtensionContext;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.util.unit.DataSize;
 import org.veridger.application.oauth.OAuthTokenService;
@@ -27,43 +30,58 @@ import tools.jackson.databind.json.JsonMapper;
  * Builds {@link BoundedStreamableServerTransportProvider} with its one constructor from the settings a test names, and
  * stands in for the OAuth collaborators: the token service answers whether a family is live with the check the test
  * gives for that transport ({@link #liveFamilies}; every family is live until it gives one), and the OAuth policy is
- * {@code ON} with an existing-token lifetime of {@link #RETENTION_WINDOW}.
+ * {@code ON} with an existing-token lifetime of {@link #RETENTION_WINDOW}. Registered as an extension of the test, it
+ * closes every transport of the test after it.
  */
-final class TransportFixture {
+final class TransportFixture implements AfterEachCallback {
 
     /** The static agent token of the settings, which the key of the recoverable session IDs is derived from. */
     static final String SECRET = "test-session-recovery-secret-0123456789";
     /** The lifetime of existing tokens that the OAuth policy of the fixture answers. */
     static final Duration RETENTION_WINDOW = Duration.ofHours(24);
+    /** The path of every transport of the tests. */
+    private static final String MCP_ENDPOINT = "/mcp";
 
     private final JsonMapper mapper;
     private final Map<BoundedStreamableServerTransportProvider, AtomicReference<Predicate<String>>> checks =
             new ConcurrentHashMap<>();
+    private final List<BoundedStreamableServerTransportProvider> opened = new ArrayList<>();
 
     TransportFixture(JsonMapper mapper) {
         this.mapper = mapper;
     }
 
-    /** A transport at {@code mcpEndpoint} whose session IDs are signed with the key of {@link #SECRET}. */
-    BoundedStreamableServerTransportProvider create(String mcpEndpoint, boolean disallowDelete, @Nullable Duration keepAlive,
+    /** Creates a transport whose session IDs are signed with the key of {@link #SECRET}. */
+    BoundedStreamableServerTransportProvider create(boolean disallowDelete, @Nullable Duration keepAlive,
             Duration sessionIdleTimeout, long maxSessions, Clock clock) {
-        return create(mcpEndpoint, disallowDelete, keepAlive, sessionIdleTimeout, maxSessions, SECRET, clock);
+        return create(disallowDelete, keepAlive, sessionIdleTimeout, maxSessions, SECRET, clock);
     }
 
     /**
-     * A transport whose session IDs are signed with the key of {@code secret} (the static agent token; {@code null}
-     * for a server without one). {@code keepAlive} {@code null} turns the keep-alive pings off.
+     * Creates a transport whose session IDs are signed with the key of {@code secret} (the static agent token;
+     * {@code null} for a server without one). {@code keepAlive} {@code null} turns the keep-alive pings off.
      */
-    BoundedStreamableServerTransportProvider create(String mcpEndpoint, boolean disallowDelete, @Nullable Duration keepAlive,
+    BoundedStreamableServerTransportProvider create(boolean disallowDelete, @Nullable Duration keepAlive,
             Duration sessionIdleTimeout, long maxSessions, @Nullable String secret, Clock clock) {
-        AtomicReference<Predicate<String>> check = new AtomicReference<>(family -> true);
+        AtomicReference<Predicate<String>> check = new AtomicReference<>(_ -> true);
         OAuthTokenService tokens = mock(OAuthTokenService.class);
         when(tokens.isFamilyLive(anyString(), any())).thenAnswer(call -> check.get().test(call.getArgument(0)));
-        BoundedStreamableServerTransportProvider transport = new BoundedStreamableServerTransportProvider(mapper,
-                streamable(mcpEndpoint, disallowDelete, keepAlive), settings(secret, sessionIdleTimeout, maxSessions),
-                clock, tokens, oauthOn());
+        BoundedStreamableServerTransportProvider transport = closedAfterTest(
+                new BoundedStreamableServerTransportProvider(mapper, streamable(disallowDelete, keepAlive),
+                        settings(secret, sessionIdleTimeout, maxSessions), clock, tokens, oauthOn()));
         checks.put(transport, check);
         return transport;
+    }
+
+    /** Has a transport that the test made itself closed after the test, as those of the fixture are. */
+    BoundedStreamableServerTransportProvider closedAfterTest(BoundedStreamableServerTransportProvider transport) {
+        opened.add(transport);
+        return transport;
+    }
+
+    @Override
+    public void afterEach(ExtensionContext context) {
+        opened.forEach(transport -> transport.closeGracefully().block());
     }
 
     /** From now on the token service of the transport answers {@code check} for whether a family is live. */
@@ -72,10 +90,9 @@ final class TransportFixture {
     }
 
     /** The streamable HTTP settings; {@code keepAlive} {@code null} leaves the override unset. */
-    static McpServerStreamableHttpProperties streamable(String mcpEndpoint, boolean disallowDelete,
-            @Nullable Duration keepAlive) {
+    static McpServerStreamableHttpProperties streamable(boolean disallowDelete, @Nullable Duration keepAlive) {
         McpServerStreamableHttpProperties streamable = new McpServerStreamableHttpProperties();
-        streamable.setMcpEndpoint(mcpEndpoint);
+        streamable.setMcpEndpoint(MCP_ENDPOINT);
         streamable.setDisallowDelete(disallowDelete);
         if (keepAlive != null) {
             streamable.setKeepAliveInterval(keepAlive);

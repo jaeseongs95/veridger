@@ -21,8 +21,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,7 +33,6 @@ import org.veridger.application.ci.OidcJwtVerifier;
 import org.veridger.application.ci.OidcKeySource;
 import org.veridger.application.ci.OidcTrustService;
 import org.veridger.application.json.LedgerJson;
-import org.veridger.attestation.ProductVersion;
 import org.veridger.domain.model.OidcClaimRule;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.OidcClaimMatch;
@@ -47,6 +44,8 @@ import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.Scenario;
+import org.veridger.mcp.support.TransferHttp;
+import org.veridger.mcp.support.TransferHttp.Chunk;
 import org.veridger.mcp.tool.TestOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.testing.TestOwners;
@@ -65,7 +64,7 @@ class CiHttpApiTest {
     private static final String OIDC_ISSUER = "https://oidc.example.test";
     private static final String OIDC_AUDIENCE = "veridger:test-server";
 
-    private static HttpClient http;
+    private final HttpClient http = HttpClient.newHttpClient();
 
     @Autowired
     private Environment environment;
@@ -94,24 +93,14 @@ class CiHttpApiTest {
     @Autowired
     private Clock clock;
 
-    @BeforeAll
-    static void openClient() {
-        http = HttpClient.newHttpClient();
-    }
-
-    @AfterAll
-    static void closeClient() {
-        http.close();
-    }
-
     private URI url(String path) {
         return URI.create("http://localhost:" + environment.getRequiredProperty("local.server.port") + path);
     }
 
     @Test
     @DisplayName("CI upload token stages file, uploads chunks via /tests/ingest-chunk, publishes via /api/ci/tests/results, fails mid-upload when revoked, and is rejected on /mcp and /api/ci/tests/sync")
-    void ciTokenChunkUploadMidRevokeAndIsolation(McpSession session, Scenario scenario, RawHttp rawHttp)
-            throws Exception {
+    void ciTokenChunkUploadMidRevokeAndIsolation(McpSession session, Scenario scenario, RawHttp rawHttp,
+            TransferHttp transfer) throws Exception {
         attrs.set(scenario.projectId(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)),
                 null, TestOwners.OWNER);
         milestones.add(scenario.projectId(), "ci-http-m1", null);
@@ -168,7 +157,7 @@ class CiHttpApiTest {
         assertThat(ticket).isNotBlank();
 
         // 5. Upload chunk via /tests/ingest-chunk using signed ticket
-        HttpResponse<String> chunkResp = postChunk(ticket, ingestId, 0, sha256, junitXml);
+        HttpResponse<String> chunkResp = transfer.post(ticket, Chunk.ofTestFile(ingestId, 0, junitXml));
         assertThat(chunkResp.statusCode()).isEqualTo(200);
 
         // 6. Publish via /api/ci/tests/results
@@ -199,7 +188,7 @@ class CiHttpApiTest {
 
         ciTokens.revoke(issued.token().id(), TestOwners.OWNER);
 
-        HttpResponse<String> chunkAfterRevoke = postChunk(ticket2, ingestId2, 0, sha256, junitXml);
+        HttpResponse<String> chunkAfterRevoke = transfer.post(ticket2, Chunk.ofTestFile(ingestId2, 0, junitXml));
         assertThat(chunkAfterRevoke.statusCode()).isEqualTo(401);
         assertThat(chunkAfterRevoke.body()).contains("CI_CREDENTIAL_INVALID");
 
@@ -214,7 +203,8 @@ class CiHttpApiTest {
 
     @Test
     @DisplayName("CI HTTP endpoints return 400 VALIDATION_FAILED on null elements in results/cases/renames and on unknown ingest kind")
-    void ciEndpointsRejectNullArrayElementsAndUnknownIngestKind(McpSession session, Scenario scenario) throws Exception {
+    void ciEndpointsRejectNullArrayElementsAndUnknownIngestKind(McpSession session, Scenario scenario,
+            TransferHttp transfer) throws Exception {
         attrs.set(scenario.projectId(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)),
                 null, TestOwners.OWNER);
         milestones.add(scenario.projectId(), "ci-http-val-m1", null);
@@ -288,8 +278,8 @@ class CiHttpApiTest {
         assertThat(explicitResults.statusCode()).isEqualTo(200);
         JsonNode explicitJson = mapper.readTree(explicitResults.body());
         String explicitIngestId = explicitJson.get("ingest_id").asString();
-        assertThat(postChunk(explicitJson.get("upload_ticket").asString(), explicitIngestId, 0, sha256, junitXml)
-                .statusCode()).isEqualTo(200);
+        assertThat(transfer.post(explicitJson.get("upload_ticket").asString(),
+                Chunk.ofTestFile(explicitIngestId, 0, junitXml)).statusCode()).isEqualTo(200);
         assertThat(postJson("/api/ci/tests/results", bearer, Map.of(
                 "operation_key", "ci-http-op-8",
                 "project_id", projectId,
@@ -451,7 +441,7 @@ class CiHttpApiTest {
         KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
         generator.initialize(2048);
         KeyPair pair = generator.generateKeyPair();
-        OidcKeySource keys = (issuer, kid, allowPrivate) -> List.of(
+        OidcKeySource keys = (_, _, _) -> List.of(
                 new OidcKeySource.VerificationKey("rsa-1", "RS256", pair.getPublic()));
         Instant now = clock.instant();
         Map<String, Object> claims = new LinkedHashMap<>();
@@ -478,31 +468,6 @@ class CiHttpApiTest {
 
     private static String b64Url(byte[] bytes) {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-    }
-
-    private HttpResponse<String> postChunk(String ticket, String ingestId, long sequence, String sha256, byte[] chunk)
-            throws Exception {
-        String boundary = UUID.randomUUID().toString();
-        String form = field(boundary, "ingestId", ingestId)
-                + field(boundary, "sequence", Long.toString(sequence))
-                + field(boundary, "chunkSha256", sha256)
-                + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"results.xml\"\r\n"
-                + "Content-Type: application/octet-stream\r\n\r\n";
-        HttpRequest req = HttpRequest.newBuilder(url("/tests/ingest-chunk"))
-                .timeout(Duration.ofSeconds(10))
-                .header("X-Veridger-Upload", ticket)
-                .header("X-Veridger-Client-Version", ProductVersion.current().text())
-                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
-                .POST(HttpRequest.BodyPublishers.concat(
-                        HttpRequest.BodyPublishers.ofString(form),
-                        HttpRequest.BodyPublishers.ofByteArray(chunk),
-                        HttpRequest.BodyPublishers.ofString("\r\n--" + boundary + "--\r\n")))
-                .build();
-        return http.send(req, HttpResponse.BodyHandlers.ofString());
-    }
-
-    private static String field(String boundary, String name, String value) {
-        return "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n" + value + "\r\n";
     }
 
     private HttpResponse<String> postJson(String path, String authorization, Map<String, Object> body)

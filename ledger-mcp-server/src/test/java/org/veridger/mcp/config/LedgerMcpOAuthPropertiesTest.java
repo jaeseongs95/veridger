@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.util.unit.DataSize;
@@ -30,8 +31,8 @@ class LedgerMcpOAuthPropertiesTest {
     /** The shortest retention the settings accept: every case that is not about the retention keeps it valid. */
     private static final Duration KEEP = OAuthPruneService.MIN_RETENTION;
 
-    private static OAuth oauth(String publicUrl, String authorizationUrl, Path keyDirectory, Duration access,
-            Duration refresh, Duration pruneInterval, Duration retention) {
+    private static OAuth oauth(@Nullable String publicUrl, String authorizationUrl, @Nullable Path keyDirectory,
+            Duration access, Duration refresh, Duration pruneInterval, Duration retention) {
         return new OAuth(true, publicUrl, authorizationUrl, keyDirectory, true, OAuth.DEFAULT_DCR_MAX_CLIENTS, access,
                 refresh, pruneInterval, retention);
     }
@@ -78,19 +79,16 @@ class LedgerMcpOAuthPropertiesTest {
     }
 
     @Test
-    @DisplayName("OAP-18: OAuth on with a missing, zero or negative duration, a refresh token that does not outlive the access token, or a pruning retention under its minimum is refused")
+    @DisplayName("OAP-18: OAuth on with a zero or negative duration, a refresh token that does not outlive the access token, or a pruning retention under its minimum is refused")
     void unusableDurations() {
         Duration zero = Duration.ZERO;
         Duration negative = Duration.ofSeconds(-1);
         Duration two = MINUTE.multipliedBy(2);
         for (OAuth refused : List.of(
-                oauth(PUBLIC, AUTHORIZE, KEYS, null, two, MINUTE, KEEP),
                 oauth(PUBLIC, AUTHORIZE, KEYS, zero, two, MINUTE, KEEP),
                 oauth(PUBLIC, AUTHORIZE, KEYS, negative, two, MINUTE, KEEP),
-                oauth(PUBLIC, AUTHORIZE, KEYS, MINUTE, null, MINUTE, KEEP),
                 oauth(PUBLIC, AUTHORIZE, KEYS, MINUTE, MINUTE, MINUTE, KEEP),
                 oauth(PUBLIC, AUTHORIZE, KEYS, MINUTE, two, zero, KEEP),
-                oauth(PUBLIC, AUTHORIZE, KEYS, MINUTE, two, MINUTE, null),
                 oauth(PUBLIC, AUTHORIZE, KEYS, MINUTE, two, MINUTE, KEEP.minusSeconds(1)))) {
             assertThat(with(refused).isOAuthDurationsUsable()).as(refused.toString()).isFalse();
         }

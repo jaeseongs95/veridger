@@ -29,7 +29,7 @@ class McpAccessDeniedHandlerTest {
 
     private final List<AuthenticationException> challenged = new ArrayList<>();
     private final McpAccessDeniedHandler handler = new McpAccessDeniedHandler(
-            (request, response, failure) -> {
+            (_, response, failure) -> {
                 challenged.add(failure);
                 response.setStatus(401);
             });

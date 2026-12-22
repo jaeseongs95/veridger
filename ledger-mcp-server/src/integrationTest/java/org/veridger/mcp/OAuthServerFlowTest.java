@@ -147,6 +147,44 @@ class OAuthServerFlowTest {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
     }
 
+    /** Registers a public client with the redirect URI and returns its id. */
+    private String registerClient(String name, String redirectUri) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/oauth/register"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"client_name\":\"" + name + "\","
+                        + "\"redirect_uris\":[\"" + redirectUri + "\"],"
+                        + "\"token_endpoint_auth_method\":\"none\"}"))
+                .build();
+        HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(201);
+        return json.readValue(response.body(), RegistrationResponseBody.class).clientId();
+    }
+
+    /** The code that the client gets once the owner approved its request for the author with the grants. */
+    private String approvedCode(String clientId, String redirectUri, String verifier, String scope, String author,
+            List<ProjectGrantSelection> grants) throws Exception {
+        ApprovalHandoff handoff = consent.approve(new ApproveCommand(
+                new AuthorizeQuery(clientId, redirectUri, "code", "state-of-" + author, pkceChallenge(verifier), "S256",
+                        EXPECTED_RESOURCE, scope, EXPECTED_RESOURCE),
+                author, grants, "Grant of " + author), OWNER);
+        return extractCode(consent.completeHandoff(handoff.rawHandoff(), OWNER).locationUri());
+    }
+
+    /** The tokens of an author whom the owner approved with the grants. */
+    private TokenResponseBody authorize(String clientId, String redirectUri, String scope, String author,
+            List<ProjectGrantSelection> grants) throws Exception {
+        String verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-" + UUID.randomUUID();
+        HttpResponse<String> response = postForm("/oauth/token", Map.of(
+                "grant_type", "authorization_code",
+                "client_id", clientId,
+                "code", approvedCode(clientId, redirectUri, verifier, scope, author, grants),
+                "redirect_uri", redirectUri,
+                "code_verifier", verifier,
+                "resource", EXPECTED_RESOURCE), null);
+        assertThat(response.statusCode()).isEqualTo(200);
+        return json.readValue(response.body(), TokenResponseBody.class);
+    }
+
     private static String extractCode(String locationUri) {
         URI uri = URI.create(locationUri);
         for (String pair : uri.getRawQuery().split("&")) {
@@ -220,46 +258,13 @@ class OAuthServerFlowTest {
         assertThat(clientId).startsWith("oc_");
 
         // 5. Consent + handoff + token exchange for OAuth author 1 & OAuth author 2
-        String verifier1 = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-author1";
         String oauthAuthor1 = "oauth:remote-" + UUID.randomUUID().toString().substring(0, 8);
-        ApprovalHandoff handoff1 = consent.approve(new ApproveCommand(
-                new AuthorizeQuery(clientId, redirectUri, "code", "st1", pkceChallenge(verifier1), "S256",
-                        EXPECTED_RESOURCE, "mcp:tools offline_access", EXPECTED_RESOURCE),
-                oauthAuthor1,
+        TokenResponseBody tokens1 = authorize(clientId, redirectUri, "mcp:tools offline_access", oauthAuthor1,
                 List.of(new ProjectGrantSelection(scenario.projectId(),
-                        List.of("issue", "spec", "task", "deliverable"))),
-                "Author 1 OAuth grant"), OWNER);
-        String code1 = extractCode(consent.completeHandoff(handoff1.rawHandoff(), OWNER).locationUri());
-
-        Map<String, String> tokenForm1 = new LinkedHashMap<>();
-        tokenForm1.put("grant_type", "authorization_code");
-        tokenForm1.put("client_id", clientId);
-        tokenForm1.put("code", code1);
-        tokenForm1.put("redirect_uri", redirectUri);
-        tokenForm1.put("code_verifier", verifier1);
-        tokenForm1.put("resource", EXPECTED_RESOURCE);
-        HttpResponse<String> tokenResp1 = postForm("/oauth/token", tokenForm1, null);
-        assertThat(tokenResp1.statusCode()).isEqualTo(200);
-        TokenResponseBody tokens1 = json.readValue(tokenResp1.body(), TokenResponseBody.class);
-
-        String verifier2 = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-reviewer2";
+                        List.of("issue", "spec", "task", "deliverable"))));
         String oauthReviewer2 = "oauth:reviewer-" + UUID.randomUUID().toString().substring(0, 8);
-        ApprovalHandoff handoff2 = consent.approve(new ApproveCommand(
-                new AuthorizeQuery(clientId, redirectUri, "code", "st2", pkceChallenge(verifier2), "S256",
-                        EXPECTED_RESOURCE, "mcp:tools offline_access", EXPECTED_RESOURCE),
-                oauthReviewer2,
-                List.of(new ProjectGrantSelection(scenario.projectId(), List.of("verify"))),
-                "Reviewer 2 OAuth grant"), OWNER);
-        String code2 = extractCode(consent.completeHandoff(handoff2.rawHandoff(), OWNER).locationUri());
-        HttpResponse<String> tokenResp2 = postForm("/oauth/token", Map.of(
-                "grant_type", "authorization_code",
-                "client_id", clientId,
-                "code", code2,
-                "redirect_uri", redirectUri,
-                "code_verifier", verifier2,
-                "resource", EXPECTED_RESOURCE), null);
-        assertThat(tokenResp2.statusCode()).isEqualTo(200);
-        TokenResponseBody tokens2 = json.readValue(tokenResp2.body(), TokenResponseBody.class);
+        TokenResponseBody tokens2 = authorize(clientId, redirectUri, "mcp:tools offline_access", oauthReviewer2,
+                List.of(new ProjectGrantSelection(scenario.projectId(), List.of("verify"))));
 
         // 6. Open MCP sessions for OAuth author 1 and OAuth reviewer 2, and verify cross-principal isolation
         Header bearer1 = Header.bearer(tokens1.accessToken());
@@ -408,22 +413,11 @@ class OAuthServerFlowTest {
     @DisplayName("POST /oauth/token and /oauth/revoke reject URL query parameters, accept chunked form bodies within max-request-size, and return 413 when oversized")
     void queryParametersAreRefusedAndChunkedFormBodiesWork() throws Exception {
         String redirectUri = "http://127.0.0.1:54322/oauth/callback";
-        HttpRequest dcrReq = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/oauth/register"))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString("{\"client_name\":\"Chunked Client\","
-                        + "\"redirect_uris\":[\"" + redirectUri + "\"],"
-                        + "\"token_endpoint_auth_method\":\"none\"}"))
-                .build();
-        HttpResponse<String> dcrResp = httpClient.send(dcrReq, HttpResponse.BodyHandlers.ofString());
-        assertThat(dcrResp.statusCode()).isEqualTo(201);
-        String clientId = json.readValue(dcrResp.body(), RegistrationResponseBody.class).clientId();
+        String clientId = registerClient("Chunked Client", redirectUri);
 
         String verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-chunked-regression";
-        ApprovalHandoff handoff = consent.approve(new ApproveCommand(
-                new AuthorizeQuery(clientId, redirectUri, "code", "st-chunk", pkceChallenge(verifier), "S256",
-                        EXPECTED_RESOURCE, "mcp:tools offline_access", EXPECTED_RESOURCE),
-                "oauth:chunked-" + UUID.randomUUID().toString().substring(0, 8), List.of(), null), OWNER);
-        String code = extractCode(consent.completeHandoff(handoff.rawHandoff(), OWNER).locationUri());
+        String code = approvedCode(clientId, redirectUri, verifier, "mcp:tools offline_access",
+                "oauth:chunked-" + UUID.randomUUID().toString().substring(0, 8), List.of());
 
         // 1. Credentials/parameters in URL query string are strictly refused with 400 invalid_request (even with empty body)
         String tokenQuery = "grant_type=authorization_code&client_id=" + clientId + "&code=" + code
@@ -473,32 +467,11 @@ class OAuthServerFlowTest {
             throws Exception {
         keys.enroll();
         String redirectUri = "http://127.0.0.1:54323/oauth/callback";
-        HttpRequest dcrReq = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/oauth/register"))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString("{\"client_name\":\"ReadOnly OAuth Client\","
-                        + "\"redirect_uris\":[\"" + redirectUri + "\"],"
-                        + "\"token_endpoint_auth_method\":\"none\"}"))
-                .build();
-        String clientId = json.readValue(
-                httpClient.send(dcrReq, HttpResponse.BodyHandlers.ofString()).body(),
-                RegistrationResponseBody.class).clientId();
+        String clientId = registerClient("ReadOnly OAuth Client", redirectUri);
 
-        String verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-identity-confusion";
         // OAuth session has NO write grants on the project
-        ApprovalHandoff handoff = consent.approve(new ApproveCommand(
-                new AuthorizeQuery(clientId, redirectUri, "code", "st-id", pkceChallenge(verifier), "S256",
-                        EXPECTED_RESOURCE, "mcp:tools", EXPECTED_RESOURCE),
-                "oauth:readonly-" + UUID.randomUUID().toString().substring(0, 8), List.of(), null), OWNER);
-        String code = extractCode(consent.completeHandoff(handoff.rawHandoff(), OWNER).locationUri());
-        HttpResponse<String> tokResp = postForm("/oauth/token", Map.of(
-                "grant_type", "authorization_code",
-                "client_id", clientId,
-                "code", code,
-                "redirect_uri", redirectUri,
-                "code_verifier", verifier,
-                "resource", EXPECTED_RESOURCE), null);
-        assertThat(tokResp.statusCode()).isEqualTo(200);
-        TokenResponseBody tokens = json.readValue(tokResp.body(), TokenResponseBody.class);
+        TokenResponseBody tokens = authorize(clientId, redirectUri, "mcp:tools",
+                "oauth:readonly-" + UUID.randomUUID().toString().substring(0, 8), List.of());
         Header bearer = Header.bearer(tokens.accessToken());
         String oauthSession = rawHttp.openSession(bearer);
 
@@ -554,32 +527,10 @@ class OAuthServerFlowTest {
                 OWNER);
 
         String redirectUri = "http://127.0.0.1:54324/oauth/callback";
-        HttpRequest dcrReq = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/oauth/register"))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString("{\"client_name\":\"OAuth Read Client\","
-                        + "\"redirect_uris\":[\"" + redirectUri + "\"],"
-                        + "\"token_endpoint_auth_method\":\"none\"}"))
-                .build();
-        String clientId = json.readValue(
-                httpClient.send(dcrReq, HttpResponse.BodyHandlers.ofString()).body(),
-                RegistrationResponseBody.class).clientId();
-
-        String verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-oauth-read-scope";
-        ApprovalHandoff handoff = consent.approve(new ApproveCommand(
-                new AuthorizeQuery(clientId, redirectUri, "code", "st-read", pkceChallenge(verifier), "S256",
-                        EXPECTED_RESOURCE, "mcp:tools", EXPECTED_RESOURCE),
+        String clientId = registerClient("OAuth Read Client", redirectUri);
+        TokenResponseBody tokens = authorize(clientId, redirectUri, "mcp:tools",
                 "oauth:reader-" + UUID.randomUUID().toString().substring(0, 8),
-                List.of(new ProjectGrantSelection(projA.projectId(), List.of("read"))), "Read-only OAuth"), OWNER);
-        String code = extractCode(consent.completeHandoff(handoff.rawHandoff(), OWNER).locationUri());
-        HttpResponse<String> tokResp = postForm("/oauth/token", Map.of(
-                "grant_type", "authorization_code",
-                "client_id", clientId,
-                "code", code,
-                "redirect_uri", redirectUri,
-                "code_verifier", verifier,
-                "resource", EXPECTED_RESOURCE), null);
-        assertThat(tokResp.statusCode()).isEqualTo(200);
-        TokenResponseBody tokens = json.readValue(tokResp.body(), TokenResponseBody.class);
+                List.of(new ProjectGrantSelection(projA.projectId(), List.of("read"))));
 
         try (McpSession oauthMcp = McpSession.open(port, tokens.accessToken(), json)) {
             ReadOutputs.Items<ReadOutputs.ProjectRow> listed = oauthMcp.readItems(

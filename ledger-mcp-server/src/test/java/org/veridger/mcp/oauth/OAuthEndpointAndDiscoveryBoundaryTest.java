@@ -3,6 +3,7 @@
 package org.veridger.mcp.oauth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -40,12 +41,9 @@ class OAuthEndpointAndDiscoveryBoundaryTest {
 
     private static final Instant START = Instant.parse("2026-12-10T12:00:00Z");
 
+    /** A clock that starts at {@link #START} and moves only when it is told to. */
     private static final class MutableClock extends Clock {
-        private Instant current;
-
-        MutableClock(Instant start) {
-            this.current = start;
-        }
+        private Instant current = START;
 
         void advance(Duration delta) {
             this.current = this.current.plus(delta);
@@ -90,19 +88,19 @@ class OAuthEndpointAndDiscoveryBoundaryTest {
         // 1. Disabled OAuth returns OFF / empty / defaults and never reads the runtime settings
         OAuthSettingService unread = mock(OAuthSettingService.class);
         OAuthEndpointPolicy disabled = new OAuthEndpointPolicy(props(false, false), providerOf(null),
-                mock(OAuthTokenPolicyService.class), new MutableClock(START), unread);
+                mock(OAuthTokenPolicyService.class), new MutableClock(), unread);
         assertThat(disabled.effectiveState()).isEqualTo(OAuthOperationalState.OFF);
         assertThat(disabled.dcrEnabled()).isFalse();
         assertThat(disabled.dcrMaxClients()).isZero();
         assertThat(disabled.effectivePruneRetention()).isEqualTo(Duration.ofDays(7));
         assertThat(disabled.effectiveDcrRedirectHosts()).isEmpty();
         assertThat(disabled.registrationEndpoint()).isNull();
-        assertThat(disabled.tokenPolicy()).isNull();
+        assertThatThrownBy(disabled::tokenPolicy).isInstanceOf(IllegalStateException.class);
         verifyNoInteractions(unread);
 
         // 2. Enabled OAuth with settingService & mutable clock: caching, expiry, OFF hides registrationEndpoint
         OAuthSettingService settingService = mock(OAuthSettingService.class);
-        MutableClock clock = new MutableClock(START);
+        MutableClock clock = new MutableClock();
         EffectiveSetting onDcr = new EffectiveSetting(OAuthOperationalState.ON, true, 40, Duration.ofDays(2),
                 List.of("app.example"), null, null);
         EffectiveSetting offDcr = new EffectiveSetting(OAuthOperationalState.OFF, true, 40, Duration.ofDays(2),
@@ -133,7 +131,7 @@ class OAuthEndpointAndDiscoveryBoundaryTest {
     @DisplayName("OAuthDiscoveryController returns 404 Not Found for protected-resource, authorization-server, and JWKS when runtime state is OFF")
     void discoveryControllerReturns404WhenOff() {
         OAuthEndpointPolicy disabled = new OAuthEndpointPolicy(props(false, false), providerOf(null),
-                mock(OAuthTokenPolicyService.class), new MutableClock(START), mock(OAuthSettingService.class));
+                mock(OAuthTokenPolicyService.class), new MutableClock(), mock(OAuthSettingService.class));
         OAuthKeyBootstrapService bootstrap = mock(OAuthKeyBootstrapService.class);
         OAuthKeyStore keyStore = mock(OAuthKeyStore.class);
         OAuthDiscoveryController controller = new OAuthDiscoveryController(disabled, bootstrap, keyStore);

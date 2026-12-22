@@ -9,10 +9,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.util.unit.DataSize;
 import org.veridger.mcp.config.LedgerMcpProperties;
@@ -21,16 +17,11 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.parallel.Isolated;
-import org.slf4j.LoggerFactory;
+import org.slf4j.event.Level;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.StringHttpMessageConverter;
@@ -52,6 +43,7 @@ import org.veridger.application.oauth.OAuthTokenService.TokenPolicy;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.mcp.config.BoundedStreamableServerTransportProvider;
 import org.veridger.mcp.security.AgentTokenProvider;
+import org.veridger.mcp.support.CapturedLog;
 import org.veridger.mcp.support.TestMcpProperties;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -59,41 +51,13 @@ import tools.jackson.databind.json.JsonMapper;
  * Verifies that MCP bearer authentication, 401 challenges, OAuth token rejections, and 404 session rejections
  * emit concise reason-code logs without leaking raw tokens, secrets, or session IDs.
  */
-@Isolated("captures the shared logs of the bearer authentication, the OAuth entry point, the token endpoint and the transport")
+@CapturedLog.Of(value = {McpBearerAuthenticationProvider.class, OAuthBearerEntryPoint.class, OAuthTokenController.class,
+        BoundedStreamableServerTransportProvider.class}, level = Level.INFO)
 class McpRejectionLoggingTest {
-
-    private final List<Logger> loggers = List.of(
-            (Logger) LoggerFactory.getLogger(McpBearerAuthenticationProvider.class),
-            (Logger) LoggerFactory.getLogger(OAuthBearerEntryPoint.class),
-            (Logger) LoggerFactory.getLogger(OAuthTokenController.class),
-            (Logger) LoggerFactory.getLogger(BoundedStreamableServerTransportProvider.class));
-    private ListAppender<ILoggingEvent> appender;
-    private Map<Logger, Level> previousLevels;
-
-    @BeforeEach
-    void attachAppender() {
-        appender = new ListAppender<>();
-        appender.start();
-        previousLevels = new LinkedHashMap<>();
-        loggers.forEach(logger -> {
-            previousLevels.put(logger, logger.getLevel());
-            logger.setLevel(Level.INFO);
-            logger.addAppender(appender);
-        });
-    }
-
-    @AfterEach
-    void detachAppender() {
-        loggers.forEach(logger -> {
-            logger.detachAppender(appender);
-            logger.setLevel(previousLevels.get(logger));
-        });
-        appender.stop();
-    }
 
     @Test
     @DisplayName("McpBearerAuthenticationProvider logs rejection reason codes without raw token values")
-    void bearerAuthRejectionsLogReasonOnly() {
+    void bearerAuthRejectionsLogReasonOnly(CapturedLog log) {
         AgentTokenProvider agentTokens = mock(AgentTokenProvider.class);
         OAuthEndpointPolicy policy = mock(OAuthEndpointPolicy.class);
         OAuthTokenService oauthTokens = mock(OAuthTokenService.class);
@@ -118,7 +82,7 @@ class McpRejectionLoggingTest {
         assertThatThrownBy(() -> provider.authenticate(new BearerTokenAuthenticationToken(secretStatic)))
                 .isInstanceOf(BadCredentialsException.class);
 
-        List<String> messages = appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+        List<String> messages = log.messages();
         assertThat(messages).anySatisfy(msg -> assertThat(msg).contains("reason=invalid_access_token"));
         assertThat(messages).anySatisfy(msg -> assertThat(msg).contains("reason=insufficient_scope"));
         assertThat(messages).anySatisfy(msg -> assertThat(msg).contains("reason=invalid_static_token"));
@@ -127,7 +91,7 @@ class McpRejectionLoggingTest {
 
     @Test
     @DisplayName("McpBearerAuthenticationProvider rejects CI tokens (vdc_/vdu_) immediately without invoking AgentTokenProvider or OAuth services and logs ci_token_forbidden_on_mcp")
-    void bearerAuthBlocksCiTokensEarlyWithoutCallingAgentTokens() {
+    void bearerAuthBlocksCiTokensEarlyWithoutCallingAgentTokens(CapturedLog log) {
         AgentTokenProvider agentTokens = mock(AgentTokenProvider.class);
         OAuthEndpointPolicy policy = mock(OAuthEndpointPolicy.class);
         OAuthTokenService oauthTokens = mock(OAuthTokenService.class);
@@ -145,7 +109,7 @@ class McpRejectionLoggingTest {
 
         verifyNoInteractions(agentTokens, policy, oauthTokens);
 
-        List<String> messages = appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+        List<String> messages = log.messages();
         assertThat(messages).hasSize(2).allSatisfy(msg -> assertThat(msg)
                 .contains("reason=ci_token_forbidden_on_mcp")
                 .doesNotContain("invalid_static_token")
@@ -155,7 +119,7 @@ class McpRejectionLoggingTest {
 
     @Test
     @DisplayName("OAuthBearerEntryPoint logs missing vs failed bearer challenge without Authorization header")
-    void entryPointLogsChallengeReasonOnly() {
+    void entryPointLogsChallengeReasonOnly(CapturedLog log) {
         OAuthEndpointPolicy policy = mock(OAuthEndpointPolicy.class);
         when(policy.enabled()).thenReturn(false);
         OAuthBearerEntryPoint entryPoint = new OAuthBearerEntryPoint(policy);
@@ -175,7 +139,7 @@ class McpRejectionLoggingTest {
         entryPoint.commence(forbidden, forbiddenResponse, new OAuth2AuthenticationException(scopeError));
         assertThat(forbiddenResponse.getStatus()).isEqualTo(403);
 
-        List<String> messages = appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+        List<String> messages = log.messages();
         assertThat(messages).anySatisfy(msg -> assertThat(msg).contains("status=401").contains("reason=missing_bearer_token"));
         assertThat(messages).anySatisfy(msg -> assertThat(msg).contains("status=401").contains("reason=authentication_failed"));
         assertThat(messages).anySatisfy(msg -> assertThat(msg).contains("status=403").contains("reason=insufficient_scope"));
@@ -184,7 +148,7 @@ class McpRejectionLoggingTest {
 
     @Test
     @DisplayName("OAuthTokenController logs rejected token requests without secrets or tokens")
-    void tokenControllerLogsRejectionWithoutSecrets() {
+    void tokenControllerLogsRejectionWithoutSecrets(CapturedLog log) {
         OAuthEndpointPolicy policy = mock(OAuthEndpointPolicy.class);
         OAuthTokenService oauthTokens = mock(OAuthTokenService.class);
         when(policy.tokenPolicy()).thenReturn(new TokenPolicy("https://issuer.example", "https://issuer.example/mcp",
@@ -200,7 +164,7 @@ class McpRejectionLoggingTest {
         assertThatThrownBy(() -> controller.token(form, null))
                 .isInstanceOf(OAuthProtocolException.class);
 
-        List<String> messages = appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+        List<String> messages = log.messages();
         assertThat(messages).anySatisfy(msg -> assertThat(msg)
                 .contains("grant_type=refresh_token")
                 .contains("error=invalid_grant"));
@@ -210,7 +174,7 @@ class McpRejectionLoggingTest {
 
     @Test
     @DisplayName("BoundedStreamableServerTransportProvider logs 404 session rejection without raw session ID")
-    void transportLogsSessionNotFoundWithoutSessionId() throws Exception {
+    void transportLogsSessionNotFoundWithoutSessionId(CapturedLog log) throws Exception {
         JsonMapper rawMapper = JsonMapper.builder().build();
         McpServerStreamableHttpProperties streamable = new McpServerStreamableHttpProperties();
         streamable.setMcpEndpoint("/mcp");
@@ -244,7 +208,7 @@ class McpRejectionLoggingTest {
             assertThat(transport.getRouterFunction().route(delReq).orElseThrow().handle(delReq).statusCode().value())
                     .isEqualTo(404);
 
-            List<String> messages = appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+            List<String> messages = log.messages();
             assertThat(messages).anySatisfy(msg -> assertThat(msg)
                     .contains("method=POST").contains("status=404").contains("reason=session_not_found"));
             assertThat(messages).anySatisfy(msg -> assertThat(msg)

@@ -106,7 +106,7 @@ public final class ToolBindings {
             JsonTypeInfo typeInfo = inner.getAnnotation(JsonTypeInfo.class);
             if (subTypes != null && typeInfo != null) {
                 // a component of a variant is the place of that variant only: two variants may hold a key of the
-                // same name with another meaning (the kind of a link is no kind of a test case)
+                // same name with another meaning (a link and a test case both have a kind, from different code groups)
                 String key = WireNames.typeKey(typeInfo);
                 for (JsonSubTypes.Type sub : subTypes.value()) {
                     if (sub.name().isEmpty()) {

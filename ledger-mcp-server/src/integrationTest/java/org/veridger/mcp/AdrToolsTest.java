@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import tools.jackson.databind.JsonNode;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
@@ -25,23 +24,16 @@ import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
 
 /**
- * ADR-25 .. ADR-28: the tools of the architecture decision records over MCP: the contract of {@code ledger_adr_save} (a write
- * tool with the attestation and the operation key), {@code ledger_adr} and {@code ledger_adrs} (reads), a create, decide and
- * supersede round trip with the refusals of a decided record, and the records in {@code ledger_get}, {@code ledger_search} and
- * {@code ledger_history}.
+ * ADR-25 to ADR-28: the tools of the architecture decision records over MCP: the contract of {@code ledger_adr_save} (a write
+ * tool with the attestation and the operation key), {@code ledger_adr} and {@code ledger_adrs} (reads), a round trip that
+ * creates, decides and supersedes a record and meets the refusals of a decided one, and the records in {@code ledger_get},
+ * {@code ledger_search} and {@code ledger_history}.
  */
 @McpServerTest
 class AdrToolsTest {
 
     private static Map<String, Object> call(String author, Object... pairs) {
-        Map<String, Object> arguments = new LinkedHashMap<>();
-        for (int i = 0; i < pairs.length; i += 2) {
-            arguments.put((String) pairs[i], pairs[i + 1]);
-        }
-        arguments.putIfAbsent("reason", Scenario.REASON);
-        arguments.put("operationKey", Calls.freshKey());
-        arguments.put("_hostAttestation", author);
-        return arguments;
+        return Calls.write(author, pairs);
     }
 
     @Test

@@ -41,6 +41,7 @@ import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.Calls;
+import org.veridger.mcp.support.CodeListing;
 import org.veridger.mcp.support.Ledger;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
@@ -200,10 +201,11 @@ class ReadContractTest {
     @Test
     void theDetailBatchLimitLeavesTheMetadataLimitUnchanged(McpSession session, Scenario scenario) {
         List<String> ids = IntStream.rangeClosed(1, 11).mapToObj(i -> "missing-" + i).toList();
-        Args lookup = Args.of().with("ids", ids);
+        Args lookup = Args.of().with("ids", ids).with("_hostAttestation", scenario.actorWith("reader", "read"));
         assertThat(session.ok("ledger_get", lookup, ReadOutputs.Got.class).notFound()).containsExactlyElementsOf(ids);
-        assertThat(session.error(session.call("ledger_get", lookup.with("include_details", true))).code())
-                .isEqualTo("VALIDATION_FAILED");
+        ToolError tooMany = session.failed("ledger_get", lookup.with("include_details", true));
+        assertThat(tooMany.code()).isEqualTo("VALIDATION_FAILED");
+        assertThat(tooMany.issues()).extracting(ToolError.Issue::path).containsExactly("ids");
     }
 
     @Test
@@ -502,10 +504,10 @@ class ReadContractTest {
         expected.put("criteria_met", 0L);
         expected.put("criteria_not_met", 0L);
         expected.put("criteria_awaiting_verification", 0L);
-        expected.forEach((field, count) -> assertThat(milestones.get(name).path(field).isNumber()).as(field).isTrue());
+        expected.forEach((field, _) -> assertThat(milestones.get(name).path(field).isNumber()).as(field).isTrue());
         expected.forEach((field, count) -> assertThat(milestones.get(name).path(field).asLong()).as(field).isEqualTo(count));
         // M1 holds the seed's criterion (UNKNOWN) and no item
-        expected.replaceAll((field, count) -> "criteria_total".equals(field) ? 1L : 0L);
+        expected.replaceAll((field, _) -> "criteria_total".equals(field) ? 1L : 0L);
         expected.forEach((field, count) -> assertThat(milestones.get("M1").path(field).asLong()).as("M1 " + field)
                 .isEqualTo(count));
     }
@@ -698,14 +700,15 @@ class ReadContractTest {
 
     @Test
     void malformedResponseOptionsReturnValidationErrors(McpSession session, Scenario scenario) {
+        Args call = Args.of().with("_hostAttestation", scenario.actorWith("reader", "read"));
         var badFields = List.of("id", List.of(), List.of(1), List.of("not a field"), List.of("x".repeat(121)),
                 java.util.Collections.nCopies(17, "id"));
         for (Object fields : badFields) {
-            var error = session.failed("ledger_projects", Args.of().with("fields", fields));
+            var error = session.failed("ledger_projects", call.with("fields", fields));
             assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
             assertThat(error.issues()).extracting(ToolError.Issue::path).containsExactly("fields");
         }
-        var badMode = session.failed("ledger_projects", Args.of().with("structured_only", "true"));
+        var badMode = session.failed("ledger_projects", call.with("structured_only", "true"));
         assertThat(badMode.code()).isEqualTo("VALIDATION_FAILED");
         assertThat(badMode.issues()).extracting(ToolError.Issue::path).containsExactly("structured_only");
     }
@@ -802,24 +805,22 @@ class ReadContractTest {
     @Test
     @DisplayName("MCR-011: ledger_codes exists and lists the active groups")
     void theCodesToolExists(McpSession session, Scenario scenario) {
-        ReadOutputs.Items<ReadOutputs.CodeRow> severities = session.readItems(
-                session.call("ledger_codes", Calls.Codes.of("ISSUE_SEVERITY")), ReadOutputs.CodeRow.class);
-        ReadOutputs.Items<ReadOutputs.CodeRow> deliverableKinds = session.readItems(
-                session.call("ledger_codes", Calls.Codes.of("DELIVERABLE_KIND")), ReadOutputs.CodeRow.class);
+        String reader = scenario.actorWith("reader", "read");
+        List<ReadOutputs.CodeRow> severities = CodeListing.listed(session, reader, "ISSUE_SEVERITY");
+        List<ReadOutputs.CodeRow> deliverableKinds = CodeListing.listed(session, reader, "DELIVERABLE_KIND");
 
         assertThat(session.tools()).extracting(Tool::name).contains("ledger_codes");
-        assertThat(severities.items()).extracting(ReadOutputs.CodeRow::code).contains("P1", "P2", "P3");
-        assertThat(deliverableKinds.items()).extracting(ReadOutputs.CodeRow::code)
+        assertThat(severities).extracting(ReadOutputs.CodeRow::code).contains("P1", "P2", "P3");
+        assertThat(deliverableKinds).extracting(ReadOutputs.CodeRow::code)
                 .contains("code_change", "document", "media", "design", "dataset", "specification", "artifact");
     }
 
     @Test
     @DisplayName("MCR-K02: ledger_codes says how a relation kind keeps its two ends: caused_by and blocks are GIVEN (directed), the other kinds and every other group CANONICAL")
     void theCodesToolNamesTheDirection(McpSession session, Scenario scenario) {
-        List<ReadOutputs.CodeRow> kinds = session.readItems(session.call("ledger_codes", Calls.Codes.of("RELATION_KIND")),
-                ReadOutputs.CodeRow.class).items();
-        List<ReadOutputs.CodeRow> severities = session.readItems(
-                session.call("ledger_codes", Calls.Codes.of("ISSUE_SEVERITY")), ReadOutputs.CodeRow.class).items();
+        String reader = scenario.actorWith("reader", "read");
+        List<ReadOutputs.CodeRow> kinds = CodeListing.listed(session, reader, "RELATION_KIND");
+        List<ReadOutputs.CodeRow> severities = CodeListing.listed(session, reader, "ISSUE_SEVERITY");
 
         assertThat(kinds).filteredOn(row -> "GIVEN".equals(row.direction())).extracting(ReadOutputs.CodeRow::code)
                 .containsExactlyInAnyOrder("caused_by", "blocks");

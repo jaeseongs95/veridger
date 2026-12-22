@@ -116,7 +116,7 @@ class AttachmentRecordWireTest {
     private static String attachmentOf(Scenario scenario, String author) {
         String id = UUID.randomUUID().toString();
         Attachment row = new Attachment(id, AuthorId.of(author), Instant.parse("2026-11-05T09:00:00Z"));
-        scenario.bean(TransactionTemplate.class).executeWithoutResult(status ->
+        scenario.bean(TransactionTemplate.class).executeWithoutResult(_ ->
                 scenario.bean(AttachmentRepository.class).insert(row));
         return id;
     }

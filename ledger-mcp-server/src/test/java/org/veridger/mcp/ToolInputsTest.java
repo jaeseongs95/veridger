@@ -17,17 +17,22 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.veridger.application.attachment.UploadCommands;
+import org.veridger.application.write.AdrSaveCommand;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.TestCaseSaveCommand;
+import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestSyncCommand;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.WriteResult;
 import org.veridger.application.write.WriteStatus;
 import org.veridger.domain.value.Patch;
+import org.veridger.mcp.tool.AdrLink;
 import org.veridger.mcp.tool.BeginFileInput;
 import org.veridger.mcp.tool.BatchOp;
 import org.veridger.mcp.tool.SaveFields;
 import org.veridger.mcp.tool.TestCaseInput;
+import org.veridger.mcp.tool.TestManifestUploadInput;
+import org.veridger.mcp.tool.TestUploadInput;
 import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.mcp.tool.write.LedgerTestCaseSaveTool;
 
@@ -37,8 +42,8 @@ import org.veridger.mcp.tool.write.LedgerTestCaseSaveTool;
  */
 class ToolInputsTest {
 
-    private static SaveFields titled(String title) {
-        return new SaveFields(Patch.set("p1"), null, Patch.set(title), null, null, null, null, null, null, null, null, null,
+    private static SaveFields titledFields() {
+        return new SaveFields(Patch.set("p1"), null, Patch.set("t"), null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null);
     }
 
@@ -46,7 +51,7 @@ class ToolInputsTest {
     @DisplayName("the operations of a batch are each converted with the default reason where they have none, the reason "
             + "they have is kept, a missing entry and a missing fields object stay missing, an empty list is empty")
     void batchInputs() {
-        SaveFields fields = titled("t");
+        SaveFields fields = titledFields();
         List<@Nullable BatchOp> ops = Arrays.asList(new BatchOp.Save("ISSUE", fields, null, "I-1", 3L, "1.0.0", "ms-1"), null,
                 new BatchOp.Link("issue_task", "a", "b", "own reason", true), new BatchOp.Correct(9L, null, "att"),
                 new BatchOp.Save("TASK", null, null, null, null, null, null),
@@ -97,10 +102,10 @@ class ToolInputsTest {
         TestCaseInput wire = new TestCaseInput("SEC", "a.Test#ref", "the title", "the purpose", "the preconditions",
                 "the steps", "the expected result", "P2", "junit5", "src/A.java", List.of("t1", "t2"), Boolean.TRUE);
 
-        List<TestSyncCommand.CaseInput> inputs = TestCaseInput.inputs(Arrays.asList(wire, null));
+        List<TestSyncCommand.@Nullable CaseInput> inputs = TestCaseInput.inputs(Arrays.asList(wire, null));
 
         assertThat(inputs).hasSize(2).last().isNull();
-        TestSyncCommand.CaseInput input = inputs.getFirst();
+        TestSyncCommand.CaseInput input = Objects.requireNonNull(inputs.getFirst());
         assertThat(input.kind()).isEqualTo("SEC");
         assertThat(input.testRef()).isEqualTo("a.Test#ref");
         assertThat(input.title()).isEqualTo("the title");
@@ -143,6 +148,23 @@ class ToolInputsTest {
         assertThat(input.milestoneIds()).containsExactly("ms-1");
         assertThat(input.milestones()).containsExactly("v1");
         assertThat(input.reason()).isEqualTo("own reason");
+    }
+
+    @Test
+    @DisplayName("every field of a link of ledger_adr_save and of a file to send reaches the application in its own place; "
+            + "a file of a manifest gets the format of a manifest, and a missing list or file stays missing")
+    void everyFieldOfALinkAndOfAFileKeepsItsPlace() {
+        assertThat(AdrLink.inputs(List.of(new AdrLink("TASK", "P1-T-0001", true))))
+                .containsExactly(new AdrSaveCommand.LinkInput("TASK", "P1-T-0001", true));
+        assertThat(AdrLink.inputs(null)).isNull();
+
+        String sha256 = "ab".repeat(32);
+        assertThat(TestUploadInput.input(new TestUploadInput(5L, sha256, "JUNIT_XML")))
+                .isEqualTo(new TestResultsCommand.UploadInput(5L, sha256, "JUNIT_XML"));
+        assertThat(TestUploadInput.input(null)).isNull();
+        assertThat(TestManifestUploadInput.input(new TestManifestUploadInput(7L, sha256)))
+                .isEqualTo(new TestResultsCommand.UploadInput(7L, sha256, "MANIFEST_NDJSON"));
+        assertThat(TestManifestUploadInput.input(null)).isNull();
     }
 
     @Test

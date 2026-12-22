@@ -58,22 +58,8 @@ public final class WorkRuleOutputs {
             @JsonProperty("source_quote") @Nullable String sourceQuote,
             @JsonProperty("overrides") @Nullable String overrides) {
 
-        public RuleItem(String id, String set, long verNo, String level, @Nullable List<String> phases, String role,
-                String kindCode, int sortOrder, String title, @Nullable String body, @Nullable String adrRef,
-                @Nullable String sourceQuote, @Nullable String overrides) {
-            this.id = id;
-            this.set = set;
-            this.verNo = verNo;
-            this.level = level;
-            this.phases = phases == null ? List.of() : List.copyOf(phases);
-            this.role = role;
-            this.kindCode = kindCode;
-            this.sortOrder = sortOrder;
-            this.title = title;
-            this.body = body;
-            this.adrRef = adrRef;
-            this.sourceQuote = sourceQuote;
-            this.overrides = overrides;
+        public RuleItem {
+            phases = OmittedLists.orEmpty(phases);
         }
     }
 
@@ -91,11 +77,10 @@ public final class WorkRuleOutputs {
             @JsonProperty("changed") List<RuleChangePair> changed,
             @JsonProperty("retired") List<RuleItem> retired) {
 
-        public RuleChanges(@Nullable List<RuleItem> added, @Nullable List<RuleChangePair> changed,
-                @Nullable List<RuleItem> retired) {
-            this.added = added == null ? List.of() : List.copyOf(added);
-            this.changed = changed == null ? List.of() : List.copyOf(changed);
-            this.retired = retired == null ? List.of() : List.copyOf(retired);
+        public RuleChanges {
+            added = OmittedLists.orEmpty(added);
+            changed = OmittedLists.orEmpty(changed);
+            retired = OmittedLists.orEmpty(retired);
         }
     }
 
@@ -111,17 +96,9 @@ public final class WorkRuleOutputs {
             @JsonProperty("changes") @Nullable RuleChanges changes,
             @JsonProperty("markdown") @Nullable String markdown) {
 
-        public Rules(String projectId, long rulesRev, @Nullable String rulesSha256, String rulesEnforce,
-                @Nullable List<CompositionEntry> composition, @Nullable List<RuleItem> rules,
-                @Nullable RuleChanges changes, @Nullable String markdown) {
-            this.projectId = projectId;
-            this.rulesRev = rulesRev;
-            this.rulesSha256 = rulesSha256;
-            this.rulesEnforce = rulesEnforce;
-            this.composition = composition == null ? List.of() : List.copyOf(composition);
-            this.rules = rules == null ? null : List.copyOf(rules);
-            this.changes = changes;
-            this.markdown = markdown;
+        public Rules {
+            composition = OmittedLists.orEmpty(composition);
+            rules = rules == null ? null : List.copyOf(rules);
         }
     }
 
@@ -178,27 +155,8 @@ public final class WorkRuleOutputs {
             @JsonProperty("origin_proposal_id") @Nullable String originProposalId,
             @JsonProperty("version") long version) {
 
-        public DraftItem(String ruleId, String setCode, String action, @Nullable String level,
-                @Nullable List<String> phases, @Nullable String role, @Nullable String kindCode,
-                @Nullable String adrRef, @Nullable String sourceQuote, @Nullable String overrides, int sortOrder,
-                @Nullable String title, @Nullable String body, @Nullable String originAuthor,
-                @Nullable String originProposalId, long version) {
-            this.ruleId = ruleId;
-            this.setCode = setCode;
-            this.action = action;
-            this.level = level;
-            this.phases = phases == null ? List.of() : List.copyOf(phases);
-            this.role = role;
-            this.kindCode = kindCode;
-            this.adrRef = adrRef;
-            this.sourceQuote = sourceQuote;
-            this.overrides = overrides;
-            this.sortOrder = sortOrder;
-            this.title = title;
-            this.body = body;
-            this.originAuthor = originAuthor;
-            this.originProposalId = originProposalId;
-            this.version = version;
+        public DraftItem {
+            phases = OmittedLists.orEmpty(phases);
         }
     }
 
@@ -208,11 +166,10 @@ public final class WorkRuleOutputs {
             @JsonProperty("changed") List<DraftItem> changed,
             @JsonProperty("retired") List<String> retired) {
 
-        public DraftDiff(@Nullable List<DraftItem> added, @Nullable List<DraftItem> changed,
-                @Nullable List<String> retired) {
-            this.added = added == null ? List.of() : List.copyOf(added);
-            this.changed = changed == null ? List.of() : List.copyOf(changed);
-            this.retired = retired == null ? List.of() : List.copyOf(retired);
+        public DraftDiff {
+            added = OmittedLists.orEmpty(added);
+            changed = OmittedLists.orEmpty(changed);
+            retired = OmittedLists.orEmpty(retired);
         }
     }
 
@@ -242,36 +199,8 @@ public final class WorkRuleOutputs {
             @JsonProperty("proposed_at") Instant proposedAt,
             @JsonProperty("version") long version) {
 
-        public Proposal(String proposalId, String projectId, String setCode, String action,
-                @Nullable String targetRuleId, @Nullable Long baseVerNo, @Nullable Long currentVerNo, boolean stale,
-                boolean ownerOnlyOverride, @Nullable String level, @Nullable List<String> phases,
-                @Nullable String role, @Nullable String kindCode, @Nullable String adrRef,
-                @Nullable String sourceQuote, @Nullable String overrides, @Nullable String title,
-                @Nullable String body, String reason, String state, String proposedBy, Instant proposedAt,
-                long version) {
-            this.proposalId = proposalId;
-            this.projectId = projectId;
-            this.setCode = setCode;
-            this.action = action;
-            this.targetRuleId = targetRuleId;
-            this.baseVerNo = baseVerNo;
-            this.currentVerNo = currentVerNo;
-            this.stale = stale;
-            this.ownerOnlyOverride = ownerOnlyOverride;
-            this.level = level;
-            this.phases = phases == null ? List.of() : List.copyOf(phases);
-            this.role = role;
-            this.kindCode = kindCode;
-            this.adrRef = adrRef;
-            this.sourceQuote = sourceQuote;
-            this.overrides = overrides;
-            this.title = title;
-            this.body = body;
-            this.reason = reason;
-            this.state = state;
-            this.proposedBy = proposedBy;
-            this.proposedAt = proposedAt;
-            this.version = version;
+        public Proposal {
+            phases = OmittedLists.orEmpty(phases);
         }
     }
 
@@ -290,20 +219,9 @@ public final class WorkRuleOutputs {
             @JsonProperty("pending_proposals") List<Proposal> pendingProposals,
             @JsonProperty("untrusted_content") boolean untrustedContent) {
 
-        public RuleDrafts(String projectId, String setCode, long draftRev, @Nullable List<DraftItem> items,
-                DraftDiff diff, int activeRuleCount, int maxActiveRules, int projectCanonicalBytes,
-                int maxCanonicalBytes, @Nullable List<Proposal> pendingProposals, boolean untrustedContent) {
-            this.projectId = projectId;
-            this.setCode = setCode;
-            this.draftRev = draftRev;
-            this.items = items == null ? List.of() : List.copyOf(items);
-            this.diff = diff;
-            this.activeRuleCount = activeRuleCount;
-            this.maxActiveRules = maxActiveRules;
-            this.projectCanonicalBytes = projectCanonicalBytes;
-            this.maxCanonicalBytes = maxCanonicalBytes;
-            this.pendingProposals = pendingProposals == null ? List.of() : List.copyOf(pendingProposals);
-            this.untrustedContent = untrustedContent;
+        public RuleDrafts {
+            items = OmittedLists.orEmpty(items);
+            pendingProposals = OmittedLists.orEmpty(pendingProposals);
         }
     }
 
@@ -353,20 +271,8 @@ public final class WorkRuleOutputs {
             @Nullable List<RuleNotice> rulesNotice)
             implements Noticeable<RulesPublished> {
 
-        public RulesPublished(WriteStatus status, String projectId, String setCode, long setRevNo, String setSha256,
-                long rulesRev, String rulesSha256, @Nullable List<PublishedRuleVer> newVersions,
-                @Nullable String author, @Nullable String login, @Nullable List<RuleNotice> rulesNotice) {
-            this.status = status;
-            this.projectId = projectId;
-            this.setCode = setCode;
-            this.setRevNo = setRevNo;
-            this.setSha256 = setSha256;
-            this.rulesRev = rulesRev;
-            this.rulesSha256 = rulesSha256;
-            this.newVersions = newVersions == null ? List.of() : List.copyOf(newVersions);
-            this.author = author;
-            this.login = login;
-            this.rulesNotice = rulesNotice;
+        public RulesPublished {
+            newVersions = OmittedLists.orEmpty(newVersions);
         }
 
         @Override

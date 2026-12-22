@@ -41,6 +41,6 @@ class SchemaGuardWiringTest {
     void sch010_theGuardFailsTheContextWhileItIsStarting() {
         Import imports = LedgerSchemaGuardConfiguration.class.getAnnotation(Import.class);
         assertThat(imports.value()).contains(SchemaGuard.class);
-        assertThat(InitializingBean.class.isAssignableFrom(SchemaGuard.class)).isTrue();
+        assertThat(InitializingBean.class).isAssignableFrom(SchemaGuard.class);
     }
 }

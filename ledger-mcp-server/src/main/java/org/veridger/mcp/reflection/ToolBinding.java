@@ -61,7 +61,7 @@ import tools.jackson.databind.json.JsonMapper;
  * cannot be produced by that path. The page does not describe argument binding or conversion, input validation, or a
  * customization of the input schema ({@code additionalProperties}, enumerations); the attributes of
  * {@code @McpToolParam} are only {@code description} and {@code required}. For all of these the documentation has no
- * feature. The MCP Java SDK javadoc and the Bean Validation documentation were not opened; the statements about the
+ * feature. The Javadoc of the MCP Java SDK and the Bean Validation documentation were not opened; the statements about the
  * SDK rest on {@code javap} of the jars (spring-ai-mcp-annotations 2.0.4, mcp-core 2.1.1) and on the spike report.
  *
  * <p><b>Why the required-argument checks are not Jakarta constraints</b> (principle 2.2 category 9). The services

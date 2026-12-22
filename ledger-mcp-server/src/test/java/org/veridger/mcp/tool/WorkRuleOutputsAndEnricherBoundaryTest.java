@@ -27,12 +27,16 @@ import org.veridger.domain.workrule.WorkRuleLevel;
 import org.veridger.domain.workrule.WorkRulePhase;
 import org.veridger.domain.workrule.WorkRuleProposalState;
 import org.veridger.domain.workrule.WorkRuleRole;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Boundary tests for {@link WorkRuleOutputs} DTO mapping/null-list normalization and
+ * Boundary tests for {@link WorkRuleOutputs} DTO mapping, the lists that its JSON leaves out, and
  * {@link WorkRuleNoticeEnricher} fallback/argument-extraction paths.
  */
 class WorkRuleOutputsAndEnricherBoundaryTest {
+
+    private static final Instant NOW = Instant.parse("2026-12-13T00:00:00Z");
+    private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
     private record CustomNoticeable(@Nullable List<WorkRuleOutputs.RuleNotice> notices)
             implements WorkRuleOutputs.Noticeable<CustomNoticeable> {
@@ -44,40 +48,38 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
     }
 
     @Test
-    @DisplayName("WorkRuleOutputs normalizes null lists, maps RuleChangePair, nullable draft/proposal enums, and empty notices/checks")
+    @DisplayName("WorkRuleOutputs reads a list that the JSON leaves out as empty, maps RuleChangePair, nullable draft/proposal enums, and empty notices/checks")
     void workRuleOutputsNullNormalizationAndMappings() {
-        Instant now = Instant.parse("2026-12-13T00:00:00Z");
-
-        // Compact constructor null-list normalization
-        assertThat(new WorkRuleOutputs.RuleItem("R-1", "S", 1L, "MUST", null, "ALL", "PROCESS", 1, "T", "B", null,
-                null, null).phases()).isEmpty();
-        WorkRuleOutputs.RuleChanges emptyChanges = new WorkRuleOutputs.RuleChanges(null, null, null);
+        // The JSON of an answer leaves an empty list out: read back, the list is empty and not missing
+        assertThat(MAPPER.readValue("{\"ver_no\":1,\"sort_order\":1}", WorkRuleOutputs.RuleItem.class).phases())
+                .isEmpty();
+        WorkRuleOutputs.RuleChanges emptyChanges = MAPPER.readValue("{}", WorkRuleOutputs.RuleChanges.class);
         assertThat(emptyChanges.added()).isEmpty();
         assertThat(emptyChanges.changed()).isEmpty();
         assertThat(emptyChanges.retired()).isEmpty();
 
-        WorkRuleOutputs.Rules emptyRules = new WorkRuleOutputs.Rules("p1", 0L, null, "NONE", null, null, null, null);
+        WorkRuleOutputs.Rules emptyRules = MAPPER.readValue("{\"rules_rev\":0}", WorkRuleOutputs.Rules.class);
         assertThat(emptyRules.composition()).isEmpty();
         assertThat(emptyRules.rules()).isNull();
 
-        assertThat(new WorkRuleOutputs.DraftItem("R-1", "S", "ADD", null, null, null, null, null, null, null, 0, null,
-                null, null, null, 0L).phases()).isEmpty();
-        WorkRuleOutputs.DraftDiff emptyDraftDiff = new WorkRuleOutputs.DraftDiff(null, null, null);
+        assertThat(MAPPER.readValue("{\"sort_order\":0,\"version\":0}", WorkRuleOutputs.DraftItem.class).phases())
+                .isEmpty();
+        WorkRuleOutputs.DraftDiff emptyDraftDiff = MAPPER.readValue("{}", WorkRuleOutputs.DraftDiff.class);
         assertThat(emptyDraftDiff.added()).isEmpty();
         assertThat(emptyDraftDiff.changed()).isEmpty();
         assertThat(emptyDraftDiff.retired()).isEmpty();
 
-        assertThat(new WorkRuleOutputs.Proposal("P-1", "p1", "S", "RETIRE", "R-1", 1L, 1L, false, false, null, null,
-                null, null, null, null, null, null, null, "reason text", "PENDING", "claude:a", now, 0L).phases())
-                .isEmpty();
+        assertThat(MAPPER.readValue("{\"stale\":false,\"owner_only_override\":false,\"version\":0}",
+                WorkRuleOutputs.Proposal.class).phases()).isEmpty();
 
-        WorkRuleOutputs.RuleDrafts emptyDrafts = new WorkRuleOutputs.RuleDrafts("p1", "S", 0L, null, emptyDraftDiff, 0,
-                200, 0, 65536, null, true);
+        WorkRuleOutputs.RuleDrafts emptyDrafts = MAPPER.readValue("{\"draft_rev\":0,\"active_rule_count\":0,"
+                + "\"max_active_rules\":200,\"project_canonical_bytes\":0,\"max_canonical_bytes\":65536,"
+                + "\"untrusted_content\":true}", WorkRuleOutputs.RuleDrafts.class);
         assertThat(emptyDrafts.items()).isEmpty();
         assertThat(emptyDrafts.pendingProposals()).isEmpty();
 
-        WorkRuleOutputs.RulesPublished emptyPublished = new WorkRuleOutputs.RulesPublished(WriteStatus.COMMITTED, "p1",
-                "S", 1L, "sha", 1L, "sha", null, "claude:a", null, null);
+        WorkRuleOutputs.RulesPublished emptyPublished = MAPPER.readValue("{\"set_rev_no\":1,\"rules_rev\":1}",
+                WorkRuleOutputs.RulesPublished.class);
         assertThat(emptyPublished.newVersions()).isEmpty();
 
         // Empty / null notices and ruleChecks
@@ -87,15 +89,7 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
         assertThat(WorkRuleOutputs.ruleChecks(List.of())).isEmpty();
 
         // Mapping RuleChangePair in WorkRuleOutputs.rules(...)
-        WorkRuleModels.RuleItemView itemV2 = new WorkRuleModels.RuleItemView("S-R-0001", "S", 2L, WorkRuleLevel.MUST,
-                List.of(WorkRulePhase.GENERAL), WorkRuleRole.ALL, "PROCESS", 10, "T", "B", null, null, null,
-                "user:owner", now);
-        WorkRuleModels.RulesSnapshot snap = new WorkRuleModels.RulesSnapshot("p1", 2L, "sha", RulesEnforce.ACK,
-                List.of(), List.of(itemV2),
-                new WorkRuleModels.RuleChanges(List.of(),
-                        List.of(new WorkRuleModels.RuleChangePair("S-R-0001", 1L, 2L, itemV2)), List.of()),
-                null);
-        WorkRuleOutputs.Rules mappedRules = WorkRuleOutputs.rules(snap);
+        WorkRuleOutputs.Rules mappedRules = WorkRuleOutputs.rules(snapshotWithAChangedRule());
         assertThat(Objects.requireNonNull(mappedRules.changes()).changed()).singleElement().satisfies(pair -> {
             assertThat(pair.id()).isEqualTo("S-R-0001");
             assertThat(pair.fromVerNo()).isEqualTo(1L);
@@ -104,20 +98,7 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
         });
 
         // Mapping DraftItemView (both populated and null enums) and ProposalView with null level/role (RETIRE proposal)
-        WorkRuleModels.DraftItemView fullDraft = new WorkRuleModels.DraftItemView("S-R-0002", "S",
-                WorkRuleDraftAction.ADD, WorkRuleLevel.MUST, List.of(WorkRulePhase.GENERAL), WorkRuleRole.ALL,
-                "PROCESS", null, null, null, 20, "T", "B", null, null, 0L);
-        WorkRuleModels.DraftItemView nullEnumDraft = new WorkRuleModels.DraftItemView("S-R-0001", "S",
-                WorkRuleDraftAction.RETIRE, null, List.of(), null, null, null, null, null, 10, null, null, null, null,
-                0L);
-        WorkRuleModels.ProposalView retireProp = new WorkRuleModels.ProposalView("S-P-0001", "p1", "S",
-                WorkRuleDraftAction.RETIRE, "S-R-0001", 1L, 1L, false, false, null, List.of(), null, null, null, null,
-                null, null, null, "retire obsolete rule", WorkRuleProposalState.PENDING, "claude:a", now, null, null,
-                null, 0L);
-        WorkRuleModels.RuleDraftsView draftsView = new WorkRuleModels.RuleDraftsView("p1", "S", 1L,
-                List.of(fullDraft, nullEnumDraft), new WorkRuleModels.DraftDiff(List.of(), List.of(), List.of("S-R-0001")), 1,
-                200, 0, 65536, List.of(retireProp), true);
-        WorkRuleOutputs.RuleDrafts mappedDrafts = WorkRuleOutputs.drafts(draftsView);
+        WorkRuleOutputs.RuleDrafts mappedDrafts = WorkRuleOutputs.drafts(draftsWithARetirement());
         assertThat(mappedDrafts.items()).hasSize(2);
         assertThat(mappedDrafts.items().get(0).level()).isEqualTo("MUST");
         assertThat(mappedDrafts.items().get(0).role()).isEqualTo("ALL");
@@ -127,6 +108,35 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
             assertThat(p.level()).isNull();
             assertThat(p.role()).isNull();
         });
+    }
+
+    /** The rules of a project whose one rule changed from version 1 to version 2. */
+    private static WorkRuleModels.RulesSnapshot snapshotWithAChangedRule() {
+        WorkRuleModels.RuleItemView itemV2 = new WorkRuleModels.RuleItemView("S-R-0001", "S", 2L, WorkRuleLevel.MUST,
+                List.of(WorkRulePhase.GENERAL), WorkRuleRole.ALL, "PROCESS", 10, "T", "B", null, null, null,
+                "user:owner", NOW);
+        return new WorkRuleModels.RulesSnapshot("p1", 2L, "sha", RulesEnforce.ACK,
+                List.of(), List.of(itemV2),
+                new WorkRuleModels.RuleChanges(List.of(),
+                        List.of(new WorkRuleModels.RuleChangePair("S-R-0001", 1L, 2L, itemV2)), List.of()),
+                null);
+    }
+
+    /** The drafts of a set with one added rule and one retired rule, and a pending proposal to retire that rule. */
+    private static WorkRuleModels.RuleDraftsView draftsWithARetirement() {
+        WorkRuleModels.DraftItemView fullDraft = new WorkRuleModels.DraftItemView("S-R-0002", "S",
+                WorkRuleDraftAction.ADD, WorkRuleLevel.MUST, List.of(WorkRulePhase.GENERAL), WorkRuleRole.ALL,
+                "PROCESS", null, null, null, 20, "T", "B", null, null, 0L);
+        WorkRuleModels.DraftItemView nullEnumDraft = new WorkRuleModels.DraftItemView("S-R-0001", "S",
+                WorkRuleDraftAction.RETIRE, null, List.of(), null, null, null, null, null, 10, null, null, null, null,
+                0L);
+        WorkRuleModels.ProposalView retireProp = new WorkRuleModels.ProposalView("S-P-0001", "p1", "S",
+                WorkRuleDraftAction.RETIRE, "S-R-0001", 1L, 1L, false, false, null, List.of(), null, null, null, null,
+                null, null, null, "retire obsolete rule", WorkRuleProposalState.PENDING, "claude:a", NOW, null, null,
+                null, 0L);
+        return new WorkRuleModels.RuleDraftsView("p1", "S", 1L,
+                List.of(fullDraft, nullEnumDraft), new WorkRuleModels.DraftDiff(List.of(), List.of(), List.of("S-R-0001")), 1,
+                200, 0, 65536, List.of(retireProp), true);
     }
 
     @Test
@@ -173,8 +183,16 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
         WorkRuleNoticeEnricher enricher3 = new WorkRuleNoticeEnricher(noticeService3);
         when(noticeService3.forHints(any(), anyCollection(), anyCollection(), anyCollection()))
                 .thenReturn(List.of(new WorkRuleModels.RuleNotice("p1", 1L, null)));
+        for (Object dto : allNoticeables()) {
+            assertThat(enricher3.enrich(dto, Map.of("ops", List.of(Map.of("fields", "not-a-map")))))
+                    .isNotSameAs(dto);
+        }
+    }
+
+    /** One answer of every write that carries a notice. */
+    private static List<Object> allNoticeables() {
         String author = "claude:s2";
-        List<Object> allNoticeables = List.of(
+        return List.of(
                 new WriteOutputs.Saved(WriteStatus.COMMITTED, "task", "E-T-0001", 1L, 10L, author, null, null),
                 new WriteOutputs.Transitioned(WriteStatus.COMMITTED, "task", "E-T-0001", "PLANNED", "ACTIVE", 2L, 11L,
                         author, null, null),
@@ -202,9 +220,5 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
                         new WriteOutputs.MilestoneChanged("p1", "M1", "v1", true, 1L, 0, 0),
                         new WriteOutputs.TestScopeChanged("p1", "task", "E-T-0001", "M1", "ADD", 1, 1, 0, 22L),
                         new WriteOutputs.TestWaiverChanged("p1", "M1", "W1", "C1", "ACTIVE", 1L, 23L)), null));
-        for (Object dto : allNoticeables) {
-            assertThat(enricher3.enrich(dto, Map.of("ops", List.of(Map.of("fields", "not-a-map")))))
-                    .isNotSameAs(dto);
-        }
     }
 }

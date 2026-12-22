@@ -2,7 +2,6 @@
 
 package org.veridger.mcp.security;
 
-import java.util.Objects;
 import org.jspecify.annotations.NullMarked;
 import org.veridger.mcp.config.LedgerMcpProperties;
 import org.veridger.web.BoundedBodyFilter;
@@ -23,7 +22,7 @@ public final class PublicRequestSizeFilter extends BoundedBodyFilter {
 
     public PublicRequestSizeFilter(LedgerMcpProperties properties,
             @Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors) {
-        super(Objects.requireNonNull(properties, "properties").maxRequestSize().toBytes(), errors);
+        super(properties.maxRequestSize().toBytes(), errors);
     }
 
     @Override

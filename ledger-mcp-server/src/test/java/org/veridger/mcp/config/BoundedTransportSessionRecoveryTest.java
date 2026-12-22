@@ -28,10 +28,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
-import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -45,10 +44,12 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.BeansException;
+import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -71,6 +72,7 @@ import org.veridger.mcp.oauth.OAuthCallerAuthentication;
 import org.veridger.mcp.oauth.OAuthEndpointPolicy;
 import org.veridger.mcp.support.TestMcpProperties;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -89,18 +91,13 @@ class BoundedTransportSessionRecoveryTest {
     private static final String SHARED_SECRET = "restart-persistent-test-secret-value";
 
     private final JsonMapper rawMapper = JsonMapper.builder().build();
+    @RegisterExtension
     private final TransportFixture fixture = new TransportFixture(rawMapper);
     private final Clock clock = Clock.fixed(Instant.parse("2026-12-09T10:00:00Z"), ZoneOffset.UTC);
 
-    private final List<BoundedStreamableServerTransportProvider> transports = new ArrayList<>();
-
     @AfterEach
-    void tearDown() {
+    void clearCaller() {
         SecurityContextHolder.clearContext();
-        for (BoundedStreamableServerTransportProvider t : transports) {
-            t.closeGracefully().block();
-        }
-        transports.clear();
     }
 
     @Test
@@ -248,7 +245,7 @@ class BoundedTransportSessionRecoveryTest {
         CountDownLatch releaseStartSession = new CountDownLatch(1);
         AtomicInteger startCalls = new AtomicInteger();
         McpStreamableServerSession.Factory slowFactory = mock(McpStreamableServerSession.Factory.class);
-        when(slowFactory.startSession(any())).thenAnswer(inv -> {
+        when(slowFactory.startSession(any())).thenAnswer(_ -> {
             int n = startCalls.incrementAndGet();
             enteredStartSession.countDown();
             assertThat(releaseStartSession.await(5, TimeUnit.SECONDS)).isTrue();
@@ -309,7 +306,7 @@ class BoundedTransportSessionRecoveryTest {
         CountDownLatch releaseFailure = new CountDownLatch(1);
         AtomicBoolean shouldFail = new AtomicBoolean(true);
         McpStreamableServerSession.Factory flakyFactory = mock(McpStreamableServerSession.Factory.class);
-        when(flakyFactory.startSession(any())).thenAnswer(inv -> {
+        when(flakyFactory.startSession(any())).thenAnswer(_ -> {
             if (shouldFail.get()) {
                 enteredStartSession.countDown();
                 assertThat(releaseFailure.await(5, TimeUnit.SECONDS)).isTrue();
@@ -373,7 +370,7 @@ class BoundedTransportSessionRecoveryTest {
         // 2. liveFamilies predicate throws RuntimeException -> fails closed with 404
         BoundedStreamableServerTransportProvider failingFamilyCheck = newTransport(2L, SHARED_SECRET);
         failingFamilyCheck.setSessionFactory(mockFactory());
-        fixture.liveFamilies(failingFamilyCheck, fam -> {
+        fixture.liveFamilies(failingFamilyCheck, _ -> {
             throw new IllegalStateException("database unavailable");
         });
         assertThat(sendPost(failingFamilyCheck, issuedId, NOTIFICATION, caller).statusCode().value()).isEqualTo(404);
@@ -384,7 +381,7 @@ class BoundedTransportSessionRecoveryTest {
         CountDownLatch allowFinish = new CountDownLatch(1);
         McpStreamableServerSession orphanSession = mockSession("orphan-on-shutdown");
         McpStreamableServerSession.Factory midShutdownFactory = mock(McpStreamableServerSession.Factory.class);
-        when(midShutdownFactory.startSession(any())).thenAnswer(inv -> {
+        when(midShutdownFactory.startSession(any())).thenAnswer(_ -> {
             inStart.countDown();
             assertThat(allowFinish.await(5, TimeUnit.SECONDS)).isTrue();
             return new McpStreamableServerSession.McpStreamableServerSessionInit(orphanSession, Mono.just(initResult()));
@@ -429,9 +426,8 @@ class BoundedTransportSessionRecoveryTest {
         Clock mutableClock = mutableClock(now);
 
         // Case 1: Per-principal eviction during recovery (maxSessions=4, maxSessionsPerPrincipal=2)
-        BoundedStreamableServerTransportProvider perPrincipalTarget = fixture.create("/mcp", false, null,
+        BoundedStreamableServerTransportProvider perPrincipalTarget = fixture.create(false, null,
                 Duration.ofMinutes(5), 4L, SHARED_SECRET, mutableClock);
-        transports.add(perPrincipalTarget);
         perPrincipalTarget.setSessionFactory(mockFactory());
         fixture.liveFamilies(perPrincipalTarget, ignored -> true);
 
@@ -446,22 +442,15 @@ class BoundedTransportSessionRecoveryTest {
         assertThat(perPrincipalTarget.activeSessionCount()).isEqualTo(2);
 
         // Case 2: Global capacity eviction during recovery (maxSessions=1, maxSessionsPerPrincipal=1)
-        BoundedStreamableServerTransportProvider globalTarget = fixture.create("/mcp", false, null,
+        BoundedStreamableServerTransportProvider globalTarget = fixture.create(false, null,
                 Duration.ofMinutes(5), 1L, SHARED_SECRET, mutableClock);
-        transports.add(globalTarget);
         CountDownLatch inAccept = new CountDownLatch(1);
-        CountDownLatch releaseAccept = new CountDownLatch(1);
+        Sinks.Empty<Void> releaseAccept = Sinks.empty();
         McpStreamableServerSession busySession = mock(McpStreamableServerSession.class);
         when(busySession.getId()).thenReturn("busy-1");
         when(busySession.closeGracefully()).thenReturn(Mono.empty());
-        when(busySession.accept(any(McpSchema.JSONRPCNotification.class))).thenAnswer(inv -> Mono.fromRunnable(() -> {
-            inAccept.countDown();
-            try {
-                releaseAccept.await(5, TimeUnit.SECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        }));
+        when(busySession.accept(any(McpSchema.JSONRPCNotification.class))).thenAnswer(
+                _ -> Mono.fromRunnable(inAccept::countDown).then(releaseAccept.asMono()));
         McpStreamableServerSession.Factory busyFactory = mock(McpStreamableServerSession.Factory.class);
         when(busyFactory.startSession(any())).thenReturn(
                 new McpStreamableServerSession.McpStreamableServerSessionInit(busySession, Mono.just(initResult())));
@@ -485,7 +474,7 @@ class BoundedTransportSessionRecoveryTest {
             // Cross-principal recovery while global slot is busy inFlight == 1 cannot evict -> 404
             assertThat(sendPost(globalTarget, issuedB1, NOTIFICATION, callerB).statusCode().value()).isEqualTo(404);
 
-            releaseAccept.countDown();
+            releaseAccept.emitEmpty(Sinks.EmitFailureHandler.FAIL_FAST);
             assertThat(busyPost.get(5, TimeUnit.SECONDS)).isEqualTo(202);
         } finally {
             pool.shutdownNow();
@@ -517,13 +506,8 @@ class BoundedTransportSessionRecoveryTest {
 
         // Servlet request.getUserPrincipal() fallback when SecurityContextHolder is empty
         SecurityContextHolder.clearContext();
-        MockHttpServletRequest servletOnlyReq = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");
-        servletOnlyReq.setUserPrincipal(caller);
-        servletOnlyReq.addHeader("Accept", MediaType.APPLICATION_JSON_VALUE + ", " + MediaType.TEXT_EVENT_STREAM_VALUE);
-        servletOnlyReq.addHeader(HttpHeaders.MCP_SESSION_ID, issued);
-        servletOnlyReq.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        servletOnlyReq.setContent(NOTIFICATION.getBytes(StandardCharsets.UTF_8));
-        ServerRequest sr = ServerRequest.create(servletOnlyReq, List.of(new StringHttpMessageConverter()));
+        ServerRequest sr = ServerRequest.create(postRequest(issued, NOTIFICATION, caller),
+                List.of(new StringHttpMessageConverter()));
         HandlerFunction<ServerResponse> route = nullSecret1.getRouterFunction().route(sr).orElseThrow();
         assertThat(route.handle(sr).statusCode().value()).isEqualTo(202);
 
@@ -532,7 +516,7 @@ class BoundedTransportSessionRecoveryTest {
         McpStreamableServerSession.Factory brokenFactory = mock(McpStreamableServerSession.Factory.class);
         when(brokenFactory.startSession(any()))
                 .thenThrow(McpError.builder(McpSchema.ErrorCodes.INVALID_PARAMS).message("bad init").build())
-                .thenAnswer(inv -> new McpStreamableServerSession.McpStreamableServerSessionInit(
+                .thenAnswer(_ -> new McpStreamableServerSession.McpStreamableServerSessionInit(
                         mockSession("ok-after-fail"), Mono.just(initResult())));
         failingInit.setSessionFactory(brokenFactory);
         assertThat(sendPost(failingInit, null, INITIALIZE, caller).statusCode().value()).isEqualTo(400);
@@ -551,7 +535,7 @@ class BoundedTransportSessionRecoveryTest {
         OAuthSettingService settingsOn = mock(OAuthSettingService.class);
         when(settingsOn.resolveEffective(any())).thenReturn(new EffectiveSetting(OAuthOperationalState.ON, false, 100,
                 Duration.ofDays(7), List.of(), null, null));
-        OAuthEndpointPolicy enabledEndpointPolicy = new OAuthEndpointPolicy(props, providerOf(null),
+        OAuthEndpointPolicy enabledEndpointPolicy = new OAuthEndpointPolicy(props, noStreamableSettings(),
                 mock(OAuthTokenPolicyService.class), clock, settingsOn);
 
         BoundedStreamableServerTransportProvider withPolicy = transportWith(tokenService, enabledEndpointPolicy);
@@ -569,22 +553,21 @@ class BoundedTransportSessionRecoveryTest {
         OAuthEndpointPolicy disabledEndpointPolicy = new OAuthEndpointPolicy(new LedgerMcpProperties(
                 "0123456789abcdef", List.of("127.0.0.1"), List.of(), DataSize.ofMegabytes(1),
                 Duration.ofSeconds(5), Duration.ofMinutes(30), 100L, Duration.ofSeconds(30),
-                TestMcpProperties.oauthOff()), providerOf(null), mock(OAuthTokenPolicyService.class), clock, settingsOn);
+                TestMcpProperties.oauthOff()), noStreamableSettings(), mock(OAuthTokenPolicyService.class), clock,
+                settingsOn);
         BoundedStreamableServerTransportProvider restartedOff = transportWith(tokenService, disabledEndpointPolicy);
         restartedOff.setSessionFactory(mockFactory());
         assertThat(sendPost(restartedOff, signedId, NOTIFICATION, caller).statusCode().value()).isEqualTo(404);
         verifyNoMoreInteractions(tokenService);
     }
 
-    /** A transport for 2 sessions whose family check is the given token service and OAuth policy. */
+    /** Creates a transport for 2 sessions whose family check is the given token service and OAuth policy. */
     private BoundedStreamableServerTransportProvider transportWith(OAuthTokenService tokenService,
             OAuthEndpointPolicy endpointPolicy) {
-        BoundedStreamableServerTransportProvider instance = new BoundedStreamableServerTransportProvider(rawMapper,
-                TransportFixture.streamable("/mcp", false, null),
+        return fixture.closedAfterTest(new BoundedStreamableServerTransportProvider(rawMapper,
+                TransportFixture.streamable(false, null),
                 TransportFixture.settings(SHARED_SECRET, Duration.ofMinutes(5), 2L), clock, tokenService,
-                endpointPolicy);
-        transports.add(instance);
-        return instance;
+                endpointPolicy));
     }
 
     @Test
@@ -648,9 +631,8 @@ class BoundedTransportSessionRecoveryTest {
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-09T10:00:00Z"));
         Clock mutableClock = mutableClock(now);
 
-        BoundedStreamableServerTransportProvider transport = fixture.create("/mcp", false, null,
+        BoundedStreamableServerTransportProvider transport = fixture.create(false, null,
                 Duration.ofMinutes(5), 4L, SHARED_SECRET, mutableClock);
-        transports.add(transport);
         McpStreamableServerSession.Factory factory = mockFactory();
         transport.setSessionFactory(factory);
         fixture.liveFamilies(transport, "fam-live"::equals);
@@ -693,9 +675,8 @@ class BoundedTransportSessionRecoveryTest {
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-09T10:00:00Z"));
         Clock mutableClock = mutableClock(now);
 
-        BoundedStreamableServerTransportProvider transport = fixture.create("/mcp", false, null,
+        BoundedStreamableServerTransportProvider transport = fixture.create(false, null,
                 Duration.ofMinutes(5), 4L, SHARED_SECRET, mutableClock);
-        transports.add(transport);
 
         String rawInternalId = "secret-session-token-1234567890abcdef";
         AtomicReference<@Nullable McpStreamableServerTransport> capturedSseTransport = new AtomicReference<>();
@@ -766,7 +747,7 @@ class BoundedTransportSessionRecoveryTest {
         CountDownLatch releaseInits = new CountDownLatch(1);
         AtomicInteger initSeq = new AtomicInteger();
         McpStreamableServerSession.Factory barrierFactory = mock(McpStreamableServerSession.Factory.class);
-        when(barrierFactory.startSession(any())).thenAnswer(inv -> {
+        when(barrierFactory.startSession(any())).thenAnswer(_ -> {
             int n = initSeq.incrementAndGet();
             bothEntered.countDown();
             assertThat(releaseInits.await(5, TimeUnit.SECONDS)).isTrue();
@@ -797,9 +778,8 @@ class BoundedTransportSessionRecoveryTest {
         // 2. Non-monotonic lastActivity eviction alongside another principal's session:
         //    Touch issuedA1 later than issuedA2 while callerB also holds a session -> 3rd session for callerA evicts issuedA2
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-09T10:00:00Z"));
-        BoundedStreamableServerTransportProvider orderTarget = fixture.create("/mcp", false, null,
+        BoundedStreamableServerTransportProvider orderTarget = fixture.create(false, null,
                 Duration.ofMinutes(5), 4L, SHARED_SECRET, mutableClock(now));
-        transports.add(orderTarget);
         orderTarget.setSessionFactory(mockFactory());
         fixture.liveFamilies(orderTarget, ignored -> true);
 
@@ -819,7 +799,7 @@ class BoundedTransportSessionRecoveryTest {
         // 3. Shutdown occurring inside liveFamilies check before recovery acquires admissionLock returns 404
         BoundedStreamableServerTransportProvider closeBeforeLock = newTransport(2L, SHARED_SECRET);
         closeBeforeLock.setSessionFactory(mockFactory());
-        fixture.liveFamilies(closeBeforeLock, fam -> {
+        fixture.liveFamilies(closeBeforeLock, _ -> {
             closeBeforeLock.closeGracefully().block();
             return true;
         });
@@ -830,16 +810,12 @@ class BoundedTransportSessionRecoveryTest {
         McpStreamableServerSession.Factory singleFactory = mockFactory();
         existingAfterLiveCheck.setSessionFactory(singleFactory);
         CountDownLatch secondInLiveCheck = new CountDownLatch(1);
-        CountDownLatch allowSecondToLock = new CountDownLatch(1);
+        CompletableFuture<@Nullable Void> allowSecondToLock = new CompletableFuture<>();
         AtomicInteger liveChecks = new AtomicInteger();
-        fixture.liveFamilies(existingAfterLiveCheck, fam -> {
+        fixture.liveFamilies(existingAfterLiveCheck, _ -> {
             if (liveChecks.incrementAndGet() == 1) {
                 secondInLiveCheck.countDown();
-                try {
-                    allowSecondToLock.await(5, TimeUnit.SECONDS);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
+                allowSecondToLock.join();
             }
             return true;
         });
@@ -851,11 +827,11 @@ class BoundedTransportSessionRecoveryTest {
                 // First recovery completes while delayed thread is paused right after liveFamilies started
                 assertThat(sendPost(existingAfterLiveCheck, issuedA1, NOTIFICATION, callerA).statusCode().value())
                         .isEqualTo(202);
-                allowSecondToLock.countDown();
+                allowSecondToLock.complete(null);
                 assertThat(delayed.get(5, TimeUnit.SECONDS)).isEqualTo(202);
                 verify(singleFactory, times(1)).startSession(any());
             } finally {
-                allowSecondToLock.countDown();
+                allowSecondToLock.complete(null);
                 racePool.shutdownNow();
             }
         }
@@ -895,36 +871,14 @@ class BoundedTransportSessionRecoveryTest {
         };
     }
 
-    private static <T> ObjectProvider<T> providerOf(@Nullable T value) {
-        return new ObjectProvider<>() {
-            @Override
-            public T getObject(@Nullable Object... args) throws BeansException {
-                return Objects.requireNonNull(value);
-            }
-
-            @Override
-            public @Nullable T getIfAvailable() throws BeansException {
-                return value;
-            }
-
-            @Override
-            public @Nullable T getIfUnique() throws BeansException {
-                return value;
-            }
-
-            @Override
-            public T getObject() throws BeansException {
-                return Objects.requireNonNull(value);
-            }
-        };
+    /** A provider without a bean: the endpoint of the server stays at its default. */
+    private static ObjectProvider<McpServerStreamableHttpProperties> noStreamableSettings() {
+        return new StaticListableBeanFactory().getBeanProvider(McpServerStreamableHttpProperties.class);
     }
 
-    /** A transport for {@code maxSessions} sessions, half of them (at most 16) per principal. */
+    /** Creates a transport for {@code maxSessions} sessions, half of them (at most 16) per principal. */
     private BoundedStreamableServerTransportProvider newTransport(long maxSessions, @Nullable String secret) {
-        BoundedStreamableServerTransportProvider instance = fixture.create("/mcp", false, null, Duration.ofMinutes(5),
-                maxSessions, secret, clock);
-        transports.add(instance);
-        return instance;
+        return fixture.create(false, null, Duration.ofMinutes(5), maxSessions, secret, clock);
     }
 
     private String initializeSession(BoundedStreamableServerTransportProvider target, OAuthCallerAuthentication auth)
@@ -940,20 +894,26 @@ class BoundedTransportSessionRecoveryTest {
             OAuthCallerAuthentication auth) throws Exception {
         SecurityContextHolder.getContext().setAuthentication(auth);
         try {
-            MockHttpServletRequest request = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");
-            request.setUserPrincipal(auth);
-            request.addHeader("Accept", MediaType.APPLICATION_JSON_VALUE + ", " + MediaType.TEXT_EVENT_STREAM_VALUE);
-            if (sessionId != null) {
-                request.addHeader(HttpHeaders.MCP_SESSION_ID, sessionId);
-            }
-            request.setContentType(MediaType.APPLICATION_JSON_VALUE);
-            request.setContent(body.getBytes(StandardCharsets.UTF_8));
-            ServerRequest serverRequest = ServerRequest.create(request, List.of(new StringHttpMessageConverter()));
+            ServerRequest serverRequest = ServerRequest.create(postRequest(sessionId, body, auth),
+                    List.of(new StringHttpMessageConverter()));
             HandlerFunction<ServerResponse> handler = target.getRouterFunction().route(serverRequest).orElseThrow();
             return handler.handle(serverRequest);
         } finally {
             SecurityContextHolder.clearContext();
         }
+    }
+
+    private static MockHttpServletRequest postRequest(@Nullable String sessionId, String body,
+            OAuthCallerAuthentication auth) {
+        MockHttpServletRequest request = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");
+        request.setUserPrincipal(auth);
+        request.addHeader("Accept", MediaType.APPLICATION_JSON_VALUE + ", " + MediaType.TEXT_EVENT_STREAM_VALUE);
+        if (sessionId != null) {
+            request.addHeader(HttpHeaders.MCP_SESSION_ID, sessionId);
+        }
+        request.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        request.setContent(body.getBytes(StandardCharsets.UTF_8));
+        return request;
     }
 
     private ServerResponse sendGet(BoundedStreamableServerTransportProvider target, String sessionId,
@@ -995,7 +955,7 @@ class BoundedTransportSessionRecoveryTest {
     private static McpStreamableServerSession.Factory mockFactory() {
         AtomicInteger counter = new AtomicInteger();
         McpStreamableServerSession.Factory factory = mock(McpStreamableServerSession.Factory.class);
-        when(factory.startSession(any())).thenAnswer(inv -> {
+        when(factory.startSession(any())).thenAnswer(_ -> {
             McpStreamableServerSession s = mockSession("internal-" + counter.incrementAndGet());
             return new McpStreamableServerSession.McpStreamableServerSessionInit(s, Mono.just(initResult()));
         });

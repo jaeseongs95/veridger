@@ -32,18 +32,26 @@ class PayloadLimitTest {
         return Calls.IssueSave.create(scenario.projectId(), "x".repeat(OVERSIZE), Scenario.AUTHOR);
     }
 
+    private static void assertTooLarge(McpSession session, Reply reply) {
+        assertThat(reply.status()).isEqualTo(413);
+        assertThat(session.mapper().readValue(reply.body(), ProblemBody.class))
+                .isEqualTo(new ProblemBody(413, "The request body is too large.", "PAYLOAD_TOO_LARGE"));
+    }
+
+    private static void assertNothingWrittenAndStillServing(McpSession session, Scenario scenario) {
+        assertThat(Ledger.history(session, scenario.projectId())).isEmpty();
+        assertThat(session.ok("ledger_whoami", Calls.Whoami.as(Scenario.AUTHOR), Whoami.class).author())
+                .isEqualTo(Scenario.AUTHOR);
+    }
+
     @Test
     @DisplayName("MCW-022: a body above the configured limit is HTTP 413 PAYLOAD_TOO_LARGE, nothing is written, the server keeps serving")
     void anOversizeBodyIsRefused(RawHttp http, McpSession session, Scenario scenario) {
         Reply reply = http.callToolWithoutSession("ledger_issue_save", oversizeSave(scenario),
                 Header.bearer(McpTestSettings.TOKEN));
 
-        assertThat(reply.status()).isEqualTo(413);
-        assertThat(session.mapper().readValue(reply.body(), ProblemBody.class))
-                .isEqualTo(new ProblemBody(413, "The request body is too large.", "PAYLOAD_TOO_LARGE"));
-        assertThat(Ledger.history(session, scenario.projectId())).isEmpty();
-        assertThat(session.ok("ledger_whoami", Calls.Whoami.as(Scenario.AUTHOR), Whoami.class).author())
-                .isEqualTo(Scenario.AUTHOR);
+        assertTooLarge(session, reply);
+        assertNothingWrittenAndStillServing(session, scenario);
     }
 
     @Test
@@ -59,8 +67,7 @@ class PayloadLimitTest {
             Reply chunked = http.postChunkedText(path, oversize, bearer);
             assertThat(plain.status()).as("%s plain", path).isEqualTo(413);
             assertThat(chunked.status()).as("%s chunked", path).isEqualTo(413);
-            assertThat(session.mapper().readValue(plain.body(), ProblemBody.class))
-                    .isEqualTo(new ProblemBody(413, "The request body is too large.", "PAYLOAD_TOO_LARGE"));
+            assertTooLarge(session, plain);
         }
         assertThat(http.postText("/api/ci/tests/sync", "{\"operation_key\":\"ci-small\"}", bearer).status())
                 .isEqualTo(401);
@@ -73,12 +80,8 @@ class PayloadLimitTest {
 
         Reply reply = http.postChunkedText("/mcp", body, Header.bearer(McpTestSettings.TOKEN));
 
-        assertThat(reply.status()).isEqualTo(413);
-        assertThat(session.mapper().readValue(reply.body(), ProblemBody.class))
-                .isEqualTo(new ProblemBody(413, "The request body is too large.", "PAYLOAD_TOO_LARGE"));
-        assertThat(Ledger.history(session, scenario.projectId())).isEmpty();
-        assertThat(session.ok("ledger_whoami", Calls.Whoami.as(Scenario.AUTHOR), Whoami.class).author())
-                .isEqualTo(Scenario.AUTHOR);
+        assertTooLarge(session, reply);
+        assertNothingWrittenAndStillServing(session, scenario);
     }
 
     @Test

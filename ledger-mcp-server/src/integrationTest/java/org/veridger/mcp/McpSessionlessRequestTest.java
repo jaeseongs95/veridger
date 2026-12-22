@@ -12,6 +12,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
+import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
@@ -19,6 +20,7 @@ import org.veridger.mcp.support.McpTestSettings;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.RawHttp.Reply;
+import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.ServletSessions;
 
 /**
@@ -59,7 +61,8 @@ class McpSessionlessRequestTest {
 
     @Test
     @DisplayName("RES-06: with OAuth off, an MCP session of the static bearer token (initialize, tools/list, and the SDK client with its listening SSE stream and a tool call) works with its Mcp-Session-Id and makes no servlet session and no cookie")
-    void anAuthenticatedMcpSessionMakesNoServletSession(RawHttp http) {
+    void anAuthenticatedMcpSessionMakesNoServletSession(RawHttp http, Scenario scenario) {
+        String reader = scenario.actorWith("reader", "read");
         long before = ServletSessions.created(context);
         Header token = Header.bearer(McpTestSettings.TOKEN);
 
@@ -75,7 +78,8 @@ class McpSessionlessRequestTest {
 
         try (McpSession sdk = McpSession.open(context)) {
             assertThat(sdk.sessionId()).isPresent();
-            assertThat(sdk.call("ledger_projects", new Calls.Nothing()).isError()).isNotEqualTo(Boolean.TRUE);
+            assertThat(sdk.call("ledger_projects", Args.of().with("_hostAttestation", reader)).isError())
+                    .isNotEqualTo(Boolean.TRUE);
         }
         assertThat(ServletSessions.created(context)).as("servlet sessions made by the MCP sessions").isEqualTo(before);
     }

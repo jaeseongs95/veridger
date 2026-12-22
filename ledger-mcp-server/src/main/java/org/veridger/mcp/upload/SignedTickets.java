@@ -63,7 +63,7 @@ final class SignedTickets {
                 return Optional.empty();
             }
             T claims = json.readValue(payload.orElseThrow(), type);
-            return claims != null && clock.instant().getEpochSecond() < expiry.applyAsLong(claims)
+            return clock.instant().getEpochSecond() < expiry.applyAsLong(claims)
                     ? Optional.of(claims) : Optional.empty();
         } catch (IllegalArgumentException | JacksonException invalid) {
             return Optional.empty();

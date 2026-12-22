@@ -107,7 +107,7 @@ class OAuthRuntimeStateMcpTest {
             String challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(
                     MessageDigest.getInstance("SHA-256").digest(VERIFIER.getBytes(StandardCharsets.US_ASCII)));
             String code1 = approveAndComplete(client.clientId(), challenge, "oauth:rt-1");
-            Reply tokOn = postForm(http, "/oauth/token", Map.of(
+            Reply tokOn = postForm("/oauth/token", Map.of(
                     "grant_type", "authorization_code",
                     "code", code1,
                     "redirect_uri", REDIRECT,
@@ -130,7 +130,7 @@ class OAuthRuntimeStateMcpTest {
             assertThat(regPaused.status()).isEqualTo(503);
             assertThat(regPaused.body()).contains("temporarily_unavailable");
 
-            Reply codePaused = postForm(http, "/oauth/token", Map.of(
+            Reply codePaused = postForm("/oauth/token", Map.of(
                     "grant_type", "authorization_code",
                     "code", code2,
                     "redirect_uri", REDIRECT,
@@ -142,7 +142,7 @@ class OAuthRuntimeStateMcpTest {
 
             // PAUSED keeps existing access token and refresh_token working!
             assertThat(mcpInitializeStatus(http, issued.accessToken())).isEqualTo(200);
-            Reply refreshed = postForm(http, "/oauth/token", Map.of(
+            Reply refreshed = postForm("/oauth/token", Map.of(
                     "grant_type", "refresh_token",
                     "refresh_token", Objects.requireNonNull(issued.refreshToken()),
                     "client_id", client.clientId(),
@@ -156,11 +156,11 @@ class OAuthRuntimeStateMcpTest {
 
             // OFF returns 404 on register, token, revoke, discovery and 401 on OAuth bearer
             assertThat(http.postText("/oauth/register", dcrBody).status()).isEqualTo(404);
-            assertThat(postForm(http, "/oauth/token", Map.of(
+            assertThat(postForm("/oauth/token", Map.of(
                     "grant_type", "refresh_token",
                     "refresh_token", Objects.requireNonNull(afterRefresh.refreshToken()),
                     "client_id", client.clientId())).status()).isEqualTo(404);
-            assertThat(postForm(http, "/oauth/revoke", Map.of(
+            assertThat(postForm("/oauth/revoke", Map.of(
                     "token", Objects.requireNonNull(afterRefresh.refreshToken()),
                     "client_id", client.clientId())).status()).isEqualTo(404);
             assertThat(http.get("/.well-known/oauth-authorization-server").status()).isEqualTo(404);
@@ -200,7 +200,7 @@ class OAuthRuntimeStateMcpTest {
         return params.get("code");
     }
 
-    private Reply postForm(RawHttp http, String path, Map<String, String> fields) throws Exception {
+    private Reply postForm(String path, Map<String, String> fields) throws Exception {
         StringBuilder form = new StringBuilder();
         for (Map.Entry<String, String> entry : fields.entrySet()) {
             if (!form.isEmpty()) {

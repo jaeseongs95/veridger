@@ -2,7 +2,6 @@
 
 package org.veridger.mcp.security;
 
-import java.util.Objects;
 import org.jspecify.annotations.NullMarked;
 import org.veridger.application.attachment.AttachmentUploadPolicy;
 import org.veridger.mcp.config.LedgerMcpProperties;
@@ -14,11 +13,12 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
 /**
- * The request body limit of the MCP endpoint, {@code ledger.mcp.max-request-size}: the shared {@link BoundedBodyFilter} (where the
- * reasons for a filter of ours and the reading of a body without a length are written down) with the refusal of this server,
+ * The request body limit of the MCP endpoint, {@code ledger.mcp.max-request-size}. It is the shared {@link BoundedBodyFilter}
+ * (which says why there is a filter of ours and how a body without a length is read) with the refusal of this server,
  * {@link RequestTooLargeException}, which the one HTTP error advice renders as 413. When attachments are configured and the
- * manifest of an upload may be larger than the default limit, the limit is raised to the manifest limit plus the envelope of the
- * call, unless the operator set a limit below the default. The other endpoints have {@link PublicRequestSizeFilter}.
+ * manifest of an upload may be larger than the default limit, the limit is raised to the manifest limit plus the envelope of
+ * the call. It is not raised when the operator set a limit below the default. The other endpoints have
+ * {@link PublicRequestSizeFilter}.
  *
  * <p>The filter is a component; {@code McpWebConfiguration} registers it (URL pattern and order).
  */
@@ -39,8 +39,8 @@ public final class RequestSizeFilter extends BoundedBodyFilter {
     public RequestSizeFilter(LedgerMcpProperties properties,
             @Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors,
             ObjectProvider<AttachmentUploadPolicy> uploadPolicy) {
-        super(Objects.requireNonNull(properties, "properties").maxRequestSize().toBytes(), errors);
-        this.uploadPolicy = Objects.requireNonNull(uploadPolicy, "uploadPolicy");
+        super(properties.maxRequestSize().toBytes(), errors);
+        this.uploadPolicy = uploadPolicy;
     }
 
     @Override

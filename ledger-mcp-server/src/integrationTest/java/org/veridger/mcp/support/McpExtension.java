@@ -3,6 +3,7 @@
 package org.veridger.mcp.support;
 
 import org.jspecify.annotations.NullMarked;
+import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ParameterContext;
 import org.junit.jupiter.api.extension.ParameterResolutionException;
@@ -13,11 +14,11 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Gives a test method of an {@link McpServerTest} class what it works with: a {@link McpSession} (a real client of
- * the running server, closed after the test), a {@link Scenario} (a project of its own), a {@link RawHttp} client, or the
- * {@link SharedSeed} of the application context, which must be unchanged after the test.
+ * the running server, closed after the test), a {@link Scenario} (a project of its own), a {@link RawHttp} or a
+ * {@link TransferHttp} client, or the {@link SharedSeed} of the application context, which must be unchanged after the test.
  */
 @NullMarked
-public final class McpExtension implements ParameterResolver {
+public final class McpExtension implements ParameterResolver, AfterEachCallback {
 
     private static final ExtensionContext.Namespace NAMESPACE = ExtensionContext.Namespace
             .create(McpExtension.class);
@@ -25,7 +26,8 @@ public final class McpExtension implements ParameterResolver {
     @Override
     public boolean supportsParameter(ParameterContext parameter, ExtensionContext extension) {
         Class<?> type = parameter.getParameter().getType();
-        return type == McpSession.class || type == Scenario.class || type == SharedSeed.class || type == RawHttp.class;
+        return type == McpSession.class || type == Scenario.class || type == SharedSeed.class || type == RawHttp.class
+                || type == TransferHttp.class;
     }
 
     @Override
@@ -33,44 +35,41 @@ public final class McpExtension implements ParameterResolver {
         ApplicationContext context = SpringExtension.getApplicationContext(extension);
         Class<?> type = parameter.getParameter().getType();
         if (type == McpSession.class) {
+            // the store closes the session when the test is over
             return extension.getStore(NAMESPACE).computeIfAbsent(new SessionKey(parameter.getIndex(),
-                    extension.getUniqueId()), key -> new ClosingSession(McpSession.open(context)), ClosingSession.class)
-                    .session();
+                    extension.getUniqueId()), _ -> McpSession.open(context), McpSession.class);
         }
         if (type == Scenario.class) {
             return new Scenario(context);
         }
         if (type == SharedSeed.class) {
             SharedSeeds seeds = context.getBean(SharedSeeds.class);
-            return extension.getStore(NAMESPACE).computeIfAbsent(SharedSeed.class,
-                    key -> new CheckedSeed(seeds.get(), seeds), CheckedSeed.class).seed();
+            extension.getStore(NAMESPACE).put(SharedSeeds.class, seeds);
+            return seeds.get();
         }
         if (type == RawHttp.class) {
-            return new RawHttp(context.getEnvironment().getRequiredProperty("local.server.port", Integer.class),
-                    context.getBean(JsonMapper.class), Attester.of(context));
+            return new RawHttp(port(context), context.getBean(JsonMapper.class), Attester.of(context));
+        }
+        if (type == TransferHttp.class) {
+            return new TransferHttp(port(context));
         }
         throw new ParameterResolutionException("unsupported parameter " + type);
     }
 
-    /** The key of a session in the store of one test. */
-    private record SessionKey(int index, String test) {
-    }
-
-    /** A session that the store closes when the test is over. */
-    private record ClosingSession(McpSession session) implements AutoCloseable {
-
-        @Override
-        public void close() {
-            session.close();
-        }
-    }
-
-    /** The shared seed of a test, checked by the store when the test is over. */
-    private record CheckedSeed(SharedSeed seed, SharedSeeds seeds) implements AutoCloseable {
-
-        @Override
-        public void close() {
+    /** Checks the shared seed after a test that was given it. */
+    @Override
+    public void afterEach(ExtensionContext extension) {
+        SharedSeeds seeds = extension.getStore(NAMESPACE).get(SharedSeeds.class, SharedSeeds.class);
+        if (seeds != null) {
             seeds.assertUnchanged();
         }
+    }
+
+    private static int port(ApplicationContext context) {
+        return context.getEnvironment().getRequiredProperty("local.server.port", Integer.class);
+    }
+
+    /** The key of a session in the store of one test. */
+    private record SessionKey(int index, String test) {
     }
 }

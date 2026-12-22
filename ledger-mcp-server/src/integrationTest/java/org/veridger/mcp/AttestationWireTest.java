@@ -3,12 +3,12 @@
 package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.mcp.support.KeyRing.signed;
 
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import java.security.KeyPair;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -20,7 +20,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.veridger.application.admin.HostKeyService;
-import org.veridger.attestation.ArgumentsDigest;
 import org.veridger.attestation.PublicKeys;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
@@ -36,9 +35,9 @@ import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.testing.TestOwners;
 
 /**
- * MCW-030 .. MCW-039: the server verifies {@code _hostAttestation} as the token that the client hook signs with the host
+ * MCW-030 to MCW-039: the server verifies {@code _hostAttestation} as the token that the client hook signs with the host
  * key of the PC (registered by the owner): the form of the text, the host key, the binding to the tool, the operation key and
- * the arguments of the call, the time window, and after all of that the {@code session_grant} of the author. A plain
+ * the arguments of the call, the time window, and, after all of these, the {@code session_grant} of the author. A plain
  * {@code <vendor>:<session_id>} is refused on every tool, and nothing is written for a refused call.
  */
 @McpServerTest
@@ -66,31 +65,7 @@ class AttestationWireTest {
     }
 
     private static ToolError refused(McpSession session, WriteCase write, Args call, String code, String... mustNotShow) {
-        return refused(session, write.tool(), call, code, mustNotShow);
-    }
-
-    private static ToolError refused(McpSession session, String tool, Args call, String code, String... mustNotShow) {
-        CallToolResult result = session.callUnsigned(tool, call);
-        assertThat(result.isError()).as("%s must be refused with %s", tool, code).isTrue();
-        ToolError error = session.error(result);
-        assertThat(error.code()).isEqualTo(code);
-        for (String secret : mustNotShow) {
-            assertThat(error.message()).doesNotContain(secret);
-            assertThat(error.details().toString()).doesNotContain(secret);
-        }
-        return error;
-    }
-
-    /**
-     * The call as a hook of {@code signer} would send it: {@code plain} carries the author as its {@code _hostAttestation},
-     * and the token that replaces it is signed for {@code tool}, {@code operationKey} and the digest of the arguments.
-     */
-    private static Args signed(Args plain, KeyPair signer, String keyId, String tool, String operationKey, Instant issuedAt) {
-        Map<String, @Nullable Object> call = new LinkedHashMap<>(plain.values());
-        String author = Objects.requireNonNull((String) call.get(ATTESTATION));
-        String digest = ArgumentsDigest.of(call);
-        call.put(ATTESTATION, KeyRing.token(signer, keyId, author, tool, operationKey, digest, issuedAt));
-        return new Args(call);
+        return session.refusedUnsigned(write.tool(), call, code, mustNotShow);
     }
 
     private static Args issueCall(Scenario scenario, String author, String operationKey) {
@@ -186,9 +161,9 @@ class AttestationWireTest {
                 revokedKey, now);
         int before = Ledger.history(session, scenario.projectId()).size();
 
-        ToolError one = refused(session, "ledger_issue_save", unknown, "ATTESTATION_SIGNATURE_INVALID");
-        ToolError two = refused(session, "ledger_issue_save", madeUp, "ATTESTATION_SIGNATURE_INVALID");
-        ToolError three = refused(session, "ledger_issue_save", revoked, "ATTESTATION_SIGNATURE_INVALID");
+        ToolError one = session.refusedUnsigned("ledger_issue_save", unknown, "ATTESTATION_SIGNATURE_INVALID");
+        ToolError two = session.refusedUnsigned("ledger_issue_save", madeUp, "ATTESTATION_SIGNATURE_INVALID");
+        ToolError three = session.refusedUnsigned("ledger_issue_save", revoked, "ATTESTATION_SIGNATURE_INVALID");
 
         assertThat(two.message()).isEqualTo(one.message());
         assertThat(three.message()).isEqualTo(one.message());
@@ -209,16 +184,16 @@ class AttestationWireTest {
         int before = Ledger.history(session, scenario.projectId()).size();
 
         Args otherTool = signed(plain, host, keys.keyId(), "ledger_spec_save", operationKey, now);
-        assertThat(refused(session, "ledger_issue_save", otherTool, "ATTESTATION_BINDING_MISMATCH").details())
+        assertThat(session.refusedUnsigned("ledger_issue_save", otherTool, "ATTESTATION_BINDING_MISMATCH").details())
                 .containsEntry("field", List.of("tool"));
 
         Args otherKey = signed(plain, host, keys.keyId(), "ledger_issue_save", "some-other-key", now);
-        assertThat(refused(session, "ledger_issue_save", otherKey, "ATTESTATION_BINDING_MISMATCH").details())
+        assertThat(session.refusedUnsigned("ledger_issue_save", otherKey, "ATTESTATION_BINDING_MISMATCH").details())
                 .containsEntry("field", List.of("operationKey"));
 
         // signed for these arguments, sent with a changed title
         Args changed = signed(plain, host, keys.keyId(), "ledger_issue_save", operationKey, now).with("title", "changed");
-        assertThat(refused(session, "ledger_issue_save", changed, "ATTESTATION_BINDING_MISMATCH").details())
+        assertThat(session.refusedUnsigned("ledger_issue_save", changed, "ATTESTATION_BINDING_MISMATCH").details())
                 .containsEntry("field", List.of("arguments"));
 
         // a token that was signed for a batch of one operation list is refused for another operation list
@@ -230,7 +205,7 @@ class AttestationWireTest {
         Calls.Batch second = Calls.Batch.of(author,
                 Calls.Op.save("issue", Calls.Fields.issue(scenario.projectId(), "two")));
         Args otherOps = signedBatch.with("ops", Args.from(session.mapper(), second).values().get("ops"));
-        assertThat(refused(session, "ledger_batch", otherOps, "ATTESTATION_BINDING_MISMATCH").details())
+        assertThat(session.refusedUnsigned("ledger_batch", otherOps, "ATTESTATION_BINDING_MISMATCH").details())
                 .containsEntry("field", List.of("arguments"));
 
         assertThat(Ledger.history(session, scenario.projectId())).hasSize(before);
@@ -247,7 +222,7 @@ class AttestationWireTest {
             String operationKey = UUID.randomUUID().toString();
             Args call = signed(issueCall(scenario, author, operationKey), keys.host(), keys.keyId(), "ledger_issue_save",
                     operationKey, issued);
-            ToolError error = refused(session, "ledger_issue_save", call, "ATTESTATION_TIME_WINDOW");
+            ToolError error = session.refusedUnsigned("ledger_issue_save", call, "ATTESTATION_TIME_WINDOW");
             assertThat(error.details()).containsEntry("window_seconds", List.of("300"));
         }
         assertThat(Ledger.history(session, scenario.projectId())).hasSize(before);
@@ -310,7 +285,7 @@ class AttestationWireTest {
         assertThat(session.ok(WHOAMI, Args.of().with(ATTESTATION, "claude"), WriteOutputs.Whoami.class)
                 .authorFormatOk()).isFalse();
 
-        refused(session, WHOAMI, Args.of().with(ATTESTATION, author), "ATTESTATION_UNSIGNED", author);
+        session.refusedUnsigned(WHOAMI, Args.of().with(ATTESTATION, author), "ATTESTATION_UNSIGNED", author);
     }
 
     @Test

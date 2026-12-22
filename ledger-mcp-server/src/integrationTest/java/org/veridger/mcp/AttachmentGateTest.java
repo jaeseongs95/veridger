@@ -100,14 +100,14 @@ class AttachmentGateTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("hostRequiredTools")
     @DisplayName("ATA-018: without a host attestation the session-bound tools are HOST_ATTESTATION_REQUIRED; no row, no file")
-    void noAttestation(String tool, McpSession session, Scenario scenario, @Autowired DataSource dataSource,
+    void noAttestation(String tool, McpSession session, @Autowired DataSource dataSource,
             @Autowired Environment environment) {
         refused(session, dataSource, environment, tool, null, false, "HOST_ATTESTATION_REQUIRED");
     }
 
     @Test
     @DisplayName("ATA-018: without a host attestation, artifact_status by attachmentId is HOST_ATTESTATION_REQUIRED while uploadId capability tools refuse unknown ids")
-    void uploadCapabilityWithoutAttestation(McpSession session, Scenario scenario, @Autowired DataSource dataSource,
+    void uploadCapabilityWithoutAttestation(McpSession session, @Autowired DataSource dataSource,
             @Autowired Environment environment) {
         long rowsBefore = rows(dataSource);
         List<Path> filesBefore = files(environment);
@@ -131,7 +131,7 @@ class AttachmentGateTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.ToolNames#attachment")
     @DisplayName("ATA-018: an author with no live grant gets SESSION_NOT_GRANTED; no row, no file")
-    void noLiveGrant(String tool, McpSession session, Scenario scenario, @Autowired DataSource dataSource,
+    void noLiveGrant(String tool, McpSession session, @Autowired DataSource dataSource,
             @Autowired Environment environment) {
         String author = "claude:nogrant" + UUID.randomUUID().toString().substring(0, 8);
 
@@ -192,7 +192,7 @@ class AttachmentGateTest {
 
     @Test
     @DisplayName("ATA-060: a ticket of an author with no live grant is SESSION_NOT_GRANTED on artifact_download_chunk; no row, no file")
-    void downloadChunkOfAnAuthorWithoutAGrant(McpSession session, Scenario scenario, @Autowired DataSource dataSource,
+    void downloadChunkOfAnAuthorWithoutAGrant(McpSession session, @Autowired DataSource dataSource,
             @Autowired Environment environment, @Autowired AttachmentDownloadTickets tickets) {
         String author = "claude:nogrant" + UUID.randomUUID().toString().substring(0, 8);
         long rowsBefore = rows(dataSource);

@@ -147,9 +147,10 @@ class WriteSchemaTest {
 
     @Test
     @DisplayName("MCW-016: the enumerations of entity, target_entity, deliverable kind, check_result and link kind")
-    void enumerationsOfTheClosedSets(McpSession session) {
-        List<String> activeRelationKinds = CodeListing.codes(CodeListing.active(session, "RELATION_KIND"));
-        List<String> activeDeliverableKinds = CodeListing.codes(CodeListing.active(session, "DELIVERABLE_KIND"));
+    void enumerationsOfTheClosedSets(McpSession session, Scenario scenario) {
+        String reader = scenario.actorWith("reader", "read");
+        List<String> activeRelationKinds = CodeListing.codes(CodeListing.active(session, reader, "RELATION_KIND"));
+        List<String> activeDeliverableKinds = CodeListing.codes(CodeListing.active(session, reader, "DELIVERABLE_KIND"));
 
         assertThat(input(session, "ledger_transition").properties().get("entity").allowed())
                 .containsExactly("issue", "spec", "task", "criterion");
@@ -164,7 +165,7 @@ class WriteSchemaTest {
         assertThat(input(session, "ledger_link").properties().get("kind").allowed())
                 .containsExactlyElementsOf(java.util.stream.Stream.concat(FIXED_LINK_KINDS.stream(),
                         activeRelationKinds.stream()).toList());
-        List<String> activeTestCaseKinds = CodeListing.codes(CodeListing.active(session, "TEST_CASE_KIND"));
+        List<String> activeTestCaseKinds = CodeListing.codes(CodeListing.active(session, reader, "TEST_CASE_KIND"));
         assertThat(activeTestCaseKinds).hasSize(8)
                 .containsExactly("UNIT", "INT", "E2E", "SEC", "UI", "CLI", "MIG", "MANUAL");
         assertThat(input(session, "ledger_test_case_save").properties().get("kind").allowed())
@@ -179,9 +180,9 @@ class WriteSchemaTest {
     @DisplayName("MCW-016: the kind of a batch operation is the kind of that operation: the active TEST_CASE_KIND codes "
             + "fill the kind of test_case_save only, the kind of link, record_deliverable, test_scope and test_waiver "
             + "names no test case kind")
-    void theKindOfABatchOperationBelongsToThatOperation(McpSession session) {
+    void theKindOfABatchOperationBelongsToThatOperation(McpSession session, Scenario scenario) {
         SchemaView batch = input(session, "ledger_batch");
-        List<CodeRow> testCaseKinds = CodeListing.active(session, "TEST_CASE_KIND");
+        List<CodeRow> testCaseKinds = CodeListing.active(session, scenario.actorWith("reader", "read"), "TEST_CASE_KIND");
 
         SchemaView testCaseKind = opProperty(batch, "test_case_save", "kind");
         assertThat(testCaseKind.allowed()).isEqualTo(CodeListing.codes(testCaseKinds));
@@ -224,7 +225,7 @@ class WriteSchemaTest {
 
     @Test
     @DisplayName("MCW-DIR-01: ledger_link says which relation kinds are directed: its description, the descriptions of a and b, and the line of every relation kind in the list of kinds (GIVEN: a is the subject; otherwise no direction)")
-    void linkStatesWhichKindsAreDirected(McpSession session) {
+    void linkStatesWhichKindsAreDirected(McpSession session, Scenario scenario) {
         String description = session.tool("ledger_link").description();
         SchemaView properties = input(session, "ledger_link");
         String kinds = properties.properties().get("kind").description();
@@ -235,7 +236,7 @@ class WriteSchemaTest {
         assertThat(properties.properties().get("a").description()).contains("subject").contains("caused_by")
                 .contains("blocks");
         assertThat(properties.properties().get("b").description()).contains("object");
-        for (CodeRow row : CodeListing.active(session, "RELATION_KIND")) {
+        for (CodeRow row : CodeListing.active(session, scenario.actorWith("reader", "read"), "RELATION_KIND")) {
             boolean directed = "caused_by".equals(row.code()) || "blocks".equals(row.code());
             assertThat(kinds).as(row.code()).contains(row.code() + " ").contains(CodeListing.line(row));
             assertThat(CodeListing.line(row)).as(row.code())
@@ -261,17 +262,18 @@ class WriteSchemaTest {
 
         assertThat(description).contains("optional metadata").contains("actual deliverables")
                 .contains("resolved_by (ledger_issue)").contains("completed_by (ledger_spec/ledger_task)")
-                .contains("project verify", "RESOLVED issue->OPEN", "COMPLETED spec/task/criterion->ACTIVE",
+                .contains("project verify", "RESOLVED issue → OPEN", "COMPLETED spec/task/criterion → ACTIVE",
                         "ledger_transition");
     }
 
     @Test
     @DisplayName("MCW-023: flat ledger_issue_save and batch SaveFields carry active ISSUE_CATEGORY and ISSUE_SEVERITY codes "
             + "as enumeration and description, and no write tool takes a raw query parameter")
-    void saveParametersAndBatchFieldsCarryTheActiveCodes(McpSession session) {
+    void saveParametersAndBatchFieldsCarryTheActiveCodes(McpSession session, Scenario scenario) {
+        String reader = scenario.actorWith("reader", "read");
         SchemaView issueSave = input(session, "ledger_issue_save");
-        List<CodeRow> categories = CodeListing.active(session, "ISSUE_CATEGORY");
-        List<CodeRow> severities = CodeListing.active(session, "ISSUE_SEVERITY");
+        List<CodeRow> categories = CodeListing.active(session, reader, "ISSUE_CATEGORY");
+        List<CodeRow> severities = CodeListing.active(session, reader, "ISSUE_SEVERITY");
 
         assertThat(ToolNames.WRITE).allSatisfy(tool ->
                 assertThat(input(session, tool).propertyNames()).doesNotContain("query", "sql"));

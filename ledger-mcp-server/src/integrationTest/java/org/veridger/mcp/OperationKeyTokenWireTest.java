@@ -5,16 +5,12 @@ package org.veridger.mcp;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
-import java.security.KeyPair;
 import java.time.Instant;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.veridger.attestation.ArgumentsDigest;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.KeyRing;
@@ -34,15 +30,6 @@ class OperationKeyTokenWireTest {
     private static final String ATTESTATION = "_hostAttestation";
     private static final String TOOL = "ledger_issue_save";
 
-    /** The call as a hook of {@code signer} sends it: the author of {@code plain} is replaced by a token signed for it. */
-    private static Args signed(Args plain, KeyPair signer, String keyId, String operationKey, Instant issuedAt) {
-        Map<String, Object> call = new LinkedHashMap<>(plain.values());
-        String author = (String) call.get(ATTESTATION);
-        String digest = ArgumentsDigest.of(call);
-        call.put(ATTESTATION, KeyRing.token(signer, keyId, author, TOOL, operationKey, digest, issuedAt));
-        return new Args(call);
-    }
-
     private static Args issueCall(Scenario scenario, String author, String operationKey) {
         return Args.of().with("project_id", scenario.projectId()).with("title", "bound to its key").with("category", "ARC")
                 .with("severity", "P2").with("symptom", "symptom of bound").with("root_cause", "cause of bound")
@@ -57,7 +44,7 @@ class OperationKeyTokenWireTest {
         Instant now = keys.clock().instant();
         String keyA = UUID.randomUUID().toString();
         String keyB = UUID.randomUUID().toString();
-        Args forA = signed(issueCall(scenario, author, keyA), keys.host(), keys.keyId(), keyA, now);
+        Args forA = KeyRing.signed(issueCall(scenario, author, keyA), keys.host(), keys.keyId(), TOOL, keyA, now);
         int before = Ledger.history(session, scenario.projectId()).size();
 
         // the same token, the call carries the key B

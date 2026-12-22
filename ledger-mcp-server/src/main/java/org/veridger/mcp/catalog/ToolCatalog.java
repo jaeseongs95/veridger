@@ -298,7 +298,7 @@ public class ToolCatalog implements SmartInitializingSingleton {
         return code.code().value() + " (" + code.nameEn() + ")" + directionNote(code);
     }
 
-    /** What the line of a relation kind ends with: the order of its two ends matters (a is the subject), or does not. */
+    /** What the line of a relation kind ends with: the order of its two ends matters (the first is the subject), or not. */
     private String directionNote(CommonCode code) {
         if (code.group() != CodeGroup.RELATION_KIND) {
             return "";

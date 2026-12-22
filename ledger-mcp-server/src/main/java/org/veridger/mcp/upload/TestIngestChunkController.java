@@ -22,8 +22,8 @@ import org.springframework.web.server.ResponseStatusException;
 /**
  * The transfer of the chunks of a file of test results that {@code ledger_test_results} staged. The only credential is the
  * signed ticket of that file (header {@code X-Veridger-Upload}); it names the author and the staged file. The controller checks
- * that the ticket is for the file of the request, and the application that the author owns the file, that the file is still
- * staged and that the grant {@code test_upload} of the author is live, on every call. A refusal of the application is
+ * that the ticket is for the file of the request. On every call the application checks that the author owns the file, that
+ * the file is still staged and that the grant {@code test_upload} of the author is live. A refusal of the application is
  * answered by {@link org.veridger.mcp.security.McpHttpExceptionAdvice}, as on every HTTP endpoint of the server.
  */
 @RestController

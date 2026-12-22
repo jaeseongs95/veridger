@@ -232,7 +232,7 @@ class CatalogChangeTest {
     @DisplayName("MCC-011: tools/list called 200 times while the catalog is rebuilt repeatedly is always a full list")
     void theListIsNeverPartial(McpSession lister, McpSession watcher, ApplicationContext context) {
         Callable<List<Integer>> listing = () -> IntStream.range(0, 200)
-                .mapToObj(round -> lister.tools().size()).toList();
+                .mapToObj(_ -> lister.tools().size()).toList();
         List<CommonCodeService.CodeCommand> flips = List.of(CodeChanges.active(CodeChanges.CATEGORY, "FLIP"),
                 CodeChanges.inactive(CodeChanges.CATEGORY, "FLIP"));
         Callable<List<Integer>> changing = () -> IntStream.range(0, 12).mapToObj(round -> {
@@ -250,6 +250,7 @@ class CatalogChangeTest {
     @Test
     @DisplayName("MCC-012: codes with quotes, a backslash and a template marker are listed verbatim (a name is one line), the inactive severity is omitted")
     void specialCharactersArePreserved(McpSession session, Scenario scenario, ApplicationContext context) {
+        String reader = scenario.actorWith("reader", "read");
         codes(context).set(CodeChanges.withTexts(CodeChanges.CATEGORY, "QUOTED", "따옴표 \"quoted\"",
                 "say \"hi\" line\\two", "line one\nline two", "back\\slash"), TestOwners.OWNER);
         codes(context).set(CodeChanges.withTexts(CodeChanges.CATEGORY, "TEMPLATE", "@CODES:ISSUE_CATEGORY@",
@@ -257,7 +258,7 @@ class CatalogChangeTest {
         session.awaitListChange(NOTIFICATION);
         SchemaView category = issueSaveField(session, "category");
         SchemaView severity = issueSaveField(session, "severity");
-        List<ReadOutputs.CodeRow> active = CodeListing.active(session, CodeChanges.CATEGORY);
+        List<ReadOutputs.CodeRow> active = CodeListing.active(session, reader, CodeChanges.CATEGORY);
 
         assertThat(active).extracting(ReadOutputs.CodeRow::code).contains("QUOTED", "TEMPLATE");
         assertThat(category.description()).contains(active.stream().map(CodeListing::line)

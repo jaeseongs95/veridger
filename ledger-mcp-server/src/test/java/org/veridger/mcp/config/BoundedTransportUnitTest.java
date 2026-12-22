@@ -22,13 +22,14 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.jspecify.annotations.Nullable;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -46,16 +47,8 @@ import tools.jackson.databind.json.JsonMapper;
  */
 class BoundedTransportUnitTest {
 
+    @RegisterExtension
     private final TransportFixture fixture = new TransportFixture(JsonMapper.builder().build());
-    private BoundedStreamableServerTransportProvider transport;
-
-    @AfterEach
-    void tearDown() {
-        if (transport != null) {
-            transport.closeGracefully().block();
-            transport = null;
-        }
-    }
 
     private static ServerResponse dispatch(BoundedStreamableServerTransportProvider provider,
             MockHttpServletRequest servletRequest) throws Exception {
@@ -70,7 +63,7 @@ class BoundedTransportUnitTest {
     void constructorValidationAndSweepIntervalClamping() {
         Clock clock = Clock.fixed(Instant.parse("2026-11-27T00:00:00Z"), ZoneOffset.UTC);
 
-        assertThatThrownBy(() -> fixture.create("/mcp", false, null, Duration.ofSeconds(30), 0L, clock))
+        assertThatThrownBy(() -> fixture.create(false, null, Duration.ofSeconds(30), 0L, clock))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("positive");
 
@@ -86,7 +79,7 @@ class BoundedTransportUnitTest {
     @DisplayName("TRN-02 GET/POST/DELETE validate Accept, session IDs, disallowDelete, JSON-RPC parsing, and shutdown 503")
     void handlerErrorAndLifecycleBranches() throws Exception {
         Clock clock = Clock.fixed(Instant.parse("2026-11-27T00:00:00Z"), ZoneOffset.UTC);
-        transport = fixture.create("/mcp", false, null, Duration.ofSeconds(30), 2L, clock);
+        BoundedStreamableServerTransportProvider transport = fixture.create(false, null, Duration.ofSeconds(30), 2L, clock);
 
         assertThat(transport.protocolVersions()).hasSize(4);
         assertThat(transport.activeSessionCount()).isZero();
@@ -108,34 +101,21 @@ class BoundedTransportUnitTest {
         getUnknown.addHeader(HttpHeaders.MCP_SESSION_ID, "unknown-session");
         assertThat(dispatch(transport, getUnknown).statusCode()).isEqualTo(HttpStatus.NOT_FOUND);
 
-        // POST without required Accept headers -> 400
+        // POST whose Accept header names JSON only -> 400
         MockHttpServletRequest postBadAccept = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");
         postBadAccept.addHeader("Accept", MediaType.APPLICATION_JSON_VALUE);
         assertThat(dispatch(transport, postBadAccept).statusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
 
         // POST initialize when sessionFactory is null -> 503
-        MockHttpServletRequest postInitNoFactory = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");
-        postInitNoFactory.addHeader("Accept", MediaType.APPLICATION_JSON_VALUE + ", " + MediaType.TEXT_EVENT_STREAM_VALUE);
-        postInitNoFactory.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        postInitNoFactory.setContent(("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\""
-                + McpSchema.METHOD_INITIALIZE + "\",\"params\":{}}").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        MockHttpServletRequest postInitNoFactory = postRequest("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\""
+                + McpSchema.METHOD_INITIALIZE + "\",\"params\":{}}", null);
         assertThat(dispatch(transport, postInitNoFactory).statusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
 
         // POST non-init without session id -> 400, with unknown session id -> 404
-        MockHttpServletRequest postNoSession = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");
-        postNoSession.addHeader("Accept", MediaType.APPLICATION_JSON_VALUE + ", " + MediaType.TEXT_EVENT_STREAM_VALUE);
-        postNoSession.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        postNoSession.setContent("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}"
-                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        assertThat(dispatch(transport, postNoSession).statusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-
-        MockHttpServletRequest postUnknown = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");
-        postUnknown.addHeader("Accept", MediaType.APPLICATION_JSON_VALUE + ", " + MediaType.TEXT_EVENT_STREAM_VALUE);
-        postUnknown.addHeader(HttpHeaders.MCP_SESSION_ID, "unknown-session");
-        postUnknown.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        postUnknown.setContent("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}"
-                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        assertThat(dispatch(transport, postUnknown).statusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        String toolsList = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}";
+        assertThat(dispatch(transport, postRequest(toolsList, null)).statusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(dispatch(transport, postRequest(toolsList, "unknown-session")).statusCode())
+                .isEqualTo(HttpStatus.NOT_FOUND);
 
         // DELETE missing session id -> 400, unknown session -> 404
         MockHttpServletRequest delNoSession = new MockHttpServletRequest(HttpMethod.DELETE.name(), "/mcp");
@@ -152,13 +132,8 @@ class BoundedTransportUnitTest {
         assertThat(dispatch(transport, delNoSession).statusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
 
         // disallowDelete=true -> DELETE returns 405
-        BoundedStreamableServerTransportProvider noDelete = fixture.create("/mcp", true, null,
-                Duration.ofSeconds(30), 2L, clock);
-        try {
-            assertThat(dispatch(noDelete, delNoSession).statusCode()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
-        } finally {
-            noDelete.closeGracefully().block();
-        }
+        BoundedStreamableServerTransportProvider noDelete = fixture.create(true, null, Duration.ofSeconds(30), 2L, clock);
+        assertThat(dispatch(noDelete, delNoSession).statusCode()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
     }
 
     @Test
@@ -166,26 +141,26 @@ class BoundedTransportUnitTest {
     void fullSessionLifecycleAndFailurePaths() throws Exception {
         JsonMapper rawMapper = JsonMapper.builder().build();
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-11-27T00:00:00Z"));
-        transport = fixture.create("/mcp", false, Duration.ofSeconds(5), Duration.ofSeconds(30), 2L,
-                mutableClock(now));
+        BoundedStreamableServerTransportProvider transport = fixture.create(false, Duration.ofSeconds(5),
+                Duration.ofSeconds(30), 2L, mutableClock(now));
 
         // Invalid JSON body -> 400 PARSE_ERROR
         MockHttpServletRequest badJson = postRequest("{not-valid-json", null);
         assertThat(dispatch(transport, badJson).statusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
 
         // Factory throwing IllegalArgumentException / McpError -> 400 and decrements pendingAdmissions
-        transport.setSessionFactory(req -> {
+        transport.setSessionFactory(_ -> {
             throw new IllegalArgumentException("bad init params");
         });
         assertThat(dispatch(transport, initRequest(1)).statusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
 
-        transport.setSessionFactory(req -> {
+        transport.setSessionFactory(_ -> {
             throw McpError.builder(McpSchema.ErrorCodes.INVALID_PARAMS).message("bad protocol").build();
         });
         assertThat(dispatch(transport, initRequest(2)).statusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
 
         // Factory throwing unexpected RuntimeException -> rethrown and decrements pendingAdmissions
-        transport.setSessionFactory(req -> {
+        transport.setSessionFactory(_ -> {
             throw new IllegalStateException("unexpected factory failure");
         });
         assertThatThrownBy(() -> dispatch(transport, initRequest(3)))
@@ -281,9 +256,10 @@ class BoundedTransportUnitTest {
     void admitsNewSessionByReclaimingOnlyIdleDisconnectedSession() throws Exception {
         JsonMapper rawMapper = JsonMapper.builder().build();
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-11-27T00:00:00Z"));
-        transport = fixture.create("/mcp", false, null, Duration.ofMinutes(30), 3L, mutableClock(now));
+        BoundedStreamableServerTransportProvider transport = fixture.create(false, null, Duration.ofMinutes(30), 3L,
+                mutableClock(now));
         CountDownLatch inFlightStarted = new CountDownLatch(1);
-        CountDownLatch releaseInFlight = new CountDownLatch(1);
+        CompletableFuture<@Nullable Void> releaseInFlight = new CompletableFuture<>();
         McpSchema.Tool holdTool = McpSchema.Tool.builder("hold",
                 Map.of("type", "object", "properties", Map.of())).build();
         McpSyncServer server = McpServer.sync(transport)
@@ -291,13 +267,9 @@ class BoundedTransportUnitTest {
                 .capabilities(McpSchema.ServerCapabilities.builder().tools(false).build())
                 .tools(SyncToolSpecification.builder()
                         .tool(holdTool)
-                        .callHandler((exchange, request) -> {
+                        .callHandler((_, _) -> {
                             inFlightStarted.countDown();
-                            try {
-                                releaseInFlight.await(5, TimeUnit.SECONDS);
-                            } catch (InterruptedException interrupted) {
-                                Thread.currentThread().interrupt();
-                            }
+                            releaseInFlight.join();
                             return McpSchema.CallToolResult.builder().addTextContent("ok").build();
                         })
                         .build())
@@ -345,13 +317,13 @@ class BoundedTransportUnitTest {
             assertThat(dispatch(transport, postRequest(notification, listening)).statusCode())
                     .isEqualTo(HttpStatus.ACCEPTED);
 
-            releaseInFlight.countDown();
+            releaseInFlight.complete(null);
             worker.join(5000);
             assertThat(workerFailure.get()).isNull();
             assertThat(callResponse.getContentAsString()).contains("\"id\":4", "\"result\"");
             assertThat(dispatch(transport, initRequest(7)).statusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
         } finally {
-            releaseInFlight.countDown();
+            releaseInFlight.complete(null);
             if (worker != null) {
                 worker.join(5000);
             }

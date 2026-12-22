@@ -23,10 +23,12 @@ import io.modelcontextprotocol.spec.McpSchema.ReadResourceRequest;
 import io.modelcontextprotocol.spec.McpSchema.ReadResourceResult;
 import io.modelcontextprotocol.spec.McpSchema.TextContent;
 import io.modelcontextprotocol.spec.McpSchema.TextResourceContents;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -56,8 +58,9 @@ class WorkRuleMcpFeaturesBoundaryTest {
     void extractProjectIdBoundaries() {
         assertThat(WorkRuleMcpFeatures.extractProjectId("veridger://projects/p1/rules")).isEqualTo("p1");
 
-        for (String bad : List.of(
-                "http://example.com/projects/p1/rules",
+        for (String bad : Arrays.asList(
+                null,
+                "https://example.com/projects/p1/rules",
                 "veridger://projects/p1/other",
                 "veridger://projects/   /rules",
                 "veridger://projects/a/b/rules")) {
@@ -65,9 +68,6 @@ class WorkRuleMcpFeaturesBoundaryTest {
                     .isInstanceOfSatisfying(McpError.class,
                             e -> assertThat(e.getJsonRpcError().code()).isEqualTo(ErrorCodes.INVALID_PARAMS));
         }
-        assertThatThrownBy(() -> WorkRuleMcpFeatures.extractProjectId(null))
-                .isInstanceOfSatisfying(McpError.class,
-                        e -> assertThat(e.getJsonRpcError().code()).isEqualTo(ErrorCodes.INVALID_PARAMS));
     }
 
     @Test
@@ -101,7 +101,7 @@ class WorkRuleMcpFeaturesBoundaryTest {
                 GetPromptRequest.builder(WorkRuleMcpFeatures.PROMPT_NAME).arguments(Map.of()).build()))
                 .isInstanceOfSatisfying(McpError.class,
                         e -> assertThat(e.getJsonRpcError().code()).isEqualTo(ErrorCodes.INVALID_PARAMS));
-        Map<String, Object> nullValMap = new HashMap<>();
+        Map<String, @Nullable Object> nullValMap = new HashMap<>();
         nullValMap.put("project", null);
         assertThatThrownBy(() -> promptHandler.apply(null,
                 GetPromptRequest.builder(WorkRuleMcpFeatures.PROMPT_NAME).arguments(nullValMap).build()))

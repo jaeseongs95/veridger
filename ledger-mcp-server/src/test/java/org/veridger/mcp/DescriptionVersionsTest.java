@@ -4,6 +4,7 @@ package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -23,7 +24,7 @@ import org.veridger.mcp.catalog.DescriptionVersions;
 import org.veridger.mcp.support.ToolNames;
 
 /**
- * and the description gate: the marker {@code [Veridger <version>]} in front of every tool description is the version of
+ * The description gate: the marker {@code [Veridger <version>]} in front of every tool description is the version of
  * the server, so a release that only moves the version of the build changes no line of the message bundles and fails no test
  * of the descriptions. The review of the descriptions is held by the SHA-256 fingerprints alone
  * ({@code ToolDescriptionFingerprintsTest}); the per-tool version declaration that a release used to move by hand for every tool
@@ -47,15 +48,13 @@ class DescriptionVersionsTest {
     }
 
     @Test
-    @DisplayName("the marker refuses a missing server settings or message bundle instead of stamping without them")
-    void refusesAMissingCollaborator() {
-        McpServerProperties server = new McpServerProperties();
+    @DisplayName("the marker refuses server settings without a version instead of stamping without one")
+    void refusesSettingsWithoutAVersion() {
+        McpServerProperties unversioned = mock(McpServerProperties.class);
         MessageSourceAccessor messages = new MessageSourceAccessor(new StaticMessageSource(), Locale.ENGLISH);
 
-        assertThatThrownBy(() -> new DescriptionVersions(null, messages))
-                .isInstanceOf(NullPointerException.class).hasMessage("server");
-        assertThatThrownBy(() -> new DescriptionVersions(server, null))
-                .isInstanceOf(NullPointerException.class).hasMessage("messages");
+        assertThatThrownBy(() -> new DescriptionVersions(unversioned, messages))
+                .isInstanceOf(NullPointerException.class).hasMessage("serverVersion");
     }
 
     @Test

@@ -52,13 +52,13 @@ public final class Ledger {
     /** The operations ({@code SAVE}, {@code BATCH}, ...) of the receipts that hold exactly this operation key, in any order. */
     public static List<String> receiptOperations(Scenario scenario, String operationKey) {
         return scenario.bean(JdbcClient.class).sql("SELECT operation FROM request_receipt WHERE operation_key = ?")
-                .param(operationKey).query(String.class).list();
+                .param(operationKey).query((row, _) -> row.getString("operation")).list();
     }
 
     /**
      * How many writes were made with this operation key as the caller sent it: 1 when a receipt is held under the key itself,
-     * otherwise 0. A single write holds its receipt under its key, and so does a batch (operation {@code BATCH}, next to the
-     * receipts of its operations under the keys derived from the batch key), so a receipt under the key itself is the mark of
+     * otherwise 0. A single write holds its receipt under its key. So does a batch (operation {@code BATCH}); the receipts of
+     * its operations are held under keys derived from the batch key. A receipt under the key itself is therefore the mark of
      * a write for every write tool.
      */
     public static long writes(Scenario scenario, String operationKey) {

@@ -37,9 +37,9 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * MCW-040, MCW-046: end-to-end round trips with the built hook jar. The hook prints the host key of the test PC for the
- * server, the owner registers it (the service that the owner command {@code host-key-register} calls) and grants the
- * session, the hook jar signs {@code _hostAttestation} with the host key (and denies any model-supplied
- * {@code _hostAttestation}), and the MCP Java SDK client sends exactly what the hook returned.
+ * server. The owner registers it (the service that the owner command {@code host-key-register} calls) and grants the
+ * session. The hook jar signs {@code _hostAttestation} with the host key and denies any {@code _hostAttestation} that the
+ * model supplies. The MCP Java SDK client sends exactly what the hook returned.
  */
 @McpServerTest
 class HookRoundTripTest {

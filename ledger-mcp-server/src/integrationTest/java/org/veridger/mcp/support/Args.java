@@ -33,7 +33,7 @@ public record Args(@JsonAnyGetter Map<String, @Nullable Object> values) {
     }
 
     public Args without(String key) {
-        Map<String, Object> copy = new LinkedHashMap<>(values);
+        Map<String, @Nullable Object> copy = new LinkedHashMap<>(values);
         copy.remove(key);
         return new Args(copy);
     }

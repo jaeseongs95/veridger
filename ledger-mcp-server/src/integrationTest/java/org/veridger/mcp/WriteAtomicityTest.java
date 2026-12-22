@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.stream.IntStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.mcp.error.ToolError;
@@ -60,7 +61,7 @@ class WriteAtomicityTest {
     }
 
     /** What one session of the parallel run saw: the caller it attested and the author of each result. */
-    private record Seen(String actor, String whoamiAuthor, String savedAuthor) {
+    private record Seen(String actor, String whoamiAuthor, @Nullable String savedAuthor) {
     }
 
     @Test
@@ -81,10 +82,10 @@ class WriteAtomicityTest {
         List<Outcome<Seen>> outcomes = Parallel.all(calls);
 
         assertThat(outcomes).allMatch(Outcome::succeeded);
-        assertThat(outcomes.stream().map(Outcome::value).toList())
+        assertThat(outcomes.stream().map(Outcome::result).toList())
                 .allSatisfy(seen -> assertThat(seen.whoamiAuthor()).isEqualTo(seen.actor()))
                 .allSatisfy(seen -> assertThat(seen.savedAuthor()).isEqualTo(seen.actor()));
-        assertThat(outcomes.stream().map(outcome -> outcome.value().actor()).distinct().count())
+        assertThat(outcomes.stream().map(outcome -> outcome.result().actor()).distinct().count())
                 .isEqualTo(SESSIONS);
     }
 }

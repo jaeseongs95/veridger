@@ -4,15 +4,16 @@ package org.veridger.mcp.archfixture;
 
 import java.util.List;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.veridger.mcp.tool.ToolAdapter;
 import org.springframework.ai.mcp.annotation.McpTool;
 
 /**
- * A tool adapter that does what a tool must never do (ARC-021): it calls two service methods (also one through a method
- * reference, through a private helper and through a class of the module), it calls none, it branches on its input, it branches
- * inside a lambda, it branches inside a private helper (also in a lambda of the helper). {@code clean}, {@code cleanPresenter}
- * and {@code cleanHelper} are the ones that are as they should be. It exists only so that the architecture rule can be shown to
- * fail on each of them; it is not a bean.
+ * A tool adapter that does what a tool must never do (ARC-021). It calls two service methods, also through a method
+ * reference, a private helper and a class of the module, or it calls none. It branches on its input, inside a lambda and
+ * inside a private helper, also in a lambda of the helper. {@code clean}, {@code cleanPresenter} and {@code cleanHelper} are
+ * the ones that are as they should be. It exists only so that the architecture rule can be shown to fail on each of them; it
+ * is not a bean.
  */
 public final class FatTool implements ToolAdapter {
 
@@ -45,7 +46,7 @@ public final class FatTool implements ToolAdapter {
     }
 
     @McpTool(name = "fixture_branch", description = "one call, a branch")
-    public String branch(String value, Boolean flag) {
+    public @Nullable String branch(String value, Boolean flag) {
         if (Boolean.TRUE.equals(flag)) {
             return service.first(value);
         }
@@ -58,7 +59,7 @@ public final class FatTool implements ToolAdapter {
     }
 
     @McpTool(name = "fixture_lambda_branch", description = "one call, a branch in a lambda")
-    public List<String> lambdaBranch(List<String> values) {
+    public List<String> lambdaBranch(List<@Nullable String> values) {
         return values.stream().map(value -> value == null ? "" : service.first(value)).toList();
     }
 
@@ -84,7 +85,7 @@ public final class FatTool implements ToolAdapter {
     }
 
     @McpTool(name = "fixture_helper_lambda_branch", description = "one call, a branch in a lambda of a private helper")
-    public String helperLambdaBranch(List<String> values) {
+    public String helperLambdaBranch(List<@Nullable String> values) {
         return service.first(String.join(",", nonNull(values)));
     }
 
@@ -110,7 +111,7 @@ public final class FatTool implements ToolAdapter {
         return Boolean.TRUE.equals(flag) ? value : "";
     }
 
-    private static List<String> nonNull(List<String> values) {
-        return values.stream().map(value -> value == null ? "" : value).toList();
+    private static List<String> nonNull(List<@Nullable String> values) {
+        return values.stream().map(value -> value == null ? "" : value.strip()).toList();
     }
 }

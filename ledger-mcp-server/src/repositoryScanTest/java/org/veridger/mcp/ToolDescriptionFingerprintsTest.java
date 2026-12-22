@@ -13,8 +13,10 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonRawValue;
 import io.swagger.v3.oas.annotations.media.Schema;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.PrintStream;
 import java.lang.reflect.RecordComponent;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -155,7 +157,7 @@ class ToolDescriptionFingerprintsTest {
         @McpTool(name = "fixture_stats", description = "tool.fixture_stats", generateOutputSchema = true)
         public ReadOutputs.Items<OutputBefore> call(
                 @McpToolParam(description = "param.mode", required = false) @Choice(from = FixtureChoiceA.class) String mode) {
-            return new ReadOutputs.Items<>(List.of(), false, null);
+            return new ReadOutputs.Items<>(List.of(new OutputBefore(FixtureChoiceA.valueOf(mode).ordinal())), false, null);
         }
     }
 
@@ -168,7 +170,7 @@ class ToolDescriptionFingerprintsTest {
         @McpTool(name = "fixture_stats", description = "tool.fixture_stats", generateOutputSchema = true)
         public ReadOutputs.Items<OutputBefore> call(
                 @McpToolParam(description = "param.mode", required = false) @Choice(from = FixtureChoiceA.class) String mode) {
-            return new ReadOutputs.Items<>(List.of(), false, null);
+            return new ReadOutputs.Items<>(List.of(new OutputBefore(FixtureChoiceA.valueOf(mode).ordinal())), false, null);
         }
     }
 
@@ -181,7 +183,8 @@ class ToolDescriptionFingerprintsTest {
         @McpTool(name = "fixture_stats", description = "tool.fixture_stats", generateOutputSchema = true)
         public ReadOutputs.Items<OutputAfter> call(
                 @McpToolParam(description = "param.mode", required = false) @Choice(from = FixtureChoiceA.class) String mode) {
-            return new ReadOutputs.Items<>(List.of(), false, null);
+            int openIssues = FixtureChoiceA.valueOf(mode).ordinal();
+            return new ReadOutputs.Items<>(List.of(new OutputAfter(openIssues, openIssues + 1)), false, null);
         }
     }
 
@@ -194,7 +197,7 @@ class ToolDescriptionFingerprintsTest {
         @McpTool(name = "fixture_stats", description = "tool.fixture_stats", generateOutputSchema = true)
         public ReadOutputs.Items<OutputBefore> call(
                 @McpToolParam(description = "param.mode", required = false) @Choice(from = FixtureChoiceB.class) String mode) {
-            return new ReadOutputs.Items<>(List.of(), false, null);
+            return new ReadOutputs.Items<>(List.of(new OutputBefore(FixtureChoiceB.valueOf(mode).ordinal())), false, null);
         }
     }
 
@@ -206,7 +209,7 @@ class ToolDescriptionFingerprintsTest {
 
         @McpTool(name = "fixture_wire", description = "tool.fixture_wire", generateOutputSchema = true)
         public List<? extends WireAnnotatedBefore> call() {
-            return List.of();
+            return List.of(new WireAnnotatedBefore("{}", "patch", "secret"));
         }
     }
 
@@ -218,7 +221,7 @@ class ToolDescriptionFingerprintsTest {
 
         @McpTool(name = "fixture_wire", description = "tool.fixture_wire", generateOutputSchema = true)
         public List<? extends WireAnnotatedAfter> call() {
-            return List.of();
+            return List.of(new WireAnnotatedAfter("{}", "patch", "secret"));
         }
     }
 
@@ -290,6 +293,10 @@ class ToolDescriptionFingerprintsTest {
                 "json=total_issues", "json=total_specs", "json=total_tasks",
                 "current : " + actual,
                 "status  : MATCH");
+        ByteArrayOutputStream written = new ByteArrayOutputStream();
+        ToolDescriptionInspector.inspect(new String[] {" ledger_stats "},
+                new PrintStream(written, true, StandardCharsets.UTF_8));
+        assertThat(written.toString(StandardCharsets.UTF_8)).isEqualTo(report + System.lineSeparator());
 
         assertThatThrownBy(() -> ToolDescriptionInspector.formatReviewReport("no_such_tool"))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -361,10 +368,7 @@ class ToolDescriptionFingerprintsTest {
         }
     }
 
-    record ExplicitDefault(@JsonProperty(value = "id", required = false) String id) {
-    }
-
-    record ImplicitDefault(@JsonProperty("id") String id) {
+    record DefaultMembers(@JsonProperty("id") String id) {
     }
 
     /** The canonical form of the type graph under {@code root}, with the name of the root written as {@code ROOT}. */
@@ -395,7 +399,8 @@ class ToolDescriptionFingerprintsTest {
     @DisplayName("the canonical contract of an annotation does not depend on the name of the type or on members written with their default value")
     void theCanonicalFormIgnoresNamesAndDefaults() {
         assertThat(typesOf(PlainTwin.class)).isEqualTo(typesOf(PatchedAfter.class));
-        assertThat(typesOf(ExplicitDefault.class)).isEqualTo(typesOf(ImplicitDefault.class));
+        assertThat(typesOf(DefaultMembers.class)).contains("json=id").doesNotContain("|annotations=");
+        assertThat(typesOf(AccessAfter.class)).contains("json=id", "|annotations=");
         assertThat(typesOf(PatchedBefore.class)).contains(JsonDeserialize.class.getName(), PatchText.class.getName());
     }
 
@@ -439,8 +444,7 @@ class ToolDescriptionFingerprintsTest {
         assertThat(recorded).as("%s is recorded", key).isNotNull();
         assertThat(recorded).as("format of %s", key).matches(SHA256_HEX);
 
-        String actual = ToolDescriptionFingerprints.computeSchemaProcessing(ToolDescriptionFingerprints.MAIN_JAVA,
-                ToolDescriptionFingerprints.VERSION_CATALOG);
+        String actual = ToolDescriptionFingerprints.computeSchemaProcessing();
         assertThat(Objects.equals(recorded, actual)).as("%s", ToolDescriptionFingerprints.schemaProcessingMismatchMessage(key))
                 .isTrue();
     }
@@ -448,7 +452,7 @@ class ToolDescriptionFingerprintsTest {
     @Test
     @DisplayName("the fingerprint covers every class of the catalog and the reflection that shapes a served schema, and the versions of the schema libraries")
     void theSchemaProcessingCoversTheCatalogAndTheReflection() throws IOException {
-        List<String> sources = ToolDescriptionFingerprints.schemaProcessingSources(ToolDescriptionFingerprints.MAIN_JAVA)
+        List<String> sources = ToolDescriptionFingerprints.schemaProcessingSources()
                 .stream().map(file -> ToolDescriptionFingerprints.MAIN_JAVA.relativize(file).toString().replace('\\', '/'))
                 .toList();
 
@@ -473,14 +477,13 @@ class ToolDescriptionFingerprintsTest {
     @DisplayName("removing the enumeration of the choices or the closing of the objects, any other edit of the processing and another schema library version change the fingerprint; line endings and the code poller do not")
     void centralSchemaMutationsChangeTheFingerprint() throws IOException {
         Map<String, String> sources = new LinkedHashMap<>();
-        for (Path file : ToolDescriptionFingerprints.schemaProcessingSources(ToolDescriptionFingerprints.MAIN_JAVA)) {
+        for (Path file : ToolDescriptionFingerprints.schemaProcessingSources()) {
             sources.put(ToolDescriptionFingerprints.MAIN_JAVA.relativize(file).toString().replace('\\', '/'),
                     Files.readString(file, StandardCharsets.UTF_8));
         }
         String catalog = Files.readString(ToolDescriptionFingerprints.VERSION_CATALOG, StandardCharsets.UTF_8);
         String before = ToolDescriptionFingerprints.computeSchemaProcessing(sources, catalog);
-        assertThat(before).isEqualTo(ToolDescriptionFingerprints.computeSchemaProcessing(
-                ToolDescriptionFingerprints.MAIN_JAVA, ToolDescriptionFingerprints.VERSION_CATALOG));
+        assertThat(before).isEqualTo(ToolDescriptionFingerprints.computeSchemaProcessing());
 
         String toolCatalog = "org/veridger/mcp/catalog/ToolCatalog.java";
         String restrict = "        binding.choiceSlots().forEach(slot -> input.restrict(slot.path(), slot.values()));\n";

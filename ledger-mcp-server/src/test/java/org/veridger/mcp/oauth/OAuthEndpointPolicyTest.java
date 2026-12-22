@@ -14,7 +14,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -51,7 +50,7 @@ class OAuthEndpointPolicyTest {
 
     /**
      * The runtime settings of the database in the given operational state that narrow nothing else of the ceiling of
-     * the configuration (an OAuth that the configuration turns off is off, as the application service reads it).
+     * the configuration (when the configuration turns OAuth off, the state is OFF, as the application service reads it).
      */
     private static OAuthSettingService runtimeState(OAuthOperationalState state) {
         OAuthSettingService service = mock(OAuthSettingService.class);
@@ -117,7 +116,7 @@ class OAuthEndpointPolicyTest {
         assertThat(off.dcrEnabled()).isFalse();
         assertThat(off.dcrMaxClients()).isZero();
         assertThat(off.registrationEndpoint()).isNull();
-        assertThat(off.tokenPolicy()).isNull();
+        assertThatThrownBy(off::tokenPolicy).isInstanceOf(IllegalStateException.class).hasMessageContaining("OAuth is off");
         assertThat(off.issuer()).isEmpty();
 
         OAuthEndpointPolicy noDcr = policy(
@@ -141,7 +140,7 @@ class OAuthEndpointPolicyTest {
         assertThat(dcr.jwksUri()).isEqualTo("https://ledger.example/.well-known/jwks.json");
         assertThat(dcr.protectedResourceMetadataUrl())
                 .isEqualTo("https://ledger.example/.well-known/oauth-protected-resource");
-        assertThat(Objects.requireNonNull(dcr.tokenPolicy()).issuer()).isEqualTo("https://ledger.example");
+        assertThat(dcr.tokenPolicy().issuer()).isEqualTo("https://ledger.example");
     }
 
     @Test
@@ -182,27 +181,6 @@ class OAuthEndpointPolicyTest {
         assertThat(off.enabled()).isTrue();
         assertThat(off.effectiveState()).isEqualTo(OAuthOperationalState.OFF);
         assertThat(off.registrationEndpoint()).isNull();
-    }
-
-    @Test
-    @DisplayName("OAS-27: the policy refuses a missing collaborator instead of running without it")
-    void refusesAMissingCollaborator() {
-        LedgerMcpProperties properties = properties(
-                on("https://ledger.example/mcp", "https://ledger.example/oauth/authorize", true));
-        ObjectProvider<McpServerStreamableHttpProperties> streamable = endpoint(null);
-        OAuthTokenPolicyService lifetimes = configuredLifetimes();
-        OAuthSettingService settings = runtimeState(OAuthOperationalState.ON);
-
-        assertThatThrownBy(() -> new OAuthEndpointPolicy(null, streamable, lifetimes, CLOCK, settings))
-                .isInstanceOf(NullPointerException.class).hasMessage("properties");
-        assertThatThrownBy(() -> new OAuthEndpointPolicy(properties, null, lifetimes, CLOCK, settings))
-                .isInstanceOf(NullPointerException.class).hasMessage("streamableProperties");
-        assertThatThrownBy(() -> new OAuthEndpointPolicy(properties, streamable, null, CLOCK, settings))
-                .isInstanceOf(NullPointerException.class).hasMessage("tokenPolicyService");
-        assertThatThrownBy(() -> new OAuthEndpointPolicy(properties, streamable, lifetimes, null, settings))
-                .isInstanceOf(NullPointerException.class).hasMessage("clock");
-        assertThatThrownBy(() -> new OAuthEndpointPolicy(properties, streamable, lifetimes, CLOCK, null))
-                .isInstanceOf(NullPointerException.class).hasMessage("settingService");
     }
 
     @Test

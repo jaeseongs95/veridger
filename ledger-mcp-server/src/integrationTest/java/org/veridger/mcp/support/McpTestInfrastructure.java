@@ -50,7 +50,7 @@ public class McpTestInfrastructure {
      * Stops the scheduler of the server (the poll of the code revision) when the context starts to close, and cancels a poll in
      * progress, so that no poll still runs when the copied database is dropped with the beans of the context
      * ({@code ClonedDatabaseConfiguration}): a poll on the dropped database finds no table and logs an error that is no failure of
-     * the product (the log of a failed poll is the behaviour that the product has, SchedulingErrorConfiguration). The scheduler's
+     * the product (the log of a failed poll is the behavior that the product has, SchedulingErrorConfiguration). The scheduler's
      * own handling of the event only stops new runs and lets a running poll go on. The scheduler is the virtual-thread
      * {@link SimpleAsyncTaskScheduler} that Spring Boot declares because the server's {@code application.yml} enables
      * {@code spring.threads.virtual.enabled}.

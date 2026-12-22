@@ -10,6 +10,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.domain.error.ValidationCode;
@@ -251,14 +252,14 @@ class ResultOptionsTest {
     @DisplayName("project handles null nested values, non-map scalar nested values, and absent optional properties")
     void projectEdgeValues() {
         SchemaDocument schema = sampleOutputSchema();
-        Map<String, Object> payload = new LinkedHashMap<>();
+        Map<String, @Nullable Object> payload = new LinkedHashMap<>();
         payload.put("id", "I-1");
         payload.put("nested", null);
         payload.put("meta", "scalar-instead-of-object");
 
         ResultOptions options = ResultOptions.parse(
                 Map.of("fields", List.of("id", "optionalField", "nested.child", "meta.sub")), schema);
-        Map<String, Object> expected = new LinkedHashMap<>();
+        Map<String, @Nullable Object> expected = new LinkedHashMap<>();
         expected.put("id", "I-1");
         expected.put("nested", null);
         expected.put("meta", Map.of());

@@ -124,12 +124,12 @@ class TransportTest {
 
     static Stream<HostHeader> hosts() {
         return Stream.of(
-                new HostHeader("an allowed host", port -> McpTestSettings.ALLOWED_HOST, 200),
+                new HostHeader("an allowed host", _ -> McpTestSettings.ALLOWED_HOST, 200),
                 new HostHeader("an allowed host with the port", port -> McpTestSettings.ALLOWED_HOST + ":" + port,
                         200),
                 new HostHeader("an allowed host in mixed case",
-                        port -> McpTestSettings.ALLOWED_HOST.toUpperCase(Locale.ROOT), 200),
-                new HostHeader("a host that is not listed", port -> "rebinding.example", 403),
+                        _ -> McpTestSettings.ALLOWED_HOST.toUpperCase(Locale.ROOT), 200),
+                new HostHeader("a host that is not listed", _ -> "rebinding.example", 403),
                 new HostHeader("a host that is not listed with the port", port -> "rebinding.example:" + port, 403));
     }
 
@@ -157,7 +157,8 @@ class TransportTest {
 
         Health health = session.mapper().readValue(reply.body(), Health.class);
         assertThat(reply.status()).isEqualTo(200);
-        assertThat(health).isEqualTo(new Health(List.of("liveness", "readiness"), "UP"));
+        assertThat(health.groups()).containsExactly("liveness", "readiness");
+        assertThat(health.status()).isEqualTo("UP");
         // a body with any other key (components, details) would not survive the round trip through the record
         assertThat(session.mapper().writeValueAsString(health)).isEqualTo(reply.body());
     }
@@ -206,7 +207,7 @@ class TransportTest {
                                 .substring(0, 12)),
                 new BadFrame("valid JSON that is no JSON-RPC message",
                         session -> session.mapper().writeValueAsString(new Calls.Nothing())),
-                new BadFrame("a text that is not JSON at all", session -> "this is not JSON"));
+                new BadFrame("a text that is not JSON at all", _ -> "this is not JSON"));
     }
 
     @ParameterizedTest(name = "{0}")

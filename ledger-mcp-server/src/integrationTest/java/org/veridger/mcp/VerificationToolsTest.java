@@ -27,7 +27,7 @@ import org.veridger.mcp.tool.WriteOutputs;
 import tools.jackson.databind.JsonNode;
 
 /**
- * VER-36 .. VER-38: the verification tools over MCP: {@code ledger_record_verification}, the batch operation, the reads
+ * VER-36 to VER-38: the verification tools over MCP: {@code ledger_record_verification}, the batch operation, the reads
  * {@code ledger_verifications} and {@code ledger_verification}, the state in {@code ledger_issue}, {@code verification_required}
  * of {@code ledger_projects}, the refusal {@code VERIFICATION_REQUIRED} with its details, the waiver argument, and the retraction by
  * {@code ledger_correct}.
@@ -50,8 +50,8 @@ class VerificationToolsTest {
                 WriteOutputs.Saved.class).id();
     }
 
-    private static Args deliverable(McpSession session, String issue, String ref) {
-        return Args.from(session.mapper(), Calls.RecordDeliverable.ofIssue(issue, ref, Scenario.AUTHOR))
+    private static Args deliverable(McpSession session, String issue) {
+        return Args.from(session.mapper(), Calls.RecordDeliverable.ofIssue(issue, "rev-ver-0001", Scenario.AUTHOR))
                 .with("attachment_id", org.veridger.mcp.support.Ledger.uploadEvidence(session, Scenario.AUTHOR));
     }
 
@@ -73,7 +73,7 @@ class VerificationToolsTest {
         scenario.requireVerification();
         String issue = issue(session, scenario, "needs a check");
 
-        ToolError refused = session.failed("ledger_record_deliverable", deliverable(session, issue, "rev-ver-0001"));
+        ToolError refused = session.failed("ledger_record_deliverable", deliverable(session, issue));
         assertThat(refused.code()).isEqualTo("VERIFICATION_REQUIRED");
         assertThat(refused.message()).contains("ledger_record_verification").contains("mark_done=false");
         assertThat(refused.details().values()).anySatisfy(values -> assertThat(values).contains("NONE"));
@@ -83,7 +83,7 @@ class VerificationToolsTest {
         assertThat(recorded.id()).isEqualTo(scenario.code() + "-VER-0001");
         assertThat(recorded.targets()).containsExactly(issue);
         WriteOutputs.DeliverableRecorded resolved = session.ok("ledger_record_deliverable",
-                deliverable(session, issue, "rev-ver-0001"), WriteOutputs.DeliverableRecorded.class);
+                deliverable(session, issue), WriteOutputs.DeliverableRecorded.class);
         assertThat(resolved.targetState()).isEqualTo("RESOLVED");
 
         VerificationOutputs.Page list = session.ok("ledger_verifications",

@@ -45,7 +45,7 @@ class ToolBindingEdgeTest {
         RED, GREEN, BLUE
     }
 
-    public record StrictItem(String label, Integer count, @JsonIgnore String secret) {
+    public record StrictItem(String label, @Nullable Integer count, @JsonIgnore @Nullable String secret) {
     }
 
     public record PositiveBox(int value) {
@@ -62,8 +62,8 @@ class ToolBindingEdgeTest {
     }
 
     public record NestedListChoice(
-            @Choice(from = Color.class) List<String> tags,
-            @Choice(from = Color.class) String primary) {
+            @Choice(from = Color.class) List<@Nullable String> tags,
+            @Choice(from = Color.class) @Nullable String primary) {
     }
 
     public record FailingAccessorRecord(@Choice(from = Color.class) String color) {
@@ -74,18 +74,19 @@ class ToolBindingEdgeTest {
     }
 
     public static final class NonRecordVariant implements TaggedVariant {
+        @JsonProperty("note")
         public @Nullable String note;
     }
 
     public static class ExtendedChoiceAdapter {
 
         @McpTool(name = "extended_choices", description = "Exercises nested record, list, and polymorphic @Choice edges.")
-        public String call(
-                @McpToolParam(required = false) NestedListChoice nestedList,
-                @McpToolParam(required = false) List<TaggedVariant> variants,
-                @McpToolParam(required = false) TaggedVariant singleVariant,
-                @McpToolParam(required = false) FailingAccessorRecord failing) {
-            return "ok";
+        public List<@Nullable Object> call(
+                @McpToolParam(required = false) @Nullable NestedListChoice nestedList,
+                @McpToolParam(required = false) @Nullable List<TaggedVariant> variants,
+                @McpToolParam(required = false) @Nullable TaggedVariant singleVariant,
+                @McpToolParam(required = false) @Nullable FailingAccessorRecord failing) {
+            return Arrays.asList(nestedList, variants, singleVariant, failing);
         }
     }
 
@@ -101,7 +102,7 @@ class ToolBindingEdgeTest {
     public record VariantA(String name) implements TaggedVariant {
     }
 
-    public record VariantB(int size, @Choice(from = Color.class) String accent) implements TaggedVariant {
+    public record VariantB(int size, @Choice(from = Color.class) @Nullable String accent) implements TaggedVariant {
     }
 
     @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, include = JsonTypeInfo.As.PROPERTY, property = "kind")
@@ -132,9 +133,9 @@ class ToolBindingEdgeTest {
     public static class SharedKeyAdapter {
 
         @McpTool(name = "shared_keys", description = "Variants that hold a key of the same name with another meaning.")
-        public String call(@McpToolParam(required = false) List<SharedKeyOp> ops,
-                @McpToolParam(required = false) SharedKeyOp single) {
-            return "ok";
+        public List<@Nullable Object> call(@McpToolParam(required = false) @Nullable List<SharedKeyOp> ops,
+                @McpToolParam(required = false) @Nullable SharedKeyOp single) {
+            return Arrays.asList(ops, single);
         }
     }
 
@@ -156,28 +157,29 @@ class ToolBindingEdgeTest {
     public static class WireNameAdapter {
 
         @McpTool(name = "wire_names", description = "Keys whose wire name is not the Java name.")
-        public String call(@McpToolParam(required = false) RenamedChoices renamed,
-                @McpToolParam(required = false) DefaultKeyUnion union) {
-            return "ok";
+        public List<@Nullable Object> call(@McpToolParam(required = false) @Nullable RenamedChoices renamed,
+                @McpToolParam(required = false) @Nullable DefaultKeyUnion union) {
+            return Arrays.asList(renamed, union);
         }
     }
 
     public static class SampleAdapter {
 
         @McpTool(name = "sample_bind", description = "Exercises argument binding.")
-        public String bindArgs(
-                @McpToolParam(required = true) String title,
-                @McpToolParam(required = false) Integer count,
-                @McpToolParam(required = false) List<StrictItem> items,
-                @McpToolParam(required = false) PositiveBox box,
-                @McpToolParam(required = false) TaggedVariant variant,
-                @McpToolParam(required = false) UntaggedVariant untagged,
-                @McpToolParam(required = false) @Choice(from = Color.class) String color,
-                @McpToolParam(required = false) @Choice(from = Color.class) List<String> colors,
-                @McpToolParam(required = false) NestedChoiceRecord recordWithChoice,
-                @McpToolParam(required = false) List<NestedChoiceRecord> recordsWithChoice,
-                String unannotated) {
-            return title + ":" + count + ":" + unannotated;
+        public List<@Nullable Object> bindArgs(
+                @McpToolParam String title,
+                @McpToolParam(required = false) @Nullable Integer count,
+                @McpToolParam(required = false) @Nullable List<StrictItem> items,
+                @McpToolParam(required = false) @Nullable PositiveBox box,
+                @McpToolParam(required = false) @Nullable TaggedVariant variant,
+                @McpToolParam(required = false) @Nullable UntaggedVariant untagged,
+                @McpToolParam(required = false) @Choice(from = Color.class) @Nullable String color,
+                @McpToolParam(required = false) @Choice(from = Color.class) @Nullable List<String> colors,
+                @McpToolParam(required = false) @Nullable NestedChoiceRecord recordWithChoice,
+                @McpToolParam(required = false) @Nullable List<NestedChoiceRecord> recordsWithChoice,
+                @Nullable String unannotated) {
+            return Arrays.asList(title, count, items, box, variant, untagged, color, colors, recordWithChoice,
+                    recordsWithChoice, unannotated);
         }
 
         @McpTool(name = "sample_optional", description = "Tool with only optional parameter.")
@@ -214,8 +216,8 @@ class ToolBindingEdgeTest {
 
     private static final class PrivateMethodHost {
 
-        private String secretMethod() {
-            return "hidden";
+        private String secretMethod(String text) {
+            return text;
         }
     }
 
@@ -253,7 +255,12 @@ class ToolBindingEdgeTest {
     void structuredStringRejectionAndNullArrayElements() {
         ToolBinding main = find(new SampleAdapter(), "sample_bind");
 
-        assertThat(main.call(Map.of("title", "null"))).isEqualTo("null:null:null");
+        assertThat(main.call(Map.of("title", "null"))).isEqualTo(
+                Arrays.asList("null", null, null, null, null, null, null, null, null, null, null));
+        assertThat(main.call(Map.of("title", "ok", "items", List.of(Map.of("label", "a", "count", 1)),
+                "box", Map.of("value", 3)))).isEqualTo(
+                Arrays.asList("ok", null, List.of(new StrictItem("a", 1, null)), new PositiveBox(3), null, null, null,
+                        null, null, null, null));
 
         assertThatThrownBy(() -> main.call(Map.of("title", "ok", "items", "[{\"label\":\"a\"}]")))
                 .isInstanceOfSatisfying(ValidationException.class, ex -> {
@@ -364,7 +371,9 @@ class ToolBindingEdgeTest {
         validArgs.put("recordWithChoice", Map.of("color", "RED", "severity", "NONE"));
         validArgs.put("recordsWithChoice", List.of(Map.of("color", "BLUE", "severity", "NONE")));
         validArgs.put("variant", Map.of("kind", "beta", "size", 3, "accent", "GREEN"));
-        assertThat(main.call(validArgs)).isEqualTo("ok:null:null");
+        assertThat(main.call(validArgs)).isEqualTo(Arrays.asList("ok", null, null, null, new VariantB(3, "GREEN"), null,
+                "RED", List.of("GREEN", "BLUE"), new NestedChoiceRecord("RED", "NONE"),
+                List.of(new NestedChoiceRecord("BLUE", "NONE")), null));
 
         // Invalid scalar, list, nested record, record-list, and subtype @Choice values produce UNKNOWN_VALUE
         assertThatThrownBy(() -> main.call(Map.of("title", "ok", "color", "PURPLE",
@@ -412,7 +421,7 @@ class ToolBindingEdgeTest {
                 .hasMessageContaining("checked exception")
                 .hasCauseInstanceOf(IOException.class);
 
-        Method hidden = PrivateMethodHost.class.getDeclaredMethod("secretMethod");
+        Method hidden = PrivateMethodHost.class.getDeclaredMethod("secretMethod", String.class);
         ToolBinding inaccessible = new ToolBinding("hidden_tool", new PrivateMethodHost(), hidden,
                 List.of(), List.of(), List.of(), bootMapper);
         assertThatThrownBy(() -> inaccessible.call(Map.of()))
@@ -435,14 +444,25 @@ class ToolBindingEdgeTest {
                 Map.of("kind", "gamma_class", "note", "plain-class"),
                 Map.of("kind", "beta", "size", 2)));
         validMixed.put("singleVariant", Map.of("kind", "alpha", "name", "single-a"));
-        assertThat(extended.call(validMixed)).isEqualTo("ok");
+        List<?> mixed = (List<?>) extended.call(validMixed);
+        assertThat(mixed.get(0)).isEqualTo(new NestedListChoice(Arrays.asList(null, "RED"), null));
+        List<?> variants = (List<?>) mixed.get(1);
+        assertThat(variants).hasSize(3);
+        assertThat(variants.get(0)).isEqualTo(new VariantA("only-a"));
+        assertThat(variants.get(1)).isInstanceOfSatisfying(NonRecordVariant.class,
+                variant -> assertThat(variant.note).isEqualTo("plain-class"));
+        assertThat(variants.get(2)).isEqualTo(new VariantB(2, null));
+        assertThat(mixed.get(2)).isEqualTo(new VariantA("single-a"));
 
         // Empty nested list and empty variants list, plus non-record singleVariant
-        assertThat(extended.call(Map.of(
+        List<?> empty = (List<?>) extended.call(Map.of(
                 "nestedList", Map.of("tags", List.of(), "primary", "GREEN"),
                 "variants", List.of(),
-                "singleVariant", Map.of("kind", "gamma_class", "note", "non-record"))))
-                .isEqualTo("ok");
+                "singleVariant", Map.of("kind", "gamma_class", "note", "non-record")));
+        assertThat(empty.get(0)).isEqualTo(new NestedListChoice(List.of(), "GREEN"));
+        assertThat(empty.get(1)).isEqualTo(List.of());
+        assertThat(empty.get(2)).isInstanceOfSatisfying(NonRecordVariant.class,
+                variant -> assertThat(variant.note).isEqualTo("non-record"));
 
         // Invalid nested list choice, invalid nested scalar choice, and mixed list with null + VariantA + invalid VariantB
         Map<String, Object> invalidMixed = new LinkedHashMap<>();
@@ -462,11 +482,13 @@ class ToolBindingEdgeTest {
                                 List.of("RED", "GREEN", "BLUE"))));
 
         // Record accessor throwing during choice inspection wraps InvocationTargetException in IllegalStateException
+        assertThatThrownBy(new FailingAccessorRecord("RED")::color).hasMessage("accessor exploded");
         assertThatThrownBy(() -> extended.call(Map.of("failing", Map.of("color", "RED"))))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("extended_choices")
                 .hasMessageContaining("cannot read component color")
-                .hasCauseInstanceOf(java.lang.reflect.InvocationTargetException.class);
+                .hasCauseInstanceOf(java.lang.reflect.InvocationTargetException.class)
+                .hasRootCauseMessage("accessor exploded");
     }
 
     @Test
@@ -480,12 +502,13 @@ class ToolBindingEdgeTest {
         assertThat(shared.choiceSlots()).extracting(ChoiceSlot::path)
                 .containsExactly("ops[]{op=chosen}.kind", "single{op=chosen}.kind");
 
-        // the free kind of a plain op and the code of a coded op are no choice of the chosen op
+        // a plain op holds free text and a coded op holds a code: neither is checked against the choice of the chosen op
         assertThat(shared.call(Map.of("ops", List.of(
                 Map.of("op", "plain", "kind", "anything"),
                 Map.of("op", "coded", "kind", "UNIT"),
                 Map.of("op", "chosen", "kind", "RED")),
-                "single", Map.of("op", "plain", "kind", "free text")))).isEqualTo("ok");
+                "single", Map.of("op", "plain", "kind", "free text")))).isEqualTo(List.of(
+                List.of(new PlainOp("anything"), new CodedOp("UNIT"), new ChosenOp("RED")), new PlainOp("free text")));
 
         assertThatThrownBy(() -> shared.call(Map.of("ops", List.of(
                 Map.of("op", "plain", "kind", "PINK"),
@@ -519,6 +542,9 @@ class ToolBindingEdgeTest {
 
         assertThat(binding.choiceSlots()).extracting(ChoiceSlot::path)
                 .containsExactly("renamed.main_color", "renamed.second", "union{@type=only}.color");
+        assertThat(binding.call(Map.of("renamed", Map.of("main_color", "RED", "second", "BLUE"),
+                "union", Map.of("@type", "only", "color", "GREEN"))))
+                .isEqualTo(List.of(new RenamedChoices("RED", "BLUE"), new DefaultKeyVariant("GREEN")));
         assertThatThrownBy(() -> binding.call(Map.of(
                 "renamed", Map.of("main_color", "PINK", "second", "TEAL"),
                 "union", Map.of("@type", "only", "color", "GREY"))))

@@ -73,10 +73,10 @@ import org.veridger.testing.ArchitectureRules;
  * <ol>
  * <li>The tool adapter's Java source file (UTF-8, line endings normalized to LF for Windows/Linux parity), so any edit to
  * the tool class changes only that tool's fingerprint.</li>
- * <li>The tool's canonical I/O contract (its {@code @McpTool} metadata, parameter types and annotations including
+ * <li>The tool's canonical I/O contract: its {@code @McpTool} metadata, parameter types and annotations including
  * {@code @Choice}/{@code @CommonCode}, and the recursive type graph of all referenced input/output records, sealed
- * subtypes, generic wildcards/arrays, and enums), so adding or renaming a field or wire annotation in a shared DTO record
- * (such as {@code ReadOutputs} or {@code SaveFields}) invalidates every tool that exposes that DTO even if the tool class
+ * subtypes, generic wildcards/arrays, and enums. So adding or renaming a field or wire annotation in a shared DTO record
+ * (such as {@code ReadOutputs} or {@code SaveFields}) invalidates every tool that exposes that DTO, even if the tool class
  * file itself was untouched. Every runtime annotation of a reachable type is part of it: on the type, on a record component
  * (wherever Java puts it: component, accessor, field, canonical constructor parameter), on an enum constant and on any
  * other annotated method, field or constructor. Annotations that the contract writes in its own form ({@code @JsonProperty}
@@ -135,14 +135,14 @@ final class ToolDescriptionFingerprints {
     }
 
     /**
-     * The source files of the central processing of the served schema below {@code sourceRoot}, sorted by path: every Java file
+     * The source files of the central processing of the served schema below {@link #MAIN_JAVA}, sorted by path: every Java file
      * of {@link #SCHEMA_PROCESSING_PACKAGES} except {@link #NOT_SCHEMA_PROCESSING}. A class added to those packages is part
      * of it without a list to update.
      */
-    static List<Path> schemaProcessingSources(Path sourceRoot) throws IOException {
+    static List<Path> schemaProcessingSources() throws IOException {
         List<Path> files = new ArrayList<>();
         for (String packageName : SCHEMA_PROCESSING_PACKAGES) {
-            Path directory = sourceRoot.resolve(packageName.replace('.', '/'));
+            Path directory = MAIN_JAVA.resolve(packageName.replace('.', '/'));
             try (Stream<Path> listing = Files.list(directory)) {
                 listing.filter(file -> file.getFileName().toString().endsWith(".java"))
                         .filter(file -> !NOT_SCHEMA_PROCESSING.contains(packageName + "."
@@ -150,26 +150,26 @@ final class ToolDescriptionFingerprints {
                         .forEach(files::add);
             }
         }
-        files.sort(Comparator.comparing(file -> sourceRoot.relativize(file).toString().replace('\\', '/')));
+        files.sort(Comparator.comparing(file -> MAIN_JAVA.relativize(file).toString().replace('\\', '/')));
         return files;
     }
 
     /**
      * The SHA-256 fingerprint of the central processing of the served schema: the sources of
-     * {@link #schemaProcessingSources} (line endings normalized, each under its path relative to {@code sourceRoot}) and the
-     * versions of {@link #SCHEMA_LIBRARIES} in the version catalog. It changes for every tool at once when the schema that all
+     * {@link #schemaProcessingSources} (line endings normalized, each under its path relative to {@link #MAIN_JAVA}) and the
+     * versions of {@link #SCHEMA_LIBRARIES} in {@link #VERSION_CATALOG}. It changes for every tool at once when the schema that all
      * tools are served changes outside the classes and types of the tools.
      */
-    static String computeSchemaProcessing(Path sourceRoot, Path versionCatalog) throws IOException {
+    static String computeSchemaProcessing() throws IOException {
         Map<String, String> sources = new LinkedHashMap<>();
-        for (Path file : schemaProcessingSources(sourceRoot)) {
-            sources.put(sourceRoot.relativize(file).toString().replace('\\', '/'),
+        for (Path file : schemaProcessingSources()) {
+            sources.put(MAIN_JAVA.relativize(file).toString().replace('\\', '/'),
                     Files.readString(file, StandardCharsets.UTF_8));
         }
-        return computeSchemaProcessing(sources, Files.readString(versionCatalog, StandardCharsets.UTF_8));
+        return computeSchemaProcessing(sources, Files.readString(VERSION_CATALOG, StandardCharsets.UTF_8));
     }
 
-    /** The fingerprint of {@link #computeSchemaProcessing(Path, Path)} from explicit sources by path and catalog text. */
+    /** The fingerprint of {@link #computeSchemaProcessing()} from explicit sources by path and catalog text. */
     static String computeSchemaProcessing(Map<String, String> sourcesByPath, String versionCatalogText) {
         StringBuilder payload = new StringBuilder("SCHEMA_PROCESSING\n");
         new TreeMap<>(sourcesByPath).forEach((path, source) -> payload.append("SOURCE:").append(path).append('\n')
@@ -585,12 +585,12 @@ final class ToolDescriptionFingerprints {
 
     /**
      * The members of the annotations that the lines above already write in their own form, by annotation type. Every other
-     * annotation, and every annotation of these types that sets another member to a value that is not its default (for
-     * example {@code @JsonProperty(access = READ_ONLY)} or {@code @JsonInclude(content = ...)}), is written in full by
-     * {@link #renderAnnotation}. So no annotation that can change the JSON (de)serialization of a type is left out because
-     * a list forgot it ({@code @JsonDeserialize}, {@code @JsonSerialize}, {@code @JsonFormat}, {@code @JsonCreator},
-     * {@code @JsonIgnoreProperties}, {@code @JsonNaming}, {@code @JsonSetter} and those that a later Jackson adds), while a
-     * type whose annotations were all written already keeps the fingerprint it had.
+     * annotation is written in full by {@link #renderAnnotation}. So is an annotation of these types that sets another
+     * member to a value that is not its default, for example {@code @JsonProperty(access = READ_ONLY)} or
+     * {@code @JsonInclude(content = ...)}. No annotation that can change the JSON (de)serialization of a type is left out
+     * because a list forgot it: not {@code @JsonDeserialize}, {@code @JsonSerialize}, {@code @JsonFormat},
+     * {@code @JsonCreator}, {@code @JsonIgnoreProperties}, {@code @JsonNaming} or {@code @JsonSetter}, and not those that a
+     * later Jackson adds. A type whose annotations were all written already keeps the fingerprint it had.
      */
     private static final Map<Class<? extends Annotation>, Set<String>> COMPONENT_RENDERED = Map.of(
             JsonProperty.class, Set.of("value", "required"),

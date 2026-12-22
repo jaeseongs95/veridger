@@ -525,7 +525,7 @@ class OperationKeyTest {
                                 session.mapper().writeValueAsString(Fields.issue(scenario.projectId(), "as text"))),
                         fields),
                 new TextForm("ops[0].fields as the text null", "ledger_batch",
-                        (session, scenario) -> batchSaveWithFields(session, "null"), fields),
+                        (session, _) -> batchSaveWithFields(session, "null"), fields),
                 new TextForm("ops as a JSON array text", "ledger_batch", (session, scenario) -> batchWith(session,
                         scenario, session.mapper().writeValueAsString(
                                 List.of(Calls.Op.save("issue", Fields.issue(scenario.projectId(), "as text"))))),

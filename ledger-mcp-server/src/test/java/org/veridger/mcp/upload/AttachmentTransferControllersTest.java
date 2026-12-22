@@ -37,9 +37,9 @@ import org.veridger.domain.value.AuthorId;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The controllers of the file transfers check the signed ticket themselves (the security chain does it first, before the
- * body is read) and let a refusal of the application through to the advice of the server, which answers it with the one
- * status of its failure (LedgerFailureStatusTest).
+ * The controllers of the file transfers check the signed ticket themselves, although the security chain does it first,
+ * before the body is read. They let a refusal of the application through to the advice of the server, which answers it
+ * with the one status of its failure (LedgerFailureStatusTest).
  */
 class AttachmentTransferControllersTest {
 

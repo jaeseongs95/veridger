@@ -40,7 +40,7 @@ class RequestSizeFilterUnknownLengthTest {
         LedgerMcpProperties props = TestMcpProperties.of("0123456789abcdef", List.of("127.0.0.1"), List.of(),
                 DataSize.ofBytes(16), Duration.ofSeconds(5));
         AtomicReference<@Nullable Exception> resolved = new AtomicReference<>();
-        HandlerExceptionResolver resolver = (req, res, handler, ex) -> {
+        HandlerExceptionResolver resolver = (_, res, _, ex) -> {
             resolved.set(ex);
             res.setStatus(413);
             return null;
@@ -52,7 +52,7 @@ class RequestSizeFilterUnknownLengthTest {
         MockHttpServletRequest oversized = unknownLengthRequest(new byte[32]);
         MockHttpServletResponse response = new MockHttpServletResponse();
         AtomicBoolean chainCalled = new AtomicBoolean();
-        FilterChain chain = (req, res) -> chainCalled.set(true);
+        FilterChain chain = (_, _) -> chainCalled.set(true);
 
         filter.doFilter(oversized, response, chain);
 
@@ -67,7 +67,7 @@ class RequestSizeFilterUnknownLengthTest {
         LedgerMcpProperties props = TestMcpProperties.of("0123456789abcdef", List.of("127.0.0.1"), List.of(),
                 DataSize.ofMegabytes(1), Duration.ofSeconds(5));
         AtomicReference<@Nullable Exception> resolved = new AtomicReference<>();
-        HandlerExceptionResolver resolver = (req, res, handler, ex) -> {
+        HandlerExceptionResolver resolver = (_, res, _, ex) -> {
             resolved.set(ex);
             res.setStatus(413);
             return null;
@@ -79,21 +79,21 @@ class RequestSizeFilterUnknownLengthTest {
         int twoMiB = 2 * 1024 * 1024;
         AtomicBoolean passed = new AtomicBoolean();
         filter.doFilter(unknownLengthRequest(new byte[twoMiB]), new MockHttpServletResponse(),
-                (req, res) -> passed.set(true));
+                (_, _) -> passed.set(true));
         assertThat(passed.get()).isTrue();
         assertThat(resolved.get()).isNull();
 
         MockHttpServletRequest declaredPass = new MockHttpServletRequest("POST", "/mcp");
         declaredPass.setContent(new byte[twoMiB]);
         passed.set(false);
-        filter.doFilter(declaredPass, new MockHttpServletResponse(), (req, res) -> passed.set(true));
+        filter.doFilter(declaredPass, new MockHttpServletResponse(), (_, _) -> passed.set(true));
         assertThat(passed.get()).isTrue();
 
         int overExpanded = (10_240 + 65) * 1024;
         MockHttpServletRequest tooLarge = unknownLengthRequest(new byte[overExpanded]);
         MockHttpServletResponse resTooLarge = new MockHttpServletResponse();
         passed.set(false);
-        filter.doFilter(tooLarge, resTooLarge, (req, res) -> passed.set(true));
+        filter.doFilter(tooLarge, resTooLarge, (_, _) -> passed.set(true));
         assertThat(passed.get()).isFalse();
         assertThat(resTooLarge.getStatus()).isEqualTo(413);
         assertThat(resolved.get()).isInstanceOf(RequestTooLargeException.class);
@@ -102,7 +102,7 @@ class RequestSizeFilterUnknownLengthTest {
     @Test
     @DisplayName("RequestSizeFilter refuses a limit of 2 GiB or more when it is made instead of failing a request without a length")
     void refusesALimitItCannotEnforce() {
-        HandlerExceptionResolver resolver = (req, res, handler, ex) -> null;
+        HandlerExceptionResolver resolver = (_, _, _, _) -> null;
         ObjectProvider<AttachmentUploadPolicy> noAttachments =
                 new StaticListableBeanFactory().getBeanProvider(AttachmentUploadPolicy.class);
         for (DataSize tooLarge : List.of(DataSize.ofGigabytes(2), DataSize.ofGigabytes(3), DataSize.ofBytes(Integer.MAX_VALUE))) {

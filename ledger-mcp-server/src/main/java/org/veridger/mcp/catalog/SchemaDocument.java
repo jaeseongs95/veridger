@@ -40,7 +40,7 @@ import org.springframework.util.StringUtils;
  * Its section on dynamic schemas says "Tools can accept {@code CallToolRequest} for runtime schema handling", that is
  * the tool takes {@code request.arguments()} (a {@code Map<String, Object>}) and handles the arguments itself; a
  * schema that changes while the server runs, like the common codes here, is handled at the arguments in the same way
- * the official documentation shows. The MCP Java SDK javadoc was not opened; the SDK statements rest on {@code javap}.
+ * the official documentation shows. The Javadoc of the MCP Java SDK was not opened; the SDK statements rest on {@code javap}.
  * The map form is the SDK's own type for a schema ({@code Tool.inputSchema()}); this class and {@code LiveSchema} are
  * the only places that hold it, and the edits are the minimum the catalog needs.
  */

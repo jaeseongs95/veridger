@@ -20,15 +20,14 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.BeansException;
+import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -51,28 +50,9 @@ import org.veridger.mcp.config.LedgerMcpProperties;
 @Isolated("captures the shared log of the OAuth entry point, which the other OAuth tests write to")
 class OAuthEndpointPolicyDynamicTtlTest {
 
-    private static <T> ObjectProvider<T> providerOf(@Nullable T value) {
-        return new ObjectProvider<>() {
-            @Override
-            public T getObject(@Nullable Object... args) throws BeansException {
-                return Objects.requireNonNull(value);
-            }
-
-            @Override
-            public @Nullable T getIfAvailable() throws BeansException {
-                return value;
-            }
-
-            @Override
-            public @Nullable T getIfUnique() throws BeansException {
-                return value;
-            }
-
-            @Override
-            public T getObject() throws BeansException {
-                return Objects.requireNonNull(value);
-            }
-        };
+    /** A provider without a bean: the endpoint of the server stays at its default. */
+    private static ObjectProvider<McpServerStreamableHttpProperties> noStreamableSettings() {
+        return new StaticListableBeanFactory().getBeanProvider(McpServerStreamableHttpProperties.class);
     }
 
     /** Runtime settings of the database in the given state that narrow nothing else. */
@@ -133,14 +113,14 @@ class OAuthEndpointPolicyDynamicTtlTest {
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-09T12:00:00Z"));
         OAuthTokenPolicyService policyService = mock(OAuthTokenPolicyService.class);
         OAuthEndpointPolicy endpointPolicy = new OAuthEndpointPolicy(
-                properties, providerOf(null), policyService, mutableClock(now), mock(OAuthSettingService.class));
+                properties, noStreamableSettings(), policyService, mutableClock(now), mock(OAuthSettingService.class));
 
         // 1. Unset in DB -> uses local.yaml defaults (15m / 30d); repeated calls within 5s hit DB once.
         when(policyService.resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30)))
                 .thenReturn(new EffectiveTokenPolicy(Duration.ofMinutes(15), Duration.ofDays(30), false, null, null));
         TokenPolicy initial = endpointPolicy.tokenPolicy();
         TokenPolicy cached = endpointPolicy.tokenPolicy();
-        assertThat(Objects.requireNonNull(initial).accessTokenTtl()).isEqualTo(Duration.ofMinutes(15));
+        assertThat(initial.accessTokenTtl()).isEqualTo(Duration.ofMinutes(15));
         assertThat(initial.refreshTokenTtl()).isEqualTo(Duration.ofDays(30));
         assertThat(cached).isSameAs(initial);
         verify(policyService, times(1)).resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30));
@@ -152,7 +132,7 @@ class OAuthEndpointPolicyDynamicTtlTest {
                         "passkey:owner", Instant.parse("2026-12-09T12:00:06Z")));
         now.set(Instant.parse("2026-12-09T12:00:06Z"));
         TokenPolicy updated = endpointPolicy.tokenPolicy();
-        assertThat(Objects.requireNonNull(updated).accessTokenTtl()).isEqualTo(Duration.ofMinutes(1));
+        assertThat(updated.accessTokenTtl()).isEqualTo(Duration.ofMinutes(1));
         assertThat(updated.refreshTokenTtl()).isEqualTo(Duration.ofMinutes(5));
         assertThat(updated.retiredKeyLifetime()).isGreaterThanOrEqualTo(OAuthTokenPolicyService.MAX_ACCESS_TTL);
         assertThat(endpointPolicy.existingTokenRetentionWindow())
@@ -168,23 +148,23 @@ class OAuthEndpointPolicyDynamicTtlTest {
         when(policyService.resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30)))
                 .thenReturn(new EffectiveTokenPolicy(Duration.ofMinutes(10), Duration.ofDays(14), true,
                         "passkey:owner", Instant.parse("2026-12-09T12:00:00Z")));
-        OAuthEndpointPolicy endpointPolicy = new OAuthEndpointPolicy(oauthProperties(true), providerOf(null),
+        OAuthEndpointPolicy endpointPolicy = new OAuthEndpointPolicy(oauthProperties(true), noStreamableSettings(),
                 policyService, mutableClock(now), mock(OAuthSettingService.class));
 
-        assertThat(Objects.requireNonNull(endpointPolicy.tokenPolicy()).accessTokenTtl()).isEqualTo(Duration.ofMinutes(10));
+        assertThat(endpointPolicy.tokenPolicy().accessTokenTtl()).isEqualTo(Duration.ofMinutes(10));
         now.set(Instant.parse("2026-12-09T12:00:00Z").plus(OAuthEndpointPolicy.POLICY_CACHE_TTL).minusMillis(1));
-        assertThat(Objects.requireNonNull(endpointPolicy.tokenPolicy()).refreshTokenTtl()).isEqualTo(Duration.ofDays(14));
+        assertThat(endpointPolicy.tokenPolicy().refreshTokenTtl()).isEqualTo(Duration.ofDays(14));
         verify(policyService, times(1)).resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30));
 
         now.set(Instant.parse("2026-12-09T12:00:00Z").plus(OAuthEndpointPolicy.POLICY_CACHE_TTL));
-        assertThat(Objects.requireNonNull(endpointPolicy.tokenPolicy()).accessTokenTtl()).isEqualTo(Duration.ofMinutes(10));
+        assertThat(endpointPolicy.tokenPolicy().accessTokenTtl()).isEqualTo(Duration.ofMinutes(10));
         verify(policyService, times(2)).resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30));
     }
 
     @Test
     @DisplayName("OAuthBearerEntryPoint advertises RFC 9728 metadata when OAuth is enabled and logs structured challenge reasons")
     void bearerEntryPointAdvertisesMetadataAndClassifiesChallengeReasons() {
-        OAuthEndpointPolicy enabledPolicy = new OAuthEndpointPolicy(oauthProperties(true), providerOf(null),
+        OAuthEndpointPolicy enabledPolicy = new OAuthEndpointPolicy(oauthProperties(true), noStreamableSettings(),
                 mock(OAuthTokenPolicyService.class), Clock.systemUTC(), runtimeState(OAuthOperationalState.ON));
         OAuthBearerEntryPoint entryPoint = new OAuthBearerEntryPoint(enabledPolicy);
 
@@ -232,7 +212,7 @@ class OAuthEndpointPolicyDynamicTtlTest {
         }
 
         // Disabled OAuth leaves Spring Security's default entry point untouched
-        OAuthEndpointPolicy disabledPolicy = new OAuthEndpointPolicy(oauthProperties(false), providerOf(null),
+        OAuthEndpointPolicy disabledPolicy = new OAuthEndpointPolicy(oauthProperties(false), noStreamableSettings(),
                 mock(OAuthTokenPolicyService.class), Clock.systemUTC(), mock(OAuthSettingService.class));
         OAuthBearerEntryPoint disabledEntryPoint = new OAuthBearerEntryPoint(disabledPolicy);
         MockHttpServletResponse disabledResp = new MockHttpServletResponse();
@@ -246,7 +226,7 @@ class OAuthEndpointPolicyDynamicTtlTest {
     @Test
     @DisplayName("OAuthBearerEntryPoint names no resource_metadata while OAuth is turned off at run time, and keeps the error of the challenge")
     void bearerEntryPointNamesNoMetadataWhileOAuthIsOff() {
-        OAuthEndpointPolicy offPolicy = new OAuthEndpointPolicy(oauthProperties(true), providerOf(null),
+        OAuthEndpointPolicy offPolicy = new OAuthEndpointPolicy(oauthProperties(true), noStreamableSettings(),
                 mock(OAuthTokenPolicyService.class), Clock.systemUTC(), runtimeState(OAuthOperationalState.OFF));
         OAuthBearerEntryPoint entryPoint = new OAuthBearerEntryPoint(offPolicy);
 

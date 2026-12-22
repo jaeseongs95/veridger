@@ -4,6 +4,7 @@ package org.veridger.mcp.support;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -25,6 +26,11 @@ public final class Parallel {
 
         public boolean succeeded() {
             return failure == null;
+        }
+
+        /** The value of a task that succeeded. */
+        public T result() {
+            return Objects.requireNonNull(value, () -> "the task failed: " + failure);
         }
     }
 

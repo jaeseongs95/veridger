@@ -62,7 +62,7 @@ class McpSecurityBoundaryUnitTest {
     void requestSizeFilterRejectsBadContentTypeAndCharset() throws Exception {
         LedgerMcpProperties props = properties(DataSize.ofBytes(64));
         AtomicReference<@Nullable Exception> resolved = new AtomicReference<>();
-        HandlerExceptionResolver resolver = (req, res, handler, ex) -> {
+        HandlerExceptionResolver resolver = (_, res, _, ex) -> {
             resolved.set(ex);
             res.setStatus(HttpStatus.UNSUPPORTED_MEDIA_TYPE.value());
             return null;
@@ -77,7 +77,7 @@ class McpSecurityBoundaryUnitTest {
             req.setContentType(contentType);
             MockHttpServletResponse res = new MockHttpServletResponse();
 
-            filter.doFilter(req, res, (r, w) -> chainCalled.set(true));
+            filter.doFilter(req, res, (_, _) -> chainCalled.set(true));
 
             assertThat(chainCalled.get()).isFalse();
             assertThat(resolved.get()).isInstanceOf(HttpMediaTypeNotSupportedException.class);
@@ -89,7 +89,7 @@ class McpSecurityBoundaryUnitTest {
     void requestSizeFilterEffectiveLimitFallbackBranches() throws Exception {
         LedgerMcpProperties props = properties(DataSize.ofMegabytes(1));
         AtomicReference<@Nullable Exception> resolved = new AtomicReference<>();
-        HandlerExceptionResolver resolver = (req, res, h, ex) -> {
+        HandlerExceptionResolver resolver = (_, _, _, ex) -> {
             resolved.set(ex);
             return null;
         };
@@ -98,7 +98,7 @@ class McpSecurityBoundaryUnitTest {
         RequestSizeFilter withEmptyProvider = new RequestSizeFilter(props, resolver, noAttachments());
         MockHttpServletRequest overOneMiB = new MockHttpServletRequest("POST", "/mcp");
         overOneMiB.setContent(new byte[1024 * 1024 + 10]);
-        withEmptyProvider.doFilter(overOneMiB, new MockHttpServletResponse(), (req, res) -> {
+        withEmptyProvider.doFilter(overOneMiB, new MockHttpServletResponse(), (_, _) -> {
             throw new AssertionError("chain must not be called");
         });
         assertThat(resolved.get()).isInstanceOf(RequestTooLargeException.class);
@@ -111,25 +111,10 @@ class McpSecurityBoundaryUnitTest {
         factory.addBean("policy", smallPolicy);
         RequestSizeFilter withSmallPolicy = new RequestSizeFilter(props, resolver,
                 factory.getBeanProvider(AttachmentUploadPolicy.class));
-        withSmallPolicy.doFilter(overOneMiB, new MockHttpServletResponse(), (req, res) -> {
+        withSmallPolicy.doFilter(overOneMiB, new MockHttpServletResponse(), (_, _) -> {
             throw new AssertionError("chain must not be called");
         });
         assertThat(resolved.get()).isInstanceOf(RequestTooLargeException.class);
-    }
-
-    @Test
-    @DisplayName("RequestSizeFilter refuses a missing collaborator instead of running without it")
-    void requestSizeFilterRefusesAMissingCollaborator() {
-        LedgerMcpProperties props = properties(DataSize.ofMegabytes(1));
-        HandlerExceptionResolver resolver = (req, res, h, ex) -> null;
-        ObjectProvider<AttachmentUploadPolicy> uploadPolicy = noAttachments();
-
-        assertThatThrownBy(() -> new RequestSizeFilter(null, resolver, uploadPolicy))
-                .isInstanceOf(NullPointerException.class).hasMessage("properties");
-        assertThatThrownBy(() -> new RequestSizeFilter(props, null, uploadPolicy))
-                .isInstanceOf(NullPointerException.class).hasMessage("errors");
-        assertThatThrownBy(() -> new RequestSizeFilter(props, resolver, null))
-                .isInstanceOf(NullPointerException.class).hasMessage("uploadPolicy");
     }
 
     @Test
@@ -162,7 +147,7 @@ class McpSecurityBoundaryUnitTest {
 
         ErrorResponseException withOtherHeaders = new ErrorResponseException(HttpStatus.BAD_REQUEST);
         withOtherHeaders.getHeaders().setLocation(URI.create("https://elsewhere.example/next"));
-        withOtherHeaders.getHeaders().set("X-Other", "value");
+        withOtherHeaders.getHeaders().set(HttpHeaders.RETRY_AFTER, "30");
         withOtherHeaders.getHeaders().setAllow(Set.of(HttpMethod.GET));
         ResponseEntity<Object> otherHeaders = advice.handleException(withOtherHeaders, webRequest);
         assertThat(otherHeaders).isNotNull();

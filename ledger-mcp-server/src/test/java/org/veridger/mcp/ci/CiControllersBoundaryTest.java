@@ -74,6 +74,7 @@ class CiControllersBoundaryTest {
     private static final Clock FIXED_CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
     private static final CiCaller CALLER = new CiCaller(AuthorId.of("ci-oidc:tp_1"), "cx_1", "DEMO", null, true,
             "repo:acme/app", "refs/heads/main", "abc", true);
+    private static final String LOGIN = "ci-oidc";
 
     private static <T> ObjectProvider<T> providerOf(@Nullable T value) {
         ObjectProvider<T> provider = mock();
@@ -156,7 +157,7 @@ class CiControllersBoundaryTest {
         Upload openUpload = new Upload("ing_1", 1024L, "a".repeat(64), "TEST_NDJSON", 0L, TestIngestState.STAGED.name(),
                 NOW.plusSeconds(300));
         TestSyncResult manifestStaged = new TestSyncResult(WriteStatus.COMMITTED, "DEMO", List.of("ms_1"),
-                0, 0, 0, 0, 0, 0, 0, 1L, CALLER.authorId().value(), null, openUpload);
+                0, 0, 0, 0, 0, 0, 0, 1L, CALLER.authorId().value(), LOGIN, openUpload);
         when(syncService.syncAsCi(eq(CALLER), any())).thenReturn(manifestStaged);
 
         ResponseEntity<IngestResponse> manifestResp = full.ingest("Bearer vdc_ok",
@@ -172,7 +173,7 @@ class CiControllersBoundaryTest {
         CiTestsController openNoTransfer = new CiTestsController(ciAuth, syncService, providerOf(ingestService),
                 providerOf(manifestService), providerOf(ticketIssuer), providerOf(null), FIXED_CLOCK);
         TestResultsResult resStaged = new TestResultsResult(WriteStatus.COMMITTED, "DEMO", "ms_1", "run_1", "rk",
-                false, 1, 0, 0, 0, 0, 1, 1, 0, 1L, CALLER.authorId().value(), null, "STAGED", openUpload);
+                false, 1, 0, 0, 0, 0, 1, 1, 0, 1L, CALLER.authorId().value(), LOGIN, "STAGED", openUpload);
         when(syncService.resultsAsCi(eq(CALLER), any())).thenReturn(resStaged);
         assertThat(Objects.requireNonNull(openNoTransfer.ingest("Bearer vdc_ok",
                 new IngestRequest("DEMO", "ms_1", null, null, null, null, "results", "rk", "linux", "TEST_NDJSON", 1024L,
@@ -185,7 +186,7 @@ class CiControllersBoundaryTest {
                 new Upload("ing_4", 10L, "a".repeat(64), "TEST_NDJSON", 0L, TestIngestState.STAGED.name(), NOW.minusSeconds(1)))) {
             when(syncService.resultsAsCi(eq(CALLER), any())).thenReturn(new TestResultsResult(WriteStatus.COMMITTED,
                     "DEMO", "ms_1", "run_1", "rk", false, 1, 0, 0, 0, 0, 1, 1, 0, 1L,
-                    CALLER.authorId().value(), null, "STAGED", closedUpload));
+                    CALLER.authorId().value(), LOGIN, "STAGED", closedUpload));
             assertThat(Objects.requireNonNull(full.ingest("Bearer vdc_ok",
                     new IngestRequest(null, "ms_1", null, null, null, null, null, "rk", null, "TEST_NDJSON", 10L,
                             "a".repeat(64), "op-closed", null)).getBody()).uploadTicket()).isNull();
@@ -210,7 +211,7 @@ class CiControllersBoundaryTest {
         org.mockito.ArgumentCaptor<org.veridger.application.write.TestSyncCommand> syncCaptor = org.mockito.ArgumentCaptor
                 .forClass(org.veridger.application.write.TestSyncCommand.class);
         TestSyncResult detailedSyncResult = new TestSyncResult(WriteStatus.COMMITTED, "DEMO", List.of("ms_1", "ms_2"),
-                1, 2, 3, 4, 5, 6, 7, 10L, CALLER.authorId().value(), null, null);
+                1, 2, 3, 4, 5, 6, 7, 10L, CALLER.authorId().value(), LOGIN, null);
         when(syncService.syncAsCi(eq(CALLER), syncCaptor.capture())).thenReturn(detailedSyncResult);
         SyncRequest inlineSync = new SyncRequest("DEMO", "ms_1", "v1.0", List.of("ms_2"), List.of("v2.0"), false, "  ",
                 "refs/heads/main",
@@ -333,9 +334,9 @@ class CiControllersBoundaryTest {
                 NOW.plusSeconds(60));
         when(syncService.resultsAsCi(eq(CALLER), any())).thenReturn(new TestResultsResult(WriteStatus.COMMITTED,
                 "DEMO", "ms_1", "run_1", "rk", false, 0, 0, 0, 0, 0, 0, 0, 0, 1L,
-                CALLER.authorId().value(), null, "OPEN", upload));
+                CALLER.authorId().value(), LOGIN, "OPEN", upload));
         when(syncService.syncAsCi(eq(CALLER), any())).thenReturn(new TestSyncResult(WriteStatus.COMMITTED, "DEMO",
-                List.of("ms_1"), 0, 0, 0, 0, 0, 0, 0, 1L, CALLER.authorId().value(), null, upload));
+                List.of("ms_1"), 0, 0, 0, 0, 0, 0, 0, 1L, CALLER.authorId().value(), LOGIN, upload));
 
         for (String resultsKind : Arrays.asList("results", "RESULTS", null, "   ")) {
             assertThat(controller.ingest("Bearer vdc_ok", new IngestRequest("DEMO", "ms_1", null, null, null, null,
@@ -377,7 +378,7 @@ class CiControllersBoundaryTest {
                 .forClass(org.veridger.application.write.TestSyncCommand.class);
         when(syncService.syncAsCi(eq(CALLER), staged.capture())).thenReturn(new TestSyncResult(WriteStatus.COMMITTED,
                 "DEMO", List.of("ms_1", "ms_2", "ms_3", "ms_4"), 0, 0, 0, 0, 0, 0, 0, null, CALLER.authorId().value(),
-                null, upload));
+                LOGIN, upload));
 
         IngestResponse answer = Objects.requireNonNull(controller.ingest("Bearer vdc_ok", new IngestRequest("DEMO", "ms_1", "v1",
                 List.of("ms_3"), List.of("v4"), Boolean.TRUE, "manifest", null, null, "MANIFEST_NDJSON", 10L,

@@ -4,7 +4,6 @@ package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import java.time.Instant;
 import java.util.List;
@@ -25,29 +24,9 @@ import tools.jackson.databind.annotation.JsonNaming;
 @McpServerTest
 class HistoryBeforeDataTest {
 
-    /** The issue row before the edit, read with its snake_case keys: a key that is not on the wire stays null. */
+    /** The part of a history row this case looks at, with the keys of before_data as they are on the wire. */
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    record BeforeIssue(@Nullable String id, @Nullable String projectId, @Nullable String title,
-            @Nullable String category, @Nullable String severity, @Nullable String status,
-            @Nullable String mergedInto, @Nullable String symptom, @Nullable String rootCause,
-            @Nullable String ownerActorId, @Nullable Long caseSeq, @Nullable Long version,
-            @Nullable Instant createdAt, @Nullable Instant updatedAt, @Nullable String createdBy) {
-    }
-
-    /** The part of a history row this case looks at. */
-    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    record Row(long id, String op, @Nullable BeforeIssue beforeData) {
-    }
-
-    /** The same row read with the camelCase keys: they must not be on the wire. */
-    record CamelBefore(@JsonProperty("projectId") @Nullable String projectId,
-            @JsonProperty("rootCause") @Nullable String rootCause,
-            @JsonProperty("caseSeq") @Nullable Long caseSeq,
-            @JsonProperty("createdBy") @Nullable String createdBy) {
-    }
-
-    /** A history row of which only the camelCase keys of before_data are read. */
-    record CamelRow(String op, @JsonProperty("before_data") CamelBefore beforeData) {
+    record Row(long id, String op, @Nullable Map<String, @Nullable Object> beforeData) {
     }
 
     @Test
@@ -62,19 +41,21 @@ class HistoryBeforeDataTest {
 
         CallToolResult result = session.call("ledger_history", new Calls.History(scenario.projectId(), true, null));
         List<Row> rows = session.readItems(result, Row.class).items();
-        List<CamelRow> camel = session.readItems(result, CamelRow.class).items();
 
-        BeforeIssue expected = new BeforeIssue(created.id(), scenario.projectId(), "first title", "ARC", "P2",
-                "OPEN", null, "symptom of first title", "cause of first title", null, 0L, 1L, null, null,
-                Scenario.AUTHOR);
         assertThat(rows).extracting(Row::op).containsExactly("CREATE", "EDIT");
         assertThat(rows.getFirst().beforeData()).isNull();
-        assertThat(rows.getLast().beforeData()).usingRecursiveComparison()
-                .ignoringFields("createdAt", "updatedAt").isEqualTo(expected);
-        BeforeIssue lastBefore = Objects.requireNonNull(rows.getLast().beforeData());
-        assertThat(lastBefore.createdAt()).isNotNull();
-        assertThat(lastBefore.updatedAt()).isNotNull();
-        assertThat(camel.getLast().beforeData()).isEqualTo(new CamelBefore(null, null, null, null));
+        Map<String, @Nullable Object> before = Objects.requireNonNull(rows.getLast().beforeData());
+        assertThat(before).containsEntry("id", created.id()).containsEntry("project_id", scenario.projectId())
+                .containsEntry("title", "first title").containsEntry("category", "ARC").containsEntry("severity", "P2")
+                .containsEntry("status", "OPEN").containsEntry("symptom", "symptom of first title")
+                .containsEntry("root_cause", "cause of first title").containsEntry("case_seq", 0)
+                .containsEntry("version", 1).containsEntry("created_by", Scenario.AUTHOR);
+        assertThat(before.get("merged_into")).isNull();
+        assertThat(before.get("owner_actor_id")).isNull();
+        assertThat(session.mapper().convertValue(before.get("created_at"), Instant.class)).isNotNull();
+        assertThat(session.mapper().convertValue(before.get("updated_at"), Instant.class)).isNotNull();
+        // the camelCase names of the same fields are not on the wire
+        assertThat(before).doesNotContainKeys("projectId", "rootCause", "caseSeq", "createdBy");
     }
 
     /** The part of a history row this case looks at: the changes as the wire shows them, field to [before, after]. */

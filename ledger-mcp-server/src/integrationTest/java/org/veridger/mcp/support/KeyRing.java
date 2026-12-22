@@ -7,6 +7,10 @@ import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.HostKeyService;
 import org.veridger.attestation.ArgumentsDigest;
 import org.veridger.attestation.AttestationClaims;
@@ -20,6 +24,8 @@ import org.veridger.testing.TestOwners;
  * has its own host. Every author of the tests is a session of this host, as on a real PC.
  */
 public final class KeyRing {
+
+    private static final String ATTESTATION = "_hostAttestation";
 
     private final KeyPair host = newPair();
     private final HostKeyService owner;
@@ -86,5 +92,17 @@ public final class KeyRing {
 
     public Clock clock() {
         return clock;
+    }
+
+    /**
+     * The call as a hook of {@code signer} would send it: {@code plain} carries the author as its {@code _hostAttestation},
+     * and the token that replaces it is signed for {@code tool}, {@code operationKey} and the digest of the arguments.
+     */
+    public static Args signed(Args plain, KeyPair signer, String keyId, String tool, String operationKey,
+            Instant issuedAt) {
+        Map<String, @Nullable Object> call = new LinkedHashMap<>(plain.values());
+        String author = Objects.requireNonNull((String) call.get(ATTESTATION));
+        call.put(ATTESTATION, token(signer, keyId, author, tool, operationKey, ArgumentsDigest.of(call), issuedAt));
+        return new Args(call);
     }
 }

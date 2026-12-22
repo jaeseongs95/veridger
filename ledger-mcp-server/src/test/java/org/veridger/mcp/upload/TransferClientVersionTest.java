@@ -14,6 +14,7 @@ import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.attestation.ProductVersion;
@@ -51,7 +52,9 @@ class TransferClientVersionTest {
             assertThatCode(() -> TransferClientVersion.require(client, SERVER)).as(client).doesNotThrowAnyException();
         }
         assertThatCode(() -> TransferClientVersion.require(ProductVersion.current().text())).doesNotThrowAnyException();
-        assertThat(catchThrowableOfType(ClientVersionRefusal.class, () -> TransferClientVersion.require(null))
+        MockHttpServletRequest withoutVersion = new MockHttpServletRequest();
+        assertThat(catchThrowableOfType(ClientVersionRefusal.class,
+                () -> TransferClientVersion.require(withoutVersion.getHeader(TransferHeaders.CLIENT_VERSION)))
                 .serverMajor()).isEqualTo(ProductVersion.current().major());
     }
 

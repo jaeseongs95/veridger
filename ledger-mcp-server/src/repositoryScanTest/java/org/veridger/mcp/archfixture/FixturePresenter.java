@@ -2,6 +2,8 @@
 
 package org.veridger.mcp.archfixture;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * A class of the MCP server module that the planted tool adapter {@link FatTool} calls. {@code show} is what a conversion at
  * the boundary may do (a choice of presentation, with a branch); {@code reaching} is what it may not: it calls the service,
@@ -9,7 +11,7 @@ package org.veridger.mcp.archfixture;
  */
 public final class FixturePresenter {
 
-    public String show(String value) {
+    public String show(@Nullable String value) {
         return value == null ? "" : value;
     }
 

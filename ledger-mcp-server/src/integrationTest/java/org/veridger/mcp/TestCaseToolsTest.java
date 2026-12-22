@@ -44,22 +44,12 @@ class TestCaseToolsTest {
     private static final String MILESTONE_TWO = "M2";
 
     private static Map<String, Object> call(String author, Object... pairs) {
-        Map<String, Object> arguments = new LinkedHashMap<>();
-        for (int i = 0; i < pairs.length; i += 2) {
-            arguments.put((String) pairs[i], pairs[i + 1]);
-        }
-        arguments.putIfAbsent("reason", Scenario.REASON);
-        arguments.put("operationKey", Calls.freshKey());
-        arguments.put("_hostAttestation", author);
-        return arguments;
+        return Calls.write(author, pairs);
     }
 
     private static Map<String, Object> read(String project, Object... pairs) {
-        Map<String, Object> arguments = new LinkedHashMap<>();
+        Map<String, Object> arguments = Calls.pairs(pairs);
         arguments.put("project", project);
-        for (int i = 0; i < pairs.length; i += 2) {
-            arguments.put((String) pairs[i], pairs[i + 1]);
-        }
         return arguments;
     }
 
@@ -349,7 +339,7 @@ class TestCaseToolsTest {
         assertThat(blankTitle.code()).isEqualTo("VALIDATION_FAILED");
         assertThat(blankTitle.issues()).extracting(ToolError.Issue::path).containsExactly("title");
 
-        // 6. ledger_batch(op="test_case_save"): create a SEC case + edit the MANUAL case atomically
+        // 6. ledger_batch(op="test_case_save"): create an SEC case and edit the MANUAL case atomically
         Map<String, Object> batchCall = call(Scenario.AUTHOR, "ops", List.of(
                 Map.of("op", "test_case_save", "project_id", project, "kind", "SEC",
                         "title", "Reject forged attestation",

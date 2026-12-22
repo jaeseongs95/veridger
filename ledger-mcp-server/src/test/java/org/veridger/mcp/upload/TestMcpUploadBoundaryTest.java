@@ -13,6 +13,8 @@ import java.util.Objects;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.veridger.application.attachment.AttachmentTransferProperties;
+import org.veridger.application.write.TestResultsCommand;
+import org.veridger.application.write.TestSyncCommand;
 import org.veridger.application.write.WriteResult;
 import org.veridger.application.write.WriteStatus;
 import org.veridger.domain.rule.TestIngestState;
@@ -78,36 +80,18 @@ class TestMcpUploadBoundaryTest {
 
         // Wire input adapters preserve null list and null entries inside lists and map v2 fields.
         assertThat(TestRenameInput.inputs(null)).isNull();
-        assertThat(TestRenameInput.inputs(List.of(new TestRenameInput("old", "new")))).singleElement()
-                .satisfies(r -> {
-                    assertThat(r.from()).isEqualTo("old");
-                    assertThat(r.to()).isEqualTo("new");
-                });
-        assertThat(TestRenameInput.inputs(Collections.singletonList(null))).containsExactly((org.veridger.application.write.TestSyncCommand.RenameInput) null);
-        assertThat(TestResultInput.inputs(Collections.singletonList(null))).containsExactly((org.veridger.application.write.TestResultsCommand.ResultInput) null);
+        assertThat(TestRenameInput.inputs(List.of(new TestRenameInput("old", "new"))))
+                .containsExactly(new TestSyncCommand.RenameInput("old", "new"));
+        assertThat(TestRenameInput.inputs(Collections.singletonList(null))).singleElement().isNull();
+        assertThat(TestResultInput.inputs(Collections.singletonList(null))).singleElement().isNull();
         assertThat(TestResultInput.inputs(List.of(new TestResultInput("ACME-TC-UNIT-0001", "a.T#one", "PASS", false, 1,
-                12L, "ok")))).singleElement().satisfies(r -> {
-                    assertThat(r.caseId()).isEqualTo("ACME-TC-UNIT-0001");
-                    assertThat(r.testRef()).isEqualTo("a.T#one");
-                    assertThat(r.outcome()).isEqualTo("PASS");
-                });
-        assertThat(TestCaseInput.inputs(Collections.singletonList(null))).containsExactly((org.veridger.application.write.TestSyncCommand.CaseInput) null);
+                12L, "ok")))).containsExactly(new TestResultsCommand.ResultInput("ACME-TC-UNIT-0001", "a.T#one", "PASS",
+                        false, 1, 12L, "ok"));
+        assertThat(TestCaseInput.inputs(Collections.singletonList(null))).singleElement().isNull();
         assertThat(TestCaseInput.inputs(List.of(new TestCaseInput("UNIT", "a.T#one", "Title", "Purpose",
                 "Precondition-1", "Steps-1", "Expected-1", "P1", "junit", "src/T.java", List.of("fast", "smoke"),
-                Boolean.TRUE)))).singleElement()
-                .satisfies(c -> {
-                    assertThat(c.kind()).isEqualTo("UNIT");
-                    assertThat(c.testRef()).isEqualTo("a.T#one");
-                    assertThat(c.title()).isEqualTo("Title");
-                    assertThat(c.purpose()).isEqualTo("Purpose");
-                    assertThat(c.preconditions()).isEqualTo("Precondition-1");
-                    assertThat(c.steps()).isEqualTo("Steps-1");
-                    assertThat(c.expectedResult()).isEqualTo("Expected-1");
-                    assertThat(c.priority()).isEqualTo("P1");
-                    assertThat(c.framework()).isEqualTo("junit");
-                    assertThat(c.path()).isEqualTo("src/T.java");
-                    assertThat(c.tags()).containsExactly("fast", "smoke");
-                    assertThat(c.disabled()).isTrue();
-                });
+                Boolean.TRUE)))).containsExactly(new TestSyncCommand.CaseInput("UNIT", "a.T#one", "Title", "Purpose",
+                        "Precondition-1", "Steps-1", "Expected-1", "P1", "junit", "src/T.java", List.of("fast", "smoke"),
+                        true));
     }
 }

@@ -60,11 +60,6 @@ public final class Attester {
         return new Attester(null, null);
     }
 
-    /** The key ring of the host of the context, or null for an attester that changes nothing. */
-    public @Nullable KeyRing keys() {
-        return keys;
-    }
-
     /** The arguments as the hook would send them; the object itself when there is nothing to sign. */
     public Object stamp(String tool, Object arguments) {
         if (keys == null || mapper == null || !ATTESTED_TOOLS.contains(tool)) {

@@ -28,15 +28,15 @@ public final class WriteOutputs {
     private WriteOutputs() {
     }
 
-    /** One result of a write; a batch lists one per operation. */
+    /** What one write operation did; a batch lists one of these per operation. */
     public sealed interface Result permits Saved, Transitioned, DeliverableRecorded, CaseRecorded, Linked, Corrected,
             MilestoneChanged, VerificationRecorded, TestCaseSaved, TestSynced, TestResultsRecorded, TestScopeChanged,
             TestWaiverChanged {
     }
 
     /**
-     * A selector added to or taken from the test scope of an issue or a task: its number, and the cases of the scope after the
-     * change ({@code members}) and those it took ({@code left}).
+     * A selector added to or taken from the test scope of an issue or a task: the number of the selector, the count of cases
+     * in the scope after the change ({@code members}) and the count of cases the change took out ({@code left}).
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record TestScopeChanged(@JsonProperty("project_id") String projectId, @JsonProperty("entity") String entity,
@@ -68,22 +68,8 @@ public final class WriteOutputs {
             @Nullable List<WorkRuleOutputs.RuleNotice> rulesNotice)
             implements Result, WorkRuleOutputs.Noticeable<TestCaseSaved> {
 
-        public TestCaseSaved(@Nullable WriteStatus status, String projectId, String id, String kind, String title,
-                String state, long version, @Nullable List<String> milestoneIds, long historyId,
-                @Nullable String author, @Nullable String login,
-                @Nullable List<WorkRuleOutputs.RuleNotice> rulesNotice) {
-            this.status = status;
-            this.projectId = projectId;
-            this.id = id;
-            this.kind = kind;
-            this.title = title;
-            this.state = state;
-            this.version = version;
-            this.milestoneIds = milestoneIds == null ? List.of() : List.copyOf(milestoneIds);
-            this.historyId = historyId;
-            this.author = author;
-            this.login = login;
-            this.rulesNotice = rulesNotice;
+        public TestCaseSaved {
+            milestoneIds = OmittedLists.orEmpty(milestoneIds);
         }
 
         @Override
@@ -111,25 +97,8 @@ public final class WriteOutputs {
             @Nullable List<WorkRuleOutputs.RuleNotice> rulesNotice)
             implements Result, WorkRuleOutputs.Noticeable<TestSynced> {
 
-        public TestSynced(@Nullable WriteStatus status, String projectId, @Nullable List<String> milestoneIds,
-                int totalCases, int newCases, int updatedCases, int linked, int unlinked, int renamed, int disabled,
-                @Nullable Long historyId, @Nullable String author, @Nullable String login, @Nullable TestUpload upload,
-                @Nullable List<WorkRuleOutputs.RuleNotice> rulesNotice) {
-            this.status = status;
-            this.projectId = projectId;
-            this.milestoneIds = milestoneIds == null ? List.of() : List.copyOf(milestoneIds);
-            this.totalCases = totalCases;
-            this.newCases = newCases;
-            this.updatedCases = updatedCases;
-            this.linked = linked;
-            this.unlinked = unlinked;
-            this.renamed = renamed;
-            this.disabled = disabled;
-            this.historyId = historyId;
-            this.author = author;
-            this.login = login;
-            this.upload = upload;
-            this.rulesNotice = rulesNotice;
+        public TestSynced {
+            milestoneIds = OmittedLists.orEmpty(milestoneIds);
         }
 
         @Override
@@ -469,57 +438,38 @@ public final class WriteOutputs {
         };
     }
 
-    private static String authorOf(WriteResult result) {
-        return switch (result) {
-            case WriteResult.SaveResult r -> r.author();
-            case WriteResult.TransitionResult r -> r.author();
-            case WriteResult.RecordDeliverableResult r -> r.author();
-            case WriteResult.RecordCaseResult r -> r.author();
-            case WriteResult.LinkResult r -> r.author();
-            case WriteResult.CorrectResult r -> r.author();
-            case WriteResult.MilestoneResult r -> r.author();
-            case WriteResult.AdrResult r -> r.author();
-            case WriteResult.RecordVerificationResult r -> r.author();
-            case WriteResult.TestCaseSaveResult r -> r.author();
-            case WriteResult.TestSyncResult r -> r.author();
-            case WriteResult.TestResultsResult r -> r.author();
-            case WriteResult.TestScopeResult r -> r.author();
-            case WriteResult.TestWaiverResult r -> r.author();
-            case WriteResult.RuleProposeResult r -> r.author();
-            case WriteResult.RulesAckResult r -> r.author();
-            case WriteResult.RuleDecideResult r -> r.author();
-            case WriteResult.RulesPublishResult r -> r.author();
-        };
+    /** Who made a write: its author, and the login of the channel where the result names one. */
+    private record Attribution(String author, @Nullable String login) {
     }
 
-    private static @Nullable String loginOf(WriteResult result) {
+    private static Attribution attributionOf(WriteResult result) {
         return switch (result) {
-            case WriteResult.SaveResult r -> r.login();
-            case WriteResult.TransitionResult r -> r.login();
-            case WriteResult.RecordDeliverableResult r -> r.login();
-            case WriteResult.RecordCaseResult r -> r.login();
-            case WriteResult.LinkResult r -> r.login();
-            case WriteResult.CorrectResult r -> r.login();
-            case WriteResult.MilestoneResult ignored -> null;
-            case WriteResult.AdrResult r -> r.login();
-            case WriteResult.RecordVerificationResult r -> r.login();
-            case WriteResult.TestCaseSaveResult r -> r.login();
-            case WriteResult.TestSyncResult r -> r.login();
-            case WriteResult.TestResultsResult r -> r.login();
-            case WriteResult.TestScopeResult r -> r.login();
-            case WriteResult.TestWaiverResult r -> r.login();
-            case WriteResult.RuleProposeResult r -> r.login();
-            case WriteResult.RulesAckResult r -> r.login();
-            case WriteResult.RuleDecideResult r -> r.login();
-            case WriteResult.RulesPublishResult r -> r.login();
+            case WriteResult.SaveResult r -> new Attribution(r.author(), r.login());
+            case WriteResult.TransitionResult r -> new Attribution(r.author(), r.login());
+            case WriteResult.RecordDeliverableResult r -> new Attribution(r.author(), r.login());
+            case WriteResult.RecordCaseResult r -> new Attribution(r.author(), r.login());
+            case WriteResult.LinkResult r -> new Attribution(r.author(), r.login());
+            case WriteResult.CorrectResult r -> new Attribution(r.author(), r.login());
+            case WriteResult.MilestoneResult r -> new Attribution(r.author(), null);
+            case WriteResult.AdrResult r -> new Attribution(r.author(), r.login());
+            case WriteResult.RecordVerificationResult r -> new Attribution(r.author(), r.login());
+            case WriteResult.TestCaseSaveResult r -> new Attribution(r.author(), r.login());
+            case WriteResult.TestSyncResult r -> new Attribution(r.author(), r.login());
+            case WriteResult.TestResultsResult r -> new Attribution(r.author(), r.login());
+            case WriteResult.TestScopeResult r -> new Attribution(r.author(), r.login());
+            case WriteResult.TestWaiverResult r -> new Attribution(r.author(), r.login());
+            case WriteResult.RuleProposeResult r -> new Attribution(r.author(), r.login());
+            case WriteResult.RulesAckResult r -> new Attribution(r.author(), r.login());
+            case WriteResult.RuleDecideResult r -> new Attribution(r.author(), r.login());
+            case WriteResult.RulesPublishResult r -> new Attribution(r.author(), r.login());
         };
     }
 
     public static Batched of(BatchResult result) {
-        String author = result.results().isEmpty() ? null : authorOf(result.results().getFirst());
+        String author = result.results().isEmpty() ? null : attributionOf(result.results().getFirst()).author();
         String login = null;
         for (WriteResult item : result.results()) {
-            login = loginOf(item);
+            login = attributionOf(item).login();
             if (login != null) {
                 break;
             }

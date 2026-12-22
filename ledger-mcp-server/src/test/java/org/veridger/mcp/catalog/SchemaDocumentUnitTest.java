@@ -112,22 +112,7 @@ class SchemaDocumentUnitTest {
     @DisplayName("a path that names a variant of a union edits that variant only, whether the generator merged the type key "
             + "into the variant, put it beside a $ref, or left it in an allOf; the same key of another variant is left as it is")
     void aVariantPathEditsThatVariantOnly() {
-        Map<String, Object> coded = Map.of("type", "object", "properties", Map.of(
-                "op", Map.of("const", "coded"), "kind", Map.of("type", "string", "description", "key.coded")));
-        Map<String, Object> chosen = Map.of("$ref", "#/$defs/Chosen", "type", "object", "properties",
-                Map.of("op", Map.of("const", "chosen")));
-        Map<String, Object> plain = Map.of("allOf", List.of(Map.of("$ref", "#/$defs/Plain"),
-                Map.of("type", "object", "properties", Map.of("op", Map.of("enum", List.of("plain"))))));
-        Map<String, Object> raw = Map.of("type", "object",
-                "$defs", Map.of(
-                        "Chosen", Map.of("type", "object", "properties",
-                                Map.of("kind", Map.of("type", "string", "description", "key.chosen"))),
-                        "Plain", Map.of("type", "object", "properties",
-                                Map.of("kind", Map.of("type", "string", "description", "key.plain")))),
-                "properties", Map.of("ops", Map.of("type", "array", "items", Map.of("anyOf",
-                        List.of(coded, chosen, plain)))));
-
-        SchemaDocument doc = SchemaDocument.copyOf(raw);
+        SchemaDocument doc = SchemaDocument.copyOf(unionOfVariants());
         doc.restrict("ops[]{op=coded}.kind", List.of("UNIT", "SEC"));
         doc.restrict("ops[]{op=chosen}.kind", List.of("RED"));
         doc.describe("ops[]{op=plain}.kind", "plain text");
@@ -147,6 +132,24 @@ class SchemaDocumentUnitTest {
         assertThat(doc.description("ops[]{op=coded}.kind")).contains("key.coded");
         assertThat(doc.description("ops[]{op=chosen}.kind")).contains("key.chosen");
         assertThat(doc.description("ops[]{op=missing}.kind")).isEmpty();
+    }
+
+    /** A list of a union whose variants all hold a {@code kind}, each written in another way the generator writes them. */
+    private static Map<String, Object> unionOfVariants() {
+        Map<String, Object> coded = Map.of("type", "object", "properties", Map.of(
+                "op", Map.of("const", "coded"), "kind", Map.of("type", "string", "description", "key.coded")));
+        Map<String, Object> chosen = Map.of("$ref", "#/$defs/Chosen", "type", "object", "properties",
+                Map.of("op", Map.of("const", "chosen")));
+        Map<String, Object> plain = Map.of("allOf", List.of(Map.of("$ref", "#/$defs/Plain"),
+                Map.of("type", "object", "properties", Map.of("op", Map.of("enum", List.of("plain"))))));
+        return Map.of("type", "object",
+                "$defs", Map.of(
+                        "Chosen", Map.of("type", "object", "properties",
+                                Map.of("kind", Map.of("type", "string", "description", "key.chosen"))),
+                        "Plain", Map.of("type", "object", "properties",
+                                Map.of("kind", Map.of("type", "string", "description", "key.plain")))),
+                "properties", Map.of("ops", Map.of("type", "array", "items", Map.of("anyOf",
+                        List.of(coded, chosen, plain)))));
     }
 
     private static Map<?, ?> map(Object value) {

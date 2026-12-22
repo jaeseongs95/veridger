@@ -11,7 +11,7 @@ import org.veridger.mcp.oauth.OAuthEndpointPolicy;
 
 /**
  * Periodically ends the OAuth connections without an unused refresh token whose last access token has expired (their
- * expiry is brought forward to it), then prunes expired OAuth authorization codes and expired or revoked OAuth token
+ * expiry is brought forward to it). Then it prunes expired OAuth authorization codes, and expired or revoked OAuth token
  * families past the configured retention grace. The first run is at the start, so connections stored by an earlier
  * version are ended then.
  */

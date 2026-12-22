@@ -106,12 +106,12 @@ class WriteCallTest {
                         Calls.IssueSave.create(scenario.projectId(), "t", Scenario.AUTHOR)).with("Author_Id", Scenario.AUTHOR)),
                 new UnknownArgument("ledger_issue_save", "_hostattestation", (session, scenario) -> Args.from(session.mapper(),
                         Calls.IssueSave.create(scenario.projectId(), "t", Scenario.AUTHOR)).with("_hostattestation", Scenario.AUTHOR)),
-                new UnknownArgument("ledger_batch", "ops[0].fields.titel", (session, scenario) -> Args.of()
+                new UnknownArgument("ledger_batch", "ops[0].fields.titel", (_, _) -> Args.of()
                         .with("_hostAttestation", Scenario.AUTHOR).with("operationKey", Calls.freshKey())
                         .with("ops", List.of(Args.of().with("op", "save").with("entity", "issue")
                                 .with("reason", Scenario.REASON)
                                 .with("fields", Args.of().with("title", "t").with("titel", "x"))))),
-                new UnknownArgument("ledger_batch", "ops[0].fields.mentioned", (session, scenario) -> Args.of()
+                new UnknownArgument("ledger_batch", "ops[0].fields.mentioned", (_, _) -> Args.of()
                         .with("_hostAttestation", Scenario.AUTHOR).with("operationKey", Calls.freshKey())
                         .with("ops", List.of(Args.of().with("op", "save").with("entity", "issue")
                                 .with("reason", Scenario.REASON)
@@ -259,8 +259,8 @@ class WriteCallTest {
         assertThat(Ledger.history(session, scenario.projectId())).hasSize(1);
     }
 
-    /** A call with one argument of a form the tool does not accept. */
-    private record Malformed(String name, String tool, Args rest, String key, @Nullable Object value) {
+    /** A batch whose {@code ops} have a form that the tool does not accept. */
+    private record Malformed(String name, @Nullable Object ops) {
 
         @Override
         public String toString() {
@@ -268,20 +268,18 @@ class WriteCallTest {
         }
 
         Args call() {
-            return rest.with(key, value);
+            return Args.of().with("_hostAttestation", Scenario.AUTHOR).with("operationKey", Calls.freshKey())
+                    .with("ops", ops);
         }
     }
 
     private static Malformed badBatchFields(String name, @Nullable Object value) {
-        return new Malformed("ops[0].fields " + name, "ledger_batch", Args.of()
-                .with("_hostAttestation", Scenario.AUTHOR).with("operationKey", Calls.freshKey()),
-                "ops", List.of(Args.of().with("op", "save").with("entity", "issue")
-                        .with("reason", Scenario.REASON).with("fields", value)));
+        return new Malformed("ops[0].fields " + name, List.of(Args.of().with("op", "save").with("entity", "issue")
+                .with("reason", Scenario.REASON).with("fields", value)));
     }
 
     private static Malformed badOps(String name, Object value) {
-        return new Malformed("ops " + name, "ledger_batch", Args.of().with("_hostAttestation", Scenario.AUTHOR)
-                .with("operationKey", Calls.freshKey()), "ops", value);
+        return new Malformed("ops " + name, value);
     }
 
     static Stream<Malformed> malformedStructures() {
@@ -301,7 +299,7 @@ class WriteCallTest {
     @MethodSource("malformedStructures")
     @DisplayName("MCW-009: a structured argument of the wrong form is VALIDATION_FAILED and nothing is written")
     void aMalformedStructureIsRefused(Malformed malformed, McpSession session, Scenario scenario) {
-        ToolError error = session.failed(malformed.tool(), malformed.call());
+        ToolError error = session.failed("ledger_batch", malformed.call());
 
         assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
         assertThat(Ledger.history(session, scenario.projectId())).isEmpty();
@@ -389,7 +387,7 @@ class WriteCallTest {
                 new Failure("no attestation", "ledger_issue_save", "HOST_ATTESTATION_REQUIRED",
                         seed -> Calls.IssueSave.create(seed.project(), "t", null)),
                 new Failure("unknown argument", "ledger_whoami", "VALIDATION_FAILED",
-                        seed -> Args.of().with("bogus", 1)),
+                        _ -> Args.of().with("bogus", 1)),
                 new Failure("no grant", "ledger_issue_save", "SESSION_NOT_GRANTED",
                         seed -> Calls.IssueSave.create(seed.project(), "t", Scenario.NOGRANT)),
                 new Failure("old version", "ledger_issue_save", "VERSION_CONFLICT",

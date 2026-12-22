@@ -248,7 +248,7 @@ class ReadScopeSecurityTest {
         assertThat(session.ok("artifact_status", new AttachmentCalls.Status(null, unlinkedAtt, uploader),
                 AttachmentOutputs.Status.class).attachmentId()).isEqualTo(unlinkedAtt);
 
-        // Revoke ONLY Scope.READ on Project A (uploader still has write scopes on A and read on B)
+        // Revoke only Scope.READ on Project A: the uploader still has the write scopes on A and the read scope on B
         projA.bean(GrantService.class).revoke(new RevokeCommand(uploader, projA.projectId(), "read"), TestOwners.OWNER);
 
         // Linked attachment is now refused even for its uploader

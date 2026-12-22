@@ -4,7 +4,9 @@ package org.veridger.mcp.support;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.PropertyNamingStrategies;
@@ -20,6 +22,27 @@ public final class Calls {
 
     public static String freshKey() {
         return UUID.randomUUID().toString();
+    }
+
+    /** The arguments that the name and value pairs give, in their order. */
+    public static Map<String, Object> pairs(Object... pairs) {
+        Map<String, Object> arguments = new LinkedHashMap<>();
+        for (int i = 0; i < pairs.length; i += 2) {
+            arguments.put((String) pairs[i], pairs[i + 1]);
+        }
+        return arguments;
+    }
+
+    /**
+     * The arguments of a write call from name and value pairs, with a fresh operation key, the author, and the standard
+     * reason unless the pairs give one.
+     */
+    public static Map<String, Object> write(String author, Object... pairs) {
+        Map<String, Object> arguments = pairs(pairs);
+        arguments.putIfAbsent("reason", Scenario.REASON);
+        arguments.put("operationKey", freshKey());
+        arguments.put("_hostAttestation", author);
+        return arguments;
     }
 
     /** {@code fields} object used inside {@code save} operations of {@code ledger_batch}. */
@@ -51,11 +74,6 @@ public final class Calls {
         public static Fields criterion(String projectId, String milestone, String code) {
             return new Fields(projectId, null, null, null, null, null, null, null, null, null, null, null, null,
                     null, null, milestone, null, code, "criterion " + code);
-        }
-
-        public static Fields titled(String title) {
-            return new Fields(null, null, title, null, null, null, null, null, null, null, null, null, null, null,
-                    null, null, null, null, null);
         }
     }
 
@@ -155,10 +173,6 @@ public final class Calls {
             return new CriterionSave(projectId, id, milestone, null, code, "criterion " + code, null,
                     Scenario.REASON, freshKey(), author);
         }
-
-        public static CriterionSave editText(String id, long version, String text, String author) {
-            return new CriterionSave(null, id, null, null, null, text, version, Scenario.REASON, freshKey(), author);
-        }
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -250,11 +264,6 @@ public final class Calls {
                     null, null, null, null, null, null, null);
         }
 
-        public static Op saveWithId(String entity, String id, Fields fields) {
-            return new Op("save", entity, id, null, null, Scenario.REASON, fields, null, null, null, null, null,
-                    null, null, null, null, null, null, null);
-        }
-
         public static Op transition(String entity, String id, long version, String to) {
             return new Op("transition", entity, id, version, to, Scenario.REASON, null, null, null, null, null, null,
                     null, null, null, null, null, null, null);
@@ -290,10 +299,6 @@ public final class Calls {
         public static Batch of(@Nullable String author, Op... ops) {
             return new Batch(List.of(ops), freshKey(), author);
         }
-
-        public Batch withOperationKey(String newKey) {
-            return new Batch(ops, newKey, hostAttestation);
-        }
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -311,11 +316,6 @@ public final class Calls {
 
         public static Review of(String entity, String id, long version, String to, @Nullable String author) {
             return new Review(entity, id, version, to, Scenario.REASON, Scenario.EVIDENCE, null, freshKey(), author);
-        }
-
-        public Review withoutEvidence() {
-            return new Review(entity, id, expectedVersion, to, reason, null, evidenceSha256, operationKey,
-                    hostAttestation);
         }
     }
 

@@ -30,7 +30,7 @@ class OAuthAgentGuidanceTest {
     void odx06_attestationGuidanceCoversOAuthClients() throws IOException {
         String english = bundle("mcp.properties").getString("param.host_attestation");
         String korean = bundle("mcp_ko.properties").getString("param.host_attestation");
-        assertThat(english).contains("auto-filled by the hook").contains("never set manually").contains("OAuth clients omit it")
+        assertThat(english).contains("Set by the hook").contains("never manually").contains("OAuth clients omit it")
                 .contains("artifact_download_chunk").hasSizeLessThanOrEqualTo(120);
         assertThat(korean).contains("자동 서명").contains("수동 입력 금지").contains("OAuth 클라이언트는 생략")
                 .contains("artifact_download_chunk");
