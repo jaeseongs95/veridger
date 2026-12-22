@@ -12,7 +12,9 @@
 // them (comma-separated, relative to the root project).
 //
 // Every test task carries the adapter on its class path and writes files of its own: the task test writes manifestFile and
-// resultsFile, every other task <task>-<file> next to them. veridgerDiscoverTests discovers each test task with its own
+// resultsFile, every other task <task>-<file> next to them, where any character of a task name other than ASCII letters,
+// digits and '.' is written as ~ and its four hexadecimal digits, and of two names that differ only in the case of letters
+// the second one ends in ~2, so two tasks never share a file. veridgerDiscoverTests discovers each test task with its own
 // classes, class path and JUnit Platform tags (veridgerDiscover<Task>Cases) and merges them into manifestFile. The test tasks
 // are read once every project is evaluated; a test task created after that fails the build instead of being left out.
 
@@ -64,6 +66,28 @@ Closure<List<String>> tagsOf = { String value ->
     return tags.findAll { String tag -> !tag.isEmpty() }
 }
 
+// The name of a task in an output file name: ASCII letters, digits and '.' as they are, every other character as '~' and its
+// four hexadecimal digits.
+Closure<String> fileNameOf = { String name ->
+    return name.collect { String ch -> ch ==~ /[A-Za-z0-9.]/ ? ch : String.format('~%04X', (int) ch.charAt(0)) }.join('')
+}
+
+// A name for each task, made by nameOf, that no other task has, also on a file system that does not tell the case of letters
+// apart: the later one of two such names ends in ~2.
+Closure<Map<String, String>> distinctNames = { Collection<String> taskNames, Closure<String> nameOf ->
+    Map<String, String> names = [:]
+    Set<String> taken = new HashSet<>()
+    taskNames.toSorted().reverse().each { String taskName ->
+        String first = nameOf(taskName)
+        String name = first
+        for (int n = 2; !taken.add(name.toLowerCase(Locale.ROOT)); n++) {
+            name = first + '~' + n
+        }
+        names.put(taskName, name)
+    }
+    return names
+}
+
 // The test tasks that the snapshot below has read; a test task created after it cannot be discovered.
 def readTaskNames = new LinkedHashSet<String>()
 def snapshotTaken = false
@@ -94,9 +118,16 @@ gradle.projectsEvaluated {
             : proj.layout.buildDirectory.dir('veridger').get().asFile
     def manifestTarget = new File(baseOut, veridgerExt.manifestFile)
     def resultsTarget = new File(baseOut, veridgerExt.resultsFile)
+    // The test tasks are realized here: their classes, class path and JUnit Platform tags are read once every build script
+    // and plugin has configured them.
+    def testTasks = proj.tasks.withType(Test).toList()
+    testTasks.each { Test testTask -> readTaskNames.add(testTask.name) }
+    snapshotTaken = true
+    def fileNames = distinctNames(readTaskNames, fileNameOf)
+    def discoverNames = distinctNames(readTaskNames) { String name -> "veridgerDiscover${name.capitalize()}Cases".toString() }
     // The named file for the task test; a file of its own for every other task.
     def targetOf = { File named, String taskName ->
-        return taskName == 'test' ? named : new File(named.parentFile, "${taskName}-${named.name}")
+        return taskName == 'test' ? named : new File(named.parentFile, "${fileNames.get(taskName)}-${named.name}")
     }
     def rootPath = proj.rootProject.projectDir.absolutePath
     def kindMap = proj.rootProject.file('veridger-test-kinds.txt')
@@ -122,11 +153,6 @@ gradle.projectsEvaluated {
     List<TaskProvider<JavaExec>> partTasks = []
     List<File> partFiles = []
     List<FileCollection> partClasspaths = []
-    // The test tasks are realized here: their classes, class path and JUnit Platform tags are read once every build script
-    // and plugin has configured them.
-    def testTasks = proj.tasks.withType(Test).toList()
-    testTasks.each { Test testTask -> readTaskNames.add(testTask.name) }
-    snapshotTaken = true
     testTasks.each { Test testTask ->
         testTask.classpath = testTask.classpath + adapterFiles
         testTask.systemProperty('veridger.manifest.out', targetOf(manifestTarget, testTask.name).absolutePath)
@@ -147,7 +173,7 @@ gradle.projectsEvaluated {
         }
         includeTags.addAll(tagsOf(incProp))
         excludeTags.addAll(tagsOf(excProp))
-        def partFile = new File(outDir, "discover/${testTask.name}.ndjson")
+        def partFile = new File(outDir, "discover/${fileNames.get(testTask.name)}.ndjson")
         def cliArgs = [
             "--out=${partFile.absolutePath}",
             "--root=${rootPath}",
@@ -162,7 +188,7 @@ gradle.projectsEvaluated {
         excludeTags.each { tag -> cliArgs.add("--exclude-tag=${tag}") }
         def taskClasspath = testTask.classpath
         def classesDirs = testTask.testClassesDirs
-        def part = proj.tasks.register("veridgerDiscover${testTask.name.capitalize()}Cases", JavaExec) { JavaExec discoverTask ->
+        def part = proj.tasks.register(discoverNames.get(testTask.name), JavaExec) { JavaExec discoverTask ->
             discoverTask.group = 'verification'
             discoverTask.description = "Discovers the JUnit 5 tests of the task ${testTask.name} without running them."
             discoverTask.mainClass.set('org.veridger.adapter.junit5.VeridgerJUnitDiscovery')

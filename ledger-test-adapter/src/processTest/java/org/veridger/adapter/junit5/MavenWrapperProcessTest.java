@@ -10,6 +10,7 @@ import java.net.URISyntaxException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.testing.DirectoryLinks;
 
 /**
  * The Maven wrappers (adapters/maven) run with a stand-in for Maven that writes the named files or not, and ends as told: a
@@ -139,6 +141,31 @@ class MavenWrapperProcessTest {
         assertThat(run.output()).contains("the output path is a directory");
         assertThat(run.mavenRan()).isFalse();
         assertThat(folder).isDirectory();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Wrapper.class)
+    @DisplayName("an output that is a link to a folder with files, or whose target is gone, is replaced itself; the folder keeps its files")
+    void aLinkInPlaceOfAnOutputIsRemovedItself(Wrapper wrapper) throws Exception {
+        Path folder = Files.createDirectory(tmp.resolve("kept"));
+        Path kept = Files.writeString(Files.createDirectory(folder.resolve("sub")).resolve("kept.txt"), "kept",
+                StandardCharsets.UTF_8);
+        Path manifest = tmp.resolve("manifest.ndjson");
+        DirectoryLinks.createDirectoryLink(manifest, folder);
+        Path gone = Files.createDirectory(tmp.resolve("gone"));
+        Path results = tmp.resolve("results.ndjson");
+        DirectoryLinks.createDirectoryLink(results, gone);
+        Files.delete(gone);
+
+        Run run = run(wrapper, manifest, results, true, 0);
+
+        assertThat(run.exit()).as("exit of the wrapper:%n%s", run.output()).isZero();
+        assertThat(kept).hasContent("kept");
+        assertThat(gone).doesNotExist();
+        assertThat(Files.isRegularFile(manifest, LinkOption.NOFOLLOW_LINKS)).as("manifest is a file, no link").isTrue();
+        assertThat(manifest).hasContent(FRESH);
+        assertThat(Files.isRegularFile(results, LinkOption.NOFOLLOW_LINKS)).as("results is a file, no link").isTrue();
+        assertThat(results).hasContent(FRESH);
     }
 
     private Run run(Wrapper wrapper, Path manifest, Path results, boolean write, int exit)

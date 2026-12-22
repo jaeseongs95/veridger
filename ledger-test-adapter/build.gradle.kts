@@ -22,8 +22,10 @@ dependencies {
         suite(testFixtures(project(":ledger-files")))
     }
     repositoryScanTestImplementation(libs.archunit)
-    // src/processTest starts JVMs of its own whose JUnit Platform launcher finds the listener through the service loader.
+    // src/processTest starts JVMs of its own whose JUnit Platform launcher finds the listener through the service loader, and
+    // runs the Maven wrappers on outputs that are links.
     processTestImplementation("org.junit.platform:junit-platform-launcher")
+    processTestImplementation(project(":ledger-test-platform"))
     // The contract vectors that every producer of a manifest shares are read as JSON.
     testImplementation("tools.jackson.core:jackson-databind")
 }
@@ -58,8 +60,8 @@ tasks.named<Test>("repositoryScanTest") {
 }
 
 // src/processTest runs the Gradle scripts of the adapter (adapters/gradle) in a real Gradle build of a fixture project: a child
-// process of the Gradle installation of this build, offline, with the packaged adapter and the JUnit jars of the test JVM. The
-// scripts under test are inputs.
+// process of the Gradle installation of this build, offline, with the packaged adapter and the JUnit jars of the test JVM. It
+// also runs the Maven wrappers (adapters/maven) with a stand-in for Maven. The scripts under test are inputs.
 tasks.named<Test>("processTest") {
     useJUnitPlatform {
         excludeTags("veridger-fixture")
@@ -67,6 +69,8 @@ tasks.named<Test>("processTest") {
     val adapterJar = tasks.jar.flatMap { it.archiveFile }
     inputs.file(adapterJar).withPropertyName("adapterJar").withPathSensitivity(PathSensitivity.NONE)
     inputs.files(rootProject.layout.projectDirectory.dir("adapters/gradle")).withPropertyName("gradleScripts")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(rootProject.layout.projectDirectory.dir("adapters/maven")).withPropertyName("mavenWrappers")
         .withPathSensitivity(PathSensitivity.RELATIVE)
     val gradleHome = gradle.gradleHomeDir!!.absolutePath
     val repositoryRoot = rootProject.layout.projectDirectory.asFile.absolutePath

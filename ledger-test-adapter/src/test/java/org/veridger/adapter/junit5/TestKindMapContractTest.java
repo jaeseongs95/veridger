@@ -4,18 +4,27 @@ package org.veridger.adapter.junit5;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import javax.tools.ToolProvider;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.jspecify.annotations.Nullable;
+import org.veridger.application.tests.ingest.TestRecord.CaseLine;
 import org.veridger.testing.DirectoryLinks;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -52,6 +61,59 @@ class TestKindMapContractTest {
             checked++;
         }
         assertThat(checked).isGreaterThan(20);
+    }
+
+    @Test
+    @DisplayName("a pattern of many wildcards is matched in a short time against a long path that it does not match")
+    void manyWildcardsAreMatchedInAShortTime() {
+        String longPath = "a/".repeat(400) + "b";
+        Map<String, String> pathByPattern = Map.of(
+                "**/a/".repeat(60) + "c", longPath,
+                "**/".repeat(60) + "c", longPath,
+                "**/*a*/".repeat(40) + "c", longPath,
+                "*a".repeat(60) + "c", "a".repeat(900) + "b");
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> pathByPattern.forEach((pattern, path) -> {
+            TestKindMap map = TestKindMap.parse(pattern + " = INT\n");
+            assertThat(map.kindOf(path)).as(pattern).isEqualTo(TestKindMap.FALLBACK_KIND);
+            assertThat(map.kindOf(path.substring(0, path.length() - 1) + "c")).as("%s, matching", pattern).isEqualTo("INT");
+        }));
+    }
+
+    @Test
+    @DisplayName("the discovery of the compiled Java sources of the contract vectors gives their test_ref and kind")
+    void theDiscoveryFollowsTheTestRefVectors(@TempDir Path root) throws Exception {
+        JsonNode testRefs = vectors().get("testRefs");
+        Files.writeString(root.resolve(TestKindMap.FILE_NAME), testRefs.get("kindMap").asString(), StandardCharsets.UTF_8);
+        Path classes = Files.createDirectory(root.resolve("classes"));
+        List<String> compile = new ArrayList<>(List.of("-proc:none", "-classpath", System.getProperty("java.class.path"),
+                "-d", classes.toString()));
+        Map<String, String> expected = new HashMap<>();
+        for (JsonNode entry : testRefs.get("java")) {
+            Path source = root.resolve(entry.get("path").asString());
+            Files.createDirectories(source.getParent());
+            Files.writeString(source, entry.get("source").asString(), StandardCharsets.UTF_8);
+            compile.add(source.toString());
+            for (JsonNode c : entry.get("cases")) {
+                expected.put(c.get("testRef").asString(), c.get("kind").asString());
+            }
+        }
+        assertThat(ToolProvider.getSystemJavaCompiler().run(null, null, null, compile.toArray(String[]::new)))
+                .as("exit of the compiler").isZero();
+
+        Path out = root.resolve("discovered.ndjson");
+        Thread thread = Thread.currentThread();
+        ClassLoader before = thread.getContextClassLoader();
+        try (URLClassLoader loader = new URLClassLoader(new URL[] { classes.toUri().toURL() }, before)) {
+            thread.setContextClassLoader(loader);
+            VeridgerJUnitDiscovery.run(new String[] { "--out=" + out, "--root=" + root,
+                    "--source-roots=src/test/java,src/integration/java", "--classpath-root=" + classes });
+        } finally {
+            thread.setContextClassLoader(before);
+        }
+
+        assertThat(VeridgerTestExecutionListenerTest.parseWithVeridger(out).stream().filter(CaseLine.class::isInstance)
+                .map(CaseLine.class::cast).collect(Collectors.toMap(c -> c.testRef().value(), CaseLine::caseKind)))
+                .isNotEmpty().isEqualTo(expected);
     }
 
     @Test
@@ -105,9 +167,18 @@ class TestKindMapContractTest {
                     .as(entry.get("why").asString())
                     .isInstanceOf(IllegalArgumentException.class);
         }
+        for (JsonNode entry : caseText.get("priorities")) {
+            assertThat(ManifestFormat.normalizePriority(expandVectorText(entry.get("input"))))
+                    .as(entry.get("name").asString()).isEqualTo(expandVectorText(entry.get("expect")));
+        }
+        for (JsonNode entry : caseText.get("invalidPriorities")) {
+            assertThatThrownBy(() -> ManifestFormat.normalizePriority(expandVectorText(entry.get("input"))))
+                    .as(entry.get("why").asString())
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
     }
 
-    private static @Nullable String expandVectorText(JsonNode node) {
+    static @Nullable String expandVectorText(JsonNode node) {
         if (node.isNull()) {
             return null;
         }
@@ -129,7 +200,7 @@ class TestKindMapContractTest {
         return sb.toString();
     }
 
-    private static List<@Nullable String> expandVectorList(JsonNode array) {
+    static List<@Nullable String> expandVectorList(JsonNode array) {
         List<@Nullable String> out = new ArrayList<>(array.size());
         for (JsonNode item : array) {
             out.add(expandVectorText(item));

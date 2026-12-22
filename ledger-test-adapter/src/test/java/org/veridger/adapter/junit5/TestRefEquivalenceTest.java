@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.DynamicContainer.dynamicContainer;
 import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -98,6 +99,23 @@ class TestRefEquivalenceTest {
                     dynamicTest("outer", () -> assertThat(1 + 1).isEqualTo(2)));
         }
 
+        @TestFactory
+        Stream<DynamicNode> dynamicOfFilesAndClasses() {
+            return Stream.of(
+                    dynamicContainer("a file", URI.create("file:///veridger-fixture/cases.csv"), Stream.of(dynamicTest("a row",
+                            URI.create("classpath:/veridger-fixture/cases.csv?line=2"), () -> assertThat(1).isOne()))),
+                    dynamicTest("a class", URI.create("class:java.lang.String"), () -> assertThat(1).isOne()));
+        }
+
+        @TestFactory
+        @VeridgerCase(testRef = "custom.factory.ref")
+        Stream<DynamicNode> dynamicOfOtherMethods() {
+            return Stream.of(
+                    dynamicTest("another method", URI.create("method:java.lang.String#isEmpty()"),
+                            () -> assertThat(1).isOne()),
+                    dynamicTest("a page", URI.create("https://example.com/cases/1"), () -> assertThat(1).isOne()));
+        }
+
         @TestTemplate
         @ExtendWith(TwoInvocations.class)
         void template() {
@@ -106,6 +124,13 @@ class TestRefEquivalenceTest {
 
         @Nested
         class Inner {
+            @TestFactory
+            Stream<DynamicNode> nestedDynamic() {
+                return Stream.of(
+                        dynamicTest("a class", URI.create("class:java.lang.String"), () -> assertThat(1).isOne()),
+                        dynamicTest("a file", URI.create("file:///veridger-fixture/cases.csv"), () -> assertThat(1).isOne()));
+            }
+
             @ParameterizedTest
             @ValueSource(ints = { 3, 4 })
             void nestedParameterized(int value) {
@@ -142,7 +167,10 @@ class TestRefEquivalenceTest {
                 "custom.param.ref",
                 suite + ".repeated()",
                 suite + ".dynamicTree()",
+                suite + ".dynamicOfFilesAndClasses()",
+                "custom.factory.ref",
                 suite + ".template()",
+                InvocationSuite.Inner.class.getName() + ".nestedDynamic()",
                 InvocationSuite.Inner.class.getName() + ".nestedParameterized(int)",
                 InvocationSuite.Inner.class.getName() + ".plain()");
         assertThat(caseRefs(manifest)).isEqualTo(discoveredRefs);

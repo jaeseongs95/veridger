@@ -17,21 +17,26 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Cross-platform safe NDJSON file writer. Rejects UNC/mixed-slash UNC paths, Windows device prefixes ({@code \\?\},
- * {@code \??\}), reserved device names, alternate data streams (a colon outside the drive), and symbolic links or NTFS
- * junctions (via {@link LinkOption#NOFOLLOW_LINKS}) on both target and ancestor directories, also a link that a
- * {@code ..} of the given path steps back out of, before atomically replacing the target file. The rules are those of
- * the path checks of the ledger tools; this adapter keeps its own copy because it has no runtime dependencies.
+ * {@code \??\}), reserved device names, characters that change the direction of text, alternate data streams (a colon
+ * outside the drive), and symbolic links or NTFS junctions (via {@link LinkOption#NOFOLLOW_LINKS}) on both target and
+ * ancestor directories, also a link or a file that a {@code ..} of the given path steps back out of, before atomically
+ * replacing the target file. The rules are those of the path checks of the ledger tools; this adapter keeps its own copy
+ * because it has no runtime dependencies.
  */
 final class SafeFileWriter {
 
     private static final Set<String> RESERVED_WINDOWS_NAMES = Set.of(
-            "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+            "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$",
             "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "COM¹", "COM²", "COM³",
             "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9", "LPT¹", "LPT²", "LPT³");
+
+    /** A character that embeds, overrides or isolates the direction of text, so that a name reads as another one. */
+    private static final Pattern DIRECTION_CONTROL = Pattern.compile("[\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]");
 
     private SafeFileWriter() {
     }
@@ -44,6 +49,9 @@ final class SafeFileWriter {
         String raw = rawPath.strip();
         if (raw.indexOf('\0') >= 0) {
             throw new IOException("output path must not contain NUL character");
+        }
+        if (DIRECTION_CONTROL.matcher(raw).find()) {
+            throw new IOException("output path must not contain a text direction control");
         }
         if (isUncOrDevicePath(raw) || isObjectManagerPath(raw)) {
             throw new IOException("UNC and device output paths are not permitted");
@@ -87,8 +95,9 @@ final class SafeFileWriter {
     }
 
     /**
-     * Refuses a {@code ..} of {@code absolute} that steps back out of a symbolic link or a reparse point: a POSIX system
-     * resolves the link before its parent, so the folder written to would not be the one the normalized path names.
+     * Refuses a {@code ..} of {@code absolute} that steps back out of a symbolic link, a reparse point or a file: a POSIX
+     * system resolves the link before its parent, so the folder written to would not be the one the normalized path names,
+     * and a file has no parent to step back to.
      */
     private static void rejectLinksSteppedOutOf(Path absolute) throws IOException {
         Path current = absolute.getRoot();
@@ -98,6 +107,9 @@ final class SafeFileWriter {
                 BasicFileAttributes attrs = current == null ? null : readNoFollowOrNull(current);
                 if (attrs != null && (attrs.isSymbolicLink() || attrs.isOther())) {
                     throw new IOException("refusing to step back out of a symlink or reparse point: " + current);
+                }
+                if (attrs != null && !attrs.isDirectory()) {
+                    throw new IOException("refusing to step back out of a file: " + current);
                 }
                 Path parent = current == null ? null : current.getParent();
                 current = parent == null ? absolute.getRoot() : parent;

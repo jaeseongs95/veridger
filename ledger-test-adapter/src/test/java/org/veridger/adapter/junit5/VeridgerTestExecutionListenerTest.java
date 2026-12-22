@@ -11,6 +11,10 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.StringWriter;
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
 import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -32,15 +36,20 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.DynamicContainer;
+import org.junit.jupiter.api.DynamicNode;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.TestTemplate;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -493,6 +502,202 @@ class VeridgerTestExecutionListenerTest {
             assertThat(r.flaky()).isFalse();
             assertThat(r.attempts()).isEqualTo(2);
             assertThat(r.message()).isEqualTo("nested setup exploded");
+        });
+    }
+
+    @Tag("veridger-fixture")
+    static class BrokenAfterAllCase {
+        @Test
+        void passes() {
+            assertThat(true).isTrue();
+        }
+
+        @Test
+        @Disabled("disabled in source")
+        void disabledMethod() {
+            fail("must not run");
+        }
+
+        @AfterAll
+        static void failTearDown() {
+            throw new IllegalStateException("afterAll exploded");
+        }
+    }
+
+    /** Dynamic tests whose source fails after the first of them, in the factory and in a container of it. */
+    @Tag("veridger-fixture")
+    static class BrokenDynamicCase {
+        @TestFactory
+        Stream<DynamicTest> streamBreaks() {
+            return breaksAfterOne();
+        }
+
+        @TestFactory
+        Stream<DynamicNode> containerBreaks() {
+            return Stream.of(DynamicTest.dynamicTest("before", () -> assertThat(true).isTrue()),
+                    DynamicContainer.dynamicContainer("broken", breaksAfterOne()));
+        }
+
+        private static Stream<DynamicTest> breaksAfterOne() {
+            return Stream.of(1, 2).map(i -> {
+                if (i == 2) {
+                    throw new IllegalStateException("source exploded");
+                }
+                return DynamicTest.dynamicTest("passes", () -> assertThat(true).isTrue());
+            });
+        }
+    }
+
+    @Tag("veridger-fixture")
+    static class BrokenBeforeAllOfInvocationsCase {
+        @BeforeAll
+        static void failSetup() {
+            throw new IllegalStateException("beforeAll exploded");
+        }
+
+        @ParameterizedTest
+        @ValueSource(ints = { 1, 2 })
+        void parameterized(int value) {
+            fail("must not run: " + value);
+        }
+
+        @TestFactory
+        Stream<DynamicTest> factory() {
+            return Stream.of(DynamicTest.dynamicTest("one", () -> fail("must not run")));
+        }
+    }
+
+    /** The tear-down fails in the first plan of a thread and succeeds in the next one. */
+    @Tag("veridger-fixture")
+    static class TearDownPassesOnRetryCase {
+        @Test
+        void passes() {
+            assertThat(true).isTrue();
+        }
+
+        @AfterAll
+        static void tearDown() {
+            if (RETRY_COUNTER.get().incrementAndGet() == 1) {
+                throw new IllegalStateException("tear-down exploded once");
+            }
+        }
+    }
+
+    /** The adapter knows a retry template by the simple name of its annotation. */
+    @Target(ElementType.METHOD)
+    @Retention(RetentionPolicy.RUNTIME)
+    @TestTemplate
+    @ExtendWith(TestRefEquivalenceTest.TwoInvocations.class)
+    @interface RetryingTest {
+    }
+
+    /** Two retry templates of one {@code test_ref}: one passes when it is tried again, the other fails every time. */
+    @Tag("veridger-fixture")
+    static class SharedRetryCase {
+        private static final ThreadLocal<AtomicInteger> TRIES = ThreadLocal.withInitial(AtomicInteger::new);
+
+        @RetryingTest
+        @VeridgerCase(testRef = "shared.retry.ref")
+        void passesOnRetry() {
+            assertThat(TRIES.get().getAndIncrement() % 2).as("number of the try").isEqualTo(1);
+        }
+
+        @RetryingTest
+        @VeridgerCase(testRef = "shared.retry.ref")
+        void failsEveryTime() {
+            fail("fails every time");
+        }
+
+        @RetryingTest
+        void aloneAndPassesOnRetry() {
+            assertThat(TRIES.get().getAndIncrement() % 2).as("number of the try").isEqualTo(1);
+        }
+    }
+
+    /** Runs {@code suite} as often as told with one listener; the results by {@code test_ref}. */
+    private Map<String, ResultLine> resultsOf(Class<?> suite, int runs) throws Exception {
+        Path resultsOut = tmp.resolve("results.ndjson");
+        VeridgerTestExecutionListener listener = new VeridgerTestExecutionListener(new VeridgerTestExecutionListener.Config(
+                null, resultsOut.toString(), tmp, null, null, null, List.of()), () -> 0L);
+        for (int run = 0; run < runs; run++) {
+            LauncherFactory.create().execute(LauncherDiscoveryRequestBuilder.request()
+                    .configurationParameter(PARALLEL_ENABLED, "false")
+                    .selectors(DiscoverySelectors.selectClass(suite)).build(), listener);
+        }
+        return parseWithVeridger(resultsOut).stream().filter(ResultLine.class::isInstance).map(ResultLine.class::cast)
+                .collect(Collectors.toMap(r -> Objects.requireNonNull(r.testRef()).value(), Function.identity()));
+    }
+
+    private static void assertError(@Nullable ResultLine result, String message) {
+        assertThat(result).isNotNull().satisfies(r -> {
+            assertThat(r.outcome()).isEqualTo(TestOutcome.ERROR);
+            assertThat(r.flaky()).isFalse();
+            assertThat(r.message()).isEqualTo(message);
+        });
+    }
+
+    @Test
+    @DisplayName("A tear-down of the class that fails after its tests passed turns their results into errors, and a disabled test stays skipped")
+    void aFailedAfterAllIsNotHiddenByPassedTests() throws Exception {
+        Map<String, ResultLine> results = resultsOf(BrokenAfterAllCase.class, 1);
+
+        assertThat(results).hasSize(2);
+        assertError(results.get(BrokenAfterAllCase.class.getName() + ".passes()"), "afterAll exploded");
+        assertThat(results.get(BrokenAfterAllCase.class.getName() + ".disabledMethod()").outcome())
+                .isEqualTo(TestOutcome.SKIP);
+    }
+
+    @Test
+    @DisplayName("A source of dynamic tests that fails after some of them passed is an error of the factory")
+    void aBrokenSourceOfDynamicTestsIsAnError() throws Exception {
+        Map<String, ResultLine> results = resultsOf(BrokenDynamicCase.class, 1);
+
+        assertThat(results).hasSize(2);
+        assertError(results.get(BrokenDynamicCase.class.getName() + ".streamBreaks()"), "source exploded");
+        assertError(results.get(BrokenDynamicCase.class.getName() + ".containerBreaks()"), "source exploded");
+    }
+
+    @Test
+    @DisplayName("Parameterized and dynamic tests whose invocations never came because the setup of the class failed get the error")
+    void testsWithoutInvocationsGetTheErrorOfTheirClass() throws Exception {
+        Map<String, ResultLine> results = resultsOf(BrokenBeforeAllOfInvocationsCase.class, 1);
+
+        assertThat(results).hasSize(2);
+        assertError(results.get(BrokenBeforeAllOfInvocationsCase.class.getName() + ".parameterized(int)"),
+                "beforeAll exploded");
+        assertError(results.get(BrokenBeforeAllOfInvocationsCase.class.getName() + ".factory()"), "beforeAll exploded");
+    }
+
+    @Test
+    @DisplayName("A tear-down that fails in one test plan and succeeds in the next is a flaky pass")
+    void aTearDownThatPassesOnRetryIsFlaky() throws Exception {
+        RETRY_COUNTER.get().set(0);
+
+        Map<String, ResultLine> results = resultsOf(TearDownPassesOnRetryCase.class, 2);
+
+        assertThat(results.get(TearDownPassesOnRetryCase.class.getName() + ".passes()")).satisfies(r -> {
+            assertThat(r.outcome()).isEqualTo(TestOutcome.PASS);
+            assertThat(r.flaky()).isTrue();
+            assertThat(r.message()).isEqualTo("tear-down exploded once");
+        });
+    }
+
+    @Test
+    @DisplayName("Two retry templates that share a test_ref are folded apart: one that never passes is not hidden by the other")
+    void retryTemplatesOfOneRefFoldApart() throws Exception {
+        SharedRetryCase.TRIES.get().set(0);
+
+        Map<String, ResultLine> results = resultsOf(SharedRetryCase.class, 1);
+
+        assertThat(results.get("shared.retry.ref")).satisfies(r -> {
+            assertThat(r.outcome()).isEqualTo(TestOutcome.FAIL);
+            assertThat(r.flaky()).isFalse();
+            assertThat(r.message()).isEqualTo("fails every time");
+        });
+        assertThat(results.get(SharedRetryCase.class.getName() + ".aloneAndPassesOnRetry()")).satisfies(r -> {
+            assertThat(r.outcome()).isEqualTo(TestOutcome.PASS);
+            assertThat(r.flaky()).isTrue();
+            assertThat(r.attempts()).isEqualTo(2);
         });
     }
 

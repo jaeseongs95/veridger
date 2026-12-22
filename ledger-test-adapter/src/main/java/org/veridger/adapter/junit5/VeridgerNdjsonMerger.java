@@ -14,7 +14,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -38,9 +37,9 @@ import org.jspecify.annotations.Nullable;
  * <p>Every input line is read with the rules of the server reader of the format: lines end at LF (a CR before it is
  * dropped), UTF-8 strictly, RFC 8259 JSON within the same bounds (line length, nesting, string, name and number length),
  * duplicate fields, project fields, unknown {@code format_version}, a {@code test_ref} twice in one file and values the
- * server refuses (a blank or overlong title, a control character in QA prose, an overlong path, a ledger ID in
+ * server refuses (a blank or overlong title, a control character in a text of a case, an overlong path, a ledger ID in
  * {@code test_ref} or {@code tags}) are refused with the line number; a value is never converted to another type or
- * clipped.
+ * clipped, and no character of it is dropped.
  */
 public final class VeridgerNdjsonMerger {
 
@@ -261,8 +260,7 @@ public final class VeridgerNdjsonMerger {
                 ManifestFormat.MAX_EXPECTED_RESULT_CHARS, lineNo);
         String priority = optionalString(obj, "priority", lineNo);
         String framework = optionalString(obj, "framework", lineNo);
-        String path = optionalString(obj, "path", lineNo);
-        checkPath(path, lineNo);
+        String path = pathOf(obj, lineNo);
         List<String> tags = tagsOf(obj, lineNo);
         boolean disabled = optionalBoolean(obj, "disabled", lineNo);
 
@@ -272,8 +270,6 @@ public final class VeridgerNdjsonMerger {
                     caseKind, testRef, title, purpose, preconditions, steps, expectedResult, priority,
                     framework, path, tags, disabled)));
         } else {
-            List<String> mergedTags = new ArrayList<>(existing.tags());
-            mergedTags.addAll(tags);
             cases.put(testRef, refusing(lineNo, () -> new ManifestFormat.CaseEntry(
                     existing.caseKind(),
                     testRef,
@@ -285,8 +281,8 @@ public final class VeridgerNdjsonMerger {
                     existing.priority() != null ? existing.priority() : priority,
                     existing.framework() != null ? existing.framework() : framework,
                     existing.path() != null ? existing.path() : path,
-                    mergedTags,
-                    existing.disabled() || disabled)));
+                    union(existing.tags(), tags),
+                    existing.disabled()).orDisabled(disabled)));
         }
     }
 
@@ -327,7 +323,7 @@ public final class VeridgerNdjsonMerger {
     }
 
     /** Runs {@code check}, naming the line in the refusal of a value. */
-    private static <T> T refusing(long lineNo, Supplier<T> check) {
+    private static <T extends @Nullable Object> T refusing(long lineNo, Supplier<T> check) {
         try {
             return check.get();
         } catch (IllegalArgumentException refused) {
@@ -340,46 +336,32 @@ public final class VeridgerNdjsonMerger {
      * (a line break, a tab or a control character, more than {@code max} code points), as the server refuses it.
      */
     private static @Nullable String singleLine(@Nullable String raw, String field, int max, long lineNo) {
-        if (raw == null) {
-            return null;
-        }
-        String asGiven = ManifestFormat.stripEdges(Normalizer.normalize(raw, Normalizer.Form.NFC));
-        String written = ManifestFormat.sanitizeQaSingleLine(raw, max);
-        if (written == null && asGiven.isEmpty()) {
-            return null;
-        }
-        if (!Objects.equals(written, asGiven)) {
-            throw new IllegalArgumentException("field '" + field + "' holds a line break, a control character or more than "
-                    + max + " characters at line " + lineNo);
-        }
-        return written;
+        return qaText(raw, field, false, max, lineNo);
     }
 
     /** A multi-line QA text as it is (line ends as LF), or null when blank; refused as {@link #singleLine} is. */
     private static @Nullable String multiLine(@Nullable String raw, String field, int max, long lineNo) {
-        if (raw == null) {
-            return null;
-        }
-        String asGiven = ManifestFormat.stripEdges(Normalizer.normalize(raw.replace("\r\n", "\n").replace('\r', '\n'), Normalizer.Form.NFC));
-        String written = ManifestFormat.sanitizeQaMultiLine(raw, max);
-        if (written == null && asGiven.isEmpty()) {
-            return null;
-        }
-        if (!Objects.equals(written, asGiven)) {
-            throw new IllegalArgumentException("field '" + field + "' holds a control character or more than " + max
-                    + " characters at line " + lineNo);
-        }
-        return written;
+        return qaText(raw, field, true, max, lineNo);
     }
 
-    private static void checkPath(@Nullable String path, long lineNo) {
-        if (path == null || path.isBlank()) {
-            return;
-        }
-        String masked = ManifestFormat.maskLedgerIdsNonNull(path.strip());
-        if (masked.codePointCount(0, masked.length()) > ManifestFormat.MAX_PATH_CHARS) {
-            throw new IllegalArgumentException("field 'path' is longer than " + ManifestFormat.MAX_PATH_CHARS
-                    + " characters at line " + lineNo);
+    private static @Nullable String qaText(@Nullable String raw, String field, boolean manyLines, int max, long lineNo) {
+        String text = refusing(lineNo, () -> ManifestText.strict("field '" + field + "'", raw, manyLines));
+        requireLength(text, field, max, lineNo);
+        return text;
+    }
+
+    /** The {@code path} of a case line with its ledger IDs masked, or null when it is absent or blank. */
+    private static @Nullable String pathOf(Map<String, @Nullable Object> obj, long lineNo) {
+        String raw = optionalString(obj, "path", lineNo);
+        String text = refusing(lineNo, () -> ManifestText.strict("field 'path'", raw, false));
+        String masked = ManifestFormat.maskLedgerIds(text);
+        requireLength(masked, "path", ManifestFormat.MAX_PATH_CHARS, lineNo);
+        return masked;
+    }
+
+    private static void requireLength(@Nullable String text, String field, int max, long lineNo) {
+        if (text != null && ManifestText.length(text) > max) {
+            throw new IllegalArgumentException("field '" + field + "' is longer than " + max + " characters at line " + lineNo);
         }
     }
 
@@ -442,27 +424,34 @@ public final class VeridgerNdjsonMerger {
         throw new IllegalArgumentException("invalid integer field '" + field + "' at line " + lineNo);
     }
 
-    /** The {@code tags} of a case line: none when the field is absent; at most the server's count, only non-blank strings. */
-    private static List<String> tagsOf(Map<String, @Nullable Object> obj, long lineNo) {
+    /** The tags of two lines of one case; null when neither line has the field. */
+    private static @Nullable List<String> union(@Nullable List<String> first, @Nullable List<String> second) {
+        if (first == null || second == null) {
+            return first == null ? second : first;
+        }
+        List<String> both = new ArrayList<>(first);
+        both.addAll(second);
+        return both;
+    }
+
+    /** The {@code tags} of a case line, sorted and each once; null when the field is absent, else a list of strings. */
+    private static @Nullable List<String> tagsOf(Map<String, @Nullable Object> obj, long lineNo) {
         String field = "tags";
         Object val = obj.get(field);
         if (val == null) {
-            return List.of();
+            return null;
         }
         if (!(val instanceof List<?> rawList)) {
             throw new IllegalArgumentException("invalid array field '" + field + "' at line " + lineNo);
         }
-        if (rawList.size() > ManifestFormat.MAX_TAG_COUNT) {
-            throw new IllegalArgumentException("more than " + ManifestFormat.MAX_TAG_COUNT + " tags at line " + lineNo);
-        }
         List<String> out = new ArrayList<>(rawList.size());
         for (Object item : rawList) {
-            if (!(item instanceof String tag) || tag.isBlank()) {
-                throw new IllegalArgumentException("blank or non-string element in '" + field + "' at line " + lineNo);
+            if (!(item instanceof String tag)) {
+                throw new IllegalArgumentException("non-string element in '" + field + "' at line " + lineNo);
             }
             out.add(tag);
         }
-        return out;
+        return refusing(lineNo, () -> ManifestFormat.normalizeTags(out));
     }
 
     /** Strict RFC 8259 JSON object parser for one manifest line, within the bounds of the server reader. */

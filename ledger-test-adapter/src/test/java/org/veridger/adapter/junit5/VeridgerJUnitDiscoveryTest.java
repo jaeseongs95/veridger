@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -18,6 +19,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.platform.engine.discovery.DiscoverySelectors;
+import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
+import org.junit.platform.launcher.core.LauncherFactory;
 import org.veridger.application.tests.ingest.TestRecord;
 import org.veridger.application.tests.ingest.TestRecord.CaseLine;
 import org.veridger.application.tests.ingest.TestRecord.Header;
@@ -57,6 +61,60 @@ class VeridgerJUnitDiscoveryTest {
         void parameterizedTemplate(String v) {
             EXECUTION_COUNT.incrementAndGet();
             assertThat(v).isNotBlank();
+        }
+    }
+
+    @Tag("veridger-fixture")
+    static class ActiveSharedRefCase {
+        @Test
+        @VeridgerCase(testRef = "shared.disabled.ref")
+        void active() {
+            assertThat(true).isTrue();
+        }
+    }
+
+    @Tag("veridger-fixture")
+    static class DisabledSharedRefCase {
+        @Test
+        @Disabled("turned off in source")
+        @VeridgerCase(testRef = "shared.disabled.ref")
+        void disabled() {
+            assertThat(true).isTrue();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    @DisplayName("A test_ref that one of its tests disables is disabled in the discovery, the listener and the merger, whichever test comes first")
+    void aSharedRefIsDisabledInAnyOrder(boolean activeFirst) throws Exception {
+        List<Class<?>> suites = activeFirst
+                ? List.of(ActiveSharedRefCase.class, DisabledSharedRefCase.class)
+                : List.of(DisabledSharedRefCase.class, ActiveSharedRefCase.class);
+        String first = "--select-class=" + suites.getFirst().getName();
+        String second = "--select-class=" + suites.getLast().getName();
+        String root = "--root=" + tmp;
+
+        Path discovered = tmp.resolve("discovered.ndjson");
+        VeridgerJUnitDiscovery.run(new String[] { "--out=" + discovered, root, first, second });
+        Path listened = tmp.resolve("listened.ndjson");
+        LauncherFactory.create().execute(LauncherDiscoveryRequestBuilder.request()
+                .configurationParameter("junit.jupiter.execution.parallel.enabled", "false")
+                .selectors(suites.stream().map(DiscoverySelectors::selectClass).toList()).build(),
+                new VeridgerTestExecutionListener(new VeridgerTestExecutionListener.Config(listened.toString(), null, tmp,
+                        null, null, null, List.of()), () -> 0L));
+        Path part1 = tmp.resolve("part1.ndjson");
+        Path part2 = tmp.resolve("part2.ndjson");
+        VeridgerJUnitDiscovery.run(new String[] { "--out=" + part1, root, first });
+        VeridgerJUnitDiscovery.run(new String[] { "--out=" + part2, root, second });
+        Path merged = tmp.resolve("merged.ndjson");
+        VeridgerNdjsonMerger.mergeManifests(List.of(part1, part2), merged.toString(), "t", ManifestFormat.DEFAULT_TOOL_VERSION);
+
+        for (Path file : List.of(discovered, listened, merged)) {
+            assertThat(VeridgerTestExecutionListenerTest.parseWithVeridger(file).stream().filter(CaseLine.class::isInstance)
+                    .map(CaseLine.class::cast)).as(file.getFileName().toString()).singleElement().satisfies(c -> {
+                        assertThat(c.testRef().value()).isEqualTo("shared.disabled.ref");
+                        assertThat(c.disabled()).isTrue();
+                    });
         }
     }
 
@@ -178,7 +236,8 @@ class VeridgerJUnitDiscoveryTest {
                 .filter(CaseLine.class::isInstance)
                 .map(CaseLine.class::cast)
                 .toList();
-        assertThat(excludedCases).noneMatch(c -> c.tags().contains("veridger-fixture"));
+        assertThat(excludedCases).allSatisfy(c -> assertThat(Objects.requireNonNullElse(c.tags(), List.of()))
+                .doesNotContain("veridger-fixture"));
 
         Path includedOut = tmp.resolve("included-manifest.ndjson");
         int includedCount = VeridgerJUnitDiscovery.run(new String[] {

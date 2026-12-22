@@ -16,7 +16,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.regex.Pattern;
+import java.util.function.IntPredicate;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -47,9 +47,11 @@ public final class TestKindMap {
     /** The most rules of one file. */
     static final int MAX_RULES = 1_000;
 
-    private static final Pattern KIND = Pattern.compile("[A-Z][A-Z0-9_]{0,31}");
+    /** The segment {@code **} of a glob, told apart from a segment of that text by its identity. */
+    private static final int[] ANY_SEGMENTS = {'*', '*'};
 
-    private record Rule(String glob, List<Object> segments, String kind) {
+    /** One line of the file: the segments of its glob, each as code points, and its kind. */
+    private record Rule(List<int[]> segments, String kind) {
     }
 
     private final List<Rule> rules;
@@ -129,7 +131,7 @@ public final class TestKindMap {
             if (glob.isEmpty()) {
                 throw new IllegalArgumentException("line " + (i + 1) + " has no glob");
             }
-            if (!KIND.matcher(kind).matches()) {
+            if (ManifestFormat.isMalformedCaseKind(kind)) {
                 throw new IllegalArgumentException("line " + (i + 1) + " names the kind '" + kind
                         + "', which is not upper case letters, digits and '_' starting with a letter (at most 32)");
             }
@@ -140,7 +142,7 @@ public final class TestKindMap {
             if (rules.size() == MAX_RULES) {
                 throw new IllegalArgumentException("more than " + MAX_RULES + " rules");
             }
-            rules.add(new Rule(glob, compile(glob, i + 1), kind));
+            rules.add(new Rule(segmentsOf(glob, i + 1), kind));
         }
         return new TestKindMap(rules);
     }
@@ -170,62 +172,81 @@ public final class TestKindMap {
         while (path.startsWith("./")) {
             path = path.substring(2);
         }
-        String[] segments = path.isEmpty() ? new String[0] : path.split("/", -1);
+        List<int[]> segments = path.isEmpty() ? List.of() : codePoints(path);
         for (Rule rule : rules) {
-            if (matches(rule.segments(), 0, segments, 0)) {
+            if (matchesPath(rule.segments(), segments)) {
                 return rule.kind();
             }
         }
         return FALLBACK_KIND;
     }
 
-    private static final Object ANY_SEGMENTS = new Object();
-
-    private static List<Object> compile(String glob, int line) {
-        List<Object> segments = new ArrayList<>();
+    private static List<int[]> segmentsOf(String glob, int line) {
+        List<int[]> segments = new ArrayList<>();
         for (String segment : glob.split("/", -1)) {
             if ("**".equals(segment)) {
                 segments.add(ANY_SEGMENTS);
-                continue;
-            }
-            if (segment.contains("**")) {
+            } else if (segment.contains("**")) {
                 throw new IllegalArgumentException("line " + line + " uses '**' inside a segment; it stands for whole segments only");
+            } else {
+                segments.add(segment.codePoints().toArray());
             }
-            StringBuilder regex = new StringBuilder();
-            StringBuilder literal = new StringBuilder();
-            for (int i = 0; i < segment.length(); i++) {
-                char c = segment.charAt(i);
-                if (c == '*' || c == '?') {
-                    if (!literal.isEmpty()) {
-                        regex.append(Pattern.quote(literal.toString()));
-                        literal.setLength(0);
-                    }
-                    regex.append(c == '*' ? "[^/]*" : "[^/]");
-                } else {
-                    literal.append(c);
-                }
-            }
-            if (!literal.isEmpty()) {
-                regex.append(Pattern.quote(literal.toString()));
-            }
-            segments.add(Pattern.compile(regex.toString()));
         }
         return segments;
     }
 
-    private static boolean matches(List<Object> pattern, int p, String[] path, int s) {
-        if (p == pattern.size()) {
-            return s == path.length;
+    private static List<int[]> codePoints(String path) {
+        List<int[]> segments = new ArrayList<>();
+        for (String segment : path.split("/", -1)) {
+            segments.add(segment.codePoints().toArray());
         }
-        Object segment = pattern.get(p);
-        if (segment == ANY_SEGMENTS) {
-            for (int next = s; next <= path.length; next++) {
-                if (matches(pattern, p + 1, path, next)) {
-                    return true;
-                }
+        return segments;
+    }
+
+    private static boolean matchesPath(List<int[]> glob, List<int[]> path) {
+        return matches(glob.size(), path.size(), p -> glob.get(p) == ANY_SEGMENTS,
+                (p, s) -> matchesSegment(glob.get(p), path.get(s)));
+    }
+
+    private static boolean matchesSegment(int[] glob, int[] segment) {
+        return matches(glob.length, segment.length, p -> glob[p] == '*', (p, s) -> glob[p] == '?' || glob[p] == segment[s]);
+    }
+
+    /** Whether the element at {@code p} of a pattern, which is not a run wildcard, takes the element at {@code s} of the input. */
+    @FunctionalInterface
+    private interface ElementMatch {
+
+        boolean test(int p, int s);
+    }
+
+    /**
+     * Whether a pattern matches the whole input, where a run wildcard takes any number of elements (none included) and every
+     * other element of the pattern takes one. After a mismatch only the last run wildcard takes one element more: an earlier
+     * one never needs to, because what lies between the two already matched at its earliest place. So the comparisons are at
+     * most the length of the pattern times the length of the input, however many wildcards there are.
+     */
+    private static boolean matches(int patternLength, int inputLength, IntPredicate anyRun, ElementMatch one) {
+        int p = 0;
+        int s = 0;
+        int lastRun = -1;
+        int runEnd = 0;
+        while (s < inputLength) {
+            if (p < patternLength && anyRun.test(p)) {
+                lastRun = p++;
+                runEnd = s;
+            } else if (p < patternLength && one.test(p, s)) {
+                p++;
+                s++;
+            } else if (lastRun >= 0) {
+                p = lastRun + 1;
+                s = ++runEnd;
+            } else {
+                return false;
             }
-            return false;
         }
-        return s < path.length && ((Pattern) segment).matcher(path[s]).matches() && matches(pattern, p + 1, path, s + 1);
+        while (p < patternLength && anyRun.test(p)) {
+            p++;
+        }
+        return p == patternLength;
     }
 }

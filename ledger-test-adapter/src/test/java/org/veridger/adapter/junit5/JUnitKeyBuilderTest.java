@@ -212,10 +212,10 @@ class JUnitKeyBuilderTest {
         TestIdentifier classOther = TestIdentifier.from(new StubDescriptor(otherInvocation, "scenario",
                 ClassSource.from(FixtureClass.class), TestDescriptor.Type.TEST, Set.of()));
         assertThat(builder.keyOf(classOther)).isEqualTo(builder.keyOf(classIdent));
-        assertThat(builder.invocationBucket(classOther)).isNotEqualTo(builder.invocationBucket(classIdent));
+        assertThat(builder.invocationBucket(classOther, null)).isNotEqualTo(builder.invocationBucket(classIdent, null));
         ManifestFormat.ResultFold folded = new ManifestFormat.ResultFold(builder.keyOf(classIdent));
-        folded.addInvocationAttempt(builder.invocationBucket(classIdent), ManifestFormat.Outcome.FAIL, 1L, "boom");
-        folded.addInvocationAttempt(builder.invocationBucket(classOther), ManifestFormat.Outcome.PASS, 1L, null);
+        folded.addInvocationAttempt(builder.invocationBucket(classIdent, null), ManifestFormat.Outcome.FAIL, 1L, "boom");
+        folded.addInvocationAttempt(builder.invocationBucket(classOther, null), ManifestFormat.Outcome.PASS, 1L, null);
         assertThat(folded.toResult().outcome()).isEqualTo(ManifestFormat.Outcome.FAIL);
         assertThat(folded.toResult().flaky()).isFalse();
         assertThat(builder.pathOf(classIdent))

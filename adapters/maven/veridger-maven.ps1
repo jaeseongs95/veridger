@@ -24,16 +24,27 @@ if ([string]::IsNullOrWhiteSpace($ManifestOut) -and [string]::IsNullOrWhiteSpace
     throw "veridger-maven: at least one of -ManifestOut or -ResultsOut is required"
 }
 
-# Deletes the file of an earlier run (a link is removed, never followed); a directory in its place is refused.
+# Deletes the file of an earlier run; a directory in its place is refused. A link is removed itself, never followed: Get-Item
+# also finds one whose target is gone, and the .NET calls delete a link to a folder as an empty folder, without a prompt and
+# without a look at what the folder holds (Remove-Item asks before it deletes a junction to a folder that is not empty).
 foreach ($output in @($ManifestOut, $ResultsOut)) {
-    if ([string]::IsNullOrWhiteSpace($output) -or -not (Test-Path -LiteralPath $output)) {
+    if ([string]::IsNullOrWhiteSpace($output)) {
         continue
     }
-    $item = Get-Item -LiteralPath $output -Force
-    if ($item.PSIsContainer -and -not $item.LinkType) {
+    $item = Get-Item -LiteralPath $output -Force -ErrorAction Ignore
+    if ($null -eq $item) {
+        continue
+    }
+    $isLink = ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -and $item.LinkType
+    if ($item.PSIsContainer -and -not $isLink) {
         throw "veridger-maven: the output path is a directory: $output"
     }
-    Remove-Item -LiteralPath $output -Force
+    $itemPath = $item.FullName.TrimEnd('\', '/')
+    if ($item.PSIsContainer) {
+        [System.IO.Directory]::Delete($itemPath, $false)
+    } else {
+        [System.IO.File]::Delete($itemPath)
+    }
 }
 
 $mvnArgs = New-Object System.Collections.Generic.List[string]

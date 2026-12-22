@@ -186,7 +186,7 @@ class AdapterBoundaryCoverageTest {
                 };
         org.junit.platform.launcher.TestIdentifier idWithDisp = org.junit.platform.launcher.TestIdentifier.from(descWithDisp);
         assertThat(kb.titleOf(idWithDisp)).isEqualTo("Custom param method display name");
-        assertThat(kb.invocationBucket(idWithDisp)).as("each invocation folds in a bucket of its own")
+        assertThat(kb.invocationBucket(idWithDisp, null)).as("each invocation folds in a bucket of its own")
                 .isEqualTo(uidWithDisp.toString());
 
         org.junit.platform.engine.UniqueId uidNoDisp = org.junit.platform.engine.UniqueId.forEngine("junit-jupiter")

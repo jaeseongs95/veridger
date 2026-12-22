@@ -7,17 +7,29 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Collections;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.application.tests.ingest.TestNdjsonReader;
+import org.veridger.application.tests.ingest.TestRecord;
+import org.veridger.application.tests.ingest.TestRecord.CaseLine;
+import org.veridger.domain.rule.TestCasePriority;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The merger takes a file exactly when the server reader takes it: the same bundle of files goes through both, and a file
@@ -43,7 +55,8 @@ class NdjsonReaderParityTest {
     static Stream<Sample> bundle() {
         String longTitle = "t".repeat(ManifestFormat.MAX_TITLE_CHARS + 1);
         String longPath = "p/".repeat(ManifestFormat.MAX_PATH_CHARS / 2 + 1);
-        String manyTags = String.join(",", Collections.nCopies(ManifestFormat.MAX_TAG_COUNT + 1, "\"t\""));
+        String manyTags = IntStream.rangeClosed(0, ManifestFormat.MAX_TAG_COUNT).mapToObj(i -> "\"t" + i + "\"")
+                .collect(Collectors.joining(","));
         String emoji = "\uD83D\uDE00";
         String wideCodePointTags = java.util.stream.Stream.of("a", "b", "c", "d", "e")
                 .map(letter -> "\"" + emoji.repeat(100) + letter + "\"")
@@ -67,7 +80,12 @@ class NdjsonReaderParityTest {
                 manifest("emoji tags of 509 code points (1009 UTF-16 code units)", true,
                         caseLine("\"a.b()\",\"title\":\"t\",\"purpose\":\"p\",\"tags\":[" + wideCodePointTags + "]")),
                 results("a blank case_id next to a test_ref", true, RESULT_START + "\"a.b()\",\"case_id\":\" \",\"outcome\":\"PASS\"}\n"),
+                manifest("a framework that is free text", true,
+                        caseLine("\"a.b()\",\"title\":\"t\",\"purpose\":\"p\",\"framework\":\"JUnit 5 (Jupiter)\"")),
                 // refused by both
+                manifest("a framework longer than the limit", false, caseLine(
+                        "\"a.b()\",\"title\":\"t\",\"purpose\":\"p\",\"framework\":\""
+                                + "x".repeat(ManifestFormat.MAX_FRAMEWORK_CHARS + 1) + "\"")),
                 manifest("a number for a string field", false, caseLine("123456789012345678901234567890,\"title\":\"t\",\"purpose\":\"p\"")),
                 manifest("a number for the title", false, caseLine("\"a.b()\",\"title\":99999999999999999999,\"purpose\":\"p\"")),
                 bytes("a leading zero", true, false, HEADER + "{\"format_version\":02,\"kind\":\"case\",\"case_kind\":\"UNIT\","
@@ -112,7 +130,117 @@ class NdjsonReaderParityTest {
     @MethodSource("bundle")
     @DisplayName("The merger and the server reader take and refuse the same files")
     void mergerAndServerReaderAgree(Sample sample) throws Exception {
-        Throwable server = catchThrowable(() -> TestNdjsonReader.read(new ByteArrayInputStream(sample.bytes()), record -> { }));
+        check(sample);
+    }
+
+    /** Characters that stand at an edge of a text or are the whole of it, and whether a text of one line may hold them. */
+    static Stream<Sample> edges() {
+        List<Sample> samples = new ArrayList<>();
+        for (int codePoint : new int[] { 0x07, 0x09, 0x0A, 0x2028, 0x202E, 0xFEFF }) {
+            addEdgeSamples(samples, codePoint, false);
+        }
+        for (int codePoint : new int[] { 0x20, 0xA0, 0x3164, 0x2800, 0x034F }) {
+            addEdgeSamples(samples, codePoint, true);
+        }
+        return samples.stream();
+    }
+
+    private static void addEdgeSamples(List<Sample> samples, int codePoint, boolean allowed) {
+        String escape = "\\u%04X".formatted(codePoint);
+        Map<String, String> lineByField = Map.of(
+                "test_ref", "\"%s\",\"title\":\"t\",\"purpose\":\"p\"",
+                "title", "\"a.b()\",\"title\":\"%s\",\"purpose\":\"p\"",
+                "tags", "\"a.b()\",\"title\":\"t\",\"purpose\":\"p\",\"tags\":[\"%s\"]");
+        lineByField.forEach((field, line) -> {
+            samples.add(manifest(field + " that starts with " + escape, allowed, caseLine(line.formatted(escape + "a.b"))));
+            samples.add(manifest(field + " that ends with " + escape, allowed, caseLine(line.formatted("a.b" + escape))));
+            samples.add(manifest(field + " of nothing but " + escape, false, caseLine(line.formatted(escape))));
+        });
+        samples.add(manifest("a priority that starts with " + escape, allowed,
+                caseLine("\"a.b()\",\"title\":\"t\",\"purpose\":\"p\",\"priority\":\"" + escape + "P1\"")));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("edges")
+    @DisplayName("The merger and the server reader agree on a character at an edge of a text and on a text of nothing else")
+    void mergerAndServerReaderAgreeOnEdges(Sample sample) throws Exception {
+        check(sample);
+    }
+
+    @Test
+    @DisplayName("The tags and priorities of the contract vectors are taken or refused alike by the merger and the server reader, and a merge keeps their normalized values")
+    void theContractVectorsGiveTheSameThroughBoth() throws Exception {
+        JsonNode caseText = TestKindMapContractTest.vectors().get("caseText");
+        JsonMapper json = JsonMapper.builder().build();
+        for (JsonNode entry : caseText.get("tags")) {
+            check(vector(entry.get("name").asString(), true, "tags",
+                    json.writeValueAsString(TestKindMapContractTest.expandVectorList(entry.get("tags")))));
+            assertThat(mergedCase().tags()).as(entry.get("name").asString())
+                    .isEqualTo(TestKindMapContractTest.expandVectorList(entry.get("expect")));
+        }
+        for (JsonNode entry : caseText.get("invalidTags")) {
+            check(vector(entry.get("why").asString(), false, "tags",
+                    json.writeValueAsString(TestKindMapContractTest.expandVectorList(entry.get("tags")))));
+        }
+        for (JsonNode entry : caseText.get("invalidTagValues")) {
+            check(vector(entry.get("why").asString(), false, "tags", json.writeValueAsString(entry.get("tags"))));
+        }
+        for (JsonNode entry : caseText.get("priorities")) {
+            check(vector(entry.get("name").asString(), true, "priority", json.writeValueAsString(entry.get("input"))));
+            JsonNode expected = entry.get("expect");
+            assertThat(mergedCase().priority()).as(entry.get("name").asString())
+                    .isEqualTo(expected.isNull() ? null : TestCasePriority.valueOf(expected.asString()));
+        }
+        for (JsonNode entry : caseText.get("invalidPriorities")) {
+            check(vector(entry.get("why").asString(), false, "priority", json.writeValueAsString(entry.get("input"))));
+        }
+    }
+
+    @Test
+    @DisplayName("The server reader takes every text of the contract vectors as the adapter writes it, with the text the vector expects")
+    void theServerReaderTakesTheWrittenTextOfTheVectors() throws Exception {
+        for (JsonNode entry : TestKindMapContractTest.vectors().get("caseText").get("fields")) {
+            Map<String, @Nullable String> texts = new HashMap<>();
+            texts.put("title", "t");
+            texts.put("purpose", "p");
+            texts.put("path", "src/A.java");
+            String field = entry.get("field").asString();
+            texts.put(field, TestKindMapContractTest.expandVectorText(entry.get("input")));
+            String line = ManifestFormat.formatCase(new ManifestFormat.CaseEntry("UNIT", "a.b()", texts.get("title"),
+                    texts.get("purpose"), "junit5", texts.get("path"), List.of(), false));
+            CaseLine read = onlyCase((HEADER + line + "\n").getBytes(StandardCharsets.UTF_8));
+
+            String expected = TestKindMapContractTest.expandVectorText(entry.get("expect"));
+            assertThat(switch (field) {
+                case "title" -> read.title();
+                case "purpose" -> read.purpose();
+                case "path" -> read.path();
+                default -> throw new AssertionError("unexpected contract field: " + field);
+            }).as(entry.get("name").asString()).isEqualTo(expected != null ? expected : switch (field) {
+                case "title" -> "a.b()";
+                case "purpose" -> "t";
+                default -> null;
+            });
+        }
+    }
+
+    private static Sample vector(String name, boolean accepted, String field, String value) {
+        return manifest(name, accepted, caseLine("\"a.b()\",\"title\":\"t\",\"purpose\":\"p\",\"" + field + "\":" + value));
+    }
+
+    /** The only case of the file that {@link #check} merged last. */
+    private CaseLine mergedCase() throws IOException {
+        return onlyCase(Files.readAllBytes(tmp.resolve("out.ndjson")));
+    }
+
+    private static CaseLine onlyCase(byte[] file) throws IOException {
+        List<TestRecord> records = new ArrayList<>();
+        TestNdjsonReader.read(new ByteArrayInputStream(file), records::add);
+        return records.stream().filter(CaseLine.class::isInstance).map(CaseLine.class::cast).findFirst().orElseThrow();
+    }
+
+    private void check(Sample sample) throws Exception {
+        Throwable server = catchThrowable(() -> TestNdjsonReader.read(new ByteArrayInputStream(sample.bytes()), _ -> { }));
         assertThat(server).as("server reader on %s", sample).satisfies(thrown -> {
             if (sample.accepted()) {
                 assertThat(thrown).isNull();
@@ -133,7 +261,7 @@ class NdjsonReaderParityTest {
         if (sample.accepted()) {
             assertThat(merger).as("merger on %s", sample).isNull();
             assertThat(catchThrowable(() -> TestNdjsonReader.read(new ByteArrayInputStream(Files.readAllBytes(out)),
-                    record -> { }))).as("server reader on the merged %s", sample).isNull();
+                    _ -> { }))).as("server reader on the merged %s", sample).isNull();
         } else {
             assertThat(merger).as("merger on %s", sample).isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("line ");

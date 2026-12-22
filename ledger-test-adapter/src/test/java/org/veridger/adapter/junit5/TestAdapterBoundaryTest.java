@@ -345,17 +345,11 @@ class TestAdapterBoundaryTest {
 
     @Test
     void listenerAndDiscoveryCoverConfigEdgeCasesNullThrowableNonPositiveClockAndContainerPaths() throws Exception {
-        // Config edge cases: null root, blank strings, sameOutputs comparison.
+        // Config edge cases: null root, blank strings.
         VeridgerTestExecutionListener.Config c1 = new VeridgerTestExecutionListener.Config(
                 "   ", tmp.resolve("r.ndjson").toString(), null, "   ", "   ", "   ", null);
-        VeridgerTestExecutionListener.Config c2 = new VeridgerTestExecutionListener.Config(
-                tmp.resolve("m.ndjson").toString(), tmp.resolve("r.ndjson").toString(), tmp, "junit5", "t", VERSION,
-                List.of());
         assertThat(c1.manifestOut()).isNull();
         assertThat(c1.projectRoot()).isNotNull();
-        assertThat(c1.sameOutputs(null)).isFalse();
-        assertThat(c1.sameOutputs(c2)).isFalse();
-        assertThat(c1.sameOutputs(c1)).isTrue();
 
         // Synthetic TestPlan to cover container skip (non-disabled parent with disabled child, already recorded child,
         // empty container without MethodSource), dynamic container registration, null throwable FAIL, and zero/negative elapsed time.
@@ -415,15 +409,32 @@ class TestAdapterBoundaryTest {
         // Skip empty container (no descendants, no MethodSource) and mixedClass container (active already recorded, disabled unrecorded).
         listener.executionSkipped(plan.getTestIdentifier(emptyContainer.getUniqueId()), "empty");
         listener.executionSkipped(plan.getTestIdentifier(mixedClass.getUniqueId()), "skipped class");
-        // Failed container with nested non-test container descendant.
-        listener.executionFinished(plan.getTestIdentifier(mixedClass.getUniqueId()),
-                TestExecutionResult.failed(new RuntimeException("boom")));
         listener.testPlanExecutionFinished(plan);
         // Post-finish calls when currentPlan is null do not crash.
         listener.executionSkipped(plan.getTestIdentifier(emptyContainer.getUniqueId()), "after");
 
         String resultsText = Files.readString(resultsOut, StandardCharsets.UTF_8);
         assertThat(resultsText).contains("\"outcome\":\"FAIL\"").contains("\"duration_ms\":0");
+
+        // A failed container with a nested non-test container: its error outranks the failure that its test has already, and
+        // the test that the source disables stays skipped.
+        Path failedContainerOut = tmp.resolve("results-failed-container.ndjson");
+        VeridgerTestExecutionListener failedContainer = new VeridgerTestExecutionListener(
+                new VeridgerTestExecutionListener.Config(null, failedContainerOut.toString(),
+                        RepoRoot.path(), "junit5", "t", VERSION, List.of(RepoRoot.TEST_SOURCES)),
+                () -> 0L);
+        failedContainer.testPlanExecutionStarted(plan);
+        failedContainer.executionFinished(activeId, TestExecutionResult.failed(null));
+        failedContainer.executionSkipped(plan.getTestIdentifier(disabledLeaf.getUniqueId()), "disabled");
+        failedContainer.executionFinished(plan.getTestIdentifier(mixedClass.getUniqueId()),
+                TestExecutionResult.failed(new RuntimeException("boom")));
+        failedContainer.testPlanExecutionFinished(plan);
+        assertThat(Files.readAllLines(failedContainerOut, StandardCharsets.UTF_8))
+                .filteredOn(line -> line.contains("activeCase")).singleElement().asString()
+                .contains("\"outcome\":\"ERROR\"", "\"message\":\"boom\"");
+        assertThat(Files.readAllLines(failedContainerOut, StandardCharsets.UTF_8))
+                .filteredOn(line -> line.contains("disabledCase")).singleElement().asString()
+                .contains("\"outcome\":\"SKIP\"");
 
         // Manifest-only output (resultsOut == null) writes only manifest.
         Path onlyManifestFile = tmp.resolve("only-manifest.ndjson");

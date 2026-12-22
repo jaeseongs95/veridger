@@ -6,22 +6,28 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.File;
 import java.io.IOException;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.IntStream;
-import java.util.stream.Stream;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.platform.engine.EngineDiscoveryRequest;
+import org.junit.platform.engine.ExecutionRequest;
+import org.junit.platform.engine.TestDescriptor;
+import org.junit.platform.engine.TestEngine;
+import org.junit.platform.engine.TestExecutionResult;
+import org.junit.platform.engine.UniqueId;
+import org.junit.platform.engine.discovery.ClassSelector;
 import org.junit.platform.engine.discovery.DiscoverySelectors;
+import org.junit.platform.engine.support.descriptor.AbstractTestDescriptor;
+import org.junit.platform.engine.support.descriptor.EngineDescriptor;
+import org.junit.platform.launcher.core.LauncherConfig;
 import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
 import org.junit.platform.launcher.core.LauncherFactory;
 
@@ -39,15 +45,25 @@ class ServiceLoaderListenerProcessTest {
     @TempDir
     Path tmp;
 
-    /** The main class of the child JVM: runs the class it names with no listener but the ones the launcher finds. */
+    /**
+     * The main class of the child JVM: runs the class it names with no listener but the ones the launcher finds, as often
+     * as told, each time with a launcher of its own, as a build does that runs failed tests again.
+     */
     static final class Launch {
         private Launch() {
         }
 
         static void main(String[] args) {
-            LauncherFactory.create().execute(LauncherDiscoveryRequestBuilder.request()
+            for (int run = 0; run < Integer.parseInt(args[1]); run++) {
+                execute(args[0]);
+            }
+        }
+
+        static void execute(String className) {
+            LauncherConfig config = LauncherConfig.builder().addTestEngines(new TooManyCasesEngine()).build();
+            LauncherFactory.create(config).execute(LauncherDiscoveryRequestBuilder.request()
                     .configurationParameter("junit.jupiter.execution.parallel.enabled", "false")
-                    .selectors(DiscoverySelectors.selectClass(args[0])).build());
+                    .selectors(DiscoverySelectors.selectClass(className)).build());
         }
     }
 
@@ -73,13 +89,65 @@ class ServiceLoaderListenerProcessTest {
         }
     }
 
+    /** A test that fails in the first launch of the JVM and passes in the next one. */
     @Tag("veridger-fixture")
-    static class TooManyCasesFixture {
-        /** One case more than a file may hold, each with a test_ref of its own. */
-        @TestFactory
-        Stream<DynamicTest> oneTooMany() {
-            return IntStream.rangeClosed(0, ManifestFormat.MAX_CASES).mapToObj(i -> DynamicTest.dynamicTest("case " + i,
-                    URI.create("classpath:/veridger-fixture/case-" + i), () -> { }));
+    static class PassesOnRetryCase {
+        private static final AtomicInteger RUNS = new AtomicInteger();
+
+        @Test
+        void passesTheSecondTime() {
+            assertThat(RUNS.incrementAndGet()).as("run of the test").isEqualTo(2);
+        }
+    }
+
+    /** A test that launches other tests in its own JVM. */
+    @Tag("veridger-fixture")
+    static class LaunchesOthersCase {
+        @Test
+        void launches() {
+            Launch.execute(GoodFixture.class.getName());
+        }
+    }
+
+    /** An engine that, when its own class is selected, finds one case more than a file may hold, each with a test_ref of its own. */
+    static final class TooManyCasesEngine implements TestEngine {
+
+        private static final class Case extends AbstractTestDescriptor {
+            Case(UniqueId id) {
+                super(id, id.getLastSegment().getValue());
+            }
+
+            @Override
+            public Type getType() {
+                return Type.TEST;
+            }
+        }
+
+        @Override
+        public String getId() {
+            return "too-many-cases";
+        }
+
+        @Override
+        public TestDescriptor discover(EngineDiscoveryRequest request, UniqueId uniqueId) {
+            EngineDescriptor engine = new EngineDescriptor(uniqueId, "Too many cases");
+            boolean selected = request.getSelectorsByType(ClassSelector.class).stream()
+                    .anyMatch(selector -> selector.getClassName().equals(TooManyCasesEngine.class.getName()));
+            for (int i = 0; selected && i <= ManifestFormat.MAX_CASES; i++) {
+                engine.addChild(new Case(uniqueId.append("case", Integer.toString(i))));
+            }
+            return engine;
+        }
+
+        @Override
+        public void execute(ExecutionRequest request) {
+            TestDescriptor engine = request.getRootTestDescriptor();
+            request.getEngineExecutionListener().executionStarted(engine);
+            for (TestDescriptor test : engine.getChildren()) {
+                request.getEngineExecutionListener().executionStarted(test);
+                request.getEngineExecutionListener().executionFinished(test, TestExecutionResult.successful());
+            }
+            request.getEngineExecutionListener().executionFinished(engine, TestExecutionResult.successful());
         }
     }
 
@@ -93,6 +161,30 @@ class ServiceLoaderListenerProcessTest {
         assertThat(Files.readString(outputs.manifest(), StandardCharsets.UTF_8)).doesNotContain("STALE-OLD")
                 .contains(GoodFixture.class.getName() + ".passes()");
         assertThat(Files.readString(outputs.results(), StandardCharsets.UTF_8)).contains("\"outcome\":\"PASS\"");
+    }
+
+    @Test
+    @DisplayName("a test that a build runs again with a new launcher in the same JVM folds into one flaky pass")
+    void aRetryWithANewLauncherIsFlaky() throws Exception {
+        Outputs outputs = staleOutputs("** = UNIT\n");
+
+        launch(PassesOnRetryCase.class, 2, outputs.root(), outputs.manifest().toString(), outputs.results());
+
+        assertThat(Files.readAllLines(outputs.results(), StandardCharsets.UTF_8)).hasSize(2).last().asString()
+                .contains(PassesOnRetryCase.class.getName() + ".passesTheSecondTime()", "\"outcome\":\"PASS\"",
+                        "\"flaky\":true", "\"attempts\":2");
+    }
+
+    @Test
+    @DisplayName("tests that a test launches in its own JVM never join the files of the run that holds it")
+    void aLaunchInsideATestStaysOutOfTheRun() throws Exception {
+        Outputs outputs = staleOutputs("** = UNIT\n");
+
+        launch(LaunchesOthersCase.class, outputs.root(), outputs.manifest().toString(), outputs.results());
+
+        assertThat(Files.readAllLines(outputs.results(), StandardCharsets.UTF_8)).hasSize(2).last().asString()
+                .contains(LaunchesOthersCase.class.getName() + ".launches()", "\"outcome\":\"PASS\"");
+        assertThat(Files.readAllLines(outputs.manifest(), StandardCharsets.UTF_8)).hasSize(2);
     }
 
     @Test
@@ -134,7 +226,7 @@ class ServiceLoaderListenerProcessTest {
     void tooManyCasesLeaveNoFile() throws Exception {
         Outputs outputs = staleOutputs("** = UNIT\n");
 
-        launch(TooManyCasesFixture.class, outputs.root(), outputs.manifest().toString(), outputs.results());
+        launch(TooManyCasesEngine.class, outputs.root(), outputs.manifest().toString(), outputs.results());
 
         assertThat(outputs.manifest()).doesNotExist();
         assertThat(outputs.results()).doesNotExist();
@@ -153,6 +245,11 @@ class ServiceLoaderListenerProcessTest {
     }
 
     private void launch(Class<?> fixture, Path root, String manifest, Path results) throws IOException, InterruptedException {
+        launch(fixture, 1, root, manifest, results);
+    }
+
+    private void launch(Class<?> fixture, int runs, Path root, String manifest, Path results)
+            throws IOException, InterruptedException {
         String classPath = System.getProperty("veridger.adapter.jar") + File.pathSeparator + System.getProperty("java.class.path");
         List<String> command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-cp", classPath,
@@ -161,7 +258,7 @@ class ServiceLoaderListenerProcessTest {
                 "-D" + VeridgerTestExecutionListener.PROP_MANIFEST_OUT + "=" + manifest,
                 "-D" + VeridgerTestExecutionListener.PROP_RESULTS_OUT + "=" + results,
                 "-D" + VeridgerTestExecutionListener.PROP_PROJECT_ROOT + "=" + root,
-                Launch.class.getName(), fixture.getName()));
+                Launch.class.getName(), fixture.getName(), Integer.toString(runs)));
         Path log = tmp.resolve("child.log");
         Process child = new ProcessBuilder(command).directory(tmp.toFile()).redirectErrorStream(true)
                 .redirectOutput(log.toFile()).start();

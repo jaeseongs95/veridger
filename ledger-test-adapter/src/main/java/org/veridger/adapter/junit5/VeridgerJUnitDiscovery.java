@@ -8,16 +8,13 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.platform.engine.DiscoverySelector;
 import org.junit.platform.engine.discovery.DiscoverySelectors;
-import org.junit.platform.engine.support.descriptor.MethodSource;
 import org.junit.platform.launcher.Launcher;
 import org.junit.platform.launcher.LauncherDiscoveryRequest;
 import org.junit.platform.launcher.TagFilter;
@@ -140,17 +137,13 @@ public final class VeridgerJUnitDiscovery {
                         framework == null || framework.isBlank() ? VeridgerTestExecutionListener.DEFAULT_FRAMEWORK : framework),
                 VeridgerTestExecutionListener.DEFAULT_FRAMEWORK);
 
-        Map<String, ManifestFormat.CaseEntry> byRef = new LinkedHashMap<>();
+        CaseCatalog catalog = new CaseCatalog(ManifestFormat.MAX_CASES);
         for (TestIdentifier root : plan.getRoots()) {
-            for (TestIdentifier id : plan.getDescendants(root)) {
-                if (id.isTest()) {
-                    addCase(byRef, id, plan, keyBuilder, safeFramework);
-                } else if (id.isContainer() && hasMethodSource(id) && hasNoTestDescendants(plan, id)) {
-                    addCase(byRef, id, plan, keyBuilder, safeFramework);
-                }
+            for (TestIdentifier id : JUnitKeyBuilder.caseIdentifiers(plan, root)) {
+                catalog.register(keyBuilder, id, plan, safeFramework);
             }
         }
-        return List.copyOf(byRef.values());
+        return catalog.cases();
     }
 
     /** Writes discovered cases as a Veridger test manifest v2 NDJSON file atomically. */
@@ -162,24 +155,6 @@ public final class VeridgerJUnitDiscovery {
             lines.add(ManifestFormat.formatCase(entry));
         }
         return SafeFileWriter.writeLinesAtomically(outputPath, lines);
-    }
-
-    private static void addCase(Map<String, ManifestFormat.CaseEntry> byRef, TestIdentifier id, TestPlan plan,
-            JUnitKeyBuilder keyBuilder, String framework) {
-        String testRef = keyBuilder.keyOf(id);
-        boolean disabled = keyBuilder.isDisabledInSource(id, plan);
-        ManifestFormat.CaseEntry existing = byRef.get(testRef);
-        if (existing == null) {
-            byRef.put(testRef, keyBuilder.buildCaseEntry(id, plan, framework, disabled));
-        }
-    }
-
-    private static boolean hasMethodSource(TestIdentifier identifier) {
-        return identifier.getSource().isPresent() && identifier.getSource().get() instanceof MethodSource;
-    }
-
-    private static boolean hasNoTestDescendants(TestPlan plan, TestIdentifier container) {
-        return plan.getDescendants(container).stream().noneMatch(TestIdentifier::isTest);
     }
 
     private static List<DiscoverySelector> buildSelectors(List<String> packages, List<String> classes,

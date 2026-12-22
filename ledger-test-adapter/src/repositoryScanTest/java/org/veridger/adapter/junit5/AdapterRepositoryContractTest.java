@@ -22,11 +22,15 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.xpath.XPath;
+import javax.xml.xpath.XPathFactory;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.testing.ArchitectureRules;
+import org.w3c.dom.Document;
 
 /**
  * Enforces the Veridger test client adapter invariants across Java, Maven, Gradle, Jest, Vitest, and pytest adapters:
@@ -207,7 +211,7 @@ class AdapterRepositoryContractTest {
                 .as("the run and the discovery read the same tag properties")
                 .contains("<groups>${groups}</groups>", "<excludedGroups>${excludedGroups}</excludedGroups>")
                 .doesNotContain("--maven-pom")
-                .as("the launcher comes from the JUnit BOM of the project, never a version of its own")
+                .as("the launcher of the discovery comes from the dependencyManagement of the project, never a version of its own")
                 .doesNotContain("veridger.junit.platform.version");
 
         String mavenSh = Files.readString(root.resolve("adapters/maven/veridger-maven.sh"), StandardCharsets.UTF_8);
@@ -248,6 +252,31 @@ class AdapterRepositoryContractTest {
                 .as("docs/test-adapters.ko.md")
                 .contains("(기본값 `" + expected + "`)")
                 .contains("-Dversion=" + expected + " -Dpackaging=jar");
+    }
+
+    @Test
+    @DisplayName("The Maven profile that runs the tests adds no JUnit launcher and gives the tag filters to the default execution too; only the discovery profile adds the launcher, without a version")
+    void mavenProfilesSplitTheRunFromTheDiscovery() throws Exception {
+        Document document = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+                .parse(repoRoot().resolve("adapters/maven/veridger-profile.xml").toFile());
+        XPath xpath = XPathFactory.newInstance().newXPath();
+
+        assertThat(xpath.evaluate("count(/profiles/profile)", document)).isEqualTo("2");
+        String launcher = "/dependencies/dependency[artifactId='junit-platform-launcher']";
+        String run = "/profiles/profile[id='veridger-tests']";
+        assertThat(xpath.evaluate("count(" + run + launcher + ")", document))
+                .as("a project without the JUnit BOM can run its tests").isEqualTo("0");
+        String discovery = "/profiles/profile[id='veridger-discover']";
+        assertThat(xpath.evaluate("count(" + discovery + launcher + ")", document)).isEqualTo("1");
+        assertThat(xpath.evaluate("count(" + discovery + launcher + "/version)", document)).isEqualTo("0");
+
+        String surefire = run + "/build/plugins/plugin[artifactId='maven-surefire-plugin']";
+        for (String configuration : List.of(surefire + "/configuration",
+                surefire + "/executions/execution[id='default-test']/configuration")) {
+            assertThat(xpath.evaluate(configuration + "/groups", document)).as(configuration).isEqualTo("${groups}");
+            assertThat(xpath.evaluate(configuration + "/excludedGroups", document)).as(configuration)
+                    .isEqualTo("${excludedGroups}");
+        }
     }
 
     @Test

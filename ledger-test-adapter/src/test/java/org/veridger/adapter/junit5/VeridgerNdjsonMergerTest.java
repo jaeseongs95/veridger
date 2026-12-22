@@ -5,13 +5,17 @@ package org.veridger.adapter.junit5;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -107,7 +111,7 @@ class VeridgerNdjsonMergerTest {
         Map<String, ResultLine> byRef = parsed.stream()
                 .filter(ResultLine.class::isInstance)
                 .map(ResultLine.class::cast)
-                .collect(Collectors.toMap(r -> r.testRef().value(), Function.identity()));
+                .collect(Collectors.toMap(r -> Objects.requireNonNull(r.testRef()).value(), Function.identity()));
         assertThat(byRef.get("org.example.A.split()")).satisfies(r -> {
             assertThat(r.outcome()).isEqualTo(TestOutcome.FAIL);
             assertThat(r.flaky()).isFalse();
@@ -127,7 +131,7 @@ class VeridgerNdjsonMergerTest {
         VeridgerNdjsonMerger.mergeResults(List.of(fork2, fork1), reversed.toString(), "t", VERSION);
         assertThat(VeridgerTestExecutionListenerTest.parseWithVeridger(reversed).stream()
                 .filter(ResultLine.class::isInstance).map(ResultLine.class::cast)
-                .filter(r -> r.testRef().value().equals("org.example.A.split()")))
+                .filter(r -> Objects.requireNonNull(r.testRef()).value().equals("org.example.A.split()")))
                 .as("the order of the files does not change the outcome")
                 .singleElement().satisfies(r -> assertThat(r.outcome()).isEqualTo(TestOutcome.FAIL));
     }
@@ -239,6 +243,67 @@ class VeridgerNdjsonMergerTest {
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("line 2");
         }
+    }
+
+    @Test
+    @DisplayName("Merger counts the tags of a case in several files after equal ones are made one, and refuses more than the limit")
+    void countsTheTagsOfSeveralFilesOnce() throws Exception {
+        String hundred = IntStream.range(0, ManifestFormat.MAX_TAG_COUNT).mapToObj(i -> "\"t" + i + "\"")
+                .collect(Collectors.joining(","));
+        Path first = manifestOf("first.ndjson", "\"tags\":[" + hundred + "]");
+        Path same = manifestOf("same.ndjson", "\"tags\":[" + hundred + "]");
+        Path more = manifestOf("more.ndjson", "\"tags\":[\"one more\"]");
+        Path out = tmp.resolve("tags-out.ndjson");
+
+        assertThat(VeridgerNdjsonMerger.mergeManifests(List.of(first, same), out.toString(), "t", VERSION)).isEqualTo(1);
+        assertThat(VeridgerTestExecutionListenerTest.parseWithVeridger(out).stream().filter(CaseLine.class::isInstance)
+                .map(CaseLine.class::cast)).singleElement()
+                .satisfies(c -> assertThat(c.tags()).hasSize(ManifestFormat.MAX_TAG_COUNT));
+
+        assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeManifests(List.of(first, more), out.toString(), "t", VERSION))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("line 2");
+    }
+
+    @Test
+    @DisplayName("Merger refuses a control or format character in the path, the framework and the QA texts, and names the line")
+    void refusesControlCharactersInEveryText() throws Exception {
+        for (String field : List.of("path", "framework", "preconditions", "steps", "expected_result")) {
+            for (String text : List.of("\\u0007a", "a\\u202Eb", "a\\uFEFF")) {
+                Path input = manifestOf("control.ndjson", "\"" + field + "\":\"" + text + "\"");
+                assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeManifests(List.of(input),
+                        tmp.resolve("control-out.ndjson").toString(), "t", VERSION)).as("%s: %s", field, text)
+                        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("line 2");
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Merger keeps an empty list of tags, which clears the tags of the case, apart from a line without tags, which keeps them")
+    void keepsAnEmptyListOfTagsApartFromNone() throws Exception {
+        Path none = manifestOf("none.ndjson", "\"disabled\":false");
+        Path empty = manifestOf("empty.ndjson", "\"tags\":[]");
+        Path one = manifestOf("one.ndjson", "\"tags\":[\"smoke\"]");
+
+        assertThat(mergedTags(none, none)).isNull();
+        assertThat(mergedTags(none, empty)).isEmpty();
+        assertThat(mergedTags(empty, none)).isEmpty();
+        assertThat(mergedTags(empty, one)).containsExactly("smoke");
+        assertThat(mergedTags(one, none)).containsExactly("smoke");
+    }
+
+    private @Nullable List<String> mergedTags(Path first, Path second) throws IOException {
+        Path out = tmp.resolve("merged-tags.ndjson");
+        VeridgerNdjsonMerger.mergeManifests(List.of(first, second), out.toString(), "t", VERSION);
+        return VeridgerTestExecutionListenerTest.parseWithVeridger(out).stream().filter(CaseLine.class::isInstance)
+                .map(CaseLine.class::cast).findFirst().orElseThrow().tags();
+    }
+
+    /** A manifest of one case with {@code member} besides the required fields. */
+    private Path manifestOf(String name, String member) throws IOException {
+        return Files.writeString(tmp.resolve(name), """
+                {"format_version":2,"kind":"header"}
+                {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"k","title":"t","purpose":"p",%s}
+                """.formatted(member), StandardCharsets.UTF_8);
     }
 
     @Test

@@ -72,6 +72,7 @@
     ]
   },
   "caseText": {
+    "tagsDescription": "Tags and the priority are refused, not cleaned, when they hold a character a one-line field may not hold, also at an edge; only then are the invisible edges trimmed. A tag must be left with a visible character and may not be a ledger id; the count of the tags is taken after equal tags are made one. 'tags' that is not an array is refused, never read as one tag or as none. A line without 'tags' leaves the tags of the case as they are, an empty array clears them. A priority is exactly P1, P2 or P3; a blank one is null.",
     "description": "How a producer cleans a text field of a case before it writes the line, in this order: a one-line field ('title', 'path') turns CR, LF and TAB into spaces, a field of many lines ('purpose', 'preconditions', 'steps', 'expectedResult') turns CR LF and CR into LF; the text is put in Unicode NFC; the characters the field may not hold are dropped (control, format and bidirectional characters, surrogates, unassigned and private-use code points, line and paragraph separators; LF and TAB stay in a field of many lines); the invisible edges are trimmed (white space, space separators, Hangul fillers, U+2800, U+034F); the text is clipped to the limit of the field in code points and trimmed again. A text left with no visible character is null: a title then falls back to the test_ref, a purpose to the title. 'path' also turns '\\\\' into '/' and drops leading './'. Tags: null and blank tags are refused, the rest are sorted and made unique; a tag with a comma, more than maxTagCount tags, or tags whose comma-joined text is longer than maxTagsJoinedChars code points (the count of the server, whose column counts characters) are refused.",
     "fields": [
       { "name": "inner tab and invisible edges", "field": "title", "input": "  Adds\titem \u00a0", "expect": "Adds item" },
@@ -90,14 +91,51 @@
         "name": "509 code points joined, though 1009 UTF-16 code units",
         "tags": [{ "repeat": "\ud83d\ude00", "count": 100, "then": "a" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "b" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "c" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "d" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "e" }],
         "expect": [{ "repeat": "\ud83d\ude00", "count": 100, "then": "a" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "b" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "c" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "d" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "e" }]
+      },
+      { "name": "invisible edges are trimmed", "tags": [" smoke\u00a0", "\u3164billing\u2800"], "expect": ["billing", "smoke"] },
+      { "name": "one tag in two Unicode forms is one tag", "tags": ["Cafe\u0301", "Caf\u00e9"], "expect": ["Caf\u00e9"] },
+      { "name": "an empty list", "tags": [], "expect": [] },
+      {
+        "name": "101 tags of which two are the same are 100 tags",
+        "tags": ["00", "00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34", "35", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46", "47", "48", "49", "50", "51", "52", "53", "54", "55", "56", "57", "58", "59", "60", "61", "62", "63", "64", "65", "66", "67", "68", "69", "70", "71", "72", "73", "74", "75", "76", "77", "78", "79", "80", "81", "82", "83", "84", "85", "86", "87", "88", "89", "90", "91", "92", "93", "94", "95", "96", "97", "98", "99"],
+        "expect": ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34", "35", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46", "47", "48", "49", "50", "51", "52", "53", "54", "55", "56", "57", "58", "59", "60", "61", "62", "63", "64", "65", "66", "67", "68", "69", "70", "71", "72", "73", "74", "75", "76", "77", "78", "79", "80", "81", "82", "83", "84", "85", "86", "87", "88", "89", "90", "91", "92", "93", "94", "95", "96", "97", "98", "99"]
       }
     ],
     "invalidTags": [
+      { "why": "a tag of a no-break space", "tags": ["smoke", "\u00a0"] },
+      { "why": "a tag of a Hangul filler", "tags": ["smoke", "\u3164"] },
+      { "why": "a tag of a byte order mark", "tags": ["smoke", "\ufeff"] },
+      { "why": "a byte order mark at an edge", "tags": ["\ufeffsmoke"] },
+      { "why": "a tab at an edge", "tags": ["\tsmoke"] },
+      { "why": "a line separator at an edge", "tags": ["smoke\u2028"] },
+      { "why": "a bidirectional control inside a tag", "tags": ["smo\u202eke"] },
+      { "why": "a ledger id", "tags": ["DEMO-I-0001"] },
+      { "why": "101 different tags", "tags": ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34", "35", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46", "47", "48", "49", "50", "51", "52", "53", "54", "55", "56", "57", "58", "59", "60", "61", "62", "63", "64", "65", "66", "67", "68", "69", "70", "71", "72", "73", "74", "75", "76", "77", "78", "79", "80", "81", "82", "83", "84", "85", "86", "87", "88", "89", "90", "91", "92", "93", "94", "95", "96", "97", "98", "99", "a"] },
       { "why": "an empty tag", "tags": ["smoke", ""] },
       { "why": "a blank tag", "tags": ["smoke", " "] },
       { "why": "a null tag", "tags": ["smoke", null] },
       { "why": "a comma inside a tag", "tags": ["a,b"] },
       { "why": "1009 code points joined", "tags": [{ "repeat": "a", "count": 99, "then": "0" }, { "repeat": "a", "count": 99, "then": "1" }, { "repeat": "a", "count": 99, "then": "2" }, { "repeat": "a", "count": 99, "then": "3" }, { "repeat": "a", "count": 99, "then": "4" }, { "repeat": "a", "count": 99, "then": "5" }, { "repeat": "a", "count": 99, "then": "6" }, { "repeat": "a", "count": 99, "then": "7" }, { "repeat": "a", "count": 99, "then": "8" }, { "repeat": "a", "count": 99, "then": "9" }] }
+    ],
+    "invalidTagValues": [
+      { "why": "a string", "tags": "smoke" },
+      { "why": "a number", "tags": 1 },
+      { "why": "an object", "tags": { "smoke": true } },
+      { "why": "a boolean", "tags": true }
+    ],
+    "priorities": [
+      { "name": "a token", "input": "P1", "expect": "P1" },
+      { "name": "invisible edges are trimmed", "input": " P2\u00a0", "expect": "P2" },
+      { "name": "an empty text", "input": "", "expect": null },
+      { "name": "a Hangul filler", "input": "\u3164", "expect": null },
+      { "name": "null", "input": null, "expect": null }
+    ],
+    "invalidPriorities": [
+      { "why": "a token in lower case", "input": "p1" },
+      { "why": "no such token", "input": "P4" },
+      { "why": "a tab at an edge", "input": "\tP1" },
+      { "why": "a byte order mark at an edge", "input": "\ufeffP1" },
+      { "why": "a line separator at an edge", "input": "P1\u2028" }
     ]
   },
   "kindMap": {

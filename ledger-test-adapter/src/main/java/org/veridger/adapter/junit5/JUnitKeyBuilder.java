@@ -54,19 +54,21 @@ final class JUnitKeyBuilder {
                 : List.copyOf(sourceRoots);
     }
 
-    /** Builds a normalized v2 {@link ManifestFormat.CaseEntry} from {@code identifier} and {@code plan}. */
+    /** Builds a normalized v2 {@link ManifestFormat.CaseEntry} from the declaring test of {@code identifier} in {@code plan}. */
     ManifestFormat.CaseEntry buildCaseEntry(TestIdentifier identifier, @Nullable TestPlan plan, String framework,
             boolean disabled) {
-        String testRef = keyOf(identifier);
-        VeridgerCase methodAnn = methodAnnotation(identifier);
-        String path = pathOf(identifier);
-        String caseKind = ManifestFormat.normalizeCaseKind(kinds.resolve(declaredKind(identifier, methodAnn), path));
-        String title = resolveTitle(identifier, methodAnn);
+        TestIdentifier declaring = declaringTest(identifier, plan);
+        String testRef = keyOf(declaring);
+        VeridgerCase methodAnn = methodAnnotation(declaring);
+        String path = pathOf(declaring);
+        String caseKind = ManifestFormat.normalizeCaseKind(kinds.resolve(declaredKind(declaring, methodAnn), path));
+        String title = resolveTitle(declaring, methodAnn);
         String purpose = nonBlankOr(methodAnn == null ? null : methodAnn.purpose(), title);
         String preconditions = nonBlankOrNull(methodAnn == null ? null : methodAnn.preconditions());
         String steps = nonBlankOrNull(methodAnn == null ? null : methodAnn.steps());
         String expectedResult = nonBlankOrNull(methodAnn == null ? null : methodAnn.expectedResult());
-        String priority = resolvePriority(identifier, methodAnn);
+        String priority = resolvePriority(declaring, methodAnn);
+        List<String> tags = tagsOf(declaring, plan);
         return new ManifestFormat.CaseEntry(
                 caseKind,
                 testRef,
@@ -78,8 +80,64 @@ final class JUnitKeyBuilder {
                 priority,
                 framework,
                 path,
-                tagsOf(identifier, plan),
+                tags.isEmpty() ? null : tags,
                 disabled);
+    }
+
+    /**
+     * The test that {@code identifier} belongs to: the outermost method among it and its ancestors in {@code plan}, else
+     * {@code identifier} itself. The invocations of a method are not tests of their own, and a dynamic node may name any
+     * source with its URI (a file, a class, another method) or a source that no reference can be made of; the discovery
+     * and the static scanner only ever see the method, so the method names the case.
+     */
+    private static TestIdentifier declaringTest(TestIdentifier identifier, @Nullable TestPlan plan) {
+        TestIdentifier declaring = identifier;
+        if (plan != null) {
+            Optional<TestIdentifier> ancestor = plan.getParent(identifier);
+            while (ancestor.isPresent()) {
+                if (hasMethodSource(ancestor.get())) {
+                    declaring = ancestor.get();
+                }
+                ancestor = plan.getParent(ancestor.get());
+            }
+        }
+        return declaring;
+    }
+
+    private static boolean hasMethodSource(TestIdentifier identifier) {
+        return identifier.getSource().orElse(null) instanceof MethodSource;
+    }
+
+    /** Whether {@code identifier} is a method or an invocation of one. */
+    static boolean belongsToMethod(TestIdentifier identifier, TestPlan plan) {
+        return hasMethodSource(declaringTest(identifier, plan));
+    }
+
+    /**
+     * What stands for the cases at and below {@code root} in {@code plan}: every test, and every method that has no test
+     * below it (a parameterized, repeated or dynamic test before its invocations are known, or when they never came).
+     */
+    static List<TestIdentifier> caseIdentifiers(TestPlan plan, TestIdentifier root) {
+        List<TestIdentifier> cases = new ArrayList<>();
+        if (isCase(plan, root)) {
+            cases.add(root);
+        }
+        for (TestIdentifier descendant : plan.getDescendants(root)) {
+            if (isCase(plan, descendant)) {
+                cases.add(descendant);
+            }
+        }
+        return cases;
+    }
+
+    private static boolean isCase(TestPlan plan, TestIdentifier identifier) {
+        return identifier.isTest() || hasMethodSource(identifier) && declaringTest(identifier, plan).equals(identifier)
+                && plan.getDescendants(identifier).stream().noneMatch(TestIdentifier::isTest);
+    }
+
+    /** The {@code test_ref} of the test that {@code identifier} belongs to in {@code plan}. */
+    String keyOf(TestIdentifier identifier, TestPlan plan) {
+        return keyOf(declaringTest(identifier, plan));
     }
 
     /** Builds a deterministic Veridger test reference matching Gradle/Surefire JUnit naming conventions. */
@@ -107,14 +165,12 @@ final class JUnitKeyBuilder {
      * share a {@code test_ref} (the invocations of a parameterized, repeated or dynamic test, methods that declare the
      * same {@code @VeridgerCase(testRef)}, the tests of one class or one file) each keep their own bucket, so one that
      * fails is never folded with another that passes into a flaky PASS. The invocations of a retry template
-     * ({@code @RetryingTest}) are retries of one test and share the bucket {@code ""}.
+     * ({@code @RetryingTest}) are retries of one test and share its bucket, the unique id of the template in {@code plan}.
      */
-    String invocationBucket(TestIdentifier identifier) {
-        Optional<TestSource> maybeSource = identifier.getSource();
-        if (maybeSource.isPresent() && maybeSource.get() instanceof MethodSource method && isRetryTemplateMethod(method)) {
-            return "";
-        }
-        return identifier.getUniqueId();
+    String invocationBucket(TestIdentifier identifier, @Nullable TestPlan plan) {
+        TestIdentifier declaring = declaringTest(identifier, plan);
+        boolean retries = declaring.getSource().orElse(null) instanceof MethodSource method && isRetryTemplateMethod(method);
+        return retries ? declaring.getUniqueId() : identifier.getUniqueId();
     }
 
     private static @Nullable String customMethodTestRef(MethodSource ms) {
@@ -318,13 +374,17 @@ final class JUnitKeyBuilder {
         Collections.addAll(out, annotation.tags());
     }
 
-    /** Returns true when the test method or any enclosing class carries {@code @Disabled} or {@code @Ignore}. */
+    /**
+     * Returns true when the method that {@code identifier} belongs to in {@code plan}, or any enclosing class, carries
+     * {@code @Disabled} or {@code @Ignore}.
+     */
     boolean isDisabledInSource(TestIdentifier identifier, @Nullable TestPlan plan) {
-        if (hasDisabledAnnotationOnSource(identifier.getSource().orElse(null))) {
+        TestIdentifier declaring = declaringTest(identifier, plan);
+        if (hasDisabledAnnotationOnSource(declaring.getSource().orElse(null))) {
             return true;
         }
         if (plan != null) {
-            Optional<TestIdentifier> parent = plan.getParent(identifier);
+            Optional<TestIdentifier> parent = plan.getParent(declaring);
             while (parent.isPresent()) {
                 if (hasDisabledAnnotationOnSource(parent.get().getSource().orElse(null))) {
                     return true;

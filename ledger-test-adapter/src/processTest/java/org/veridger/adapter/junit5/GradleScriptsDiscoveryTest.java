@@ -194,6 +194,66 @@ class GradleScriptsDiscoveryTest {
 
     @ParameterizedTest
     @EnumSource(Script.class)
+    @DisplayName("test tasks whose names differ only in the case of a letter, or hold a character that needs encoding, are "
+            + "discovered each on its own and never share a file")
+    void taskNamesThatDifferOnlyInCaseStayApart(Script script, @TempDir Path project)
+            throws IOException, InterruptedException {
+        Path scriptFile = fixture(project, script);
+        Files.writeString(project.resolve("build.gradle"), """
+                ['IntegrationTest', 'wide_test'].each { String name ->
+                    tasks.register(name, Test) {
+                        testClassesDirs = sourceSets.test.output.classesDirs
+                        classpath = sourceSets.test.runtimeClasspath
+                        useJUnitPlatform { includeTags 'slow' }
+                    }
+                }
+                """, StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+
+        run(project, script, scriptFile, "veridgerDiscoverTests", "integrationTest", "IntegrationTest", "wide_test");
+
+        assertThat(refs(project.resolve(script.output("test", "manifest.ndjson")))).as("discovered cases")
+                .containsExactlyInAnyOrder("p.SmallTest.small()", "p.SmallTest.slow()", "p.WideTest.wide()");
+        assertThat(refs(project.resolve(script.output("integrationTest", "results.ndjson"))))
+                .containsExactly("p.WideTest.wide()");
+        assertThat(refs(project.resolve(script.output("IntegrationTest~2", "results.ndjson"))))
+                .containsExactly("p.SmallTest.slow()");
+        assertThat(refs(project.resolve(script.output("wide~005Ftest", "results.ndjson"))))
+                .containsExactly("p.SmallTest.slow()");
+    }
+
+    @Test
+    @DisplayName("the init script gives projects whose paths differ only in the case of a letter a file each")
+    void projectPathsThatDifferOnlyInCaseStayApart(@TempDir Path project) throws IOException, InterruptedException {
+        Path scriptFile = project.resolve("scripts").resolve(Script.INIT.fileName);
+        Files.createDirectories(scriptFile.getParent());
+        Files.copy(REPOSITORY.resolve("adapters/gradle").resolve(Script.INIT.fileName), scriptFile);
+        write(project.resolve("settings.gradle"), """
+                rootProject.name = 'fixture'
+                include 'lib', 'Lib'
+                project(':Lib').projectDir = file('other')
+                """);
+        write(project.resolve("veridger-test-kinds.txt"), "** = UNIT\n");
+        write(project.resolve("build.gradle"), """
+                subprojects {
+                    apply plugin: 'java'
+                    dependencies { testImplementation files(%s) }
+                    test { useJUnitPlatform() }
+                }
+                """.formatted(junitLibraries()));
+        write(project.resolve("lib/src/test/java/p/LowerTest.java"),
+                "package p;\nclass LowerTest { @org.junit.jupiter.api.Test void lower() { } }\n");
+        write(project.resolve("other/src/test/java/p/UpperTest.java"),
+                "package p;\nclass UpperTest { @org.junit.jupiter.api.Test void upper() { } }\n");
+
+        run(project, Script.INIT, scriptFile, "veridgerDiscoverTests");
+
+        Path out = project.resolve("build/veridger");
+        assertThat(refs(out.resolve("_lib-manifest.ndjson"))).containsExactly("p.LowerTest.lower()");
+        assertThat(refs(out.resolve("_Lib~2-manifest.ndjson"))).containsExactly("p.UpperTest.upper()");
+    }
+
+    @ParameterizedTest
+    @EnumSource(Script.class)
     @DisplayName("with the configuration cache, a second discovery reads a changed kind map instead of reusing the first result")
     void aChangedKindMapIsDiscoveredAgainUnderTheConfigurationCache(Script script, @TempDir Path project)
             throws IOException, InterruptedException {

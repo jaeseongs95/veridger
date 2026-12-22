@@ -209,6 +209,12 @@ class ManifestFormatTest {
         assertThatThrownBy(() -> sameSeverity.addAttempt(null, 1L, null))
                 .isInstanceOf(IllegalArgumentException.class);
 
+        ResultFold rootMessage = new ResultFold("org.example.CartTest.rootMessage()");
+        rootMessage.addInvocationAttempt("first", Outcome.FAIL, 1L, null);
+        rootMessage.addAttempt(Outcome.FAIL, 1L, "root message");
+        assertThat(rootMessage.toResult().message()).as("a message of the same severity fills a missing one")
+                .isEqualTo("root message");
+
         assertThat(ManifestFormat.sanitizeFreeText(null, 10)).isNull();
         assertThat(ManifestFormat.sanitizeFreeText("   ", 10)).isNull();
         assertThat(ManifestFormat.sanitizeFreeText("\u0000\u200B", 10)).isNull();
@@ -291,10 +297,20 @@ class ManifestFormatTest {
         assertThatThrownBy(() -> SafeFileWriter.validateOutputPath(tmp.resolve("com1.txt").toString()))
                 .isInstanceOf(IOException.class);
         for (String name : List.of("CONIN$", "conout$.ndjson", "COM0", "lpt0.txt", "COM¹.ndjson", "LPT³", "NUL:stream",
-                "out.ndjson:hidden", "out.ndjson:$DATA", "dir:stream/out.ndjson")) {
+                "out.ndjson:hidden", "out.ndjson:$DATA", "dir:stream/out.ndjson", "CLOCK$", "clock$.ndjson",
+                "clock$ .ndjson/out.ndjson")) {
             // built as text: Windows refuses to make a Path of a name with a colon at all ('/' separates on every system)
             assertThatThrownBy(() -> SafeFileWriter.validateOutputPath(tmp + "/" + name)).as(name)
                     .isInstanceOf(IOException.class);
+        }
+        for (int control : new int[] { 0x061C, 0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067,
+                0x2068, 0x2069 }) {
+            String mark = Character.toString(control);
+            for (String name : List.of(mark + "out.ndjson", "out" + mark + "nosjdn.txt", "out.ndjson" + mark, mark + "/out.ndjson")) {
+                assertThatThrownBy(() -> SafeFileWriter.validateOutputPath(tmp + "/" + name))
+                        .as("U+%04X in %s", control, name).isInstanceOf(IOException.class)
+                        .hasMessageContaining("text direction control");
+            }
         }
         for (String prefixed : List.of("\\??\\C:\\out.ndjson", "/??/UNC/host/share/out.ndjson")) {
             assertThatThrownBy(() -> SafeFileWriter.validateOutputPath(prefixed)).as(prefixed).isInstanceOf(IOException.class);
@@ -326,6 +342,9 @@ class ManifestFormatTest {
         String steppedOut = linkDir + "/../stepped.ndjson";
         assertThatThrownBy(() -> SafeFileWriter.validateOutputPath(steppedOut)).isInstanceOf(IOException.class)
                 .hasMessageContaining("step back out");
+        String steppedOutOfAFile = regularFileAsParent + "/../stepped.ndjson";
+        assertThatThrownBy(() -> SafeFileWriter.validateOutputPath(steppedOutOfAFile)).isInstanceOf(IOException.class)
+                .hasMessageContaining("step back out of a file");
         assertThat(SafeFileWriter.validateOutputPath(tmp.resolve("nested").resolve("..").resolve("plain.ndjson").toString()))
                 .isEqualTo(tmp.resolve("plain.ndjson").toAbsolutePath().normalize());
     }

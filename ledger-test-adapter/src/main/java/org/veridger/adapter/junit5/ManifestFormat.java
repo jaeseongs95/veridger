@@ -3,7 +3,7 @@
 package org.veridger.adapter.junit5;
 
 import java.nio.charset.StandardCharsets;
-import java.text.Normalizer;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -89,11 +89,14 @@ public final class ManifestFormat {
         SKIP
     }
 
-    /** Normalized manifest v2 case entry. */
+    /**
+     * Normalized manifest v2 case entry. {@code tags} is null when the entry says nothing of the tags, so that the server
+     * keeps those it has; an empty list clears them.
+     */
     public record CaseEntry(String caseKind, String testRef, String title, String purpose,
             @Nullable String preconditions, @Nullable String steps, @Nullable String expectedResult,
             @Nullable String priority, @Nullable String framework, @Nullable String path,
-            List<String> tags, boolean disabled) {
+            @Nullable List<String> tags, boolean disabled) {
 
         public CaseEntry(String caseKind, String testRef, @Nullable String title, @Nullable String purpose,
                 @Nullable String preconditions, @Nullable String steps, @Nullable String expectedResult,
@@ -111,9 +114,9 @@ public final class ManifestFormat {
             this.steps = sanitizeQaMultiLine(steps, MAX_STEPS_CHARS);
             this.expectedResult = sanitizeQaMultiLine(expectedResult, MAX_EXPECTED_RESULT_CHARS);
             this.priority = normalizePriority(priority);
-            this.framework = sanitizeFramework(framework);
+            this.framework = frameworkLabel(framework);
             this.path = sanitizePath(path);
-            this.tags = normalizeTags(tags);
+            this.tags = tags == null ? null : normalizeTags(tags);
             this.disabled = disabled;
         }
 
@@ -121,14 +124,23 @@ public final class ManifestFormat {
                 @Nullable String framework, @Nullable String path, @Nullable List<String> tags, boolean disabled) {
             this(caseKind, testRef, title, purpose, null, null, null, null, framework, path, tags, disabled);
         }
+
+        /**
+         * This case, disabled when it is or {@code alsoDisabled} is: the one rule for two tests or two files that name one
+         * {@code test_ref}, so that their order never matters.
+         */
+        CaseEntry orDisabled(boolean alsoDisabled) {
+            return disabled || !alsoDisabled ? this : new CaseEntry(caseKind, testRef, title, purpose, preconditions, steps,
+                    expectedResult, priority, framework, path, tags, true);
+        }
     }
 
     /** Normalized test result entry (v2). */
     public record ResultEntry(String testRef, Outcome outcome, boolean flaky, int attempts,
             @Nullable Long durationMs, @Nullable String message) {
 
-        public ResultEntry {
-            testRef = normalizeTestRef(testRef);
+        public ResultEntry(String testRef, @Nullable Outcome outcome, boolean flaky, int attempts,
+                @Nullable Long durationMs, @Nullable String message) {
             if (outcome == null) {
                 throw new IllegalArgumentException("outcome is required");
             }
@@ -142,7 +154,12 @@ public final class ManifestFormat {
             if (durationMs != null && durationMs < 0L) {
                 throw new IllegalArgumentException("duration_ms must not be negative");
             }
-            message = sanitizeMessage(message);
+            this.testRef = normalizeTestRef(testRef);
+            this.outcome = outcome;
+            this.flaky = flaky;
+            this.attempts = attempts;
+            this.durationMs = durationMs;
+            this.message = sanitizeMessage(message);
         }
     }
 
@@ -165,7 +182,7 @@ public final class ManifestFormat {
             this.testRef = normalizeTestRef(normalizedTestRef);
         }
 
-        public void addAttempt(Outcome outcome, @Nullable Long attemptDurationMs, @Nullable String rawMessage) {
+        public void addAttempt(@Nullable Outcome outcome, @Nullable Long attemptDurationMs, @Nullable String rawMessage) {
             addAggregated(outcome, false, 1, attemptDurationMs, rawMessage);
         }
 
@@ -199,7 +216,7 @@ public final class ManifestFormat {
             bucket.addAggregated(outcome, wasFlaky, attemptCount, attemptDurationMs, rawMessage);
         }
 
-        public void addAggregated(Outcome outcome, boolean wasFlaky, int attemptCount,
+        public void addAggregated(@Nullable Outcome outcome, boolean wasFlaky, int attemptCount,
                 @Nullable Long attemptDurationMs, @Nullable String rawMessage) {
             if (outcome == null) {
                 throw new IllegalArgumentException("outcome is required");
@@ -215,7 +232,9 @@ public final class ManifestFormat {
             } else {
                 recordNonPass(outcome, msg);
             }
-            accumulateDuration(attemptDurationMs);
+            if (attemptDurationMs != null && attemptDurationMs >= 0L) {
+                durationMs = plus(durationMs, attemptDurationMs);
+            }
         }
 
         private void recordFailure(@Nullable String msg) {
@@ -238,17 +257,13 @@ public final class ManifestFormat {
             }
         }
 
-        private void accumulateDuration(@Nullable Long attemptDurationMs) {
-            if (attemptDurationMs == null || attemptDurationMs < 0L) {
-                return;
+        /** The sum of two durations that are not negative, at most {@link Long#MAX_VALUE}; the other one when one is null. */
+        private static @Nullable Long plus(@Nullable Long first, @Nullable Long second) {
+            if (first == null || second == null) {
+                return first == null ? second : first;
             }
-            Long currentDuration = durationMs;
-            if (currentDuration == null) {
-                durationMs = attemptDurationMs;
-                return;
-            }
-            long sum = currentDuration + attemptDurationMs;
-            durationMs = sum < 0L ? Long.MAX_VALUE : sum;
+            long sum = first + second;
+            return sum < 0L ? Long.MAX_VALUE : sum;
         }
 
         public ResultEntry toResult() {
@@ -260,8 +275,15 @@ public final class ManifestFormat {
         }
 
         private ResultEntry foldSubInvocations(Map<String, ResultFold> folds) {
-            int totalAttempts = attempts;
-            Long totalDuration = durationMs;
+            List<ResultEntry> entries = new ArrayList<>(folds.size() + 1);
+            for (ResultFold sub : folds.values()) {
+                entries.add(sub.toResult());
+            }
+            if (attempts > 0) {
+                entries.add(toRootResult());
+            }
+            int totalAttempts = 0;
+            Long totalDuration = null;
             Outcome worstBucket = null;
             String worstBucketMsg = null;
             boolean anyPassed = false;
@@ -269,18 +291,9 @@ public final class ManifestFormat {
             String firstFlakyMsg = null;
             String firstSkipMsg = null;
 
-            for (ResultFold sub : folds.values()) {
-                ResultEntry r = sub.toResult();
+            for (ResultEntry r : entries) {
                 totalAttempts = Math.min(MAX_ATTEMPTS, totalAttempts + r.attempts());
-                Long entryDuration = r.durationMs();
-                if (entryDuration != null) {
-                    if (totalDuration == null) {
-                        totalDuration = entryDuration;
-                    } else {
-                        long sum = totalDuration + entryDuration;
-                        totalDuration = sum < 0L ? Long.MAX_VALUE : sum;
-                    }
-                }
+                totalDuration = plus(totalDuration, r.durationMs());
                 if (r.outcome() == Outcome.PASS) {
                     anyPassed = true;
                     if (r.flaky()) {
@@ -299,15 +312,6 @@ public final class ManifestFormat {
                         worstBucketMsg = r.message();
                     } else if (worstBucketMsg == null) {
                         worstBucketMsg = r.message();
-                    }
-                }
-            }
-            if (attempts > 0) {
-                ResultEntry rootEntry = toRootResult();
-                if (rootEntry.outcome() == Outcome.ERROR || rootEntry.outcome() == Outcome.FAIL) {
-                    if (worstBucket == null || rank(rootEntry.outcome()) > rank(worstBucket)) {
-                        worstBucket = rootEntry.outcome();
-                        worstBucketMsg = rootEntry.message();
                     }
                 }
             }
@@ -348,24 +352,29 @@ public final class ManifestFormat {
      * Validates an uppercase {@code case_kind} code ({@code ^[A-Z][A-Z0-9_]{0,31}$}); a case always has one (declared, or
      * from {@link TestKindMap}), so a missing kind is refused.
      */
-    public static String normalizeCaseKind(String raw) {
-        String trimmed = raw == null ? "" : raw.strip();
-        if (trimmed.isEmpty()) {
+    public static String normalizeCaseKind(@Nullable String raw) {
+        String trimmed = ManifestText.strict("case_kind", raw, false);
+        if (trimmed == null) {
             throw new IllegalArgumentException("case_kind is required");
         }
-        if (!CASE_KIND_PATTERN.matcher(trimmed).matches()) {
+        if (isMalformedCaseKind(trimmed)) {
             throw new IllegalArgumentException("invalid case_kind: " + trimmed);
         }
         return trimmed;
     }
 
-    /** Validates an optional QA priority token ({@code P1}, {@code P2}, or {@code P3}), returning null when blank. */
+    /** Whether {@code code} is not a kind code: upper case letters, digits and {@code _}, starting with a letter. */
+    static boolean isMalformedCaseKind(String code) {
+        return !CASE_KIND_PATTERN.matcher(code).matches();
+    }
+
+    /**
+     * Validates an optional QA priority token ({@code P1}, {@code P2}, or {@code P3}), returning null when blank; a control
+     * character is refused, also at an edge.
+     */
     public static @Nullable String normalizePriority(@Nullable String raw) {
-        if (raw == null) {
-            return null;
-        }
-        String trimmed = raw.strip();
-        if (trimmed.isEmpty()) {
+        String trimmed = ManifestText.strict("priority", raw, false);
+        if (trimmed == null) {
             return null;
         }
         if ("P1".equals(trimmed) || "P2".equals(trimmed) || "P3".equals(trimmed)) {
@@ -375,10 +384,10 @@ public final class ManifestFormat {
     }
 
     /**
-     * Normalizes a test reference: strips Unicode whitespace, applies NFC normalization, enforces the 512-byte UTF-8
-     * limit, rejects control/bidirectional/unassigned characters, and rejects any ledger ID.
+     * Normalizes a test reference: applies NFC normalization, rejects control/bidirectional/unassigned characters (also at an
+     * edge), strips invisible edges, enforces the 512-byte UTF-8 limit, and rejects any ledger ID.
      */
-    public static String normalizeTestRef(String raw) {
+    public static String normalizeTestRef(@Nullable String raw) {
         String checked = checkIdentifierText(raw, "test_ref");
         if (checked.getBytes(StandardCharsets.UTF_8).length > MAX_KEY_BYTES) {
             throw new IllegalArgumentException("test_ref exceeds " + MAX_KEY_BYTES + " UTF-8 bytes");
@@ -387,26 +396,18 @@ public final class ManifestFormat {
     }
 
     /** Alias for {@link #normalizeTestRef(String)}. */
-    public static String normalizeKey(String raw) {
+    public static String normalizeKey(@Nullable String raw) {
         return normalizeTestRef(raw);
     }
 
     /** Validates an identifier text (test_ref or tag) using the same rules as Veridger's {@code TestCaseKey.check}. */
-    public static String checkIdentifierText(String raw, String field) {
+    public static String checkIdentifierText(@Nullable String raw, String field) {
         if (raw == null) {
             throw new IllegalArgumentException(field + " is required");
         }
-        String text = Normalizer.normalize(raw.strip(), Normalizer.Form.NFC);
-        if (text.isEmpty()) {
+        String text = ManifestText.strict(field, raw, false);
+        if (text == null) {
             throw new IllegalArgumentException(field + " must not be blank");
-        }
-        for (int i = 0; i < text.length(); ) {
-            int cp = text.codePointAt(i);
-            if (isControlling(cp)) {
-                throw new IllegalArgumentException(
-                        field + " contains forbidden control or format code point U+" + Integer.toHexString(cp));
-            }
-            i += Character.charCount(cp);
         }
         if (LEDGER_ID.matcher(text).find()) {
             throw new IllegalArgumentException(field + " must not contain a ledger ID");
@@ -434,22 +435,7 @@ public final class ManifestFormat {
      * {@code maxCodePoints}.
      */
     public static @Nullable String sanitizeQaSingleLine(@Nullable String raw, int maxCodePoints) {
-        if (raw == null) {
-            return null;
-        }
-        String collapsed = Normalizer.normalize(
-                raw.replace("\r\n", " ").replace('\r', ' ').replace('\n', ' ').replace('\t', ' '),
-                Normalizer.Form.NFC);
-        collapsed = stripEdges(collapsed);
-        if (collapsed.isEmpty()) {
-            return null;
-        }
-        String cleaned = stripControlChars(collapsed, false);
-        if (cleaned.isEmpty()) {
-            return null;
-        }
-        String clipped = stripEdges(clipCodePoints(cleaned, maxCodePoints));
-        return clipped.isEmpty() ? null : clipped;
+        return ManifestText.cleaned(raw, false, maxCodePoints);
     }
 
     /**
@@ -458,25 +444,10 @@ public final class ManifestFormat {
      * control/Bidi characters, and clips to {@code maxCodePoints}.
      */
     public static @Nullable String sanitizeQaMultiLine(@Nullable String raw, int maxCodePoints) {
-        if (raw == null) {
-            return null;
-        }
-        String normalized = Normalizer.normalize(
-                raw.replace("\r\n", "\n").replace('\r', '\n'),
-                Normalizer.Form.NFC);
-        normalized = stripEdges(normalized);
-        if (normalized.isEmpty()) {
-            return null;
-        }
-        String cleaned = stripControlChars(normalized, true);
-        if (cleaned.isEmpty()) {
-            return null;
-        }
-        String clipped = stripEdges(clipCodePoints(cleaned, maxCodePoints));
-        return clipped.isEmpty() ? null : clipped;
+        return ManifestText.cleaned(raw, true, maxCodePoints);
     }
 
-    /** Validates and normalizes an optional framework name, returning null when blank. */
+    /** Validates and normalizes the framework name that a build sets for its cases, returning null when blank. */
     public static @Nullable String sanitizeFramework(@Nullable String raw) {
         if (raw == null) {
             return null;
@@ -492,39 +463,46 @@ public final class ManifestFormat {
         return masked;
     }
 
+    /**
+     * The framework of a case as the server takes it: any one-line text, with ledger IDs masked; a control character or more
+     * than {@value #MAX_FRAMEWORK_CHARS} characters are refused.
+     */
+    private static @Nullable String frameworkLabel(@Nullable String raw) {
+        String text = ManifestText.strict("framework", raw, false);
+        if (text == null) {
+            return null;
+        }
+        String masked = maskLedgerIdsNonNull(text);
+        if (ManifestText.length(masked) > MAX_FRAMEWORK_CHARS) {
+            throw new IllegalArgumentException("framework is longer than " + MAX_FRAMEWORK_CHARS + " characters");
+        }
+        return masked;
+    }
+
     /** Masks ledger IDs, strips whitespace and control chars, and clips free text to {@code maxCodePoints}. */
     public static @Nullable String sanitizeFreeText(@Nullable String raw, int maxCodePoints) {
         if (raw == null) {
             return null;
         }
-        String stripped = raw.strip();
-        if (stripped.isEmpty()) {
-            return null;
-        }
-        String cleaned = stripControlChars(maskLedgerIdsNonNull(stripped), false);
+        String cleaned = ManifestText.stripEdges(ManifestText.withoutDisallowed(maskLedgerIdsNonNull(raw), false));
         if (cleaned.isEmpty()) {
             return null;
         }
-        return clipCodePoints(cleaned, maxCodePoints);
+        return ManifestText.clip(cleaned, maxCodePoints);
     }
 
     /** Normalizes a relative source path to forward slashes, masks ledger IDs, and drops overly long paths. */
     public static @Nullable String sanitizePath(@Nullable String raw) {
-        if (raw == null) {
+        String cleaned = ManifestText.cleaned(raw, false);
+        if (cleaned == null) {
             return null;
         }
-        String normalized = stripEdges(raw).replace('\\', '/');
+        String normalized = cleaned.replace('\\', '/');
         while (normalized.startsWith("./")) {
             normalized = normalized.substring(2);
         }
-        if (normalized.isEmpty()) {
-            return null;
-        }
-        String masked = stripControlChars(maskLedgerIdsNonNull(normalized), false);
-        if (masked.isEmpty() || masked.codePointCount(0, masked.length()) > MAX_PATH_CHARS) {
-            return null;
-        }
-        return masked;
+        String masked = maskLedgerIdsNonNull(ManifestText.stripEdges(normalized));
+        return masked.isEmpty() || ManifestText.length(masked) > MAX_PATH_CHARS ? null : masked;
     }
 
     /**
@@ -540,16 +518,12 @@ public final class ManifestFormat {
         if (first == null) {
             return null;
         }
-        String masked = stripControlChars(maskLedgerIdsNonNull(first), false);
-        if (masked.isEmpty()) {
-            return null;
-        }
-        return clipCodePoints(masked, MAX_MESSAGE_CHARS);
+        return sanitizeFreeText(first, MAX_MESSAGE_CHARS);
     }
 
     /**
      * Normalizes, deduplicates, and sorts tags. Rejects null or blank tags and tags containing commas, control
-     * characters, or ledger IDs, and enforces Veridger's tag count and comma-joined character limits.
+     * characters, or ledger IDs, and enforces Veridger's limits of the distinct tags and of their comma-joined characters.
      */
     public static List<String> normalizeTags(@Nullable List<? extends @Nullable String> rawTags) {
         if (rawTags == null || rawTags.isEmpty()) {
@@ -574,7 +548,7 @@ public final class ManifestFormat {
             if (joinedLength > 0) {
                 joinedLength++;
             }
-            joinedLength += tag.codePointCount(0, tag.length());
+            joinedLength += ManifestText.length(tag);
         }
         if (joinedLength > MAX_TAGS_JOINED_CHARS) {
             throw new IllegalArgumentException("joined tags exceed " + MAX_TAGS_JOINED_CHARS + " characters");
@@ -609,13 +583,14 @@ public final class ManifestFormat {
         appendStringField(sb, "priority", entry.priority());
         appendStringField(sb, "framework", entry.framework());
         appendStringField(sb, "path", entry.path());
-        if (!entry.tags().isEmpty()) {
+        List<String> tags = entry.tags();
+        if (tags != null) {
             sb.append(",\"tags\":[");
-            for (int i = 0; i < entry.tags().size(); i++) {
+            for (int i = 0; i < tags.size(); i++) {
                 if (i > 0) {
                     sb.append(',');
                 }
-                appendJsonString(sb, entry.tags().get(i));
+                appendJsonString(sb, tags.get(i));
             }
             sb.append(']');
         }
@@ -713,66 +688,5 @@ public final class ManifestFormat {
             start = nl + 1;
         }
         return null;
-    }
-
-    private static String stripControlChars(String text, boolean allowLfTab) {
-        StringBuilder sb = new StringBuilder(text.length());
-        for (int i = 0; i < text.length(); ) {
-            int cp = text.codePointAt(i);
-            if ((allowLfTab && (cp == '\n' || cp == '\t')) || !isControlling(cp)) {
-                sb.appendCodePoint(cp);
-            }
-            i += Character.charCount(cp);
-        }
-        return stripEdges(sb.toString());
-    }
-
-    private static boolean isVisibleEdgeChar(int cp) {
-        return !(Character.isWhitespace(cp)
-                || Character.getType(cp) == Character.SPACE_SEPARATOR
-                || cp == 0x3164 // HANGUL FILLER
-                || cp == 0x115F // HANGUL CHOSEONG FILLER
-                || cp == 0x1160 // HANGUL JUNGSEONG FILLER
-                || cp == 0xFFA0 // HALFWIDTH HANGUL FILLER
-                || cp == 0x2800 // BRAILLE PATTERN BLANK
-                || cp == 0x034F); // COMBINING GRAPHEME JOINER
-    }
-
-    static String stripEdges(@Nullable String text) {
-        if (text == null || text.isEmpty()) {
-            return "";
-        }
-        int len = text.length();
-        int start = 0;
-        while (start < len) {
-            int cp = text.codePointAt(start);
-            if (isVisibleEdgeChar(cp)) {
-                break;
-            }
-            start += Character.charCount(cp);
-        }
-        int end = len;
-        while (end > start) {
-            int cp = text.codePointBefore(end);
-            if (isVisibleEdgeChar(cp)) {
-                break;
-            }
-            end -= Character.charCount(cp);
-        }
-        return text.substring(start, end);
-    }
-
-    private static String clipCodePoints(String value, int maxCodePoints) {
-        if (value.codePointCount(0, value.length()) <= maxCodePoints) {
-            return value;
-        }
-        return value.substring(0, value.offsetByCodePoints(0, maxCodePoints));
-    }
-
-    private static boolean isControlling(int cp) {
-        int type = Character.getType(cp);
-        return type == Character.CONTROL || type == Character.FORMAT || type == Character.SURROGATE
-                || type == Character.UNASSIGNED || type == Character.PRIVATE_USE
-                || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR;
     }
 }
