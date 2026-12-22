@@ -19,6 +19,7 @@ import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestRuns;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
+import org.veridger.application.write.ConsoleTestService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TestCaseSaveCommand;
@@ -35,6 +36,9 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
+import org.veridger.domain.rule.TestTagState;
+import org.veridger.domain.value.AuthorId;
+import org.veridger.testing.TestOwners;
 
 /** The tags of a project: made, renamed, retired and brought back, and which of them a case and a scope selector can be given. */
 @LedgerServiceTest
@@ -42,7 +46,7 @@ class TestTagTest {
 
     private static final String MILESTONE = "15.1.0";
 
-    private static BatchOpInput.TestTag op(Scenario s, String action, @Nullable String code, @Nullable String name,
+    private static BatchOpInput.TestTag op(Scenario s, String action, String code, @Nullable String name,
             @Nullable Long version) {
         return new BatchOpInput.TestTag(s.projectId(), action, code, name, version, Scenario.REASON);
     }
@@ -124,9 +128,30 @@ class TestTagTest {
     }
 
     @Test
+    @DisplayName("the owner makes, renames, retires and brings back a tag at the console without a grant, a sent form is one change, and the history names the owner")
+    void theOwnerKeepsTheTagsAtTheConsole(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        ConsoleTestService console = s.bean(ConsoleTestService.class);
+        String key = Scenario.uuid();
+
+        TestTagResult made = console.createTag(TestOwners.OWNER, s.projectId(), "SLOW", "slow", key);
+        assertThat(console.createTag(TestOwners.OWNER, s.projectId(), "SLOW", "slow", key)).isEqualTo(made);
+        console.renameTag(TestOwners.OWNER, s.projectId(), "SLOW", "느린 시험", 0L, Scenario.uuid());
+        assertThat(console.changeTagState(TestOwners.OWNER, s.projectId(), "SLOW", TestTagState.RETIRED, 1L, Scenario.uuid())
+                .state()).isEqualTo("RETIRED");
+        Expect.fails(() -> console.changeTagState(TestOwners.OWNER, s.projectId(), "SLOW", TestTagState.ACTIVE, 1L,
+                Scenario.uuid()), ConflictCode.VERSION_CONFLICT);
+        console.changeTagState(TestOwners.OWNER, s.projectId(), "SLOW", TestTagState.ACTIVE, 2L, Scenario.uuid());
+
+        assertThat(tags(s, 10, null).tags()).containsExactly(new TestReadService.TagRow("SLOW", "느린 시험", "ACTIVE", 3L));
+        assertThat(s.history(HistoryEntity.TEST_TAG, s.projectId() + "|SLOW")).hasSize(4)
+                .extracting(row -> row.authorId().value()).containsOnly(AuthorId.OWNER.value());
+    }
+
+    @Test
     @DisplayName("a tag is refused with a code or a name that another tag of the project has, under another version, without a change, without test_sync and when the project has no tests")
     void refusedChanges(Scenario s) {
-        Expect.failure(() -> tag(s, "create", "SLOW", "slow", null), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> tag(s, "create", "SLOW", "slow", null), TrustCode.SESSION_NOT_GRANTED);
         TestRuns.enable(s, MILESTONE);
         tag(s, "create", "SLOW", "slow", null);
         tag(s, "create", "AUTH", "auth", null);

@@ -70,7 +70,7 @@ class TestTags {
     }
 
     private ValidationException notUsable(String project, String field, String code) {
-        List<String> usable = tags.activeCodes(project);
+        List<String> usable = tags.active(project).stream().map(TestTagRepository.Tag::code).toList();
         List<String> listed = List.copyOf(usable.subList(0, Math.min(usable.size(), LISTED_CODES)));
         String text = listed.isEmpty() ? "-" : String.join(", ", listed);
         String shown = listed.size() == usable.size() ? text : text + ", ... (" + usable.size() + ")";

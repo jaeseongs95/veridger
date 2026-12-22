@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -708,7 +709,7 @@ class TestOperationsBoundaryTest {
         MilestoneRepository msRepo = mock(MilestoneRepository.class);
         ConsoleTestCaseOperation consoleCases = new ConsoleTestCaseOperation(rows, saveOp, linkOp, milestones,
                 cases, runs, milestonePin, scopes, standings, history, CLOCK);
-        ConsoleTestService consoleSvc = new ConsoleTestService(reviewOp, consoleCases);
+        ConsoleTestService consoleSvc = new ConsoleTestService(reviewOp, consoleCases, mock(TestTagOperation.class));
         OwnerIdentity ownerId = OwnerIdentity.of("admin");
         assertThatThrownBy(() -> consoleSvc.decideWaiver(ownerId, "op", wUuid, null, 0L, "r"))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {
@@ -731,12 +732,12 @@ class TestOperationsBoundaryTest {
                     assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED);
                 });
 
-        // ConsoleTestCaseOperation.create splits comma-only tags to null and carryOverCases rejects identical milestones.
+        // ConsoleTestCaseOperation.create leaves blank tags out and carryOverCases rejects identical milestones.
         TestCaseSaveResult createdRes = new TestCaseSaveResult(WriteStatus.COMMITTED, "P1", "ACME-TC-MANUAL-0001",
                 "MANUAL", "T1", "ACTIVE", 0L, List.of(), 1L, "owner", "owner");
         when(saveOp.runAsConsole(any())).thenReturn(createdRes);
         assertThat(consoleCases.create(ownerId, new CreateCaseCommand("P1", "MANUAL", "T1", "Purpose", null, null, null,
-                null, null, null, null, " , , ", List.of(), List.of(), "op-create-1")).id())
+                null, null, null, null, Arrays.asList(" ", null), List.of(), List.of(), "op-create-1")).id())
                 .isEqualTo("ACME-TC-MANUAL-0001");
         assertValidation(() -> consoleCases.carryOverCases(ownerId, "P1", "M1", "M1", "op-carry-1"),
                 "fromMilestoneId", ValidationReason.MUST_DIFFER_FROM);

@@ -63,7 +63,7 @@ import org.veridger.domain.value.TestRunId;
 import org.veridger.testing.TestOwners;
 
 /**
- * End-to-end MockMvc tests for the v17 "Tests & Verifications" console: 4-tab navigation (Cases, Waivers, Runs,
+ * End-to-end MockMvc tests for the v17 "Tests & Verifications" console: 5-tab navigation (Cases, Tags, Runs, Waivers,
  * Verifications), removed plan routes (404), project-owned test case registration/editing/multi-milestone linking,
  * prior_id 302 redirect, bulk-link/carry-over operations, case waiver decisions with auth/CSRF, FAILED_IMPORT ingest
  * diagnostics, detail-page tests-card + test gate refusal/waiver, SafeMarkdown + XSS escaping, and ko/en locales.
@@ -128,7 +128,7 @@ class TestsConsoleTest {
     }
 
     @Test
-    @DisplayName("Disabled projects hide test tabs and render disabled empty state; enabled projects show v17 4-tab nav and 404 removed plan routes")
+    @DisplayName("Disabled projects hide test tabs and render disabled empty state; enabled projects show the 5-tab nav and 404 removed plan routes")
     void disabledAndEnabledNavigationAndLocales() throws Exception {
         Seeded off = seeds.project();
         Seeded on = testsProject(true);
@@ -140,17 +140,18 @@ class TestsConsoleTest {
         assertThat(verOff).contains("Tests &amp; Verifications", "href=\"/projects\"")
                 .doesNotContain("href=\"/tests/waivers?project=" + off.project());
 
-        // Disabled project on /tests, /tests/waivers, /tests/runs, /tests/new renders empty state + /projects link
-        for (String path : List.of("/tests", "/tests/waivers", "/tests/runs", "/tests/new")) {
+        // Disabled project on /tests, /tests/tags, /tests/waivers, /tests/runs, /tests/new renders empty state + /projects link
+        for (String path : List.of("/tests", "/tests/tags", "/tests/waivers", "/tests/runs", "/tests/new")) {
             String html = owner.perform(owner.get(path + "?project=" + off.project())).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
             assertThat(html).contains("id=\"tests-disabled-state\"", "href=\"/projects\"");
         }
 
-        // Enabled project shows all 4 v17 tabs and Korean labels on Accept-Language: ko
+        // Enabled project shows all 5 tabs and Korean labels on Accept-Language: ko
         String enHtml = owner.perform(owner.get("/tests?project=" + on.project())).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(enHtml).contains("Tests &amp; Verifications", "href=\"/tests?project=" + on.project() + "\"",
+                "href=\"/tests/tags?project=" + on.project() + "\"",
                 "href=\"/tests/waivers?project=" + on.project() + "\"",
                 "href=\"/tests/runs?project=" + on.project() + "\"",
                 "href=\"/verifications?project=" + on.project() + "\"");
@@ -158,7 +159,7 @@ class TestsConsoleTest {
         String koHtml = owner.perform(owner.get("/tests?project=" + on.project())
                 .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(koHtml).contains("테스트·검증", "케이스", "면제·운영", "실행", "검증 기록");
+        assertThat(koHtml).contains("테스트·검증", "케이스", "태그", "면제·운영", "실행", "검증 기록");
 
         // Removed v16 plan routes return 404
         owner.perform(owner.get("/tests/plans?project=" + on.project())).andExpect(status().isNotFound());
@@ -194,7 +195,8 @@ class TestsConsoleTest {
                 "postconditions", "The draft is gone",
                 "environment", "Desktop browser",
                 "priority", "P1",
-                "tags", "SMOKE, SECURITY",
+                "tags", "SMOKE",
+                "tags", "SECURITY",
                 "milestoneIds", ms1,
                 "operationKey", UUID.randomUUID().toString()), formCsrf))
                 .andExpect(status().is3xxRedirection()).andReturn();

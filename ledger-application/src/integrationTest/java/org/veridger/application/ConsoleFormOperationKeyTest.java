@@ -281,7 +281,7 @@ class ConsoleFormOperationKeyTest {
 
     private static NewCaseForm newCase(Scenario s, String key) {
         return new NewCaseForm(s.projectId(), "MANUAL", "Console key case", "Verify the key of the form", "", "", "",
-                "", "", "", "", "", List.of(), key);
+                "", "", "", "", List.of(), List.of(), key);
     }
 
     private static TestCaseSaveResult storedCase(Scenario s) {

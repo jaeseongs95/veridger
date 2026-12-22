@@ -18,6 +18,7 @@ import { connectCodeEditor, connectCodeFilters, connectRefusedEdits } from "./co
 import { connectGrantForms, connectGrantSessions } from "./grants.js";
 import { connectConfirmAction, connectConfirmName } from "./confirm.js";
 import { connectSearch } from "./list-search.js";
+import { connectTagPicker } from "./tag-picker.js";
 import { connectAttachments, connectCellDialogs, connectHistoryChanges } from "./history.js";
 import { connectMilestoneFilter, connectMilestoneLifecycle, connectProjectReload } from "./milestones.js";
 import { connectOAuth } from "./oauth.js";
@@ -43,6 +44,7 @@ onPage(connectGrantForms);
 onElements("form[data-confirm-form]", connectConfirmName);
 onPage(connectAutoOpen);
 onElements("[data-table-search]", connectSearch);
+onElements("[data-tag-picker]", connectTagPicker);
 onPage(connectGrantSessions);
 onPage(connectCodeFilters);
 onPage(connectAttachments);

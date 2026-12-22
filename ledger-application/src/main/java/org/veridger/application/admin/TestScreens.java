@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -14,6 +15,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
@@ -54,6 +56,7 @@ import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestResultPart;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
+import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.PageCursor;
@@ -65,8 +68,8 @@ import org.veridger.domain.value.Tokens;
 
 /**
  * Screen application service for the v17 "Tests & Verifications" console tabs: project-owned test cases
- * ({@code /tests}, {@code /tests/{id}}, {@code /tests/new}), test runs ({@code /tests/runs}, {@code /tests/runs/{id}}),
- * and milestone coverage/waivers ({@code /tests/waivers}).
+ * ({@code /tests}, {@code /tests/{id}}, {@code /tests/new}) and their tags ({@code /tests/tags}), test runs
+ * ({@code /tests/runs}, {@code /tests/runs/{id}}), and milestone coverage/waivers ({@code /tests/waivers}).
  */
 @Service
 @Transactional
@@ -99,16 +102,20 @@ public class TestScreens {
             @Nullable String q, int limit, @Nullable String cursor) {
     }
 
+    /** Request parameters for {@code GET /tests/tags}. */
+    public record TagListRequest(@Nullable String project, int limit, @Nullable String cursor) {
+    }
+
     /** Submitted form values for {@code POST /tests}. */
     public record NewCaseForm(@Nullable String project, @Nullable String kind, @Nullable String title,
             @Nullable String purpose, @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
             @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
-            @Nullable String priority, @Nullable String tags, List<String> milestoneIds, @Nullable String operationKey) {
+            @Nullable String priority, List<String> tags, List<String> milestoneIds, @Nullable String operationKey) {
 
         public NewCaseForm(@Nullable String project, @Nullable String kind, @Nullable String title,
                 @Nullable String purpose, @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
                 @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
-                @Nullable String priority, @Nullable String tags,
+                @Nullable String priority, @Nullable List<String> tags,
                 @Nullable List<String> milestoneIds, @Nullable String operationKey) {
             this.project = project;
             this.kind = kind;
@@ -121,7 +128,7 @@ public class TestScreens {
             this.postconditions = postconditions;
             this.environment = environment;
             this.priority = priority;
-            this.tags = tags;
+            this.tags = tags == null ? List.of() : List.copyOf(tags);
             this.milestoneIds = milestoneIds == null ? List.of() : List.copyOf(milestoneIds);
             this.operationKey = operationKey;
         }
@@ -138,7 +145,40 @@ public class TestScreens {
             @Nullable String title, @Nullable String purpose, @Nullable String preconditions,
             @Nullable String inputs, @Nullable String steps, @Nullable String expectedResult,
             @Nullable String postconditions, @Nullable String environment, @Nullable String priority,
-            @Nullable String tags, @Nullable String state, @Nullable String reason, @Nullable String operationKey) {
+            @Nullable List<String> tags, @Nullable String state, @Nullable String reason, @Nullable String operationKey) {
+    }
+
+    /** Submitted form values for {@code POST /tests/tags}: a tag to make. */
+    public record NewTagForm(@Nullable String project, @Nullable String code, @Nullable String name,
+            @Nullable String operationKey) {
+    }
+
+    /** Submitted form values for {@code POST /tests/tags/rename}: another name for a tag. */
+    public record RenameTagForm(@Nullable String project, @Nullable String code, @Nullable String name,
+            @Nullable Long expectedVersion, @Nullable String operationKey) {
+    }
+
+    /** Submitted form values for {@code POST /tests/tags/state}: a tag to retire or to bring back. */
+    public record TagStateForm(@Nullable String project, @Nullable String code, @Nullable String state,
+            @Nullable Long expectedVersion, @Nullable String operationKey) {
+    }
+
+    /** One tag row; a form of the row sends the operation key that is its own. */
+    public record TagView(String code, String name, String state, long version, String renameOperationKey,
+            String stateOperationKey) {
+    }
+
+    /** What the form to make a tag shows, and whether the project had a tag of the code or of the name when it was refused. */
+    public record NewTagView(@Nullable String code, @Nullable String name, String operationKey, boolean failed,
+            boolean codeTaken, boolean nameTaken) {
+    }
+
+    /** The refused form to rename a tag: the name as typed, and whether another tag of the project had it. */
+    public record RenameTagView(@Nullable String code, @Nullable String name, String operationKey, boolean nameTaken) {
+    }
+
+    /** One tag that a case can be given on its form: an active one, or a retired one that the case has. */
+    public record TagChoiceView(String code, String name, boolean retired, boolean chosen) {
     }
 
     /** Submitted form values for {@code POST /tests/waivers/{id}/decision}. */
@@ -256,6 +296,9 @@ public class TestScreens {
     }
 
     private record CasesFilterKey(String kind, String project, TestCaseRepository.CaseFilter filter) {
+    }
+
+    private record TagsFilterKey(String kind, String project) {
     }
 
     private record CaseResultsFilterKey(String kind, String caseId) {
@@ -475,7 +518,7 @@ public class TestScreens {
                         found.preconditions(), found.inputs(), found.steps(), found.expectedResult(),
                         found.postconditions(), found.environment(),
                         found.priority() == null ? "" : found.priority().token(),
-                        String.join(", ", caseTags.stream().map(TestTagRepository.Tag::code).sorted().toList()),
+                        caseTags.stream().map(TestTagRepository.Tag::code).toList(),
                         found.state().token(), "", FormOperationKey.fresh());
         Map<String, String> unlinkKeys = new LinkedHashMap<>();
         rawMilestones.forEach(m -> unlinkKeys.put(m.milestoneId(), FormOperationKey.fresh()));
@@ -489,6 +532,7 @@ public class TestScreens {
         model.put("specUnlinkOperationKeys", specUnlinkKeys);
         model.put("editForm", editForm);
         model.put("editFormFailed", failedEdit != null);
+        model.put("tagChoices", tagChoices(project, caseTags, editForm.tags()));
         model.put("projectName", choices.projectName(project));
         model.put("availableMilestones", availableMilestones);
         model.put("milestoneLinkOperationKey", FormOperationKey.fresh());
@@ -539,10 +583,98 @@ public class TestScreens {
         model.put("caseKinds", kinds);
         model.put("priorities", List.of(TestCasePriority.values()));
         model.put("caseForm", submitted != null ? submitted
-                : new NewCaseForm(choice.selected(), "MANUAL", "", "", "", "", "", "", "", "", "", "", List.of(),
+                : new NewCaseForm(choice.selected(), "MANUAL", "", "", "", "", "", "", "", "", "", List.of(), List.of(),
                         FormOperationKey.fresh()));
+        model.put("tagChoices", enabled && choice.selected() != null
+                ? tagChoices(choice.selected(), List.of(), submitted == null ? null : submitted.tags()) : List.of());
         putNav(model, choice, enabled);
         return PageModel.of(model);
+    }
+
+    /**
+     * The tags that the form of a case offers: the active tags of the project and those the case has ({@code held}), the ones
+     * that are {@code chosen} first, so that they are seen among some hundred.
+     */
+    private List<TagChoiceView> tagChoices(String project, List<TestTagRepository.Tag> held,
+            @Nullable List<String> chosen) {
+        Map<String, TestTagRepository.Tag> offered = new TreeMap<>();
+        testTags.active(project).forEach(tag -> offered.put(tag.code(), tag));
+        held.forEach(tag -> offered.put(tag.code(), tag));
+        Set<String> picked = chosen == null ? Set.of() : new HashSet<>(chosen);
+        return offered.values().stream()
+                .map(tag -> new TagChoiceView(tag.code(), tag.name(), tag.state() == TestTagState.RETIRED,
+                        picked.contains(tag.code())))
+                .sorted(Comparator.comparing(TagChoiceView::chosen).reversed()).toList();
+    }
+
+    /** The tags of the project ({@code GET /tests/tags}), in the order of their code. */
+    @Transactional(readOnly = true)
+    public ListView<TagView> tags(TagListRequest req) {
+        return tagsView(req, null, null);
+    }
+
+    /** Makes a tag from {@code /tests/tags}; answers its code. */
+    public String createTag(OwnerIdentity owner, NewTagForm form, TagListRequest shown,
+            FailurePage<ListView<TagView>> failure) {
+        failure.show(() -> tagsView(shown, form, null));
+        return consoleTests.createTag(owner, form.project(), form.code(), form.name(),
+                FormOperationKey.required(form.operationKey())).code();
+    }
+
+    /** Renames a tag from {@code /tests/tags}; answers its code. */
+    public String renameTag(OwnerIdentity owner, RenameTagForm form, TagListRequest shown,
+            FailurePage<ListView<TagView>> failure) {
+        failure.show(() -> tagsView(shown, null, form));
+        return consoleTests.renameTag(owner, form.project(), form.code(), form.name(), form.expectedVersion(),
+                FormOperationKey.required(form.operationKey())).code();
+    }
+
+    /** Retires a tag, or brings it back, from {@code /tests/tags}; answers the state it has now. */
+    public TestTagState changeTagState(OwnerIdentity owner, TagStateForm form, TagListRequest shown,
+            FailurePage<ListView<TagView>> failure) {
+        failure.show(() -> tagsView(shown, null, null));
+        TestTagState state = Tokens.parse("state", form.state(), TestTagState.values());
+        consoleTests.changeTagState(owner, form.project(), form.code(), state, form.expectedVersion(),
+                FormOperationKey.required(form.operationKey()));
+        return state;
+    }
+
+    private ListView<TagView> tagsView(TagListRequest req, @Nullable NewTagForm failedNew,
+            @Nullable RenameTagForm failedRename) {
+        return listPage(req.project(), head -> tagsPage(req, head, failedNew, failedRename));
+    }
+
+    private ListView<TagView> tagsPage(TagListRequest req, ListHead head, @Nullable NewTagForm failedNew,
+            @Nullable RenameTagForm failedRename) {
+        String project = head.project();
+        TagsFilterKey key = new TagsFilterKey("tags", project);
+        String after = cursors.decode(req.cursor(), PageCursor.Kind.TESTS, key).map(Cursors.Position::id).orElse("");
+        List<TestTagRepository.Tag> found = testTags.page(project, after, req.limit() + 1);
+        boolean truncated = found.size() > req.limit();
+        List<TestTagRepository.Tag> slice = truncated ? found.subList(0, req.limit()) : found;
+        List<TagView> items = slice.stream().map(tag -> new TagView(tag.code(), tag.name(), tag.state().token(),
+                tag.version(), FormOperationKey.fresh(), FormOperationKey.fresh())).toList();
+        String next = truncated ? cursors.encode(PageCursor.Kind.TESTS, key, null, slice.getLast().code()) : null;
+
+        Map<String, @Nullable Object> data = head.data();
+        data.put("newTag", failedNew == null
+                ? new NewTagView(null, null, FormOperationKey.fresh(), false, false, false)
+                : new NewTagView(failedNew.code(), failedNew.name(), FormOperationKey.forForm(failedNew.operationKey()),
+                        true, hasTagOfCode(project, failedNew.code()), hasTagOfName(project, failedNew.name(), null)));
+        data.put("renameTag", failedRename == null ? null
+                : new RenameTagView(failedRename.code(), failedRename.name(),
+                        FormOperationKey.forForm(failedRename.operationKey()),
+                        hasTagOfName(project, failedRename.name(), failedRename.code())));
+        return new ListView<>(head.choice(), true, data, new Page<>(items, truncated, next), List.of());
+    }
+
+    private boolean hasTagOfCode(String project, @Nullable String code) {
+        return code != null && testTags.find(project, code).isPresent();
+    }
+
+    private boolean hasTagOfName(String project, @Nullable String name, @Nullable String exceptCode) {
+        return name != null && testTags.findByName(project, name)
+                .filter(tag -> !Objects.equals(tag.code(), exceptCode)).isPresent();
     }
 
     /** Milestone coverage summary, bulk-link tools, and case waivers ({@code GET /tests/waivers}). */

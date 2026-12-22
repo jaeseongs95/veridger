@@ -83,11 +83,11 @@ public class TestTagRepository {
                 .query((rs, _) -> tagRow(rs)).list();
     }
 
-    /** The codes of the active tags of a project, in order. */
-    public List<String> activeCodes(String project) {
-        return jdbc.sql("SELECT tag_code FROM test_tag WHERE project_id = :project AND state = :state ORDER BY tag_code")
-                .param("project", project).param("state", TestTagState.ACTIVE.token())
-                .query((rs, _) -> rs.getString(1)).list();
+    /** The active tags of a project in the order of their code. */
+    public List<Tag> active(String project) {
+        return jdbc.sql("SELECT " + TAG_COLUMNS + " FROM test_tag WHERE project_id = :project AND state = :state "
+                + "ORDER BY tag_code").param("project", project).param("state", TestTagState.ACTIVE.token())
+                .query((rs, _) -> tagRow(rs)).list();
     }
 
     public void insert(Tag tag) {

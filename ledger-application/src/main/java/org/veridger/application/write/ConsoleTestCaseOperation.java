@@ -53,7 +53,7 @@ public class ConsoleTestCaseOperation {
             @Nullable String purpose,
             @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
             @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
-            @Nullable String priority, @Nullable String tagsCsv, @Nullable List<@Nullable String> milestoneIds,
+            @Nullable String priority, @Nullable List<@Nullable String> tags, @Nullable List<@Nullable String> milestoneIds,
             @Nullable List<@Nullable String> specIds, String operationKey) {
     }
 
@@ -62,7 +62,7 @@ public class ConsoleTestCaseOperation {
             @Nullable String title, @Nullable String purpose,
             @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
             @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
-            @Nullable String priority, @Nullable String tagsCsv, @Nullable String state, @Nullable String reason,
+            @Nullable String priority, @Nullable List<@Nullable String> tags, @Nullable String state, @Nullable String reason,
             String operationKey) {
     }
 
@@ -103,7 +103,7 @@ public class ConsoleTestCaseOperation {
     public TestCaseSaveResult create(OwnerIdentity owner, CreateCaseCommand cmd) {
         Objects.requireNonNull(owner);
         Objects.requireNonNull(cmd);
-        List<String> tags = splitTags(cmd.tagsCsv());
+        List<String> tags = given(cmd.tags());
         List<String> msIds = given(cmd.milestoneIds());
         List<String> specIds = given(cmd.specIds());
         return saveOp.runAsConsole(new TestCaseSaveCommand(cmd.operationKey(), cmd.projectId(), null, null,
@@ -113,7 +113,7 @@ public class ConsoleTestCaseOperation {
                 msIds.isEmpty() ? null : msIds, null, specIds.isEmpty() ? null : specIds, REASON_CREATE));
     }
 
-    /** The ids that a form sends, each once; an option left empty sends a blank one. */
+    /** The ids or codes that a form sends, each once; an option left empty sends a blank one. */
     private static List<String> given(@Nullable List<@Nullable String> ids) {
         return ids == null ? List.of()
                 : ids.stream().filter(s -> s != null && !s.isBlank()).map(String::strip).distinct().toList();
@@ -128,7 +128,7 @@ public class ConsoleTestCaseOperation {
         Objects.requireNonNull(owner);
         Objects.requireNonNull(cmd);
         String reason = cmd.reason() == null || cmd.reason().isBlank() ? REASON_EDIT : cmd.reason().strip();
-        List<String> tags = splitTags(cmd.tagsCsv());
+        List<String> tags = given(cmd.tags());
         return saveOp.runAsConsole(new TestCaseSaveCommand(cmd.operationKey(), cmd.projectId(), cmd.id(),
                 cmd.expectedVersion(), null, cmd.title(), cmd.purpose(),
                 Objects.requireNonNullElse(cmd.preconditions(), ""), Objects.requireNonNullElse(cmd.inputs(), ""),
@@ -221,19 +221,6 @@ public class ConsoleTestCaseOperation {
                     .withOwner(target.id()).withProject(project.value()).ofMilestone(target.id()))).toList());
         }
         return new BulkLinkResult(project.value(), target.id(), toAdd.size(), skipped);
-    }
-
-    private static List<String> splitTags(@Nullable String csv) {
-        if (csv == null || csv.isBlank()) {
-            return List.of();
-        }
-        List<String> out = new ArrayList<>();
-        for (String part : csv.split(",")) {
-            if (!part.isBlank()) {
-                out.add(part.strip());
-            }
-        }
-        return List.copyOf(out);
     }
 
     private static @Nullable String blankToNull(@Nullable String s) {

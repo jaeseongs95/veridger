@@ -88,6 +88,10 @@ public class Labels {
             "ACTIVE", "tests.caseState.ACTIVE",
             "RETIRED", "tests.caseState.RETIRED");
 
+    private static final Map<String, String> TEST_TAG_STATE_KEYS = Map.of(
+            "ACTIVE", "tests.tagState.ACTIVE",
+            "RETIRED", "tests.tagState.RETIRED");
+
     private static final Map<String, String> TEST_PLAN_STATE_KEYS = Map.of(
             "STAGING", "tests.planState.STAGING",
             "PUBLISHED", "tests.planState.PUBLISHED",
@@ -572,6 +576,7 @@ public class Labels {
             case TEST_RUN -> testRunState(stateValue);
             case TEST_CASE -> Tokens.find(stateValue, TestWaiverState.values()).isPresent()
                     ? testWaiverState(stateValue) : testCaseState(stateValue);
+            case TEST_TAG -> testTagState(stateValue);
             default -> stateValue;
         };
     }
@@ -716,6 +721,11 @@ public class Labels {
     /** Localized label for a test case catalog state ({@code ACTIVE}, {@code RETIRED}). */
     public String testCaseState(@Nullable String value) {
         return lookup(TEST_CASE_STATE_KEYS, value);
+    }
+
+    /** Localized label for the state of a tag of the test cases ({@code ACTIVE}, {@code RETIRED}). */
+    public String testTagState(@Nullable String value) {
+        return lookup(TEST_TAG_STATE_KEYS, value);
     }
 
     /** Localized label for a test case priority ({@code P1}, {@code P2}, {@code P3}). */

@@ -723,6 +723,7 @@ class ResponsiveViewportMatrixScriptTest {
             screens.put("tests", "/tests?project=" + data.project().project());
             screens.put("tests-new", "/tests/new?project=" + data.project().project());
             screens.put("tests-case", "/tests/" + encode(data.testCaseId()));
+            screens.put("tests-tags", "/tests/tags?project=" + data.project().project());
             screens.put("tests-waivers", "/tests/waivers?project=" + data.project().project()
                     + "&milestoneId=" + encode(data.milestoneId()));
             screens.put("tests-runs", "/tests/runs?project=" + data.project().project());

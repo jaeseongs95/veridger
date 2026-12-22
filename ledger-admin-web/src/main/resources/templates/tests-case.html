@@ -421,14 +421,7 @@
             <p th:if="${fieldErrors != null and fieldErrors.containsKey('state')}" id="edit-tc-state-error" class="field-error"
                th:text="${fieldErrors.get('state')}">Not valid.</p>
           </div>
-          <div class="form-field form-field-full">
-            <label for="edit-tc-tags" th:text="#{tests.cases.tags}">Tags</label>
-            <input id="edit-tc-tags" name="tags" type="text" maxlength="1000" th:value="${editForm.tags()}"
-                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('tags')} ? 'true'"
-                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('tags')} ? 'edit-tc-tags-error'">
-            <p th:if="${fieldErrors != null and fieldErrors.containsKey('tags')}" id="edit-tc-tags-error" class="field-error"
-               th:text="${fieldErrors.get('tags')}">Not valid.</p>
-          </div>
+          <fieldset th:replace="~{fragments :: tagPicker('edit-tc-tags')}"></fieldset>
           <div class="form-field form-field-full">
             <label for="edit-tc-reason" th:text="#{history.reason}">Audit reason (optional)</label>
             <input id="edit-tc-reason" name="reason" type="text" maxlength="1000" th:value="${editForm.reason()}"

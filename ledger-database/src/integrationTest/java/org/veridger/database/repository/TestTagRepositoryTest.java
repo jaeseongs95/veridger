@@ -64,8 +64,8 @@ class TestTagRepositoryTest {
         assertThat(tags.tags(project, List.of("AUTH", "NONE", "SLOW"))).isEqualTo(Map.of("AUTH", auth, "SLOW", slow));
         assertThat(tags.page(project, "", 2)).containsExactly(auth, slow);
         assertThat(tags.page(project, "SLOW", 2)).containsExactly(smoke);
-        assertThat(tags.activeCodes(project)).containsExactly("AUTH", "SMOKE");
-        assertThat(tags.activeCodes(other)).isEmpty();
+        assertThat(tags.active(project)).containsExactly(auth, smoke);
+        assertThat(tags.active(other)).isEmpty();
     }
 
     @Test

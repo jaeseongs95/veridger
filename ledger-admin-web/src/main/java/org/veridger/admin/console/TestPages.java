@@ -13,12 +13,14 @@ import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.admin.console.TestsController.CasesFilter;
 import org.veridger.admin.console.TestsController.RunResultsFilter;
 import org.veridger.admin.console.TestsController.RunsFilter;
+import org.veridger.admin.console.TestsController.TagsFilter;
 import org.veridger.admin.console.TestsController.WaiversFilter;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.TestScreens.CaseDetailResult;
 import org.veridger.application.admin.TestScreens.CaseItemView;
 import org.veridger.application.admin.TestScreens.ListView;
 import org.veridger.application.admin.TestScreens.RunItemView;
+import org.veridger.application.admin.TestScreens.TagView;
 import org.veridger.application.admin.TestScreens.WaiverItemView;
 import org.veridger.application.read.Page;
 import org.veridger.domain.rule.TestCaseState;
@@ -26,6 +28,7 @@ import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestStanding;
+import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.rule.TestWaiverState;
 
 /**
@@ -36,6 +39,7 @@ import org.veridger.domain.rule.TestWaiverState;
 public class TestPages {
 
     private static final String CASES = "/tests";
+    static final String TAGS = "/tests/tags";
     private static final String WAIVERS = "/tests/waivers";
     private static final String RUNS = "/tests/runs";
     private static final int PURPOSE_PREVIEW_MAX = 80;
@@ -78,6 +82,12 @@ public class TestPages {
             });
         }
         for (TestCaseState v : TestCaseState.values()) {
+            put(out, v, switch (v) {
+                case ACTIVE -> "badge-PASS";
+                case RETIRED -> "badge-CANCELLED";
+            });
+        }
+        for (TestTagState v : TestTagState.values()) {
             put(out, v, switch (v) {
                 case ACTIVE -> "badge-PASS";
                 case RETIRED -> "badge-CANCELLED";
@@ -178,6 +188,32 @@ public class TestPages {
         Map<String, @Nullable Object> model = new LinkedHashMap<>(detail.attributes());
         model.put("typedSpecId", remove ? null : specId);
         return new PageModel(model, detail.sessions());
+    }
+
+    PageModel tags(TagsFilter filter, ListView<TagView> view) {
+        Map<String, @Nullable Object> model = listModel(filter, view);
+        model.put("page", view.page());
+        Paging.putLinks(model, TAGS, tagsParameters(view.choice().selected()), filter.limit(), filter.cursor(), filter.back(),
+                view.page().nextCursor());
+        return new PageModel(model, view.sessions());
+    }
+
+    /** The address of a page of the tags. */
+    String tagsHref(TagsFilter filter) {
+        return Paging.currentHref(TAGS, tagsParameters(filter.project()), filter.limit(), filter.cursor(), filter.back());
+    }
+
+    private static Map<String, @Nullable String> tagsParameters(@Nullable String project) {
+        Map<String, @Nullable String> parameters = new LinkedHashMap<>();
+        parameters.put("project", project);
+        return parameters;
+    }
+
+    String tagStateFlashKey(TestTagState state) {
+        return switch (state) {
+            case ACTIVE -> "tests.tags.restored";
+            case RETIRED -> "tests.tags.retired";
+        };
     }
 
     PageModel waivers(WaiversFilter filter, ListView<WaiverItemView> view) {

@@ -111,13 +111,15 @@ class FormBindingTest {
                         new ProjectAttributesController.DefinitionForm("n", "nk", "ne", "t", "cg", true, false, true, 4,
                                 "dv", "sw", 7, "s", 2L)),
                 new Sent("project=p&kind=k&title=t&purpose=pu&preconditions=pc&inputs=in&steps=st&expectedResult=er"
-                        + "&postconditions=po&environment=en&priority=pr&tags=ta&milestoneIds=m1&milestoneIds=m2&operationKey=ok",
+                        + "&postconditions=po&environment=en&priority=pr&tags=T1&tags=T2&milestoneIds=m1&milestoneIds=m2&operationKey=ok",
                         new TestsController.NewCaseInput("p", "k", "t", "pu", "pc", "in", "st", "er", "po", "en", "pr",
-                                "ta", List.of("m1", "m2"), "ok")),
+                                List.of("T1", "T2"), List.of("m1", "m2"), "ok")),
                 new Sent("projectId=p&expectedVersion=2&title=t&purpose=pu&preconditions=pc&inputs=in&steps=st&expectedResult=er"
-                        + "&postconditions=po&environment=en&priority=pr&tags=ta&state=s&reason=re&operationKey=ok",
+                        + "&postconditions=po&environment=en&priority=pr&tags=T1&tags=T2&state=s&reason=re&operationKey=ok",
                         new TestsController.EditCaseInput("p", 2L, "t", "pu", "pc", "in", "st", "er", "po", "en", "pr",
-                                "ta", "s", "re", "ok")),
+                                List.of("T1", "T2"), "s", "re", "ok")),
+                new Sent("project=p&code=c&name=n&state=s&expectedVersion=2&operationKey=ok&returnTo=r",
+                        new TestsController.TagInput("p", "c", "n", "s", 2L, "ok", "r")),
                 new Sent("jar=j&className=cn", new DriverForm("j", "cn")));
     }
 

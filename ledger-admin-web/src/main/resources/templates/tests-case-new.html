@@ -7,6 +7,7 @@
 <!--/*@thymesVar id="enabledProjects" type="java.util.List<org.veridger.application.read.CatalogService.ProjectView>"*/-->
 <!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="priorities" type="java.util.List<org.veridger.domain.rule.TestCasePriority>"*/-->
+<!--/*@thymesVar id="tagChoices" type="java.util.List<org.veridger.application.admin.TestScreens.TagChoiceView>"*/-->
 <!--/*@thymesVar id="testsEnabled" type="java.lang.Boolean"*/-->
 <head th:replace="~{fragments :: head(#{tests.cases.add})}"><title>Ledger admin</title></head>
 <body>
@@ -150,15 +151,7 @@
           <p th:if="${fieldErrors != null and fieldErrors.containsKey('milestoneIds')}" id="case-milestoneIds-error" class="field-error"
              th:text="${fieldErrors.get('milestoneIds')}">Not valid.</p>
         </fieldset>
-        <div class="form-field form-field-full">
-          <label for="case-tags" th:text="#{tests.cases.tags}">Tags</label>
-          <input id="case-tags" name="tags" type="text" maxlength="1000" th:value="${caseForm.tags()}"
-                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('tags')} ? 'true'"
-                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('tags')} ? 'case-tags-hint case-tags-error' : 'case-tags-hint'">
-          <p id="case-tags-hint" class="hint" th:text="#{tests.cases.tagsHelp}">Comma-separated tags (e.g. smoke, regression).</p>
-          <p th:if="${fieldErrors != null and fieldErrors.containsKey('tags')}" id="case-tags-error" class="field-error"
-             th:text="${fieldErrors.get('tags')}">Not valid.</p>
-        </div>
+        <fieldset th:replace="~{fragments :: tagPicker('case-tags')}"></fieldset>
       </div>
       <div class="form-actions">
         <button type="submit" th:text="#{tests.cases.addSubmit}">Register case</button>

@@ -116,7 +116,7 @@ class TestCaseV17Test {
     }
 
     /** Changes the tags and the state of the case in the console and leaves its text. */
-    private static TestCaseSaveResult console(Scenario s, String id, @Nullable String tags, String state) {
+    private static TestCaseSaveResult console(Scenario s, String id, List<String> tags, String state) {
         TestCaseRepository.Case c = stored(s, id);
         return s.bean(ConsoleTestService.class).editCase(TestOwners.OWNER, new EditCaseCommand(s.projectId(), id, c.version(),
                 c.title(), c.purpose(), null, null, null, null, null, null, null, tags, state,
@@ -322,7 +322,7 @@ class TestCaseV17Test {
         }
 
         // 2. Channel.ADMIN (owner console) overrides succeed cleanly on unmet cases and open scopes
-        assertThat(console(s, c2.id(), null, "RETIRED").state()).isEqualTo("RETIRED");
+        assertThat(console(s, c2.id(), List.of(), "RETIRED").state()).isEqualTo("RETIRED");
         s.bean(ConsoleTestService.class).changeCaseMilestone(TestOwners.OWNER, c1.id(), ms1Id, true, Scenario.uuid());
         assertThat(s.bean(TestCaseRepository.class).findMilestoneLink(s.projectId(), c1.id(), ms1Id)).isEmpty();
     }
@@ -429,7 +429,7 @@ class TestCaseV17Test {
         console.changeCaseMilestone(TestOwners.OWNER, noTags.id(), ms1Id, false, Scenario.uuid());
         Expect.fails(() -> console.changeCaseMilestone(TestOwners.OWNER, noTags.id(), ms1Id, false, Scenario.uuid()),
                 TransitionCode.NOTHING_CHANGES);
-        console(s, noTags.id(), null, "RETIRED");
+        console(s, noTags.id(), List.of(), "RETIRED");
         Expect.fails(() -> console.changeCaseMilestone(TestOwners.OWNER, noTags.id(), ms2Id, false, Scenario.uuid()),
                 ValidationCode.VALIDATION_FAILED);
 
@@ -595,14 +595,14 @@ class TestCaseV17Test {
         // 1. neither the tags nor another name of the test change what the case checks: its result stays
         pass(s, "core::beta");
         assertThat(standings.of(s.projectId(), ms1Id).get(beta.id())).isEqualTo(TestStanding.MET);
-        console(s, beta.id(), "CORE," + TestRuns.tag(s, "moved"), "ACTIVE");
+        console(s, beta.id(), List.of("CORE", TestRuns.tag(s, "moved")), "ACTIVE");
         TestRuns.sync(s, MS1, TestRuns.tests(s, "core::beta"));
         TestRuns.sync(s, MS1, List.of(new TestInput("core::renamed", "UNIT", List.of(beta.id()), null, null, null)));
         assertThat(standings.of(s.projectId(), ms1Id).get(beta.id())).isEqualTo(TestStanding.MET);
 
         // 2. a reactivation in the console runs the case again
-        console(s, beta.id(), "CORE", "RETIRED");
-        console(s, beta.id(), "CORE", "ACTIVE");
+        console(s, beta.id(), List.of("CORE"), "RETIRED");
+        console(s, beta.id(), List.of("CORE"), "ACTIVE");
         assertThat(standings.of(s.projectId(), ms1Id).get(beta.id())).isEqualTo(TestStanding.NOT_RUN);
 
         // 3. an approved waiver ends when the case leaves and comes back, and neither the old result nor the waiver counts

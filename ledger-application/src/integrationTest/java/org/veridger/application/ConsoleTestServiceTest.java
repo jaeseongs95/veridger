@@ -80,7 +80,7 @@ class ConsoleTestServiceTest {
         TestCaseRepository.Case c = s.bean(TestCaseRepository.class).findCase(s.projectId(), caseId).orElseThrow();
         s.bean(ConsoleTestService.class).editCase(TestOwners.OWNER, new EditCaseCommand(s.projectId(), c.id(), c.version(),
                 c.title(), c.purpose(), null, null, null, null, null, null, null,
-                String.join(",", TestRuns.tagsOf(s, caseId)), state.name(), OWNER_REASON,
+                List.copyOf(TestRuns.tagsOf(s, caseId)), state.name(), OWNER_REASON,
                 Scenario.uuid()));
     }
 
@@ -105,7 +105,7 @@ class ConsoleTestServiceTest {
                 new CreateCaseCommand(s.projectId(), "UNIT", "Catalog Case", "Verify catalog registration",
                         "Precondition A", "Input A", "1. Step one", "Expected result", "Postcondition A",
                         "Environment A", "P1",
-                        TestRuns.tag(s, "smoke") + ", " + TestRuns.tag(s, "regression") + ", SMOKE", List.of(), null,
+                        List.of(TestRuns.tag(s, "smoke"), TestRuns.tag(s, "regression"), "SMOKE"), List.of(), null,
                         Scenario.uuid()));
         assertThat(catalogOnly.id()).isEqualTo(s.code() + "-TC-UNIT-0001");
         assertThat(catalogOnly.milestoneIds()).isEmpty();
@@ -136,7 +136,7 @@ class ConsoleTestServiceTest {
         TestCaseSaveResult edited = console.editCase(TestOwners.OWNER,
                 new EditCaseCommand(s.projectId(), planned.id(), planned.version(), "Updated Title",
                         "Updated purpose", null, null, "1. Revised step", "Banner hidden", null, null, "P2",
-                        TestRuns.tag(s, "qa"), "ACTIVE", OWNER_REASON, Scenario.uuid()));
+                        List.of(TestRuns.tag(s, "qa")), "ACTIVE", OWNER_REASON, Scenario.uuid()));
         assertThat(edited.version()).isEqualTo(planned.version() + 1);
         assertThat(caseRepo.findCase(planned.id()).orElseThrow().title()).isEqualTo("Updated Title");
 
@@ -414,8 +414,8 @@ class ConsoleTestServiceTest {
         TestCaseRepository.Case untagged = s.bean(TestCaseRepository.class)
                 .findCase(s.projectId(), TestRuns.caseId(s, "k::untagged")).orElseThrow();
         s.bean(ConsoleTestService.class).editCase(TestOwners.OWNER, new EditCaseCommand(s.projectId(), untagged.id(),
-                untagged.version(), untagged.title(), untagged.purpose(), null, null, null, null, null, null, null, "",
-                TestCaseState.ACTIVE.name(), OWNER_REASON, Scenario.uuid()));
+                untagged.version(), untagged.title(), untagged.purpose(), null, null, null, null, null, null, null,
+                List.of(), TestCaseState.ACTIVE.name(), OWNER_REASON, Scenario.uuid()));
         milestones.changeStatus(s.projectId(), milestoneId, MilestoneStatus.ACTIVE, true, TestOwners.OWNER);
 
         assertThat(scopes.members(owner)).containsExactly(TestRuns.caseId(s, "k::kept"));

@@ -42,6 +42,7 @@
 <!--/*@thymesVar id="showTestTabs" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="statusFormFailed" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="syncForm" type="org.veridger.admin.console.GrantsController.SyncForm"*/-->
+<!--/*@thymesVar id="tagChoices" type="java.util.List<org.veridger.application.admin.TestScreens.TagChoiceView>"*/-->
 <!--/*@thymesVar id="testsDisabledNotice" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="testsNavProject" type="java.lang.String"*/-->
 <head th:fragment="head(title)">
@@ -312,6 +313,10 @@
        th:attr="aria-current=${activeTab == 'cases'} ? 'page'"
        th:text="#{tests.tab.cases}">Cases</a>
     <a class="button secondary btn-sm"
+       th:with="href=${@links.projectHref('/tests/tags', testsNavProject)}" th:href="${href}"
+       th:attr="aria-current=${activeTab == 'tags'} ? 'page'"
+       th:text="#{tests.tab.tags}">Tags</a>
+    <a class="button secondary btn-sm"
        th:with="href=${@links.projectHref('/tests/runs', testsNavProject)}" th:href="${href}"
        th:attr="aria-current=${activeTab == 'runs'} ? 'page'"
        th:text="#{tests.tab.runs}">Runs</a>
@@ -572,6 +577,37 @@
 <!--/*@thymesVar id="inputName" type="java.lang.String"*/-->
 <p th:fragment="inputError(inputName, errorId)" th:if="${fieldErrors != null and fieldErrors.containsKey(inputName)}"
    th:id="${errorId}" class="field-error" th:text="${fieldErrors.get(inputName)}">Not valid.</p>
+
+<!-- the tags of a test case on its form (tagChoices): the chosen ones come first, and the script adds the search -->
+<fieldset th:fragment="tagPicker(pickerId)" class="form-field form-field-full" data-tag-picker
+          th:with="refused=${fieldErrors != null and fieldErrors.containsKey('tags')}"
+          th:attr="tabindex=${refused ? '-1' : null},aria-invalid=${refused ? 'true' : null},
+                   aria-describedby=${refused ? pickerId + '-hint ' + pickerId + '-error' : pickerId + '-hint'}">
+  <legend th:text="#{tests.cases.tags}">Tags</legend>
+  <p th:id="${pickerId + '-hint'}" class="hint">
+    <span th:text="${#lists.isEmpty(tagChoices)} ? #{tests.cases.tagsNone} : #{tests.cases.tagsHelp}">Choose from the tags of the project.</span>
+    <a th:if="${#lists.isEmpty(tagChoices)}" th:with="href=${@links.projectHref('/tests/tags', testsNavProject)}" th:href="${href}"
+       th:text="#{tests.cases.tagsManage}">Manage tags</a>
+  </p>
+  <th:block th:unless="${#lists.isEmpty(tagChoices)}">
+    <div class="tag-picker-search" data-tag-search-bar hidden>
+      <label for="tag-search" th:for="${pickerId + '-search'}" th:text="#{tests.cases.tagsSearch}">Find a tag</label>
+      <input id="tag-search" th:id="${pickerId + '-search'}" type="text" maxlength="200" autocomplete="off" data-tag-search>
+    </div>
+    <div class="tag-picker-options">
+      <label th:each="tag : ${tagChoices}" class="check" data-tag-option>
+        <input type="checkbox" name="tags" th:value="${tag.code()}" th:checked="${tag.chosen()}">
+        <span class="tag-picker-name">
+          <span th:text="${tag.name()}">smoke</span>
+          <span class="code muted" th:text="${tag.code()}">SMOKE</span>
+          <span th:if="${tag.retired()}" class="badge badge-CANCELLED" th:text="#{tests.tagState.RETIRED}">Retired</span>
+        </span>
+      </label>
+    </div>
+    <p class="hint" role="status" data-tag-count hidden th:attr="data-count-pattern=#{tests.cases.tagsCount('{0}', '{1}', '{2}')}"></p>
+  </th:block>
+  <p th:replace="~{fragments :: inputError('tags', ${pickerId + '-error'})}">Not valid.</p>
+</fieldset>
 
 <!-- a link for an evidence address: only http and https become links, anything else stays plain text -->
 <th:block th:fragment="evidence(address)">

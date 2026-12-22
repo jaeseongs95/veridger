@@ -298,23 +298,37 @@ public final class DevToolsBrowser implements AutoCloseable {
 
     /** A key that a test presses, with the code the browser knows it by. */
     public enum Key {
-        ARROW_DOWN("ArrowDown", 40), ARROW_UP("ArrowUp", 38), TAB("Tab", 9);
+        ARROW_DOWN("ArrowDown", 40, ""), ARROW_UP("ArrowUp", 38, ""), TAB("Tab", 9, ""), ESCAPE("Escape", 27, ""),
+        ENTER("Enter", 13, "\r"), SPACE("Space", 32, " ");
 
         private final String text;
         private final int code;
+        /** The character that the key writes; empty for a key that writes none. */
+        private final String written;
 
-        Key(String text, int code) {
+        Key(String text, int code, String written) {
             this.text = text;
             this.code = code;
+            this.written = written;
         }
     }
 
     /** Presses and releases a key as a person does: the focused element of the page gets it with its default action. */
     public void press(Key key) {
-        for (String type : List.of("rawKeyDown", "keyUp")) {
-            call("Input.dispatchKeyEvent", object().put("type", type).put("key", key.text).put("code", key.text)
-                    .put("windowsVirtualKeyCode", key.code).put("nativeVirtualKeyCode", key.code));
+        for (String type : List.of(key.written.isEmpty() ? "rawKeyDown" : "keyDown", "keyUp")) {
+            ObjectNode event = object().put("type", type).put("key", key == Key.SPACE ? key.written : key.text)
+                    .put("code", key.text).put("windowsVirtualKeyCode", key.code).put("nativeVirtualKeyCode", key.code);
+            if ("keyDown".equals(type)) {
+                event.put("text", key.written);
+            }
+            call("Input.dispatchKeyEvent", event);
         }
+        settle();
+    }
+
+    /** Writes text into the focused input as a person does with the keys. */
+    public void type(String text) {
+        call("Input.insertText", object().put("text", text));
         settle();
     }
 

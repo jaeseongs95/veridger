@@ -4,6 +4,8 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.propertyeditors.StringTrimmerEditor;
 import org.springframework.stereotype.Controller;
@@ -22,17 +24,22 @@ import org.veridger.application.admin.TestScreens.CaseDetailResult;
 import org.veridger.application.admin.TestScreens.CaseListRequest;
 import org.veridger.application.admin.TestScreens.EditCaseForm;
 import org.veridger.application.admin.TestScreens.NewCaseForm;
+import org.veridger.application.admin.TestScreens.NewTagForm;
+import org.veridger.application.admin.TestScreens.RenameTagForm;
 import org.veridger.application.admin.TestScreens.RunDetailRequest;
 import org.veridger.application.admin.TestScreens.RunListRequest;
+import org.veridger.application.admin.TestScreens.TagListRequest;
+import org.veridger.application.admin.TestScreens.TagStateForm;
 import org.veridger.application.admin.TestScreens.WaiverDecisionForm;
 import org.veridger.application.admin.TestScreens.WaiverDecisionOutcome;
 import org.veridger.application.admin.TestScreens.WaiversListRequest;
+import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
  * The test tabs of the "Tests & Verifications" area: project-owned test cases ({@code /tests}, {@code /tests/{id}},
- * {@code /tests/new}), test runs ({@code /tests/runs}, {@code /tests/runs/{id}}), and milestone coverage &amp; waivers
- * ({@code /tests/waivers}).
+ * {@code /tests/new}) and their tags ({@code /tests/tags}), test runs ({@code /tests/runs}, {@code /tests/runs/{id}}),
+ * and milestone coverage &amp; waivers ({@code /tests/waivers}).
  */
 @Controller
 public class TestsController {
@@ -74,10 +81,39 @@ public class TestsController {
         }
     }
 
+    /** Cursor parameters for {@code GET /tests/tags}. */
+    public record TagsFilter(@Nullable String project, @Nullable Integer limit, @Nullable String cursor, @Nullable String back) {
+
+        private static final Set<String> PARAMETERS = Set.of("project", "limit", "cursor", "back");
+
+        /**
+         * The page of the tags of {@code project} that a form goes back to: the address the form carried when it is a page of
+         * them ({@link ReturnTo#parse}), else their first page.
+         */
+        static TagsFilter returnedTo(@Nullable String returnTo, @Nullable String project) {
+            return ReturnTo.parse(returnTo, TestPages.TAGS, PARAMETERS)
+                    .filter(page -> Objects.equals(page.first("project"), project))
+                    .map(page -> new TagsFilter(project, page.limit(), page.first("cursor"), page.first("back")))
+                    .orElse(new TagsFilter(project, null, null, null));
+        }
+
+        TagListRequest request() {
+            return new TagListRequest(project, Paging.limitOf(limit), cursor);
+        }
+    }
+
+    /** Form binding for the forms of {@code /tests/tags}: {@code state} is only in the forms that retire a tag or bring it back. */
+    public record TagInput(@Nullable String project, @Nullable String code, @Nullable String name, @Nullable String state,
+            @Nullable Long expectedVersion, @Nullable String operationKey, @Nullable String returnTo) {
+        TagsFilter shown() {
+            return TagsFilter.returnedTo(returnTo, project);
+        }
+    }
+
     /** Form binding for {@code POST /tests}. */
     public record NewCaseInput(String project, String kind, String title, String purpose, String preconditions,
             String inputs, String steps, String expectedResult, String postconditions, String environment,
-            String priority, String tags, List<String> milestoneIds, String operationKey) {
+            String priority, List<String> tags, List<String> milestoneIds, String operationKey) {
         NewCaseForm toForm() {
             return new NewCaseForm(project, kind, title, purpose, preconditions, inputs, steps, expectedResult,
                     postconditions, environment, priority, tags, milestoneIds, operationKey);
@@ -87,7 +123,7 @@ public class TestsController {
     /** Form binding for {@code POST /tests/{id}/edit}. */
     public record EditCaseInput(String projectId, Long expectedVersion, String title, String purpose,
             String preconditions, String inputs, String steps, String expectedResult, String postconditions,
-            String environment, String priority, String tags, String state, String reason, String operationKey) {
+            String environment, String priority, List<String> tags, String state, String reason, String operationKey) {
         EditCaseForm toForm(String id) {
             return new EditCaseForm(projectId, id, expectedVersion, title, purpose, preconditions, inputs, steps,
                     expectedResult, postconditions, environment, priority, tags, state, reason, operationKey);
@@ -110,6 +146,8 @@ public class TestsController {
             java.util.Map.entry("state", "state"),
             java.util.Map.entry("reason", "reason"),
             java.util.Map.entry("milestone_ids", "milestoneIds"));
+
+    private static final java.util.Map<String, String> TAG_INPUTS = java.util.Map.of("code", "code", "name", "name");
 
     private static final java.util.Map<String, String> SPEC_INPUTS = java.util.Map.of("spec_id", "specId");
 
@@ -188,6 +226,46 @@ public class TestsController {
                         page -> testPages.refusedCaseSpec(id, page, specId, remove)));
         flash.addAttribute("id", caseId);
         return FlashKeys.redirect(flash, testPages.caseSpecFlashKey(remove), "/tests/{id}");
+    }
+
+    @GetMapping("/tests/tags")
+    ModelAndView tags(@ModelAttribute("filter") TagsFilter filter) {
+        return pages.page("tests-tags", testPages.tags(filter, screens.tags(filter.request())));
+    }
+
+    @PostMapping("/tests/tags")
+    String createTag(@ModelAttribute TagInput input, OwnerIdentity owner, HttpServletRequest request,
+            RedirectAttributes flash) {
+        TagsFilter shown = input.shown();
+        String code = screens.createTag(owner,
+                new NewTagForm(input.project(), input.code(), input.name(), input.operationKey()), shown.request(),
+                pages.failureFrom(request, "tests-tags", TAG_INPUTS, view -> testPages.tags(shown, view)));
+        return FlashKeys.redirect(flash, new FlashKeys.FlashMessage("tests.tags.created", List.of(code)),
+                testPages.tagsHref(new TagsFilter(input.project(), shown.limit(), null, null)));
+    }
+
+    @PostMapping("/tests/tags/rename")
+    String renameTag(@ModelAttribute TagInput input, OwnerIdentity owner, HttpServletRequest request,
+            RedirectAttributes flash) {
+        TagsFilter shown = input.shown();
+        String code = screens.renameTag(owner,
+                new RenameTagForm(input.project(), input.code(), input.name(), input.expectedVersion(), input.operationKey()),
+                shown.request(),
+                pages.failureFrom(request, "tests-tags", TAG_INPUTS, view -> testPages.tags(shown, view)));
+        return FlashKeys.redirect(flash, new FlashKeys.FlashMessage("tests.tags.renamed", List.of(code)),
+                testPages.tagsHref(shown));
+    }
+
+    @PostMapping("/tests/tags/state")
+    String changeTagState(@ModelAttribute TagInput input, OwnerIdentity owner, HttpServletRequest request,
+            RedirectAttributes flash) {
+        TagsFilter shown = input.shown();
+        TestTagState state = screens.changeTagState(owner,
+                new TagStateForm(input.project(), input.code(), input.state(), input.expectedVersion(), input.operationKey()),
+                shown.request(), pages.failureFrom(request, "tests-tags", view -> testPages.tags(shown, view)));
+        return FlashKeys.redirect(flash,
+                new FlashKeys.FlashMessage(testPages.tagStateFlashKey(state), List.of(String.valueOf(input.code()))),
+                testPages.tagsHref(shown));
     }
 
     @GetMapping("/tests/waivers")

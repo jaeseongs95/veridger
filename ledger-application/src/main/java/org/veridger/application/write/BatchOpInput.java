@@ -173,7 +173,7 @@ public sealed interface BatchOpInput {
     /** A tag of the test cases of a project made or changed ({@link TestTagCommand}). */
     record TestTag(@NotNull(message = REQUIRED) String projectId, @NotNull(message = REQUIRED) String action,
             @NotNull(message = REQUIRED) String code, @Nullable String name, @Nullable Long expectedVersion,
-            @NotNull(message = REQUIRED) String reason) implements BatchOpInput {
+            @NotNull(message = REQUIRED) @Nullable String reason) implements BatchOpInput {
     }
 
     /** A single test case created or updated inside a batch ({@link TestCaseSaveCommand}). */

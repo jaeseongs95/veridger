@@ -280,7 +280,7 @@ class TestScreensBoundaryTest {
                         "ACTIVE", 1L, List.of("M1"), 10L, "owner", "owner"));
         AtomicReference<@Nullable Supplier<PageModel>> failureRef = new AtomicReference<>();
         NewCaseForm form = new NewCaseForm("P1", "MANUAL", "Title", "Purpose", null, "Inputs", null, null, "Postconditions",
-                "Environment", "P2", "smoke", List.of("M1"), "op-create-1");
+                "Environment", "P2", List.of("SMOKE"), List.of("M1"), "op-create-1");
         assertThat(h.screens.createCase(OWNER, form, failureRef::set)).isEqualTo("ACME-TC-MANUAL-0003");
         org.mockito.ArgumentCaptor<org.veridger.application.write.ConsoleTestCaseOperation.CreateCaseCommand> createCaptor =
                 org.mockito.ArgumentCaptor.forClass(org.veridger.application.write.ConsoleTestCaseOperation.CreateCaseCommand.class);
@@ -298,7 +298,7 @@ class TestScreensBoundaryTest {
                         "ACTIVE", 2L, List.of(), 11L, "owner", "owner"));
         when(h.runs.caseResultsPage("P1", "ACME-TC-UNIT-0002", Long.MAX_VALUE, 51)).thenReturn(List.of());
         EditCaseForm editForm = new EditCaseForm("P1", "ACME-TC-UNIT-0002", 1L, "Updated", "New purpose", null, "Inputs",
-                null, null, "Postconditions", "Environment", "P1", "smoke", "active", "clarify", "op-edit-1");
+                null, null, "Postconditions", "Environment", "P1", List.of("SMOKE"), "active", "clarify", "op-edit-1");
         assertThat(h.screens.editCase(OWNER, editForm, failureRef::set)).isEqualTo("ACME-TC-UNIT-0002");
         org.mockito.ArgumentCaptor<org.veridger.application.write.ConsoleTestCaseOperation.EditCaseCommand> editCaptor =
                 org.mockito.ArgumentCaptor.forClass(org.veridger.application.write.ConsoleTestCaseOperation.EditCaseCommand.class);
@@ -321,7 +321,7 @@ class TestScreensBoundaryTest {
 
         // Migrated pre-v17 prior_id resolves to the canonical v17 id for edits and milestone links.
         EditCaseForm priorEdit = new EditCaseForm("P1", "ACME-TC-000002", 1L, "Updated", "New purpose", null, null,
-                null, null, null, null, "P1", "smoke", "active", "clarify", "op-edit-prior");
+                null, null, null, null, "P1", List.of("SMOKE"), "active", "clarify", "op-edit-prior");
         assertThat(h.screens.editCase(OWNER, priorEdit, failureRef::set)).isEqualTo("ACME-TC-UNIT-0002");
         assertThat(h.screens.changeCaseMilestone(OWNER, "ACME-TC-000002", "M1", false, "op-link-prior",
                 failureRef::set)).isEqualTo("ACME-TC-UNIT-0002");

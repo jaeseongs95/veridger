@@ -58,6 +58,7 @@ import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestStanding;
+import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.rule.TestWaiverKind;
 import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.rule.VerificationGap;
@@ -211,6 +212,9 @@ class MessagesTest {
         }
         names.add("tests.caseState.ACTIVE");
         names.add("tests.caseState.RETIRED");
+        for (TestTagState state : TestTagState.values()) {
+            names.add("tests.tagState." + state);
+        }
         for (String legacyPlanState : List.of("STAGING", "PUBLISHED", "HELD", "ABANDONED")) {
             names.add("tests.planState." + legacyPlanState);
         }
