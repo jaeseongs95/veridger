@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
+import javax.net.ssl.SSLContext;
 import org.apache.hc.client5.http.DnsResolver;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.config.ConnectionConfig;
@@ -41,8 +42,11 @@ import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManager;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
+import org.apache.hc.client5.http.ssl.DefaultClientTlsStrategy;
+import org.apache.hc.client5.http.ssl.HostnameVerificationPolicy;
 import org.apache.hc.core5.http.Header;
 import org.apache.hc.core5.http.HttpEntity;
+import org.apache.hc.core5.ssl.SSLContexts;
 import org.apache.hc.core5.util.Timeout;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -101,14 +105,22 @@ public class HttpOidcKeySource implements OidcKeySource {
         }
     }
 
+    /** The lock of the fetches of one issuer, with the number of calls that hold or wait for it. */
+    private static final class FetchLock {
+        private int calls;
+    }
+
     private final OidcTrustRepository trusts;
     private final LedgerJson json;
     private final Clock clock;
     private final OidcHttpTransport transport;
     private final OidcHttpTransport.HostResolver hostResolver;
     private final Map<CacheKey, CachedKeys> cache = new ConcurrentHashMap<>();
-    /** One lock for each issuer: the keys of one issuer are fetched by one call at a time, the others wait for its answer. */
-    private final Map<CacheKey, Object> fetchLocks = new ConcurrentHashMap<>();
+    /**
+     * One lock for each issuer being fetched: the keys of one issuer are fetched by one call at a time, the others wait for its
+     * answer. The last call to leave removes the lock, whether the fetch succeeded or not.
+     */
+    private final Map<CacheKey, FetchLock> fetchLocks = new ConcurrentHashMap<>();
 
     @Autowired
     public HttpOidcKeySource(OidcTrustRepository trusts, LedgerJson json, Clock clock) {
@@ -129,24 +141,52 @@ public class HttpOidcKeySource implements OidcKeySource {
         if (issuer == null || issuer.isBlank() || !trusts.hasActivePolicyForIssuer(issuer)) {
             throw rejected();
         }
-        Instant now = clock.instant();
         CacheKey cacheKey = new CacheKey(issuer, allowPrivateJwks);
-        List<VerificationKey> hit = usable(cache.get(cacheKey), kid, now);
+        List<VerificationKey> hit = usable(cache.get(cacheKey), kid, clock.instant());
         if (hit != null) {
             return hit;
         }
-        synchronized (fetchLocks.computeIfAbsent(cacheKey, ignored -> new Object())) {
-            // another call may have fetched them while this one waited
-            now = clock.instant();
-            hit = usable(cache.get(cacheKey), kid, now);
-            if (hit != null) {
-                return hit;
+        FetchLock lock = joinFetch(cacheKey);
+        try {
+            synchronized (lock) {
+                // another call may have fetched them while this one waited
+                Instant now = clock.instant();
+                hit = usable(cache.get(cacheKey), kid, now);
+                if (hit != null) {
+                    return hit;
+                }
+                CachedKeys loaded = fetchFresh(issuer, allowPrivateJwks, now);
+                store(cacheKey, loaded);
+                return loaded.keys();
             }
-            CachedKeys loaded = fetchFresh(issuer, allowPrivateJwks, now);
-            makeRoomFor(cacheKey, now);
-            cache.put(cacheKey, loaded);
-            return loaded.keys();
+        } finally {
+            leaveFetch(cacheKey);
         }
+    }
+
+    private FetchLock joinFetch(CacheKey cacheKey) {
+        return fetchLocks.compute(cacheKey, (_, current) -> {
+            FetchLock lock = current == null ? new FetchLock() : current;
+            lock.calls++;
+            return lock;
+        });
+    }
+
+    private void leaveFetch(CacheKey cacheKey) {
+        fetchLocks.computeIfPresent(cacheKey, (_, lock) -> {
+            lock.calls--;
+            return lock.calls == 0 ? null : lock;
+        });
+    }
+
+    /** How many issuers are being fetched now. */
+    int fetchesInProgress() {
+        return fetchLocks.size();
+    }
+
+    /** How many issuers have cached keys now. */
+    int cachedIssuers() {
+        return cache.size();
     }
 
     /**
@@ -169,17 +209,21 @@ public class HttpOidcKeySource implements OidcKeySource {
     }
 
     /**
-     * Keeps the cache within {@value #MAX_CACHED_ISSUERS} issuers for a new one: drops the expired entries, then, when it is
-     * still full, the entry fetched longest ago. The other issuers keep their keys and the cooldowns of their missing kids.
+     * Caches the keys and keeps the cache within {@value #MAX_CACHED_ISSUERS} issuers: for a new issuer in a full cache it drops
+     * the expired entries, then, when it is still full, the entry fetched longest ago. The other issuers keep their keys and the
+     * cooldowns of their missing kids. One call stores at a time, so issuers fetched at once do not share the same free place.
      */
-    private void makeRoomFor(CacheKey cacheKey, Instant now) {
-        if (cache.size() < MAX_CACHED_ISSUERS || cache.containsKey(cacheKey)) {
-            return;
-        }
-        cache.values().removeIf(cached -> !cached.expiresAt().isAfter(now));
-        if (cache.size() >= MAX_CACHED_ISSUERS) {
-            Comparator<Map.Entry<CacheKey, CachedKeys>> byFetch = Comparator.comparing(e -> e.getValue().fetchedAt());
-            cache.entrySet().stream().min(byFetch).map(Map.Entry::getKey).ifPresent(cache::remove);
+    private void store(CacheKey cacheKey, CachedKeys loaded) {
+        synchronized (cache) {
+            if (cache.size() >= MAX_CACHED_ISSUERS && !cache.containsKey(cacheKey)) {
+                Instant now = clock.instant();
+                cache.values().removeIf(cached -> !cached.expiresAt().isAfter(now));
+                if (cache.size() >= MAX_CACHED_ISSUERS) {
+                    Comparator<Map.Entry<CacheKey, CachedKeys>> byFetch = Comparator.comparing(e -> e.getValue().fetchedAt());
+                    cache.entrySet().stream().min(byFetch).map(Map.Entry::getKey).ifPresent(cache::remove);
+                }
+            }
+            cache.put(cacheKey, loaded);
         }
     }
 
@@ -190,7 +234,7 @@ public class HttpOidcKeySource implements OidcKeySource {
         URI discoveryUri = buildDiscoveryUri(issuerUri);
         CheckedResponse discoveryResp = performGet(discoveryUri, addresses);
         DiscoveryDocument doc = decodeJson(discoveryResp.body(), DiscoveryDocument.class);
-        if (doc == null || doc.jwksUri() == null || doc.jwksUri().isBlank()) {
+        if (doc.jwksUri() == null || doc.jwksUri().isBlank()) {
             throw rejected();
         }
         if (doc.issuer() != null && !doc.issuer().isBlank() && !Objects.equals(issuer, doc.issuer())) {
@@ -203,7 +247,7 @@ public class HttpOidcKeySource implements OidcKeySource {
         }
         CheckedResponse jwksResp = performGet(jwksUri, addresses);
         JwksDocument jwks = decodeJson(jwksResp.body(), JwksDocument.class);
-        if (jwks == null || jwks.keys() == null || jwks.keys().isEmpty()) {
+        if (jwks.keys() == null || jwks.keys().isEmpty()) {
             throw rejected();
         }
         List<VerificationKey> parsed = parseKeys(jwks.keys());
@@ -220,7 +264,7 @@ public class HttpOidcKeySource implements OidcKeySource {
     private CheckedResponse performGet(URI uri, List<InetAddress> addresses) {
         try {
             OidcHttpTransport.Response resp = transport.get(uri, addresses, REQUEST_TIMEOUT, MAX_RESPONSE_BYTES);
-            if (resp == null || resp.statusCode() != 200 || resp.body() == null || resp.body().isBlank()) {
+            if (resp.statusCode() != 200 || resp.body() == null || resp.body().isBlank()) {
                 throw rejected();
             }
             return new CheckedResponse(resp.body(), resp.cacheControl());
@@ -234,6 +278,10 @@ public class HttpOidcKeySource implements OidcKeySource {
     }
 
     private <T> T decodeJson(String body, Class<T> type) {
+        // the JSON text null is valid JSON and holds no document
+        if ("null".equals(body.strip())) {
+            throw rejected();
+        }
         try {
             return json.read(body, type);
         } catch (InfrastructureException invalid) {
@@ -290,7 +338,7 @@ public class HttpOidcKeySource implements OidcKeySource {
         } catch (UnknownHostException failure) {
             throw rejected(failure);
         }
-        if (addresses == null || addresses.length == 0) {
+        if (addresses.length == 0) {
             throw rejected();
         }
         for (InetAddress address : addresses) {
@@ -491,7 +539,8 @@ public class HttpOidcKeySource implements OidcKeySource {
                     }
                     try (InputStream in = entity.getContent()) {
                         byte[] bytes = readBounded(in, maxBytes, deadline, nanoClock);
-                        String body = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(bytes)).toString();
+                        // a new decoder reports bytes that are not UTF-8 instead of replacing them
+                        String body = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
                         return new OidcHttpTransport.Response(status, body, cacheControl);
                     }
                 });
@@ -504,8 +553,17 @@ public class HttpOidcKeySource implements OidcKeySource {
      * or cookies. The client owns its connection manager and closes it; a manager whose client cannot be built is closed here.
      */
     static CloseableHttpClient client(URI uri, List<InetAddress> addresses, Timeout limit) {
+        return client(uri, addresses, limit, SSLContexts.createDefault());
+    }
+
+    /**
+     * {@link #client(URI, List, Timeout)} with the certificates that {@code tls} trusts; the certificate must name the host of
+     * the URI whatever it trusts.
+     */
+    static CloseableHttpClient client(URI uri, List<InetAddress> addresses, Timeout limit, SSLContext tls) {
         PoolingHttpClientConnectionManager connections = PoolingHttpClientConnectionManagerBuilder.create()
                 .setDnsResolver(new PinnedAddresses(uri.getHost(), addresses))
+                .setTlsSocketStrategy(new DefaultClientTlsStrategy(tls, HostnameVerificationPolicy.BUILTIN, null))
                 .setDefaultConnectionConfig(ConnectionConfig.custom().setConnectTimeout(limit).setSocketTimeout(limit).build())
                 .build();
         boolean built = false;

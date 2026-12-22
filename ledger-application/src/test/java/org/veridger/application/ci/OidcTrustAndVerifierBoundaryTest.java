@@ -11,6 +11,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
@@ -49,7 +50,7 @@ import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OidcClaimRule;
 import org.veridger.domain.model.OidcTrustPolicy;
 import org.veridger.domain.rule.OidcClaimMatch;
@@ -159,6 +160,12 @@ class OidcTrustAndVerifierBoundaryTest {
         assertThat(verifier.parseStructure(b64None + "." + b64Payload + "." + b64Sig)).isEmpty();
         assertThat(verifier.parseStructure(b64Hs256 + "." + b64Payload + "." + b64Sig)).isEmpty();
         assertThat(verifier.parseStructure(b64Rs256 + "." + b64Null + "." + b64Sig)).isEmpty();
+
+        // bytes that are not UTF-8 are refused, not replaced: in the header (a kid) and in the payload (a claim)
+        String latinKid = B64.encodeToString("{\"alg\":\"RS256\",\"kid\":\"é\"}".getBytes(StandardCharsets.ISO_8859_1));
+        String latinClaim = B64.encodeToString("{\"iss\":\"é\"}".getBytes(StandardCharsets.ISO_8859_1));
+        assertThat(verifier.parseStructure(latinKid + "." + b64Payload + "." + b64Sig)).isEmpty();
+        assertThat(verifier.parseStructure(b64Rs256 + "." + latinClaim + "." + b64Sig)).isEmpty();
 
         String valid = signJwt("RS256", "k1", baseClaims(), Objects.requireNonNull(rsa2048).getPrivate());
         ParsedJwt p1 = verifier.parseStructure(valid).orElseThrow();
@@ -433,7 +440,7 @@ class OidcTrustAndVerifierBoundaryTest {
         verify(trusts).listAll(500);
 
         // Validation rejections on create
-        assertThatThrownBy(() -> service.create(null, ACTOR)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.create(null, ACTOR)).satisfies(refusal("oidc_trust", ValidationReason.REQUIRED));
         when(projects.existsById(ProjectId.of("MISSING"))).thenReturn(false);
         assertThatThrownBy(() -> service.create(new SavePolicyCommand("MISSING", "CI", "https://idp.example",
                 "veridger:x", "repo:acme/*", List.of(), false, false, null, null, null), ACTOR))
@@ -444,40 +451,40 @@ class OidcTrustAndVerifierBoundaryTest {
         // Issuer rejections (malformed URI preserves URISyntaxException cause; http/blank host/userinfo/query/fragment)
         assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "CI", "https://[::bad",
                 "veridger:demo", "repo:acme/*", List.of(), false, false, null, null, null), ACTOR))
-                .isInstanceOf(ValidationException.class)
+                .satisfies(refusal("issuer", ValidationReason.CI_OIDC_ISSUER_HTTPS))
                 .hasCauseInstanceOf(java.net.URISyntaxException.class);
         for (String badIssuer : List.of("http://idp.example", "https:///nohost",
                 "https://u@idp.example", "https://idp.example?q=1", "https://idp.example#f")) {
             assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "CI", badIssuer,
                     "veridger:demo", "repo:acme/*", List.of(), false, false, null, null, null), ACTOR))
-                    .isInstanceOf(ValidationException.class);
+                    .satisfies(refusal("issuer", ValidationReason.CI_OIDC_ISSUER_HTTPS));
         }
 
         // Label blank / overlong / control char / format char
         assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "  ", "https://idp.example",
                 "veridger:demo", "repo:acme/*", List.of(), false, false, null, null, null), ACTOR))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("label", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "a".repeat(121), "https://idp.example",
                 "veridger:demo", "repo:acme/*", List.of(), false, false, null, null, null), ACTOR))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("label", ValidationReason.MUST_BE_AT_MOST_CHARS, "120"));
         assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "bad\u0007label", "https://idp.example",
                 "veridger:demo", "repo:acme/*", List.of(), false, false, null, null, null), ACTOR))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("label", ValidationReason.MUST_MATCH, "printable text"));
         assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "bad\u202Elabel", "https://idp.example",
                 "veridger:demo", "repo:acme/*", List.of(), false, false, null, null, null), ACTOR))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("label", ValidationReason.MUST_MATCH, "printable text"));
 
         // Wildcard-only subject without rules rejected; with rule accepted
         assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "CI", "https://idp.example",
                 "veridger:demo", " * ", List.of(), false, false, null, null, null), ACTOR))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("subject_pattern", ValidationReason.CI_OIDC_POLICY_TOO_BROAD));
 
         // allowSync without protected rule rejected
         assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "CI", "https://idp.example",
                 "veridger:demo", "repo:acme/*",
                 List.of(new OidcClaimRule("ref", OidcClaimMatch.EXACT, "refs/heads/main", 0)),
                 true, false, null, null, null), ACTOR))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("allow_sync", ValidationReason.CI_OIDC_SYNC_REQUIRES_PROTECTED));
 
         // Claim rule boundaries: >20 rules, null rule, reserved claim, overlong claim/value, control char, protected + GLOB
         List<OidcClaimRule> tooMany = new ArrayList<>();
@@ -486,13 +493,13 @@ class OidcTrustAndVerifierBoundaryTest {
         }
         assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "CI", "https://idp.example",
                 "veridger:demo", "repo:acme/*", tooMany, false, false, null, null, null), ACTOR))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("claim_rules", ValidationReason.MUST_HOLD_ITEMS, "0", "20"));
 
         List<@Nullable OidcClaimRule> listWithNull = new ArrayList<>();
         listWithNull.add(null);
         assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "CI", "https://idp.example",
                 "veridger:demo", "repo:acme/*", listWithNull, false, false, null, null, null), ACTOR))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("claim_rules[0]", ValidationReason.CI_OIDC_CLAIM_RULE_INVALID));
 
         for (OidcClaimRule badRule : List.of(
                 new OidcClaimRule("iss", OidcClaimMatch.EXACT, "https://idp.example", 0),
@@ -503,14 +510,14 @@ class OidcTrustAndVerifierBoundaryTest {
                 new OidcClaimRule("ref", OidcClaimMatch.GLOB, "refs/*", 1))) {
             assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "CI", "https://idp.example",
                     "veridger:demo", "repo:acme/*", List.of(badRule), false, false, null, null, null), ACTOR))
-                    .isInstanceOf(ValidationException.class);
+                    .satisfies(refusal("claim_rules[0]", ValidationReason.CI_OIDC_CLAIM_RULE_INVALID));
         }
 
         // Optional ref_claim / commit_claim validation
         for (String badClaim : List.of("iss", "x".repeat(121), "bad\u0007claim")) {
             assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "CI", "https://idp.example",
                     "veridger:demo", "repo:acme/*", List.of(), false, false, badClaim, null, null), ACTOR))
-                    .isInstanceOf(ValidationException.class);
+                    .satisfies(refusal("ref_claim", ValidationReason.CI_OIDC_CLAIM_RULE_INVALID));
         }
 
         // Successful create with protected rule, allowSync=true, allowPrivateJwks=true, explicit state=PAUSED and default state=null
@@ -530,8 +537,10 @@ class OidcTrustAndVerifierBoundaryTest {
         assertThat(service.listByProject("DEMO")).isEmpty();
 
         // Update boundaries: blank policyId, missing policy, version conflict, allowSync downgrade revokes exchanges, state->PAUSED revokes exchanges
-        assertThatThrownBy(() -> service.update(" ", null, 0L, ACTOR)).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> service.update(null, null, 0L, ACTOR)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.update(" ", null, 0L, ACTOR))
+                .satisfies(refusal("policy_id", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> service.update(null, null, 0L, ACTOR))
+                .satisfies(refusal("policy_id", ValidationReason.REQUIRED));
         when(trusts.findById("tp_missing")).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.update("tp_missing", new SavePolicyCommand("DEMO", "Main",
                 "https://idp.example", "veridger:demo", "repo:acme/*", List.of(), false, false, null, null, null),
@@ -564,7 +573,8 @@ class OidcTrustAndVerifierBoundaryTest {
         verify(exchanges).revokeByTrustId(eq("tp_1"), any());
 
         // setState boundaries: null state, version conflict, transition to PAUSED revokes exchanges
-        assertThatThrownBy(() -> service.setState("tp_1", null, 2L, ACTOR)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.setState("tp_1", null, 2L, ACTOR))
+                .satisfies(refusal("state", ValidationReason.REQUIRED));
         when(trusts.updateState(eq("tp_1"), eq(OidcTrustState.PAUSED), eq(1L), any(), any())).thenReturn(false);
         assertThatThrownBy(() -> service.setState("tp_1", OidcTrustState.PAUSED, 1L, ACTOR))
                 .isInstanceOf(ConflictException.class);

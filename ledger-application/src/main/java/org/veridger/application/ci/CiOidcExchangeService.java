@@ -4,19 +4,15 @@ package org.veridger.application.ci;
 
 import java.security.SecureRandom;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayDeque;
 import java.util.Base64;
-import java.util.Deque;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
+import org.veridger.application.ci.CiOidcExchangeSteps.Commit;
 import org.veridger.application.ci.OidcJwtVerifier.ParsedJwt;
 import org.veridger.application.ci.OidcJwtVerifier.VerifiedToken;
 import org.veridger.domain.error.TrustCode;
@@ -28,9 +24,10 @@ import org.veridger.domain.value.Sha256;
 
 /**
  * Exchanges verified vendor-neutral OIDC JWTs for short-lived database-verified CI credentials ({@code vdc_}).
- * Enforces a per-policy limit of 60 issued exchanges per minute (never IP-based; a token that no policy verifies, and a
- * token whose {@code jti} was already used, is not counted), {@code jti} replay prevention, and a 15-minute default /
- * 1-hour maximum lifetime. The windows of at most {@value #MAX_TRACKED_POLICIES} policies are kept: when that many
+ * Enforces a per-policy limit of 60 issued exchanges per minute (never IP-based; a token that no policy verifies, a token
+ * whose {@code jti} was already used, and an exchange that failed are not counted, and a token presented many times at once
+ * counts once), {@code jti} replay prevention, and a 15-minute default / 1-hour maximum lifetime. The limits of at most
+ * {@value #MAX_TRACKED_POLICIES} policies are tracked: when that many
  * policies issued an exchange in the last minute, another policy waits for the next minute.
  *
  * <p>Opens no transaction of its own so remote OIDC discovery and JWKS HTTP I/O run strictly outside database
@@ -43,7 +40,6 @@ public class CiOidcExchangeService {
     public static final int MIN_TTL_SECONDS = 60;
     public static final int MAX_TTL_SECONDS = 3600;
     public static final int RATE_LIMIT_PER_MINUTE = 60;
-    private static final Duration RATE_WINDOW = Duration.ofMinutes(1);
     static final int MAX_TRACKED_POLICIES = 1024;
     private static final int TOKEN_RANDOM_BYTES = 32;
     private static final Base64.Encoder URL_ENCODER = Base64.getUrlEncoder().withoutPadding();
@@ -57,12 +53,13 @@ public class CiOidcExchangeService {
     private final OidcJwtVerifier verifier;
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
-    private final Map<String, Deque<Instant>> rateWindows = new ConcurrentHashMap<>();
+    private final ExchangeRateLimiter limiter;
 
     CiOidcExchangeService(CiOidcExchangeSteps steps, OidcJwtVerifier verifier, Clock clock) {
         this.steps = steps;
         this.verifier = verifier;
         this.clock = clock;
+        this.limiter = new ExchangeRateLimiter(clock, RATE_LIMIT_PER_MINUTE, MAX_TRACKED_POLICIES);
     }
 
     /** Returns an exchange service sharing the same transactional database steps and clock with {@code customVerifier}. */
@@ -72,7 +69,8 @@ public class CiOidcExchangeService {
 
     /**
      * Verifies {@code rawOidcJwt} against active OIDC trust policies of {@code projectId}, consumes its {@code jti}
-     * digest, and issues a short-lived {@code vdc_} credential persisted in {@code test_ci_exchange}.
+     * digest, and issues a short-lived {@code vdc_} credential persisted in {@code test_ci_exchange}. A policy that is no
+     * longer active when the exchange is stored is passed over like one that does not verify the token.
      */
     public ExchangeResult exchange(@Nullable String projectId, @Nullable String rawOidcJwt,
             @Nullable Integer requestedTtlSeconds) {
@@ -98,27 +96,39 @@ public class CiOidcExchangeService {
             if (verifiedOpt.isEmpty()) {
                 continue;
             }
-            // a slot of the limit is taken only once the policy verified the token, and given back when the jti was
-            // already used: neither a forged token nor the replay of a leaked one uses up the limit of the policy
-            Instant slot = reserve(policy.id());
-            VerifiedToken verified = verifiedOpt.orElseThrow();
-            Instant issuedAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
-            Instant jtiExpiry = verified.expiresAt().plus(OidcJwtVerifier.CLOCK_SKEW).truncatedTo(ChronoUnit.MICROS);
-            int ttlSeconds = clampTtl(requestedTtlSeconds);
-            Instant expiresAt = issuedAt.plusSeconds(ttlSeconds);
-            String exchangeId = randomExchangeId();
-            String rawToken = CiExchangeToken.PREFIX + randomUrlSecret();
-            String tokenHash = Sha256.ofText(rawToken).hex();
-            Optional<List<String>> scopesOpt = steps.commitExchange(policy.id(), normalizedProject, exchangeId,
-                    tokenHash, verified, jtiExpiry, issuedAt, expiresAt);
-            if (scopesOpt.isEmpty()) {
-                release(policy.id(), slot);
-                throw rejected();
+            Optional<ExchangeResult> issued = issue(normalizedProject, policy.id(), verifiedOpt.orElseThrow(),
+                    clampTtl(requestedTtlSeconds));
+            if (issued.isPresent()) {
+                return issued.orElseThrow();
             }
-            return new ExchangeResult(rawToken, expiresAt, ttlSeconds, normalizedProject, policy.id(),
-                    scopesOpt.orElseThrow());
         }
         throw rejected();
+    }
+
+    /**
+     * Stores the exchange of a verified token under the policy; empty when the policy is no longer active. A place in the limit
+     * is taken only here, once the policy verified the token, and is given back unless the exchange was stored: neither a
+     * forged token, nor the replay of a leaked one, nor a failure of the database uses up the limit of the policy.
+     */
+    private Optional<ExchangeResult> issue(String projectId, String policyId, VerifiedToken verified, int ttlSeconds) {
+        try (ExchangeRateLimiter.Place place = limiter.enter(policyId, verified.jtiHash())
+                .orElseThrow(CiOidcExchangeService::rejected)) {
+            Instant issuedAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
+            Instant jtiExpiry = verified.expiresAt().plus(OidcJwtVerifier.CLOCK_SKEW).truncatedTo(ChronoUnit.MICROS);
+            Instant expiresAt = issuedAt.plusSeconds(ttlSeconds);
+            String rawToken = CiExchangeToken.PREFIX + randomUrlSecret();
+            Commit commit = steps.commitExchange(policyId, projectId, randomExchangeId(), Sha256.ofText(rawToken).hex(),
+                    verified, jtiExpiry, issuedAt, expiresAt);
+            return switch (commit) {
+                case Commit.Issued(List<String> scopes) -> {
+                    place.issued();
+                    yield Optional.of(new ExchangeResult(rawToken, expiresAt, ttlSeconds, projectId, policyId, scopes));
+                }
+                case Commit.PolicyInactive() -> Optional.empty();
+                // a used token is refused outright: the next policy would exchange it a second time
+                case Commit.TokenUsed() -> throw rejected();
+            };
+        }
     }
 
     /**
@@ -133,62 +143,9 @@ public class CiOidcExchangeService {
         return steps.authenticate(hash, clock.instant());
     }
 
-    /**
-     * Takes a slot of the limit of the policy at this instant, or refuses with {@code CI_OIDC_RATE_LIMITED}; the slot's
-     * instant. Every change of a window happens inside an atomic step of its key, so a window being dropped as idle can
-     * never take a slot with it.
-     */
-    private Instant reserve(String policyId) {
-        Instant now = clock.instant();
-        Instant cutoff = now.minus(RATE_WINDOW);
-        if (rateWindows.size() >= MAX_TRACKED_POLICIES && !rateWindows.containsKey(policyId)) {
-            forgetIdleWindows(cutoff);
-            if (rateWindows.size() >= MAX_TRACKED_POLICIES && !rateWindows.containsKey(policyId)) {
-                throw new TrustException(TrustCode.CI_OIDC_RATE_LIMITED, List.of());
-            }
-        }
-        rateWindows.compute(policyId, (ignored, window) -> {
-            Deque<Instant> timestamps = window == null ? new ArrayDeque<>() : window;
-            prune(timestamps, cutoff);
-            if (timestamps.size() >= RATE_LIMIT_PER_MINUTE) {
-                throw new TrustException(TrustCode.CI_OIDC_RATE_LIMITED, List.of());
-            }
-            timestamps.addLast(now);
-            return timestamps;
-        });
-        return now;
-    }
-
-    /** Gives back the slot taken at {@code slot}: the exchange it was taken for was not issued. */
-    private void release(String policyId, Instant slot) {
-        rateWindows.computeIfPresent(policyId, (ignored, timestamps) -> {
-            timestamps.removeLastOccurrence(slot);
-            return timestamps.isEmpty() ? null : timestamps;
-        });
-    }
-
-    /**
-     * Drops the windows of the policies without an exchange in the last minute, each in an atomic step of its key. Only issued
-     * exchanges are tracked, so the windows that stay belong to policies that are in use and are never reset.
-     */
-    private void forgetIdleWindows(Instant cutoff) {
-        for (String policyId : List.copyOf(rateWindows.keySet())) {
-            rateWindows.computeIfPresent(policyId, (ignored, timestamps) -> {
-                prune(timestamps, cutoff);
-                return timestamps.isEmpty() ? null : timestamps;
-            });
-        }
-    }
-
-    private static void prune(Deque<Instant> timestamps, Instant cutoff) {
-        while (!timestamps.isEmpty() && !timestamps.peekFirst().isAfter(cutoff)) {
-            timestamps.removeFirst();
-        }
-    }
-
-    /** How many policies have a window now. */
+    /** How many policies have a tracked limit now. */
     int trackedPolicies() {
-        return rateWindows.size();
+        return limiter.trackedPolicies();
     }
 
     private static int clampTtl(@Nullable Integer requested) {

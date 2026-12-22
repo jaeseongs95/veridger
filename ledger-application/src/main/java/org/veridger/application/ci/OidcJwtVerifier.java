@@ -3,6 +3,7 @@
 package org.veridger.application.ci;
 
 import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.PublicKey;
@@ -135,8 +136,9 @@ public class OidcJwtVerifier {
             return Optional.empty();
         }
         try {
-            String headerText = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(headerOpt.orElseThrow())).toString();
-            String payloadText = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(payloadOpt.orElseThrow())).toString();
+            // a new decoder reports bytes that are not UTF-8 instead of replacing them
+            String headerText = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(headerOpt.orElseThrow())).toString();
+            String payloadText = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(payloadOpt.orElseThrow())).toString();
             JwtHeader header = json.read(headerText, JwtHeader.class);
             Optional<OidcJwsAlgorithm> algOpt = header == null ? Optional.empty() : OidcJwsAlgorithm.parse(header.alg());
             if (algOpt.isEmpty()) {
@@ -149,7 +151,7 @@ public class OidcJwtVerifier {
             String signatureBase64 = URL_ENCODER.encodeToString(sigOpt.orElseThrow());
             String signingInput = headerPart + "." + payloadPart;
             return Optional.of(new ParsedJwt(algOpt.orElseThrow(), header.kid(), signingInput, signatureBase64, claims));
-        } catch (InfrastructureException bad) {
+        } catch (InfrastructureException | CharacterCodingException bad) {
             return Optional.empty();
         }
     }
@@ -191,7 +193,7 @@ public class OidcJwtVerifier {
         Instant now = clock.instant();
         Long expSec = longClaim(claims, "exp");
         Long iatSec = longClaim(claims, "iat");
-        if (expSec == null || iatSec == null || !isValidEpochSecond(expSec) || !isValidEpochSecond(iatSec)) {
+        if (expSec == null || iatSec == null || isOutsideEpoch(expSec) || isOutsideEpoch(iatSec)) {
             return Optional.empty();
         }
         if (expSec <= iatSec || expSec - iatSec > MAX_LIFETIME_SECONDS) {
@@ -207,7 +209,7 @@ public class OidcJwtVerifier {
         }
         if (claims.get("nbf") != null) {
             Long nbfSec = longClaim(claims, "nbf");
-            if (nbfSec == null || !isValidEpochSecond(nbfSec)) {
+            if (nbfSec == null || isOutsideEpoch(nbfSec)) {
                 return Optional.empty();
             }
             Instant nbf = Instant.ofEpochSecond(nbfSec);
@@ -291,8 +293,8 @@ public class OidcJwtVerifier {
         }
     }
 
-    private static boolean isValidEpochSecond(long epochSecond) {
-        return epochSecond >= MIN_EPOCH_SECOND && epochSecond <= MAX_EPOCH_SECOND;
+    private static boolean isOutsideEpoch(long epochSecond) {
+        return epochSecond < MIN_EPOCH_SECOND || epochSecond > MAX_EPOCH_SECOND;
     }
 
     private static boolean audienceMatches(Object audClaim, String expected) {
