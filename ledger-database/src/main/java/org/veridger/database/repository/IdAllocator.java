@@ -180,15 +180,28 @@ public class IdAllocator {
         if (count < 1) {
             throw new IllegalArgumentException("count must be at least 1: " + count);
         }
-        int rows = jdbc.sql("UPDATE id_counter SET issued_no = issued_no + :delta WHERE name = :name")
-                .param("delta", count).param("name", counter.name()).update();
+        requireRow(counter, jdbc.sql("UPDATE id_counter SET issued_no = issued_no + :delta WHERE name = :name")
+                .param("delta", count).param("name", counter.name()).update());
+        long last = jdbc.sql("SELECT issued_no FROM id_counter WHERE name = :name").param("name", counter.name())
+                .query(Long.class).single();
+        return last - count + 1L;
+    }
+
+    /**
+     * Takes the row lock of the counter as {@link #reserveRange} does, until the transaction ends, and issues no number: the
+     * numbers stay without a gap. For a write that must come before the other users of the counter and does not yet know how
+     * many numbers it needs.
+     */
+    public void hold(Counter counter) {
+        requireRow(counter, jdbc.sql("UPDATE id_counter SET issued_no = issued_no WHERE name = :name")
+                .param("name", counter.name()).update());
+    }
+
+    private static void requireRow(Counter counter, int rows) {
         if (rows != 1) {
             throw new InfrastructureException(InfrastructureCode.INTEGRITY_VIOLATION,
                     List.of("counter row missing: " + counter));
         }
-        long last = jdbc.sql("SELECT issued_no FROM id_counter WHERE name = :name").param("name", counter.name())
-                .query(Long.class).single();
-        return last - count + 1L;
     }
 
     /**

@@ -22,13 +22,17 @@ import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
+import org.veridger.application.write.ConsoleRetractionService;
 import org.veridger.application.write.CorrectCommand;
 import org.veridger.application.write.CorrectService;
 import org.veridger.application.write.LinkCommand;
 import org.veridger.application.write.LinkService;
 import org.veridger.application.write.RecordCaseCommand;
 import org.veridger.application.write.RecordCaseService;
+import org.veridger.application.write.RecordVerificationCommand;
 import org.veridger.application.write.SaveService;
+import org.veridger.database.repository.Counter;
+import org.veridger.testing.TestOwners;
 import org.veridger.testing.database.LockWaits;
 
 /**
@@ -201,5 +205,89 @@ class HistoryMilestonesTest {
         writer.release();
         rename.get(60, TimeUnit.SECONDS);
         assertThat(milestonesOf(s, recordCase(s, issue))).containsExactly("one");
+    }
+
+    private static BatchOpInput.RecordVerification verification(Scenario s, RecordVerificationCommand.TargetInput... targets) {
+        return new BatchOpInput.RecordVerification(s.projectId(), List.of(targets), "read the change",
+                List.of(new RecordVerificationCommand.ItemInput("the change", null, null, null, "PASS")), "PASS", Scenario.REASON,
+                null, null, null);
+    }
+
+    private static long lastVerification(Scenario s) {
+        return s.ctx().jdbc().sql("SELECT MAX(id) FROM history WHERE entity = 'VERIFICATION' AND op = 'CREATE' AND project_id = :project")
+                .param("project", s.projectId()).query(Long.class).single();
+    }
+
+    @Test
+    @DisplayName("a verification record has the milestones of all its targets as they were at its own operation of the batch, and its retraction those of the time of the retraction")
+    void aVerificationHasTheMilestonesOfItsTargets(Scenario s) {
+        twoMilestones(s);
+        s.ensureMilestone("3.0");
+        s.grant(Scenario.AUTHOR, s.projectId(), "verification_record");
+        String issue = s.newIssue("i").id();
+        String task = s.newTask("t").id();
+        String spec = s.newSpec("s").id();
+        String without = s.newIssue("in no milestone").id();
+        batch(s, change(s, ONE, issues(issue), null),
+                change(s, TWO, new BatchOpInput.MilestoneItems(null, null, List.of(task)), null));
+
+        batch(s, verification(s, new RecordVerificationCommand.TargetInput("issue", issue),
+                        new RecordVerificationCommand.TargetInput("task", task),
+                        new RecordVerificationCommand.TargetInput("spec", spec)),
+                change(s, "3.0", new BatchOpInput.MilestoneItems(null, List.of(spec), null), null),
+                change(s, ONE, null, issues(issue)));
+
+        long recorded = lastVerification(s);
+        assertThat(milestonesOf(s, recorded)).as("before the links that the batch changed after it").containsExactly(ONE, TWO);
+        long retracted = s.bean(CorrectService.class).correct(Scenario.REVIEWER,
+                new CorrectCommand(Scenario.uuid(), recorded, Scenario.REASON)).historyId();
+        assertThat(milestonesOf(s, retracted)).containsExactly(TWO, "3.0");
+        assertThat(milestonesOf(s, recorded)).containsExactly(ONE, TWO);
+
+        batch(s, change(s, ONE, issues(issue), null),
+                verification(s, new RecordVerificationCommand.TargetInput("issue", issue)));
+        long again = lastVerification(s);
+        assertThat(milestonesOf(s, again)).as("after the link that the batch made before it").containsExactly(ONE);
+        long byTheOwner = s.bean(ConsoleRetractionService.class).retract(TestOwners.OWNER, Scenario.uuid(),
+                verificationOf(s, again), Scenario.REASON).historyId();
+        assertThat(milestonesOf(s, byTheOwner)).as("the retraction at the console").containsExactly(ONE);
+
+        batch(s, verification(s, new RecordVerificationCommand.TargetInput("issue", without)));
+        assertThat(milestonesOf(s, lastVerification(s))).isEmpty();
+    }
+
+    private static String verificationOf(Scenario s, long historyId) {
+        return s.ctx().jdbc().sql("SELECT entity_id FROM history WHERE id = :id").param("id", historyId).query(String.class).single();
+    }
+
+    private static long counter(Scenario s, Counter counter) {
+        return s.ctx().jdbc().sql("SELECT issued_no FROM id_counter WHERE name = :name").param("name", counter.name())
+                .query(Long.class).single();
+    }
+
+    @Test
+    @DisplayName("a rename, a new description and a move of a milestone take one number for their history row and leave no number of a history row, a deliverable or a case unused")
+    void noNumberIsLeftUnused(Scenario s) {
+        twoMilestones(s);
+        String one = milestoneId(s, ONE);
+        String issue = s.newIssue("i").id();
+        long rows = lastId(s);
+        assertThat(counter(s, Counter.HISTORY)).isEqualTo(rows);
+        long cases = counter(s, Counter.ISSUE_CASE);
+        long deliverables = counter(s, Counter.DELIVERABLE);
+        MilestoneService console = s.bean(MilestoneService.class);
+
+        console.update(s.projectId(), one, "one", null);
+        console.update(s.projectId(), one, "one", "described");
+        batch(s, renameTwo(s, milestoneId(s, TWO)));
+        batch(s, new BatchOpInput.Milestone(s.projectId(), null, Scenario.REASON, false, one, "described again", null, null, null,
+                null, null));
+        batch(s, new BatchOpInput.Milestone(s.projectId(), null, Scenario.REASON, false, one, null, null, null, null, null, "last"));
+
+        assertThat(s.ctx().jdbc().sql("SELECT id FROM history WHERE id > :after ORDER BY id").param("after", rows)
+                .query(Long.class).list()).containsExactly(rows + 1, rows + 2, rows + 3, rows + 4, rows + 5);
+        assertThat(recordCase(s, issue)).isEqualTo(rows + 6);
+        assertThat(counter(s, Counter.ISSUE_CASE)).isEqualTo(cases + 1);
+        assertThat(counter(s, Counter.DELIVERABLE)).isEqualTo(deliverables);
     }
 }

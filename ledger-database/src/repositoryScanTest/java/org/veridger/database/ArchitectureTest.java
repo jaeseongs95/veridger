@@ -56,6 +56,10 @@ class ArchitectureTest {
                     "it overrides AbstractJdbcConfiguration.jdbcMappingContext of Spring Data JDBC, whose signature takes an "
                             + "Optional<NamingStrategy>; an override cannot change the type of a parameter"),
             PrincipleRules.NO_LOCK_ONLY_UPDATE, Map.of(
+                    "IdAllocator.java",
+                    "ANSI SQL (ANSI-004 forbids SELECT FOR UPDATE) requires a row pin on id_counter, so that a rename or a move of a "
+                            + "milestone takes the numbers of the history before the milestone, in the order of every other write; "
+                            + "taking a number instead would leave a gap in the history, which reads as a removed row",
                     "ProjectPinImpl.java",
                     "ANSI SQL (ANSI-004 forbids SELECT FOR UPDATE) requires a conditional row pin on project to serialize "
                             + "spec parent-chain and cross-project move write skew under READ COMMITTED without altering version",

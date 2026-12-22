@@ -435,12 +435,12 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
     }
 
     /**
-     * A correction of a row of a record is of the milestones of that record, and one of a link, a case or a deliverable is of
-     * those of the records it names. A verification record has no milestones.
+     * A correction of a row of a record is of the milestones of that record, and one of a link, a case, a deliverable or a
+     * verification is of those of the records it names.
      */
     private static HistoryWriter.Entry withMilestones(HistoryWriter.Entry entry, List<Endpoint> endpoints) {
         return switch (entry.entity()) {
-            case ISSUE, SPEC, TASK, CRITERION, ADR, VERIFICATION -> entry;
+            case ISSUE, SPEC, TASK, CRITERION, ADR -> entry;
             case ADR_LINK -> entry.withMilestonesOf(HistoryKey.adrLinkEnds(entry.entityId()));
             default -> entry.withMilestonesOf(endpoints.stream().map(CorrectOperation::item)
                     .toArray(EntryMilestones.Item[]::new));

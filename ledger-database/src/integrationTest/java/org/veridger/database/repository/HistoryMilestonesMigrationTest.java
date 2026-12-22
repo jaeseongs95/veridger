@@ -298,6 +298,47 @@ class HistoryMilestonesMigrationTest {
     }
 
     @Test
+    @DisplayName("the rows of a verification record have the milestones that its targets were linked to at that time, and one whose targets are not known has none")
+    void theRowsOfVerifications() {
+        issue(ISSUE);
+        spec("S", "a");
+        task();
+        milestone("m1", "1.0", 1);
+        milestone("m2", "2.0", 2);
+        linkedNow(ISSUE, "m2");
+        jdbc.sql("INSERT INTO milestone_item (project_id, milestone_id, item_kind, item_id) VALUES ('a', 'm1', 'task', 'T'), "
+                + "('a', 'm1', 'spec', 'S')").update();
+        verification("PA-V-1", "issue_id", ISSUE);
+        target("PA-V-1", "task_id", "T");
+        verification("PA-V-2", "spec_id", "S");
+        long none = row("VERIFICATION", "PA-V-1", "CREATE").owner("PA-V-1").write();
+        row("TASK", "T", "LINK").changes("{\"milestone\":[null,\"1.0\"]}").write();
+        link("2.0");
+        long recorded = row("VERIFICATION", "PA-V-2", "CREATE").owner("PA-V-2").write();
+        row("SPEC", "S", "LINK").changes("{\"milestone\":[null,\"1.0\"]}").write();
+        long retracted = row("VERIFICATION", "PA-V-1", "CORRECT").owner("PA-V-1").corrects(none).write();
+        long unknown = row("VERIFICATION", "PA-V-9", "CREATE").owner("PA-V-9").write();
+        long later = row("VERIFICATION", "PA-V-2", "CORRECT").owner("PA-V-2").corrects(recorded).write();
+
+        migrator.migrate();
+
+        assertThat(milestones()).doesNotContainKeys(none, recorded, unknown)
+                .containsEntry(retracted, List.of("1.0", "2.0")).containsEntry(later, List.of("1.0"));
+    }
+
+    private void verification(String id, String targetColumn, String targetId) {
+        jdbc.sql("INSERT INTO verification (id, project_id, ver_no, verdict, method_summary, performed_at, recorded_at, created_by) "
+                + "VALUES (:id, 'a', :no, 'PASS', 'read', :at, :at, 'claude:a')").param("id", id)
+                .param("no", Long.parseLong(id.substring(id.lastIndexOf('-') + 1))).param("at", UtcTime.toDb(T0)).update();
+        target(id, targetColumn, targetId);
+    }
+
+    private void target(String verification, String column, String id) {
+        jdbc.sql("INSERT INTO verification_target (link_key, verification_id, " + column + ") VALUES (:key, :verification, :target)")
+                .param("key", verification + "|" + id).param("verification", verification).param("target", id).update();
+    }
+
+    @Test
     @DisplayName("a row of a run, of a waiver and of a case link is of that one milestone, another row of a case of all it is linked to")
     void theRowsOfTests() {
         milestone("m1", "1.0", 1);

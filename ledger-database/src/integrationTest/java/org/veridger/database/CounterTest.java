@@ -34,6 +34,8 @@ import org.veridger.database.support.Parallel;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.model.HistoryEntry;
@@ -91,6 +93,24 @@ class CounterTest {
     private long issueCounter(Project project) {
         return JdbcClient.create(ctx.pool()).sql("SELECT next_issue_no FROM project WHERE code = :code")
                 .param("code", project.code().value()).query(Long.class).single();
+    }
+
+    @DisplayName("a held counter issues no number, and holding a counter without a row is refused as taking a number is")
+    @Test
+    void aHeldCounterIssuesNoNumber() {
+        long before = ctx.tx(() -> ids.next(Counter.HISTORY));
+        long next = ctx.tx(() -> {
+            ids.hold(Counter.HISTORY);
+            return ids.next(Counter.HISTORY);
+        });
+        assertThat(next).isEqualTo(before + 1);
+
+        InfrastructureException missing = catchThrowableOfType(InfrastructureException.class, () -> ctx.tx(() -> {
+            ctx.bean(JdbcClient.class).sql("DELETE FROM id_counter WHERE name = 'HISTORY'").update();
+            ids.hold(Counter.HISTORY);
+            return ids.next(Counter.HISTORY);
+        }));
+        assertThat(missing.code()).isEqualTo(InfrastructureCode.INTEGRITY_VIOLATION);
     }
 
     private long taskCounter(Project project) {

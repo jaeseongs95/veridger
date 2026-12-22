@@ -33,7 +33,7 @@ public class HistoryWriter {
             @Nullable Long correctsId, @Nullable String attachmentId, @Nullable String ownerKey,
             @Nullable String projectId, EntryMilestones milestones) {
 
-        /** The row has the milestones of the record itself; a row of a link, a case or a deliverable names its records. */
+        /** The row has the milestones of the record itself; a row of a link, a case, a deliverable or a verification names its records. */
         public static Entry of(HistoryEntity entity, String entityId, HistoryOp op, ChangeSet changes) {
             return new Entry(entity, entityId, op, null, null, changes, null, Evidence.NONE, null, null, null, null,
                     EntryMilestones.of(entity, entityId));
@@ -85,7 +85,8 @@ public class HistoryWriter {
         }
 
         /**
-         * The row has the milestones of these records: the issue of a case, the target of a deliverable, both ends of a link.
+         * The row has the milestones of these records: the issue of a case, the target of a deliverable, both ends of a link, all
+         * targets of a verification.
          * Only the milestones of the project of the row are kept: a milestone belongs to one project.
          */
         public Entry withMilestonesOf(EntryMilestones.Item... items) {
@@ -137,12 +138,12 @@ public class HistoryWriter {
      * Holds the numbers of the history, and of the deliverables and cases that a batch numbers before them, until the write ends.
      * A write that renames or moves milestones calls it before it changes them: every history row checks the milestones it is of
      * while its write holds the numbers, so a write that took them after the milestones would wait for one that waits for it.
-     * A counter is held by taking a number from it, so one number of each stays unused.
+     * No number is taken, so the history has no gap.
      */
     public void holdNumbers() {
-        ids.next(Counter.DELIVERABLE);
-        ids.next(Counter.ISSUE_CASE);
-        ids.next(Counter.HISTORY);
+        ids.hold(Counter.DELIVERABLE);
+        ids.hold(Counter.ISSUE_CASE);
+        ids.hold(Counter.HISTORY);
     }
 
     /** Appends the row and returns its history id. */

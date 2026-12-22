@@ -19,6 +19,7 @@ import org.veridger.application.gate.Lookup;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
+import org.veridger.application.history.EntryMilestones;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.workrule.WorkRuleAckGate;
@@ -188,7 +189,9 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
                 .with("environment", null, environment)
                 .with("attachment_ids", null, evidence.isEmpty() ? null : String.join(", ", evidence));
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.VERIFICATION, id.value(),
-                HistoryOp.CREATE, changes).withOwner(id.value()).withProject(project.value()));
+                HistoryOp.CREATE, changes).withOwner(id.value()).withProject(project.value())
+                .withMilestonesOf(targets.stream().map(t -> new EntryMilestones.Item(t.entity(), t.id()))
+                        .toArray(EntryMilestones.Item[]::new)));
         return new RecordVerificationResult(WriteStatus.COMMITTED, id.value(), project.value(), verdict.name(), targetIds,
                 historyId, ctx.author().value(), ctx.login());
     }

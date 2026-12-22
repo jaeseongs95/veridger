@@ -31,7 +31,8 @@ import tools.jackson.databind.json.JsonMapper;
  * Writes the milestones of the history rows that were there before {@code V62__history_milestones.sql} made the table for them. The
  * rows are read again in the order they were written: a row that creates a record in a milestone or links it starts the link, a row
  * that unlinks it ends it, and every row of the record in between is of the milestone. A row of a link, a case or a deliverable is
- * of the milestones of the records it names; a row of a test run, a test scope, a waiver or a milestone is of that one milestone.
+ * of the milestones of the records it names, and a row of a verification of those of its targets; a row of a test run, a test
+ * scope, a waiver or a milestone is of that one milestone.
  *
  * <p>The rows name a milestone by its name, so its renames are followed too: a name means the milestone that had it then. Nothing
  * is guessed. A name that no milestone, or more than one, had at that time names none. A link that the history starts but whose end it
@@ -50,14 +51,14 @@ public class HistoryMilestoneFillRepository {
     private static final Pattern AUDITED_RENAME =
             Pattern.compile("(?s)milestone_id=(?<id>.*?) old_name=\"(?<before>.*)\" new_name=\"(?<after>.*)\"");
 
-    /** The kinds of rows that can be of a milestone; the others (verifications and work rules) are of none. */
+    /** The kinds of rows that can be of a milestone; the others (work rules) are of none. */
     private static final List<String> KINDS = List.of(HistoryEntity.ISSUE.name(), HistoryEntity.SPEC.name(),
             HistoryEntity.TASK.name(), HistoryEntity.CRITERION.name(), HistoryEntity.ADR.name(), HistoryEntity.ISSUE_CASE.name(),
             HistoryEntity.ISSUE_TASK.name(), HistoryEntity.ISSUE_SPEC.name(), HistoryEntity.ISSUE_RELATION.name(),
             HistoryEntity.ISSUE_RULE_LINK.name(), HistoryEntity.SPEC_TASK.name(), HistoryEntity.CRITERION_LINK.name(),
             HistoryEntity.ADR_LINK.name(), HistoryEntity.DELIVERABLE.name(), HistoryEntity.MILESTONE.name(),
             HistoryEntity.TEST_CASE.name(), HistoryEntity.TEST_PLAN.name(), HistoryEntity.TEST_RUN.name(),
-            HistoryEntity.TEST_SCOPE.name());
+            HistoryEntity.TEST_SCOPE.name(), HistoryEntity.VERIFICATION.name());
 
     /** A record that has milestones of its own, in the project of its row. */
     private record Item(String project, HistoryEntity kind, String id) {
@@ -95,7 +96,7 @@ public class HistoryMilestoneFillRepository {
     private final HistoryMilestoneRepository milestones;
 
     public HistoryMilestoneFillRepository(JdbcClient jdbc, HistoryMilestoneRepository milestones) {
-        this.jdbc = jdbc;
+        this.jdbc = StateParameters.binding(jdbc);
         this.milestones = milestones;
     }
 
@@ -116,6 +117,7 @@ public class HistoryMilestoneFillRepository {
         Map<Item, List<Span>> spans = new Links(ledger).read(rows);
         Map<String, String> runs = milestonesById("SELECT id, milestone_id FROM test_run");
         Map<String, String> waivers = milestonesById("SELECT id, milestone_id FROM test_case_waiver");
+        Map<String, List<VerificationRepository.Target>> verified = verificationTargets();
         Map<Long, Row> byId = new HashMap<>();
         rows.forEach(row -> byId.put(row.id(), row));
         List<HistoryMilestoneRepository.Row> out = new ArrayList<>();
@@ -132,7 +134,7 @@ public class HistoryMilestoneFillRepository {
             if (single != null) {
                 found.add(single);
             } else {
-                for (Item item : items(row, byId)) {
+                for (Item item : items(row, byId, verified)) {
                     Item now = ledger.numbered(item);
                     spans.getOrDefault(now, List.of()).stream()
                             .filter(span -> span.from() <= row.id() && row.id() <= span.to())
@@ -192,8 +194,8 @@ public class HistoryMilestoneFillRepository {
         return name == null ? null : names.idOf(row.project(), name);
     }
 
-    /** The records that the row is about: the record itself, or the ones that a link, a case or a deliverable names. */
-    private static List<Item> items(Row row, Map<Long, Row> byId) {
+    /** The records that the row is about: the record itself, or the ones that a link, a case, a deliverable or a verification names. */
+    private static List<Item> items(Row row, Map<Long, Row> byId, Map<String, List<VerificationRepository.Target>> verified) {
         String key = row.entityId();
         String owner = row.ownerKey();
         String project = row.project();
@@ -209,6 +211,8 @@ public class HistoryMilestoneFillRepository {
             case SPEC_TASK -> ends(row, HistoryEntity.SPEC, HistoryEntity.TASK);
             case CRITERION_LINK -> ends(row, HistoryEntity.CRITERION, criterionEnd(row, byId));
             case ADR_LINK -> ends(row, HistoryEntity.ADR, null);
+            case VERIFICATION -> verified.getOrDefault(key, List.of()).stream()
+                    .map(target -> new Item(project, target.entity().historyEntity(), target.id())).toList();
             default -> List.of();
         };
     }
@@ -550,6 +554,15 @@ public class HistoryMilestoneFillRepository {
         Map<String, String> found = new HashMap<>();
         jdbc.sql(query).query(rs -> {
             found.put(rs.getString(1), rs.getString(2));
+        });
+        return found;
+    }
+
+    /** The targets of every verification record, by its id. */
+    private Map<String, List<VerificationRepository.Target>> verificationTargets() {
+        Map<String, List<VerificationRepository.Target>> found = new HashMap<>();
+        jdbc.sql("SELECT verification_id, issue_id, spec_id, task_id FROM verification_target").query(rs -> {
+            found.computeIfAbsent(rs.getString("verification_id"), _ -> new ArrayList<>()).add(VerificationRepository.target(rs));
         });
         return found;
     }
