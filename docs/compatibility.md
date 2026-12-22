@@ -53,9 +53,9 @@ Upgrade step by step:
    application account reads and writes, so the grants of that account are applied again, and a schema version keeps the two
    cases of a test-case alias inside one project: its data checks stop the run before it changes anything when a row would be
    refused, and the message names the check.
-   A test manifest that was uploaded to 17.x for a milestone and not yet applied cannot be applied as it is by 18.x, which stores
-   the list of its milestones in another form. Finish each such `ledger_test_sync` before the upgrade, or name the milestones
-   again in the call that applies the file (`milestone_ids`).
+   A test manifest that was uploaded to 17.x and not yet applied cannot be applied by 18.x, which reads version 3 of the
+   manifest only. Finish each such `ledger_test_sync` before the upgrade, or make the manifest again with the 18.x test client
+   adapter and upload it.
 4. Update the client hook and `ledger-cli` on every client PC to 18.x and start a new agent session so read, write and attachment
    calls carry 18.x `_hostAttestation` tokens.
 
@@ -122,7 +122,7 @@ that gets security fixes is listed in [the security policy](../SECURITY.md#suppo
 | Area | Supported | Notes |
 |---|---|---|
 | Java | Java 25 | The jars are compiled for Java 25 (Gradle toolchain); the build needs JDK 25, the server host and every client PC need a Java 25 runtime. |
-| Database | PostgreSQL 18 or later | No other product is accepted. All CI suites, schema migrations (`V1`–`V60` using standard `BIGINT` and `TIMESTAMP` types), and host-updater automatic schema updates are verified on PostgreSQL 18. |
+| Database | PostgreSQL 18 or later | No other product is accepted. All CI suites, schema migrations (using standard `BIGINT` and `TIMESTAMP` types), and host-updater automatic schema updates are verified on PostgreSQL 18. |
 | Server OS | Linux with systemd, Windows (services through WinSW) | The CI runs the tests on Ubuntu and Windows. macOS is not supported as a server. |
 | Client PC | Linux, macOS and Windows | The client hook and `ledger-cli` run on the client PC with Java 25; the hook installers cover the three systems (a systemd user service, a launchd agent, a Scheduled Task). |
 
