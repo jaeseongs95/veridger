@@ -14,7 +14,8 @@ import java.util.stream.Stream;
 public final class TestSources {
 
     /** The suites by size, in the order of their size. */
-    public static final List<String> SUITES = List.of("test", "integrationTest", "processTest", "repositoryScanTest");
+    public static final List<String> SUITES = List.of("test", "integrationTest", "processTest", "repositoryScanTest",
+            "systemTest");
 
     private TestSources() {
     }

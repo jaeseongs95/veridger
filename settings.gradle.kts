@@ -20,7 +20,7 @@ dependencyResolutionManagement {
 // ledger-seed holds the seed bundle (the initial data of a new installation, read from two text files on the classpath) and is used by ledger-cli only.
 // ledger-web holds the request body limit filter that ledger-mcp-server and ledger-admin-web share (servlet code, which
 // ledger-application may not hold).
-// ledger-release holds release signature/checksum verification, SemVer, and the bounded downloader (JDK only, no Spring).
+// ledger-release holds release signature/checksum verification, SemVer, and the bounded downloader (it needs ledger-files only, no Spring).
 // ledger-test-platform contains only test code: the support that the tests of every module share (the test database first).
 include("ledger-domain", "ledger-attestation", "ledger-files", "ledger-release", "ledger-web", "ledger-database", "ledger-application",
     "ledger-mcp-server", "ledger-admin-web", "ledger-cli", "ledger-seed", "ledger-hook-client", "ledger-client-hook",

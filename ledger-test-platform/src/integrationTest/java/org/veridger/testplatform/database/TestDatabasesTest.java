@@ -11,6 +11,8 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
@@ -153,10 +155,29 @@ class TestDatabasesTest {
     }
 
     @Test
+    @DisplayName("a database whose rights cannot be set is dropped again: nothing is left of it, and the failure names the reason")
+    void aDatabaseThatCannotBeFinishedIsDropped() {
+        DatabaseSettings real = DATABASES.settings();
+        TestDatabases broken = new TestDatabases(new DatabaseSettings(real.url(), real.user(), "ledger_no_such_account",
+                real.ownerPasswordFile(), real.appPasswordFile()));
+
+        assertThatThrownBy(() -> broken.newEmptyDatabase().close()).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("ledger_no_such_account").satisfies(failure -> {
+                    assertThat(failure.getSuppressed()).isEmpty();
+                    Matcher name = Pattern.compile(real.baseDatabase() + "_c\\d{14}_[0-9a-f]{8}").matcher(failure.getMessage());
+                    assertThat(name.find()).as("the message names the database").isTrue();
+                    assertThat(exists(name.group())).isFalse();
+                });
+        assertThat(broken.openDatabases()).isEmpty();
+    }
+
+    @Test
     @DisplayName("the sweep drops a copy of an earlier run and the template of other schema files, and keeps a young copy and the current template")
     void theSweepDropsLeftovers() {
         // Use an isolated database prefix so a concurrent test JVM sweeping the shared prefix cannot remove the fixtures.
+        TestDatabases.SweepFixture closed;
         try (TestDatabases.SweepFixture fixture = DATABASES.createSweepFixture(Duration.ofHours(3))) {
+            closed = fixture;
             List<String> dropped = fixture.isolated().sweep(Duration.ofHours(2));
 
             assertThat(dropped).contains(fixture.oldCopy(), fixture.otherTemplate())
@@ -166,6 +187,10 @@ class TestDatabasesTest {
             assertThat(exists(fixture.youngCopy())).isTrue();
             assertThat(exists(fixture.currentTemplate())).isTrue();
         }
+        assertThat(exists(closed.youngCopy())).isFalse();
+        assertThat(exists(closed.currentTemplate())).isFalse();
+        assertThatThrownBy(() -> closed.isolated().openAdminPool()).as("the pool of the fixture is closed with it")
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("closed");
     }
 
     @Test

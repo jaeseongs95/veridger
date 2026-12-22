@@ -12,7 +12,6 @@ import java.io.Serial;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.concurrent.atomic.AtomicReference;
-import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -56,7 +55,7 @@ class BoundedBodyFilterTest {
         }
 
         @Override
-        protected @NonNull Exception tooLarge() {
+        protected Exception tooLarge() {
             return new TooLarge();
         }
     }

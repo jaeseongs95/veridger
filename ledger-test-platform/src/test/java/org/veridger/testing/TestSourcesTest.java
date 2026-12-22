@@ -25,8 +25,9 @@ class TestSourcesTest {
     }
 
     @Test
-    @DisplayName("the suites are the four sizes of the build")
+    @DisplayName("the suites are all the sizes of the build")
     void theSuitesAreTheSizesOfTheBuild() {
-        assertThat(TestSources.SUITES).containsExactly("test", "integrationTest", "processTest", "repositoryScanTest");
+        assertThat(TestSources.SUITES).containsExactly("test", "integrationTest", "processTest", "repositoryScanTest",
+                "systemTest");
     }
 }

@@ -33,16 +33,17 @@ public final class SchemaDataSource extends DelegatingDataSource {
     }
 
     private Connection withSchema(Connection connection) throws SQLException {
-        // No catch: the connection is closed again unless it is handed out (JDBC methods declare SQLException).
-        boolean ready = false;
         try {
             connection.setSchema(schema);
-            ready = true;
             return connection;
-        } finally {
-            if (!ready) {
+        } catch (SQLException | RuntimeException failure) {
+            // the connection is not handed out; a failure to close it is added to the reason
+            try {
                 connection.close();
+            } catch (SQLException closeFailure) {
+                failure.addSuppressed(closeFailure);
             }
+            throw failure;
         }
     }
 }

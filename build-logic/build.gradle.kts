@@ -75,6 +75,7 @@ dependencies {
     // @Nullable where null is a value. The compiler and the IDE read the annotations; the plugin jar does not ship them.
     compileOnly(platform(libs.spring.boot.bom))
     compileOnly("org.jspecify:jspecify")
+    testCompileOnly("org.jspecify:jspecify")
 }
 
 tasks.withType<Test>().configureEach {
