@@ -29,11 +29,11 @@ class SessionGrantTest {
     @DisplayName("a new grant is live under the key of its author, project and scope, of session 1 unless another is given, with its "
             + "note normalised")
     void aNewGrantIsLive() {
-        SessionGrant first = SessionGrant.issue(7, SESSION, PROJECT, Scope.ISSUE, AuthorId.OWNER, NOW, NOW.plusSeconds(60), "  note  ");
-        SessionGrant third = SessionGrant.issue(8, SESSION, PROJECT, Scope.TASK, AuthorId.OWNER, NOW, null, null, 3);
+        SessionGrant first = SessionGrant.issue(7, SESSION, PROJECT, Scope.ISSUE_CREATE, AuthorId.OWNER, NOW, NOW.plusSeconds(60), "  note  ");
+        SessionGrant third = SessionGrant.issue(8, SESSION, PROJECT, Scope.TASK_CREATE, AuthorId.OWNER, NOW, null, null, 3);
 
-        assertThat(first.activeKey()).isEqualTo("claude:1234abcd|p1|" + Scope.ISSUE.token())
-                .isEqualTo(SessionGrant.liveKey(SESSION, PROJECT, Scope.ISSUE));
+        assertThat(first.activeKey()).isEqualTo("claude:1234abcd|p1|" + Scope.ISSUE_CREATE.token())
+                .isEqualTo(SessionGrant.liveKey(SESSION, PROJECT, Scope.ISSUE_CREATE));
         assertThat(first.sessionNo()).isEqualTo(1);
         assertThat(first.note()).isEqualTo(TextRule.GRANT_NOTE.optional("  note  "));
         assertThat(first.grantedBy()).isEqualTo(AuthorId.OWNER);
@@ -45,7 +45,7 @@ class SessionGrantTest {
         assertThat(third.note()).isNull();
         assertThat(third.expiresAt()).isNull();
         assertThat(SessionGrant.revokedKey(7)).isEqualTo("revoked:7");
-        assertThat(new SessionGrant(7L, SESSION, PROJECT, Scope.ISSUE, AuthorId.OWNER, NOW, null, null, null, null, "k").sessionNo())
+        assertThat(new SessionGrant(7L, SESSION, PROJECT, Scope.ISSUE_CREATE, AuthorId.OWNER, NOW, null, null, null, null, "k").sessionNo())
                 .isEqualTo(1);
     }
 
@@ -53,11 +53,11 @@ class SessionGrantTest {
     @DisplayName("a grant ends after it was given: at the same time or before is refused, a second later is kept")
     void aGrantEndsAfterItWasGiven() {
         for (Instant end : new Instant[] {NOW, NOW.minusSeconds(1)}) {
-            assertThatThrownBy(() -> SessionGrant.issue(7, SESSION, PROJECT, Scope.ISSUE, AuthorId.OWNER, NOW, end, null))
+            assertThatThrownBy(() -> SessionGrant.issue(7, SESSION, PROJECT, Scope.ISSUE_CREATE, AuthorId.OWNER, NOW, end, null))
                     .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
                             .isEqualTo(ValidationReason.MUST_BE_AFTER_GRANT_TIME));
         }
-        assertThat(SessionGrant.issue(7, SESSION, PROJECT, Scope.ISSUE, AuthorId.OWNER, NOW, NOW.plusSeconds(1), null).expiresAt())
+        assertThat(SessionGrant.issue(7, SESSION, PROJECT, Scope.ISSUE_CREATE, AuthorId.OWNER, NOW, NOW.plusSeconds(1), null).expiresAt())
                 .isEqualTo(NOW.plusSeconds(1));
     }
 
@@ -65,8 +65,8 @@ class SessionGrantTest {
     @DisplayName("a note longer than a grant note is refused")
     void aLongNoteIsRefused() {
         String longest = "n".repeat(TextRule.GRANT_NOTE.max());
-        assertThat(SessionGrant.issue(7, SESSION, PROJECT, Scope.ISSUE, AuthorId.OWNER, NOW, null, longest).note()).isEqualTo(longest);
-        assertThatThrownBy(() -> SessionGrant.issue(7, SESSION, PROJECT, Scope.ISSUE, AuthorId.OWNER, NOW, null, longest + "n"))
+        assertThat(SessionGrant.issue(7, SESSION, PROJECT, Scope.ISSUE_CREATE, AuthorId.OWNER, NOW, null, longest).note()).isEqualTo(longest);
+        assertThatThrownBy(() -> SessionGrant.issue(7, SESSION, PROJECT, Scope.ISSUE_CREATE, AuthorId.OWNER, NOW, null, longest + "n"))
                 .isInstanceOf(ValidationException.class);
     }
 }

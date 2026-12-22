@@ -12,6 +12,7 @@ import java.util.concurrent.Callable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.history.Snapshot;
+import org.veridger.application.read.DetailService;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.MergeFixture;
@@ -145,14 +146,15 @@ class BeforeDataTest {
     }
 
     @Test
-    @DisplayName("SVC-BEF-05: a new deliverable by another session: the issue EDIT keeps the issue row")
+    @DisplayName("SVC-BEF-05: a new deliverable by another session on a completed issue changes neither its state nor its owner, so the issue has no row for it")
     void bef05_anotherSession(Scenario s) {
         SaveResult i = s.resolvedIssue("i");
         Snapshot.IssueRow resolved = Snapshot.IssueRow.of(s.issue(i.id()));
         RecordDeliverableResult second = s.deliver(Scenario.REVIEWER, i.id(), Scenario.ref('b'));
-        long transitionId = Objects.requireNonNull(second.transitionHistoryId());
-        assertThat(row(s, transitionId).op()).isEqualTo(HistoryOp.EDIT);
-        assertThat(s.before(transitionId, Snapshot.IssueRow.class)).isEqualTo(resolved);
+        assertThat(second.transitionHistoryId()).isNull();
+        Snapshot.IssueRow after = Snapshot.IssueRow.of(s.issue(i.id()));
+        assertThat(after.ownerActorId()).isEqualTo(resolved.ownerActorId()).isEqualTo(Scenario.AUTHOR);
+        assertThat(after.status()).isEqualTo(resolved.status());
     }
 
     @Test
@@ -174,15 +176,15 @@ class BeforeDataTest {
     }
 
     @Test
-    @DisplayName("SVC-BEF-05: mark_done=false: the issue EDIT keeps the issue row")
+    @DisplayName("SVC-BEF-05: mark_done=false changes neither the state nor the owner of the issue, so the issue has no row for it")
     void bef05_noMark(Scenario s) {
         SaveResult i = s.newIssue("i");
-        Snapshot.IssueRow open = Snapshot.IssueRow.of(s.issue(i.id()));
         RecordDeliverableResult deliverable = s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
                 s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(), "code_change", Scenario.ref('a'),
                         Scenario.REASON, "repo/e2e", "Deliverable summary", null, null, null, false)));
-        assertThat(s.before(Objects.requireNonNull(deliverable.transitionHistoryId()), Snapshot.IssueRow.class))
-                .isEqualTo(open);
+        assertThat(deliverable.transitionHistoryId()).isNull();
+        assertThat(s.issue(i.id()).ownerActorId()).isNull();
+        assertThat(s.bean(DetailService.class).issue(i.id()).ownerActorId()).isNull();
     }
 
     @Test

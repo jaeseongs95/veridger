@@ -514,7 +514,7 @@ class ConsoleScreensTest {
         Registered<Access> deleted = new Registered<>();
         Registered<Access> unconfirmed = new Registered<>();
 
-        screens.grant(new GrantCommand(author, s.projectId(), List.of("issue"), null, "first"), "Console seven",
+        screens.grant(new GrantCommand(author, s.projectId(), List.of("issue_create"), null, "first"), "Console seven",
                 mine, TestOwners.OWNER, granted);
         Access page = screens.page(mine);
 
@@ -553,13 +553,13 @@ class ConsoleScreensTest {
         assertThat(renamed.read().sessions()).extracting(LedgerSession::alias).contains("Console seven again");
         Expect.fails(() -> screens.rename(author, "  ", mine, TestOwners.OWNER, refused), ValidationCode.VALIDATION_FAILED);
         assertThat(refused.read().sessions()).extracting(LedgerSession::author).contains(author);
-        SyncResult result = screens.sync(new SyncCommand(author, s.projectId(), List.of("issue", "task"), null, null),
+        SyncResult result = screens.sync(new SyncCommand(author, s.projectId(), List.of("issue_create", "task_create"), null, null),
                 mine, TestOwners.OWNER, synced);
         assertThat(result.added()).isPositive();
         assertThat(result.revoked()).isZero();
         assertThat(synced.read().sessions()).extracting(LedgerSession::author).contains(author);
         assertThat(screens.page(mine).live()).hasSizeGreaterThan(1);
-        screens.revoke(new RevokeCommand(author, s.projectId(), "task"), mine, TestOwners.OWNER, revoked);
+        screens.revoke(new RevokeCommand(author, s.projectId(), "task_create"), mine, TestOwners.OWNER, revoked);
         assertThat(revoked.read().sessions()).extracting(LedgerSession::author).contains(author);
         assertThat(screens.page(mine).live()).hasSize(1);
         long number = screens.page(mine).page().getFirst().session().number();

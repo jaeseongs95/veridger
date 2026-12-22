@@ -90,9 +90,9 @@ class GrantAndDeliverableEdgeTest {
     }
 
     @Test
-    @DisplayName("FUP-27: a narrowing by permissions asks for the grants that hold each permission or its bundle, and the "
-            + "verification permission, which has no bundle, by itself")
-    void fup27_scopeNarrowingNamesTheBundles() {
+    @DisplayName("FUP-27: a narrowing by permissions asks for the grants of these permissions, in the order of the "
+            + "choices")
+    void fup27_scopeNarrowingNamesThePermissions() {
         GrantService grants = mock(GrantService.class);
         ChoiceLists choices = mock(ChoiceLists.class);
         PageSessions pageSessions = mock(PageSessions.class);
@@ -102,7 +102,7 @@ class GrantAndDeliverableEdgeTest {
         when(pageSessions.of(any())).thenReturn(List.of());
         when(grants.liveOf(any())).thenReturn(List.of());
         when(grants.sessionCountsByHost()).thenReturn(Map.of());
-        SessionListFilter wanted = new SessionListFilter(null, null, null, List.of("ISSUE_CREATE", "ISSUE", "VERIFY"), null);
+        SessionListFilter wanted = new SessionListFilter(null, null, null, List.of("ISSUE_CREATE", "VERIFY"), null);
         when(grants.sessionPage(wanted, SessionListSort.ALIAS, null, 10)).thenReturn(new SessionPage(List.of(), null));
 
         GrantScreens.Access access = screens.page(new GrantScreens.Narrowing(null, null, null,

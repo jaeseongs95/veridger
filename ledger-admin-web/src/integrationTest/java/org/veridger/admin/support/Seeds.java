@@ -30,6 +30,7 @@ import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testing.GrantSets;
 import org.veridger.testing.TestOwners;
 import org.veridger.testing.database.ArchivedAttachment;
 import org.springframework.beans.factory.ObjectProvider;
@@ -99,7 +100,7 @@ public class Seeds {
         projects.add(new ProjectCommand(seeded.project(), seeded.code(), "Project " + number), TestOwners.OWNER);
         // the tests of other features complete items without verification records; the ones of the rule turn it on again
         verifications.setVerifyRequired(seeded.project(), false);
-        grants.grant(new GrantCommand(AUTHOR, seeded.project(), List.of("issue", "spec", "task", "deliverable"),
+        grants.grant(new GrantCommand(AUTHOR, seeded.project(), GrantSets.tokens("issue", "spec", "task", "deliverable"),
                 null, null), TestOwners.OWNER);
         return seeded;
     }

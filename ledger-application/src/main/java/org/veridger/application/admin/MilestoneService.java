@@ -85,13 +85,15 @@ public class MilestoneService {
 
     /**
      * The readiness of one milestone as the console shows it: the counts of its open and linked items and of its release
-     * criteria, the criteria that are neither met, not met nor awaiting verification, and the readiness state they make. The
+     * criteria, the criteria that are neither met, not met nor awaiting verification, and the readiness state they make;
+     * {@code closedUnverified} counts the items that were rejected, merged or cancelled, which the state takes as done. The
      * screens and the overview read this, not the row of the repository.
      */
     public record Readiness(String id, String name, @Nullable String description, MilestoneStatus status,
             long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
             long criteriaTotal, long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification,
-            long criteriaRemaining, MilestoneReadinessState readinessState, long sortOrder, long testsUnmet) {
+            long criteriaRemaining, MilestoneReadinessState readinessState, long sortOrder, long testsUnmet,
+            long closedUnverified) {
 
         public Readiness(String id, String name, @Nullable String description, MilestoneStatus status,
                 long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
@@ -99,14 +101,15 @@ public class MilestoneService {
                 long criteriaRemaining, MilestoneReadinessState readinessState, long sortOrder) {
             this(id, name, description, status, openIssues, totalIssues, openSpecs, totalSpecs, openTasks, totalTasks,
                     criteriaTotal, criteriaMet, criteriaNotMet, criteriaAwaitingVerification, criteriaRemaining,
-                    readinessState, sortOrder, 0L);
+                    readinessState, sortOrder, 0L, 0L);
         }
 
         static Readiness of(MilestoneRepository.Readiness row) {
             return new Readiness(row.id(), row.name(), row.description(), row.status(), row.openIssues(),
                     row.totalIssues(), row.openSpecs(), row.totalSpecs(), row.openTasks(), row.totalTasks(),
                     row.criteriaTotal(), row.criteriaMet(), row.criteriaNotMet(), row.criteriaAwaitingVerification(),
-                    row.criteriaRemaining(), row.readinessState(), row.sortOrder(), row.testsUnmet());
+                    row.criteriaRemaining(), row.readinessState(), row.sortOrder(), row.testsUnmet(),
+                    row.closedUnverified());
         }
     }
 

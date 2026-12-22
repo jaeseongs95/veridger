@@ -511,7 +511,7 @@ class IdsTest {
             String author = "claude:grant" + i;
             calls.add(() -> {
                 s.bean(GrantService.class).grant(new GrantService.GrantCommand(author, s.projectId(),
-                        List.of("issue"), null, null), TestOwners.OWNER);
+                        List.of("issue_create"), null, null), TestOwners.OWNER);
                 return Boolean.TRUE;
             });
         }

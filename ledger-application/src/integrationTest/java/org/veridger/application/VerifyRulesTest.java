@@ -167,7 +167,7 @@ class VerifyRulesTest {
         SaveResult i = s.verifiedIssue("i");
         assertThat(review(s, Scenario.REVIEWER, "issue", i.id(), 3, "OPEN").to()).isEqualTo("OPEN");
         RecordDeliverableResult delivered = s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                s.withEvidence(Scenario.AUTHOR, deliverable(i.id(), Scenario.ref('b'), null, null, null)));
+                s.withEvidence(Scenario.AUTHOR, deliverable(i.id(), Scenario.ref('b'), null, null, true)));
         assertThat(delivered.targetState()).isEqualTo("RESOLVED");
         SaveResult edited = s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("issue", i.id(), delivered.version(), Map.of("title", "after the reopening")));
@@ -194,7 +194,7 @@ class VerifyRulesTest {
         for (Map.Entry<SaveResult, IssueStatus> entry : expected.entrySet()) {
             String id = entry.getKey().id();
             s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                    s.withEvidence(Scenario.AUTHOR, deliverable(id, Scenario.ref('b'), null, null, null)));
+                    s.withEvidence(Scenario.AUTHOR, deliverable(id, Scenario.ref('b'), null, null, true)));
             s.bean(SaveService.class).save(Scenario.AUTHOR,
                     s.edit("issue", id, s.issue(id).version(), Map.of("title", "edited " + id)));
             assertThat(s.issue(id).title()).isEqualTo("edited " + id);
@@ -223,7 +223,7 @@ class VerifyRulesTest {
     @DisplayName("VRF-009: the replay of a deliverable that was recorded before the issue was verified returns the stored answer")
     void vrf009_replayComesBeforeTheStateCheck(Scenario s) {
         SaveResult i = s.newIssue("i");
-        RecordDeliverableCommand command = deliverable(i.id(), Scenario.ref('a'), null, null, null);
+        RecordDeliverableCommand command = deliverable(i.id(), Scenario.ref('a'), null, null, true);
         RecordDeliverableResult first = s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
                 s.withEvidence(Scenario.AUTHOR, command));
         review(s, Scenario.REVIEWER, "issue", i.id(), 2, "VERIFIED");
@@ -236,7 +236,7 @@ class VerifyRulesTest {
     @DisplayName("VRF-012: an issue registrant can verify work done by others, while contributors cannot")
     void vrf012_issueRegistrantCanVerifyOthersWork(Scenario s) {
         String owner = s.actorWith("issue", "verify");
-        String recorder = s.actorWith("deliverable", "verify");
+        String recorder = s.actorWith("deliverable", "issue_update", "verify");
         String amender = s.actorWith("deliverable", "verify");
         String observer = s.actorWith("issue", "verify");
 
@@ -264,7 +264,7 @@ class VerifyRulesTest {
     @DisplayName("VRF-052: spec and task deliverable amenders and owners cannot self-verify")
     void specAndTaskDeliverableAmendersCannotVerify(Scenario s) {
         String owner = s.actorWith("spec", "task", "verify");
-        String recorder = s.actorWith("deliverable", "verify");
+        String recorder = s.actorWith("deliverable", "spec_update", "task_update", "verify");
         String amender = s.actorWith("deliverable", "verify");
         String independent = s.actorWith("verify");
 
@@ -272,7 +272,7 @@ class VerifyRulesTest {
         specFields.put("owner_actor_id", owner);
         SaveResult sp = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("spec", null, specFields));
         s.bean(RecordDeliverableService.class).recordDeliverable(recorder,
-                s.withEvidence(recorder, deliverable("spec", sp.id(), Scenario.ref('s'), null, null, null)));
+                s.withEvidence(recorder, deliverable("spec", sp.id(), Scenario.ref('s'), null, null, true)));
         s.bean(RecordDeliverableService.class).recordDeliverable(amender,
                 s.withEvidence(amender, deliverable("spec", sp.id(), Scenario.ref('s'), "chk-1", "passed", null)));
         long specVer = s.spec(sp.id()).version();
@@ -284,7 +284,7 @@ class VerifyRulesTest {
 
         SaveResult t = s.newTask("t");
         s.bean(RecordDeliverableService.class).recordDeliverable(recorder,
-                s.withEvidence(recorder, deliverable("task", t.id(), Scenario.ref('t'), null, null, null)));
+                s.withEvidence(recorder, deliverable("task", t.id(), Scenario.ref('t'), null, null, true)));
         s.bean(RecordDeliverableService.class).recordDeliverable(amender,
                 s.withEvidence(amender, deliverable("task", t.id(), Scenario.ref('t'), "chk-2", "passed", null)));
         long taskVer = s.task(t.id()).version();
@@ -341,8 +341,8 @@ class VerifyRulesTest {
     void vrf018_mergedIssueContributorsCannotVerify(Scenario s) {
         String registrarOfB = s.actorWith("issue", "verify");
         String observerOfB = s.actorWith("issue", "verify");
-        String recorderOfA = s.actorWith("deliverable", "verify");
-        String recorderOfB = s.actorWith("deliverable", "verify");
+        String recorderOfA = s.actorWith("deliverable", "issue_update", "verify");
+        String recorderOfB = s.actorWith("deliverable", "issue_update", "verify");
         SaveResult a = s.newIssue("a");
         var fieldsOfB = s.issueFields("b");
         SaveResult b = s.bean(SaveService.class).save(registrarOfB, s.create("issue", null, fieldsOfB));
@@ -388,8 +388,8 @@ class VerifyRulesTest {
             s.ctx().jdbc().sql("UPDATE issue SET severity = 'UNRATED' WHERE id = ?").param(i.id()).update();
         }
         assertThat(s.deliver(Scenario.AUTHOR, open.id(), Scenario.ref('a')).targetState()).isEqualTo("RESOLVED");
-        String other = s.actorWith("deliverable");
-        assertThat(s.deliver(other, resolved.id(), Scenario.ref('b')).ownerActorId()).isEqualTo(other);
+        String other = s.actorWith("deliverable", "issue_update");
+        assertThat(s.deliver(other, resolved.id(), Scenario.ref('b')).ownerActorId()).isEqualTo(Scenario.AUTHOR);
         assertThat(s.deliver(other, resolved.id(), Scenario.ref('c')).transitionHistoryId()).isNull();
         s.bean(RecordDeliverableService.class).recordDeliverable(other,
                 s.withEvidence(other, deliverable(resolved.id(), Scenario.ref('c'), "ci-1", "passed", null)));

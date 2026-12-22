@@ -110,14 +110,14 @@ class McpTokenOptimizationTest {
         Instant later = Instant.parse("2026-12-31T00:00:00Z");
         WriteOutputs.Whoami merged = WriteOutputs.of(new WhoamiService.Whoami("gemini:s2", true, false, "ledger_author",
                 List.of(
-                        new WhoamiService.GrantView("P", "issue", earlier),
-                        new WhoamiService.GrantView("P", "issue", null),
-                        new WhoamiService.GrantView("P", "issue", later),
-                        new WhoamiService.GrantView("P", "task", earlier),
-                        new WhoamiService.GrantView("P", "task", later),
-                        new WhoamiService.GrantView("P", "task", earlier))));
+                        new WhoamiService.GrantView("P", "issue_create", earlier),
+                        new WhoamiService.GrantView("P", "issue_create", null),
+                        new WhoamiService.GrantView("P", "issue_create", later),
+                        new WhoamiService.GrantView("P", "task_create", earlier),
+                        new WhoamiService.GrantView("P", "task_create", later),
+                        new WhoamiService.GrantView("P", "task_create", earlier))));
         assertThat(merged.grants()).containsExactly(
-                new WriteOutputs.ProjectGrant("P", List.of("issue", "task"), Map.of("task", later)));
+                new WriteOutputs.ProjectGrant("P", List.of("issue_create", "task_create"), Map.of("task_create", later)));
     }
 
     @Test
@@ -226,7 +226,7 @@ class McpTokenOptimizationTest {
         JsonNode distinctTitle = MAPPER.valueToTree(ReadOutputs.projectRow(
                 new CatalogService.ProjectView("P", "P", "Project description", "Sennard", 1L),
                 List.of(new CatalogService.MilestoneView("m-1", "14.0.0", 1L, "desc", "ACTIVE", 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                        0))));
+                        0, 0))));
         assertThat(distinctTitle.path("display_name").asString()).isEqualTo("Sennard");
         assertThat(distinctTitle.path("title").asString()).isEqualTo("Project description");
         assertThat(distinctTitle.path("milestones").get(0).path("open_issues").asLong()).isZero();

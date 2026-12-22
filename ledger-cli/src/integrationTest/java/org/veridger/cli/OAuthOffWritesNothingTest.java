@@ -62,7 +62,7 @@ class OAuthOffWritesNothingTest {
 
             List<String[]> commands = List.of(
                     new String[] {"project-add", "off", "OFF", "OAuth off"},
-                    new String[] {"grant", "claude:off-author", "off", "issue"},
+                    new String[] {"grant", "claude:off-author", "off", "issue_create"},
                     new String[] {"grants"},
                     new String[] {"revoke", "claude:off-author", "off"},
                     new String[] {"oauth-client-list"},

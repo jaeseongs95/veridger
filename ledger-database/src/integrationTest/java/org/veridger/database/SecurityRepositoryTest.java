@@ -111,26 +111,26 @@ class SecurityRepositoryTest {
         AuthorId author = AuthorId.of("codex:CaseAuthor-" + UUID.randomUUID().toString().substring(0, 8));
         AuthorId lowerAuthor = AuthorId.of(author.value().toLowerCase(Locale.ROOT));
         Instant now = LedgerTestContext.START;
-        String key = SessionGrant.liveKey(author, project.id(), Scope.ISSUE);
+        String key = SessionGrant.liveKey(author, project.id(), Scope.ISSUE_CREATE);
         long id = ctx.tx(() -> ctx.bean(IdAllocator.class).next(Counter.SESSION_GRANT));
-        SessionGrant grant = new SessionGrant(id, author, project.id(), Scope.ISSUE, AuthorId.of("user:owner"),
+        SessionGrant grant = new SessionGrant(id, author, project.id(), Scope.ISSUE_CREATE, AuthorId.of("user:owner"),
                 now, now.plusSeconds(3600), null, null, "test grant", key);
         ctx.tx(() -> grants.insert(grant));
 
         assertThat(repo.findLive(author, now)).hasSize(1);
         assertThat(repo.findLive(lowerAuthor, now)).isEmpty();
-        assertThat(repo.hasLive(author, project.id(), Scope.ISSUE, now)).isTrue();
-        assertThat(repo.hasLive(lowerAuthor, project.id(), Scope.ISSUE, now)).isFalse();
-        assertThat(ctx.tx(() -> repo.markUsed(lowerAuthor, project.id(), Scope.ISSUE, now.plusSeconds(1)))).isFalse();
-        assertThat(ctx.tx(() -> repo.markUsed(author, project.id(), Scope.ISSUE, now.plusSeconds(1)))).isTrue();
+        assertThat(repo.hasLive(author, project.id(), Scope.ISSUE_CREATE, now)).isTrue();
+        assertThat(repo.hasLive(lowerAuthor, project.id(), Scope.ISSUE_CREATE, now)).isFalse();
+        assertThat(ctx.tx(() -> repo.markUsed(lowerAuthor, project.id(), Scope.ISSUE_CREATE, now.plusSeconds(1)))).isFalse();
+        assertThat(ctx.tx(() -> repo.markUsed(author, project.id(), Scope.ISSUE_CREATE, now.plusSeconds(1)))).isTrue();
 
         // Wrong-case revokeLive does not close the grant
-        int wrongCaseRevoked = ctx.tx(() -> repo.revokeLive(lowerAuthor, project.id(), Scope.ISSUE, now.plusSeconds(5)));
+        int wrongCaseRevoked = ctx.tx(() -> repo.revokeLive(lowerAuthor, project.id(), Scope.ISSUE_CREATE, now.plusSeconds(5)));
         assertThat(wrongCaseRevoked).isZero();
         assertThat(repo.findLive(author, now)).hasSize(1);
 
         // Exact-case revokeLive closes it cleanly
-        int exactRevoked = ctx.tx(() -> repo.revokeLive(author, project.id(), Scope.ISSUE, now.plusSeconds(5)));
+        int exactRevoked = ctx.tx(() -> repo.revokeLive(author, project.id(), Scope.ISSUE_CREATE, now.plusSeconds(5)));
         assertThat(exactRevoked).isEqualTo(1);
         assertThat(repo.findLive(author, now)).isEmpty();
     }

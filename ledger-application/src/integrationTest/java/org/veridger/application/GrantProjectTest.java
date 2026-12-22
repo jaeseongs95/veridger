@@ -41,14 +41,14 @@ class GrantProjectTest {
     @DisplayName("SVC-GRT-01: one row per scope, an earlier live grant of the same key is closed, nothing is deleted")
     void grt01_grant(Scenario s) {
         String author = "claude:grt01";
-        s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("issue"), null, "first"),
+        s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("issue_create"), null, "first"),
                 TestOwners.OWNER);
         List<Long> ids = s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(),
-                List.of("issue", "task"), "2030-01-01T00:00:00Z", "second"), TestOwners.OWNER);
+                List.of("issue_create", "task_create"), "2030-01-01T00:00:00Z", "second"), TestOwners.OWNER);
         assertThat(ids).hasSize(2);
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM session_grant WHERE author_id = ? AND grant_scope = 'ISSUE'")
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM session_grant WHERE author_id = ? AND grant_scope = 'ISSUE_CREATE'")
                 .param(author).query(Long.class).single()).isEqualTo(2);
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM session_grant WHERE author_id = ? AND grant_scope = 'ISSUE' "
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM session_grant WHERE author_id = ? AND grant_scope = 'ISSUE_CREATE' "
                 + "AND revoked_at IS NULL").param(author).query(Long.class).single()).isEqualTo(1);
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM session_grant WHERE author_id = ? AND granted_by = 'user:owner'")
                 .param(author).query(Long.class).single()).isEqualTo(3);
@@ -59,7 +59,7 @@ class GrantProjectTest {
     void directGrantWorksWithoutKeyOrToken(Scenario s) {
         String author = "codex:direct-session-1";
         List<Long> ids = s.bean(GrantService.class).grant(
-                new GrantCommand(author, s.projectId(), List.of("issue", "task"), null, null), TestOwners.OWNER);
+                new GrantCommand(author, s.projectId(), List.of("issue_create", "task_create"), null, null), TestOwners.OWNER);
         assertThat(ids).hasSize(2);
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM session_grant WHERE author_id = ?")
                 .param(author).query(Long.class).single()).isEqualTo(2);
@@ -72,7 +72,7 @@ class GrantProjectTest {
     void grt13_earlierRefusalsKeepTheirCodes(Scenario s) {
         String author = "claude:grt13";
         GrantService grants = s.bean(GrantService.class);
-        Expect.fails(() -> grants.grant(new GrantCommand(author, "nowhere", List.of("issue"), null, null),
+        Expect.fails(() -> grants.grant(new GrantCommand(author, "nowhere", List.of("issue_create"), null, null),
                 TestOwners.OWNER), LookupCode.NOT_FOUND);
         Expect.fails(() -> grants.grant(new GrantCommand(author, s.projectId(), List.of(), null, null),
                 TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
@@ -87,13 +87,15 @@ class GrantProjectTest {
     }
 
     static Stream<Bad> badGrants() {
-        List<String> issue = List.of("issue");
+        List<String> issue = List.of("issue_create");
         ErrorCode invalid = ValidationCode.VALIDATION_FAILED;
         return Stream.of(
                 new Bad("author without a vendor", new GrantCommand("someone", "P", issue, null, null),
                         TrustCode.AUTHOR_ID_FORMAT),
                 new Bad("no scope", new GrantCommand("claude:x", "P", List.of(), null, null), invalid),
                 new Bad("unknown scope", new GrantCommand("claude:x", "P", List.of("write"), null, null), invalid),
+                new Bad("a retired scope that stood for several", new GrantCommand("claude:x", "P", List.of("issue"), null,
+                        null), invalid),
                 new Bad("unknown project", new GrantCommand("claude:x", "nowhere", issue, null, null),
                         LookupCode.NOT_FOUND),
                 new Bad("note of 501 characters", new GrantCommand("claude:x", "P", issue, null, "n".repeat(501)),
@@ -120,10 +122,10 @@ class GrantProjectTest {
     void grt03_revoke(Scenario s) {
         String author = "claude:grt03";
         String other = s.otherProject();
-        s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("issue", "task"), null,
+        s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("issue_create", "task_create"), null,
                 null), TestOwners.OWNER);
-        s.bean(GrantService.class).grant(new GrantCommand(author, other, List.of("issue"), null, null), TestOwners.OWNER);
-        assertThat(s.bean(GrantService.class).revoke(new RevokeCommand(author, s.projectId(), "issue"), TestOwners.OWNER))
+        s.bean(GrantService.class).grant(new GrantCommand(author, other, List.of("issue_create"), null, null), TestOwners.OWNER);
+        assertThat(s.bean(GrantService.class).revoke(new RevokeCommand(author, s.projectId(), "issue_create"), TestOwners.OWNER))
                 .isEqualTo(1);
         assertThat(s.bean(GrantService.class).revoke(new RevokeCommand(author, s.projectId(), null), TestOwners.OWNER)).isEqualTo(1);
         assertThat(s.bean(GrantService.class).revoke(new RevokeCommand(author, null, null), TestOwners.OWNER)).isEqualTo(1);
@@ -135,7 +137,7 @@ class GrantProjectTest {
     @Test
     @DisplayName("SVC-GRT-03: a scope without a project is refused")
     void grt03_scopeNeedsAProject(Scenario s) {
-        Expect.fails(() -> s.bean(GrantService.class).revoke(new RevokeCommand("claude:x", null, "issue"), TestOwners.OWNER),
+        Expect.fails(() -> s.bean(GrantService.class).revoke(new RevokeCommand("claude:x", null, "issue_create"), TestOwners.OWNER),
                 ValidationCode.VALIDATION_FAILED);
     }
 
@@ -144,16 +146,16 @@ class GrantProjectTest {
     void grt04_whoami(Scenario s) {
         String author = "claude:grt04";
         String other = s.otherProject();
-        s.bean(GrantService.class).grant(new GrantCommand(author, other, List.of("task"), null, null), TestOwners.OWNER);
-        s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("task", "issue"),
+        s.bean(GrantService.class).grant(new GrantCommand(author, other, List.of("task_create"), null, null), TestOwners.OWNER);
+        s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("task_create", "issue_create"),
                 "2030-01-01T00:00:00Z", null), TestOwners.OWNER);
-        s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("deliverable"),
+        s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("deliverable_create"),
                 "2026-11-05T10:30:00Z", null), TestOwners.OWNER);
-        s.bean(GrantService.class).revoke(new RevokeCommand(author, other, "task"), TestOwners.OWNER);
+        s.bean(GrantService.class).revoke(new RevokeCommand(author, other, "task_create"), TestOwners.OWNER);
         s.ctx().clock().set(Instant.parse("2026-11-05T11:00:00Z"));
         var whoami = s.bean(WhoamiService.class).whoami(author, Channel.AUTHOR);
-        assertThat(whoami.grants()).containsExactly(new GrantView(s.projectId(), "issue",
-                Instant.parse("2030-01-01T00:00:00Z")), new GrantView(s.projectId(), "task",
+        assertThat(whoami.grants()).containsExactly(new GrantView(s.projectId(), "issue_create",
+                Instant.parse("2030-01-01T00:00:00Z")), new GrantView(s.projectId(), "task_create",
                 Instant.parse("2030-01-01T00:00:00Z")));
         assertThat(whoami.authorFormatOk()).isTrue();
         assertThat(whoami.canVerifyLogin()).isFalse();
@@ -257,10 +259,10 @@ class GrantProjectTest {
         String author = "claude:grt14-sync";
         GrantService grants = s.bean(GrantService.class);
         String otherProject = s.otherProject();
-        grants.grant(new GrantCommand(author, otherProject, List.of("spec"), null, "other-proj"), TestOwners.OWNER);
+        grants.grant(new GrantCommand(author, otherProject, List.of("spec_create"), null, "other-proj"), TestOwners.OWNER);
 
         GrantService.SyncResult initial = grants.syncProjectScopes(
-                new GrantService.SyncCommand(author, s.projectId(), List.of("issue", "task"), "2030-01-01T00:00:00Z",
+                new GrantService.SyncCommand(author, s.projectId(), List.of("issue_create", "task_create"), "2030-01-01T00:00:00Z",
                         "initial"),
                 TestOwners.OWNER);
         assertThat(initial.added()).isEqualTo(2);
@@ -270,16 +272,16 @@ class GrantProjectTest {
 
         // Keep 'task', revoke 'issue', add 'spec'
         GrantService.SyncResult diff = grants.syncProjectScopes(
-                new GrantService.SyncCommand(author, s.projectId(), List.of("task", "spec"), "", "reconcile"),
+                new GrantService.SyncCommand(author, s.projectId(), List.of("task_create", "spec_create"), "", "reconcile"),
                 TestOwners.OWNER);
         assertThat(diff.added()).isEqualTo(1);
         assertThat(diff.revoked()).isEqualTo(1);
         assertThat(grants.live(author)).filteredOn(g -> s.projectId().equals(g.projectId().value()))
-                .extracting(g -> g.scope().token()).containsExactlyInAnyOrder("task", "spec");
+                .extracting(g -> g.scope().token()).containsExactlyInAnyOrder("task_create", "spec_create");
 
         // No-op sync with identical scopes issues 0 and revokes 0
         GrantService.SyncResult noOp = grants.syncProjectScopes(
-                new GrantService.SyncCommand(author, s.projectId(), List.of("task", "spec"), null, null),
+                new GrantService.SyncCommand(author, s.projectId(), List.of("task_create", "spec_create"), null, null),
                 TestOwners.OWNER);
         assertThat(noOp.added()).isZero();
         assertThat(noOp.revoked()).isZero();
@@ -294,7 +296,7 @@ class GrantProjectTest {
 
         // Unknown project is NOT_FOUND
         Expect.fails(() -> grants.syncProjectScopes(
-                new GrantService.SyncCommand(author, "no-such-project", List.of("issue"), null, null),
+                new GrantService.SyncCommand(author, "no-such-project", List.of("issue_create"), null, null),
                 TestOwners.OWNER), LookupCode.NOT_FOUND);
     }
 }

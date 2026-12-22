@@ -270,7 +270,7 @@ class RaceTest {
     @Test
     @DisplayName("SVC-RACE-07: a revocation waits for a write that holds the grant, afterwards nothing is accepted")
     void race07_revokeWaitsForTheWrite(Scenario s) throws Exception {
-        String actor = s.actorWith("issue");
+        String actor = s.actorWith("issue_create");
         HeldTransaction<SaveResult> writing = HeldTransaction.start(s.ctx(), () -> s.bean(SaveService.class).save(actor,
                 s.create("issue", null, s.issueFields("held"))));
         int revoked = writing.commitBefore(() -> s.bean(GrantService.class).revoke(new RevokeCommand(actor, null, null),
@@ -326,7 +326,7 @@ class RaceTest {
                 .noneMatch(name -> name.contains("Retry"));
         String author = "claude:grt06";
         List<Callable<Object>> calls = IntStream.range(0, 2).<Callable<Object>>mapToObj(i -> () -> s.bean(
-                GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("issue"), null, "n" + i),
+                GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("issue_create"), null, "n" + i),
                         TestOwners.OWNER))
                 .toList();
         List<Outcome<Object>> outcomes = Parallel.all(calls);
@@ -795,7 +795,7 @@ class RaceTest {
                         grants.revoke(new RevokeCommand(author, p, null), TestOwners.OWNER);
                         return "revoked";
                     },
-                    () -> grants.grant(new GrantCommand(author, p, List.of("task", "spec", "issue", "deliverable"),
+                    () -> grants.grant(new GrantCommand(author, p, List.of("task_create", "spec_create", "issue_create", "deliverable_create"),
                             null, "r7b1 re-grant"), TestOwners.OWNER)), 3);
 
             for (Outcome<Object> outcome : outcomes) {
@@ -822,13 +822,13 @@ class RaceTest {
             String author = s.actorWith("issue", "spec", "task", "deliverable");
 
             List<Outcome<List<Long>>> outcomes = Parallel.all(List.of(
-                    () -> grants.grant(new GrantCommand(author, p, List.of("task", "spec", "issue", "deliverable"),
+                    () -> grants.grant(new GrantCommand(author, p, List.of("task_create", "spec_create", "issue_create", "deliverable_create"),
                             null, "rev-" + idx), TestOwners.OWNER),
-                    () -> grants.grant(new GrantCommand(author, p, List.of("deliverable", "issue", "spec", "task"),
+                    () -> grants.grant(new GrantCommand(author, p, List.of("deliverable_create", "issue_create", "spec_create", "task_create"),
                             null, "fwd-" + idx), TestOwners.OWNER),
-                    () -> grants.grant(new GrantCommand(author, p, List.of("task", "deliverable"),
+                    () -> grants.grant(new GrantCommand(author, p, List.of("task_create", "deliverable_create"),
                             null, "sub1-" + idx), TestOwners.OWNER),
-                    () -> grants.grant(new GrantCommand(author, p, List.of("deliverable", "issue"),
+                    () -> grants.grant(new GrantCommand(author, p, List.of("deliverable_create", "issue_create"),
                             null, "sub2-" + idx), TestOwners.OWNER)), 4);
 
             for (Outcome<List<Long>> outcome : outcomes) {
@@ -842,7 +842,7 @@ class RaceTest {
             }
 
             // Verify caller-requested scope order is preserved in returned grant IDs
-            List<Long> orderedIds = grants.grant(new GrantCommand(author, p, List.of("task", "deliverable", "issue"),
+            List<Long> orderedIds = grants.grant(new GrantCommand(author, p, List.of("task_create", "deliverable_create", "issue_create"),
                     null, "order-" + idx), TestOwners.OWNER);
             assertThat(orderedIds).hasSize(3);
             assertThat(orderedIds.get(0)).isLessThan(orderedIds.get(1));

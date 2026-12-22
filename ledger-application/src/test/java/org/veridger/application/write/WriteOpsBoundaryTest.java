@@ -39,12 +39,10 @@ import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.EntityLookupRepository;
-import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.LinkRepository;
-import org.veridger.database.repository.MergeChainRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.TestCaseRepository;
@@ -57,7 +55,6 @@ import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.Project;
@@ -340,24 +337,19 @@ class WriteOpsBoundaryTest {
     void transitionOperationRecordsTestAndRuleWaiversOnIssueAndTask() {
         WriteGate gate = mock(WriteGate.class);
         Rows rows = mock(Rows.class);
-        DeliverableRepository deliverables = mock(DeliverableRepository.class);
-        IssueCaseRepository cases = mock(IssueCaseRepository.class);
-        MergeChainRepository mergeChain = mock(MergeChainRepository.class);
         MilestoneRepository milestones = mock(MilestoneRepository.class);
         HistoryRepository historyRows = mock(HistoryRepository.class);
-        HistoryQueryRepository historyQueries = mock(HistoryQueryRepository.class);
         HistoryWriter history = mock(HistoryWriter.class);
-        LedgerJson json = mock(LedgerJson.class);
         AttachmentLinks attachments = mock(AttachmentLinks.class);
         ReviewReversals reversals = mock(ReviewReversals.class);
         VerificationGate verificationGate = mock(VerificationGate.class);
         TestGate testGate = mock(TestGate.class);
         WorkRuleCheckGate workRuleCheckGate = mock(WorkRuleCheckGate.class);
+        WorkParticipants participants = mock(WorkParticipants.class);
 
         TransitionOperation op = new TransitionOperation(
-                gate, mock(ReceiptService.class), rows, deliverables, cases, mergeChain, milestones, historyRows,
-                historyQueries, history, json, attachments, reversals, verificationGate, testGate, workRuleCheckGate,
-                FIXED_CLOCK);
+                gate, mock(ReceiptService.class), rows, milestones, historyRows, history, attachments, reversals,
+                participants, verificationGate, testGate, workRuleCheckGate, FIXED_CLOCK);
 
         // 1. Issue transition OPEN -> RESOLVED with BOTH testsWaived and rulesWaived
         IssueId issueId = IssueId.of("P1-I-0001");
@@ -368,10 +360,8 @@ class WriteOpsBoundaryTest {
         when(rows.issueForWrite(issueId, 1L)).thenReturn(openIssue);
         when(rows.pinIssue(issueId)).thenReturn(true);
         when(rows.saveIssue(any())).thenReturn(resolvedIssue);
-        when(deliverables.findByTargetEntityAndTargetIdOrderById(DeliverableTarget.ISSUE, issueId.value()))
-                .thenReturn(List.of(Deliverable.record(
-                        1L, DeliverableTarget.ISSUE, issueId.value(), CodeValue.of("CODE_PATCH"), "ref",
-                        null, "sum", null, null, null, null, AUTHOR, T0)));
+        when(participants.deliverableContributors(DeliverableTarget.ISSUE, issueId.value()))
+                .thenReturn(List.of(AUTHOR.sessionKey()));
         when(verificationGate.requireForCompletion(any(), eq(HistoryEntity.ISSUE), eq(issueId.value()), eq(P1),
                 eq(IssueStatus.RESOLVED), any())).thenReturn(Optional.empty());
         TestGate.Status testWaiverStatus = new TestGate.Status(true, "m-1",

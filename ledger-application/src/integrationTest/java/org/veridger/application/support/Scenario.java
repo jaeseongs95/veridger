@@ -48,6 +48,7 @@ import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
+import org.veridger.testing.GrantSets;
 import org.veridger.testing.TestOwners;
 import org.veridger.testing.database.ArchivedAttachment;
 
@@ -86,10 +87,10 @@ public final class Scenario {
         ctx.bean(SigningAttestationVerifier.class).enroll();
         GrantService grants = ctx.bean(GrantService.class);
         grants.grant(new GrantCommand(AUTHOR, projectId,
-                List.of("issue", "spec", "task", "deliverable", "verify"), null, null), TestOwners.OWNER);
-        grants.grant(new GrantCommand(REVIEWER, projectId, List.of("deliverable", "verify"), null, null),
+                GrantSets.tokens("issue", "spec", "task", "deliverable", "verify"), null, null), TestOwners.OWNER);
+        grants.grant(new GrantCommand(REVIEWER, projectId, GrantSets.tokens("deliverable", "issue_update", "verify"), null, null),
                 TestOwners.OWNER);
-        grants.grant(new GrantCommand(ISSUE_ONLY, projectId, List.of("issue"), null, null), TestOwners.OWNER);
+        grants.grant(new GrantCommand(ISSUE_ONLY, projectId, GrantSets.tokens("issue"), null, null), TestOwners.OWNER);
     }
 
     /** Turns on the rule that a completion needs a passing verification record (the default of a real project). */
@@ -270,7 +271,7 @@ public final class Scenario {
 
     public RecordDeliverableCommand deliverableCommand(String targetEntity, String targetId, String deliverableRef) {
         return new RecordDeliverableCommand(uuid(), targetEntity, targetId, "code_change", deliverableRef, REASON,
-                "repo/e2e", "Deliverable for " + targetId, null, null, null, null);
+                "repo/e2e", "Deliverable for " + targetId, null, null, null, true);
     }
 
     public RecordDeliverableCommand deliverableCommand(String issueId, String deliverableRef) {
@@ -329,7 +330,7 @@ public final class Scenario {
     }
 
     public void grant(String actor, String project, String... scopes) {
-        bean(GrantService.class).grant(new GrantCommand(actor, project, List.of(scopes), null, null), TestOwners.OWNER);
+        bean(GrantService.class).grant(new GrantCommand(actor, project, GrantSets.tokens(scopes), null, null), TestOwners.OWNER);
     }
 
     public String otherProject() {

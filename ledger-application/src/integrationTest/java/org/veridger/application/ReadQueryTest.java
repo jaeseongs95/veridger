@@ -577,8 +577,8 @@ class ReadQueryTest {
                 "SPEC_COMPLETED_NOT_VERIFIED:" + completedSpec.id(),
                 "TASK_UNKNOWN:" + unknownTask.id(),
                 "DONE_NOT_VERIFIED:" + done.id(),
-                "OPEN_NO_OWNER:" + bare.id());
-        assertThat(found).doesNotContain("OPEN_NO_OWNER:" + withDeliverable.id());
+                "OPEN_NO_OWNER:" + bare.id(),
+                "OPEN_NO_OWNER:" + withDeliverable.id());
         s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, s.move("task", done.id(), 2, "VERIFIED",
                 Scenario.EVIDENCE)));
         s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, s.move("spec", completedSpec.id(), 2, "VERIFIED",

@@ -231,9 +231,10 @@ public class OAuthConsentService {
     }
 
     /**
-     * Approves an OAuth 2.1 authorization request, opens/reuses the {@code ledger_session}, issues any selected
-     * initial project grants in canonical lock order, stores only {@code handoff_hash} in {@code oauth_auth_code}, and
-     * writes {@code OAUTH_GRANT_ISSUED} as the last counter allocation of the transaction.
+     * Approves an OAuth 2.1 authorization request, opens/reuses the {@code ledger_session}, issues the selected
+     * project grants that the author does not hold yet in canonical lock order (a live grant stays as it is), stores only
+     * {@code handoff_hash} in {@code oauth_auth_code}, and writes {@code OAUTH_GRANT_ISSUED} as the last counter
+     * allocation of the transaction.
      *
      * @throws LookupException NOT_FOUND {@code oauth_client} when the client is no longer live once its row is locked
      *                         (revoked, or removed by the retention cleanup, after the request was checked); nothing is
@@ -262,19 +263,21 @@ public class OAuthConsentService {
         LedgerSession latest = sessions.lockLatest(author);
         long sessionNo = ensureActiveSession(author, latest, now);
 
-        // 3. Close all existing live grants in canonical (LockOrder.PROJECT, LockOrder.SCOPE) order first, then
-        // allocate Counter.SESSION_GRANT and insert new grants so id_counter is never held while acquiring session_grant locks.
+        // 3. Leave every live grant as it is, with its expiry and note, and issue only what is missing. An expired grant that
+        // was never revoked still holds the key of the live one: those are closed first, in canonical (LockOrder.PROJECT,
+        // LockOrder.SCOPE) order, so that id_counter is never held while acquiring session_grant locks.
+        Map<ProjectId, List<Scope>> missing = missingGrants(author, plannedGrants, now);
         String note = command.grantNote() == null || command.grantNote().isBlank()
                 ? "OAuth 2.1 consent (" + checked.client().clientName() + ")"
                 : command.grantNote().strip();
         for (ProjectId project : orderedProjects) {
-            for (Scope scope : plannedGrants.get(project).stream().sorted(LockOrder.SCOPE).toList()) {
-                closeLiveGrant(author, project, scope, now);
+            for (Scope scope : missing.get(project)) {
+                closeExpiredGrant(author, project, scope, now);
             }
         }
         List<Long> issuedIds = new ArrayList<>();
         for (ProjectId project : orderedProjects) {
-            for (Scope scope : plannedGrants.get(project).stream().sorted(LockOrder.SCOPE).toList()) {
+            for (Scope scope : missing.get(project)) {
                 issuedIds.add(insertGrant(author, project, scope, now, note, sessionNo));
             }
         }
@@ -305,9 +308,10 @@ public class OAuthConsentService {
         // 5. LAST counter lock: OwnerAuditWriter (Counter.OWNER_AUDIT), then the live client row, then consume pending
         // consent (if required) and insert the code that refers to the client
         String grantSummary = orderedProjects.stream()
-                .map(p -> p.value() + ":" + plannedGrants.get(p).stream().map(Scope::token)
-                        .collect(Collectors.joining(",")))
+                .filter(p -> !missing.get(p).isEmpty())
+                .map(p -> p.value() + ":" + missing.get(p).stream().map(Scope::token).collect(Collectors.joining(",")))
                 .collect(Collectors.joining(";"));
+        int kept = plannedGrants.values().stream().mapToInt(List::size).sum() - issuedIds.size();
         String clientId = checked.client().clientId();
         audit.recordFirst(actor, OwnerAction.OAUTH_GRANT_ISSUED, author.value() + "|" + clientId, () -> {
             if (!clients.lockLive(clientId)) {
@@ -319,7 +323,7 @@ public class OAuthConsentService {
             authCodes.insertHandoff(handoffRow);
             return handoffRow.id();
         }, ignored -> "client_name=" + checked.client().clientName() + " grants=" + issuedIds.size()
-                + (grantSummary.isEmpty() ? "" : " scopes=" + grantSummary));
+                + (kept == 0 ? "" : " kept=" + kept) + (grantSummary.isEmpty() ? "" : " scopes=" + grantSummary));
 
         return new ApprovalHandoff(rawHandoff, author, issuedIds.size());
     }
@@ -588,7 +592,18 @@ public class OAuthConsentService {
         return number;
     }
 
-    private void closeLiveGrant(AuthorId author, ProjectId project, Scope scope, Instant now) {
+    /** What {@code planned} asks for and {@code author} holds no live grant of, by project, in the order of the locks. */
+    private Map<ProjectId, List<Scope>> missingGrants(AuthorId author, Map<ProjectId, List<Scope>> planned, Instant now) {
+        Map<ProjectId, List<Scope>> missing = new LinkedHashMap<>();
+        planned.forEach((project, scopes) -> {
+            Set<Scope> live = grantState.findLive(author, project, now).stream().map(SessionGrant::scope)
+                    .collect(Collectors.toSet());
+            missing.put(project, scopes.stream().filter(scope -> !live.contains(scope)).sorted(LockOrder.SCOPE).toList());
+        });
+        return missing;
+    }
+
+    private void closeExpiredGrant(AuthorId author, ProjectId project, Scope scope, Instant now) {
         String activeKey = SessionGrant.liveKey(author, project, scope);
         sessionGrants.findByActiveKey(activeKey)
                 .ifPresent(open -> grantState.revoke(open.id(), now));

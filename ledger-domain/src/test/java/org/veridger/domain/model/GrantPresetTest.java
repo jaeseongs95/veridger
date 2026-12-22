@@ -26,14 +26,14 @@ class GrantPresetTest {
     @DisplayName("GrantPreset canonicalizes assignable scope order, deduplicates, and reports sensitive scopes accurately")
     void canonicalOrderAndSensitiveFlags() {
         GrantPreset preset = new GrantPreset("p1", "Reviewer", "Independent audit",
-                List.of(Scope.RULE_PUBLISH, Scope.READ, Scope.VERIFY, Scope.READ, Scope.ISSUE),
+                List.of(Scope.RULE_PUBLISH, Scope.READ, Scope.VERIFY, Scope.READ, Scope.ISSUE_CREATE),
                 30, 1L, T0, T0);
 
-        // Bundled legacy Scope.ISSUE is filtered out; remaining scopes follow Scope.assignable() order
-        assertThat(preset.scopes()).containsExactly(Scope.READ, Scope.VERIFY, Scope.RULE_PUBLISH);
-        assertThat(preset.scopeTokens()).containsExactly("read", "verify", "rule_publish");
-        assertThat(preset.scopeTokensCsv()).isEqualTo("read,verify,rule_publish");
-        assertThat(preset.scopeCount()).isEqualTo(3);
+        // the scopes follow the order of Scope.assignable()
+        assertThat(preset.scopes()).containsExactly(Scope.READ, Scope.ISSUE_CREATE, Scope.VERIFY, Scope.RULE_PUBLISH);
+        assertThat(preset.scopeTokens()).containsExactly("read", "issue_create", "verify", "rule_publish");
+        assertThat(preset.scopeTokensCsv()).isEqualTo("read,issue_create,verify,rule_publish");
+        assertThat(preset.scopeCount()).isEqualTo(4);
         assertThat(preset.hasSensitiveScopes()).isTrue();
         assertThat(preset.hasVerify()).isTrue();
         assertThat(preset.hasRulePublish()).isTrue();

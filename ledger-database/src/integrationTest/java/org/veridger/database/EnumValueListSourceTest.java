@@ -35,9 +35,9 @@ import org.veridger.domain.value.Token;
 
 /**
  * The value lists of the enumerated columns have one source, the Java enums: no CHECK of the latest schema lists exactly the
- * constant names or the tokens of an enum of the domain or of this module (V58 dropped those that did). A CHECK that states a
- * rule (a subset of an enum, a list that no enum holds, a rule over more than one column) is not a copy of an enum and may stay.
- * The rule it states is held to the enum it is a subset of. The table schema_history is left out: the migration runners
+ * constant names or the tokens of an enum of the domain or of this module (V58 and V65 dropped those that did). A CHECK that
+ * states a rule (a subset of an enum, a list that no enum holds, a rule over more than one column) is not a copy of an enum
+ * and may stay. The table schema_history is left out: the migration runners
  * coordinate on it, and altering it inside a migration deadlocks two runners that migrate at the same time (SCH-009).
  */
 @DatabaseTest
@@ -53,7 +53,7 @@ class EnumValueListSourceTest {
             "CHECK \\(+(?:\\(?\\w+ IS NULL\\)? OR \\(+)?\\(?\\w+\\)?::text = ANY \\(\\(ARRAY\\[[^]]*]\\)::text\\[]\\)\\)+");
 
     @Test
-    @DisplayName("no CHECK of the latest schema repeats the constant names or the tokens of a Java enum of the domain or of the database module, and the scope list of a grant preset is the assignable scopes")
+    @DisplayName("no CHECK of the latest schema repeats the constant names or the tokens of a Java enum of the domain or of the database module")
     void noCheckRepeatsTheConstantsOfAnEnum(LedgerTestContext context) throws IOException, URISyntaxException, ClassNotFoundException {
         Map<Set<String>, List<String>> enums = enumConstants();
         assertThat(enums).as("the enums were found").containsKey(constantsOf(OwnerAction.class));
@@ -69,9 +69,7 @@ class EnumValueListSourceTest {
                 .filter(check -> ONE_COLUMN_LIST.matcher(check.getValue()).matches())
                 .forEach(check -> checks.put(check.getKey(), literals(check.getValue())));
         assertThat(checks).as("the schema still has one-column lists that state a rule (a subset of an enum)")
-                .containsKey("ck_grant_preset_scope");
-        assertThat(checks.get("ck_grant_preset_scope")).as("a preset holds exactly the scopes that can be assigned")
-                .isEqualTo(Scope.assignable().stream().map(Enum::name).collect(Collectors.toCollection(TreeSet::new)));
+                .containsKey("ck_ms_item_kind");
 
         List<String> copies = new ArrayList<>();
         checks.forEach((name, values) -> {

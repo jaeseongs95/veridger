@@ -101,7 +101,7 @@ class TimeZoneServiceTest {
     void tz03_grantExpiry(String reading, Scenario s) {
         String actor = "claude:tz03";
         s.ctx().clock().set(Instant.parse(reading).minusSeconds(1));
-        s.bean(GrantService.class).grant(new GrantCommand(actor, s.projectId(), List.of("issue"), reading, null),
+        s.bean(GrantService.class).grant(new GrantCommand(actor, s.projectId(), List.of("issue_create"), reading, null),
                 TestOwners.OWNER);
         assertThat(Expect.outcome(() -> s.bean(SaveService.class).save(actor, s.create("issue", null,
                 s.issueFields("before"))))).isEmpty();
@@ -140,7 +140,7 @@ class TimeZoneServiceTest {
                 }),
                 new TimedField("grant expires_at", (s, text) -> {
                     String actor = s.actorWithoutGrants();
-                    s.bean(GrantService.class).grant(new GrantCommand(actor, s.projectId(), List.of("issue"), text,
+                    s.bean(GrantService.class).grant(new GrantCommand(actor, s.projectId(), List.of("issue_create"), text,
                             null), TestOwners.OWNER);
                     return s.bean(GrantStateRepository.class).findLive(AuthorId.of(actor), NOON.minusSeconds(60))
                             .getFirst().expiresAt();

@@ -290,8 +290,7 @@ public class DetailService {
                     Objects.requireNonNull(i.category(), "category").value(),
                     Objects.requireNonNull(i.severity(), "severity").value(), i.status().name(), mergedInto,
                     Texts.orEmpty(i.symptom()), Texts.orEmpty(i.rootCause()),
-                    i.ownerActorId() != null ? i.ownerActorId().value()
-                            : lastDeliv == null ? null : lastDeliv.recordedBy().value(),
+                    i.ownerActorId() == null ? null : i.ownerActorId().value(),
                     i.version(), i.updatedAt(), Objects.requireNonNull(i.createdBy(), "createdBy").value(),
                     lastDeliv == null ? null : lastDeliv.recordedBy().value(),
                     lastDeliv == null ? null : lastDeliv.recordedAt(), digest.lastChange(),

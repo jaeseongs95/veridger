@@ -10,7 +10,6 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.veridger.application.history.Change;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
@@ -59,7 +58,7 @@ class RecordDeliverableRowsTest {
     }
 
     @Test
-    @DisplayName("SVC-FIX-05: a second deliverable (another deliverable_ref) by another session on a RESOLVED issue makes that session the owner (EDIT history owner_actor_id [old,new]), the version goes up by one (3), the status stays")
+    @DisplayName("SVC-FIX-05: a second deliverable (another deliverable_ref) by another session on a RESOLVED issue leaves the owner who completed it and writes no history row of the issue, the version goes up by one (3), the status stays")
     void fix05_otherSessionRecordsAnotherDeliverable(Scenario s) {
         SaveResult issue = s.resolvedIssue("fixed");
         assertThat(s.issue(issue.id()).version()).isEqualTo(2);
@@ -69,13 +68,9 @@ class RecordDeliverableRowsTest {
 
         assertThat(second.version()).isEqualTo(3);
         assertThat(second.targetState()).isEqualTo("RESOLVED");
-        assertThat(second.ownerActorId()).isEqualTo(Scenario.REVIEWER);
+        assertThat(second.ownerActorId()).isEqualTo(Scenario.AUTHOR);
         assertThat(s.issue(issue.id()).status()).isEqualTo(IssueStatus.RESOLVED);
-        HistoryEntry edit = s.historyRow(Objects.requireNonNull(second.transitionHistoryId()));
-        assertThat(edit.entity()).isEqualTo(HistoryEntity.ISSUE);
-        assertThat(edit.op()).isEqualTo(HistoryOp.EDIT);
-        assertThat(s.changes(Objects.requireNonNull(edit.id())).entries()).containsOnly(
-                java.util.Map.entry("owner_actor_id", new Change(Scenario.AUTHOR, Scenario.REVIEWER)));
+        assertThat(second.transitionHistoryId()).isNull();
     }
 
     @Test
@@ -84,7 +79,7 @@ class RecordDeliverableRowsTest {
         SaveResult issue = s.newIssue("amend the check");
         String ref = Scenario.ref('a');
         RecordDeliverableResult first = record(s, Scenario.AUTHOR, command(issue.id(), ref, "https://ci.example/1",
-                "failed", null, null));
+                "failed", null, true));
         int issueHistory = s.history(HistoryEntity.ISSUE, issue.id()).size();
         String amender = s.actorWith("deliverable");
 
@@ -124,7 +119,7 @@ class RecordDeliverableRowsTest {
     }
 
     @Test
-    @DisplayName("SVC-FIX-09: a deliverable with mark_done=false on an OPEN issue leaves it OPEN, makes the recorder the owner with an EDIT history, and the version goes up by one")
+    @DisplayName("SVC-FIX-09: a deliverable with mark_done=false on an OPEN issue leaves it OPEN and without an owner, writes no history row of the issue, and the version goes up by one")
     void fix09_noMarkKeepsTheIssueOpen(Scenario s) {
         SaveResult issue = s.newIssue("not marked");
         assertThat(s.issue(issue.id()).version()).isEqualTo(1);
@@ -134,13 +129,10 @@ class RecordDeliverableRowsTest {
 
         assertThat(result.targetState()).isEqualTo("OPEN");
         assertThat(s.issue(issue.id()).status()).isEqualTo(IssueStatus.OPEN);
-        assertThat(Objects.requireNonNull(s.issue(issue.id()).ownerActorId()).value()).isEqualTo(Scenario.AUTHOR);
+        assertThat(s.issue(issue.id()).ownerActorId()).isNull();
         assertThat(result.version()).isEqualTo(2);
         assertThat(s.issue(issue.id()).version()).isEqualTo(2);
-        HistoryEntry edit = s.historyRow(Objects.requireNonNull(result.transitionHistoryId()));
-        assertThat(edit.op()).isEqualTo(HistoryOp.EDIT);
-        assertThat(s.changes(Objects.requireNonNull(edit.id())).entries()).containsOnly(
-                java.util.Map.entry("owner_actor_id", new Change(null, Scenario.AUTHOR)));
+        assertThat(result.transitionHistoryId()).isNull();
     }
 
     @Test

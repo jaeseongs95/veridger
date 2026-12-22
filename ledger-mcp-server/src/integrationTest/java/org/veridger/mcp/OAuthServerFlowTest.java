@@ -261,7 +261,7 @@ class OAuthServerFlowTest {
         String oauthAuthor1 = "oauth:remote-" + UUID.randomUUID().toString().substring(0, 8);
         TokenResponseBody tokens1 = authorize(clientId, redirectUri, "mcp:tools offline_access", oauthAuthor1,
                 List.of(new ProjectGrantSelection(scenario.projectId(),
-                        List.of("issue", "spec", "task", "deliverable"))));
+                        List.of("issue_create", "issue_update", "spec_create", "task_create", "deliverable_create"))));
         String oauthReviewer2 = "oauth:reviewer-" + UUID.randomUUID().toString().substring(0, 8);
         TokenResponseBody tokens2 = authorize(clientId, redirectUri, "mcp:tools offline_access", oauthReviewer2,
                 List.of(new ProjectGrantSelection(scenario.projectId(), List.of("verify"))));
@@ -342,6 +342,7 @@ class OAuthServerFlowTest {
                 "deliverable_ref", "commit-oauth-1",
                 "summary", "Fixed via OAuth session",
                 "attachment_id", begunData.attachmentId(),
+                "mark_done", true,
                 "reason", "Deliverable with chunk-uploaded evidence"), bearer1);
         assertThat(rawHttp.toolResult(delivReply).isError()).isNotEqualTo(Boolean.TRUE);
 

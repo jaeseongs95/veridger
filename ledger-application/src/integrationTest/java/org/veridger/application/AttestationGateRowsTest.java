@@ -301,7 +301,7 @@ class AttestationGateRowsTest {
     @DisplayName("SVC-GATE-33: whoami lists the grants of the proven author; a token for another tool, outside a tool call, with a wrong key or an unregistered key is its trust code, a malformed author is still answered (author_format_ok=false), null is HOST_ATTESTATION_REQUIRED, and a review is signed for the tool ledger_review, not for ledger_transition")
     void gate33_whoamiAndReviewBindings(Scenario s) {
         TestKeyRing keys = host(s);
-        String author = s.actorWith("issue");
+        String author = s.actorWith("issue_create");
         WhoamiService whoami = s.bean(WhoamiService.class);
         Supplier<String> signed = () -> keys.token(author, WHOAMI, "", DIGEST, now(s));
 

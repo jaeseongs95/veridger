@@ -36,7 +36,7 @@ class FixVerifyIndependenceTest {
             @Nullable String checkResult) {
         return new RecordDeliverableCommand(Scenario.uuid(), "issue", issueId, "code_change", Scenario.ref(ref),
                 Scenario.REASON, "repo/e2e", "Deliverable summary", checkRef, checkResult,
-                checkResult == null ? null : "2026-11-05T09:00:00Z", null);
+                checkResult == null ? null : "2026-11-05T09:00:00Z", true);
     }
 
     private static void record(Scenario s, String actor, RecordDeliverableCommand command) {

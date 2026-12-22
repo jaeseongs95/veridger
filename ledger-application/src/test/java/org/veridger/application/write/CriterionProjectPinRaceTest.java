@@ -20,16 +20,11 @@ import org.veridger.application.attachment.AttachmentLinks;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.HistoryWriter;
-import org.veridger.application.json.LedgerJson;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.database.repository.CommonCodeRepository;
-import org.veridger.database.repository.DeliverableRepository;
-import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.HistoryRepository;
-import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.LinkRepository;
-import org.veridger.database.repository.MergeChainRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestMilestonePin;
@@ -72,11 +67,9 @@ class CriterionProjectPinRaceTest {
 
         TransitionOperation op = new TransitionOperation(
                 mock(WriteGate.class), mock(ReceiptService.class), rows,
-                mock(DeliverableRepository.class), mock(IssueCaseRepository.class), mock(MergeChainRepository.class),
-                mock(MilestoneRepository.class), mock(HistoryRepository.class), mock(HistoryQueryRepository.class),
-                mock(HistoryWriter.class), mock(LedgerJson.class), mock(AttachmentLinks.class),
-                mock(ReviewReversals.class), mock(VerificationGate.class), mock(TestGate.class),
-                mock(WorkRuleCheckGate.class),
+                mock(MilestoneRepository.class), mock(HistoryRepository.class), mock(HistoryWriter.class),
+                mock(AttachmentLinks.class), mock(ReviewReversals.class), mock(WorkParticipants.class),
+                mock(VerificationGate.class), mock(TestGate.class), mock(WorkRuleCheckGate.class),
                 Clock.fixed(Instant.parse("2026-12-04T00:00:00Z"), ZoneOffset.UTC));
 
         var prepared = op.prepare(new TransitionCommand(

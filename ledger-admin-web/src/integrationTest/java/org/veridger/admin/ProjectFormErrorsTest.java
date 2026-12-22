@@ -274,7 +274,7 @@ class ProjectFormErrorsTest {
         // Grant a dedicated session ONLY activeSeed so its card's "+ Add project permissions" button offers
         // otherActiveSeed while excluding inactiveSeed.
         String limitedAuthor = "codex:active-filter-" + activeSeed.code().toLowerCase(Locale.ROOT);
-        grants.grant(new GrantCommand(limitedAuthor, activeSeed.project(), List.of("issue"), null, null),
+        grants.grant(new GrantCommand(limitedAuthor, activeSeed.project(), List.of("issue_create"), null, null),
                 TestOwners.OWNER);
 
         // 1. Filter & milestone selectors exclude the inactive project

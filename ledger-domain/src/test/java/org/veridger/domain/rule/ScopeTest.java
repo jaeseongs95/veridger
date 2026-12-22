@@ -49,16 +49,8 @@ class ScopeTest {
 
     @Test
     @VeridgerCase(testRef = "org.veridger.domain.TestCaseDomainTest.scopes()")
-    @DisplayName("TCM-DOM-07 all test scopes stand outside legacy bundles, remain assignable, and test rows map to them")
+    @DisplayName("TCM-DOM-07 the test scopes are assignable, and test rows map to them")
     void scopes() {
-        for (Scope bundle : List.of(Scope.ISSUE, Scope.SPEC, Scope.TASK, Scope.DELIVERABLE)) {
-            assertThat(bundle.effectiveScopes())
-                    .doesNotContain(Scope.TEST_SYNC, Scope.TEST_UPLOAD, Scope.TEST_SCOPE, Scope.TEST_REVIEW);
-        }
-        assertThat(Scope.TEST_SYNC.bundledScope()).isNull();
-        assertThat(Scope.TEST_UPLOAD.bundledScope()).isNull();
-        assertThat(Scope.TEST_SCOPE.bundledScope()).isNull();
-        assertThat(Scope.TEST_REVIEW.bundledScope()).isNull();
         assertThat(Scope.assignable()).contains(Scope.TEST_SYNC, Scope.TEST_UPLOAD, Scope.TEST_SCOPE,
                 Scope.TEST_REVIEW, Scope.VERIFY);
         assertThat(HistoryEntity.TEST_CASE.updateScope()).isEqualTo(Scope.TEST_SYNC);
@@ -68,16 +60,19 @@ class ScopeTest {
     }
 
     @Test
+    @DisplayName("every scope is one permission that is granted by itself; the names that stood for several are no scopes")
+    void everyScopeIsAssignable() {
+        assertThat(Scope.assignable()).containsExactly(Scope.values());
+        for (String retired : List.of("issue", "spec", "task", "deliverable")) {
+            Expect.assertInvalid(() -> Tokens.parse("scope", retired, Scope.values()));
+        }
+    }
+
+    @Test
     @VeridgerCase(testRef = "org.veridger.domain.workrule.WorkRuleDomainTest.scopesAreStandalone()")
-    @DisplayName("RULE_PROPOSE and RULE_PUBLISH are standalone assignable scopes outside all bundles")
+    @DisplayName("RULE_PROPOSE and RULE_PUBLISH are assignable scopes")
     void scopesAreStandalone() {
         assertThat(Scope.assignable()).contains(Scope.RULE_PROPOSE, Scope.RULE_PUBLISH);
-        for (Scope bundle : List.of(Scope.ISSUE, Scope.SPEC, Scope.TASK, Scope.DELIVERABLE, Scope.RULE_PROPOSE)) {
-            assertThat(bundle.effectiveScopes()).doesNotContain(Scope.RULE_PUBLISH);
-        }
-        for (Scope bundle : List.of(Scope.ISSUE, Scope.SPEC, Scope.TASK, Scope.DELIVERABLE)) {
-            assertThat(bundle.effectiveScopes()).doesNotContain(Scope.RULE_PROPOSE);
-        }
         assertThat(CodeGroup.RULES_ENFORCEMENT.alwaysActive()).isTrue();
         assertThat(CodeGroup.WORK_RULE_KIND.alwaysActive()).isFalse();
     }

@@ -225,7 +225,9 @@ class GateTest {
                 }),
                 new Op("record_deliverable", Scope.DELIVERABLE_ADD, s -> {
                     SaveResult i = s.newIssue("g");
-                    return a -> s.deliver(a, i.id(), Scenario.ref('b'));
+                    return a -> s.bean(RecordDeliverableService.class).recordDeliverable(a, s.withEvidence(a,
+                            new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(), "code_change", Scenario.ref('b'),
+                                    Scenario.REASON, "repo/e2e", "Deliverable", null, null, null, null)));
                 }),
                 new Op("record_case", Scope.ISSUE_UPDATE, s -> {
                     SaveResult i = s.newIssue("g");
@@ -421,7 +423,7 @@ class GateTest {
     @DisplayName("SVC-GATE-10: expiry is judged against the clock, equality is expired")
     void gate10_expiry(Expiry expiry, Scenario s) {
         String actor = "claude:exp" + Math.abs(expiry.name().hashCode());
-        s.bean(GrantService.class).grant(new GrantCommand(actor, s.projectId(), List.of("issue"),
+        s.bean(GrantService.class).grant(new GrantCommand(actor, s.projectId(), List.of("issue_create"),
                 expiry.expiresAt(), null), TestOwners.OWNER);
         s.ctx().clock().set(java.time.Instant.parse(expiry.at()));
         assertThat(Expect.outcome(() -> s.bean(SaveService.class).save(actor,
@@ -432,7 +434,7 @@ class GateTest {
     @DisplayName("SVC-GATE-11: refused while revoked, accepted after a new grant")
     void gate11_revokeAndRegrant(Scenario s) {
         String actor = s.actorWith("issue");
-        s.bean(GrantService.class).revoke(new RevokeCommand(actor, s.projectId(), "issue"), TestOwners.OWNER);
+        s.bean(GrantService.class).revoke(new RevokeCommand(actor, s.projectId(), null), TestOwners.OWNER);
         Expect.fails(() -> s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields("t"))),
                 TrustCode.SESSION_NOT_GRANTED);
         s.grant(actor, s.projectId(), "issue");
@@ -459,7 +461,8 @@ class GateTest {
         String issue = s.newIssue("deliverable permission test").id();
         String reference = Scenario.ref('a');
         RecordDeliverableService service = s.bean(RecordDeliverableService.class);
-        RecordDeliverableCommand create = s.deliverableCommand(issue, reference);
+        var create = new RecordDeliverableCommand(Scenario.uuid(), "issue", issue, "code_change", reference,
+                Scenario.REASON, "repo/e2e", "Deliverable for " + issue, null, null, null, null);
         Expect.fails(() -> service.recordDeliverable(editor, s.withEvidence(editor, create)), TrustCode.SESSION_NOT_GRANTED);
         var created = service.recordDeliverable(creator, s.withEvidence(creator, create));
         assertThat(service.recordDeliverable(creator, s.withEvidence(creator, create))).isEqualTo(created);
@@ -472,24 +475,25 @@ class GateTest {
     }
 
     @Test
-    void revokingOnePermissionKeepsTheEffectiveExpiryOfTheRemainingGrant(Scenario s) {
+    void revokingOnePermissionLeavesTheOthersAsTheyAre(Scenario s) {
         String actor = s.actorWith("issue");
         var service = s.bean(GrantService.class);
         service.grant(new GrantCommand(actor, s.projectId(), List.of("issue_update"),
                 "2026-11-05T11:00:00Z", null), TestOwners.OWNER);
         assertThat(service.revoke(new RevokeCommand(actor, s.projectId(), "issue_create"), TestOwners.OWNER))
-                .isEqualTo(2);
+                .isEqualTo(1);
         var grants = service.live(actor);
         assertThat(grants).extracting(SessionGrant::scope).containsExactlyInAnyOrder(Scope.ISSUE_UPDATE,
                 Scope.MILESTONE_CREATE, Scope.MILESTONE_UPDATE);
-        assertThat(grants).allMatch(grant -> grant.expiresAt() == null);
+        assertThat(grants).allMatch(grant -> grant.scope() == Scope.ISSUE_UPDATE
+                ? java.time.Instant.parse("2026-11-05T11:00:00Z").equals(grant.expiresAt()) : grant.expiresAt() == null);
         Expect.fails(() -> s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields("forbidden"))),
                 TrustCode.SESSION_NOT_GRANTED);
     }
 
     private SessionGrant issueGrant(Scenario s, String actor) {
         return s.bean(SessionGrantRepository.class).findByActiveKey(SessionGrant.liveKey(AuthorId.of(actor),
-                ProjectId.of(s.projectId()), Scope.ISSUE)).orElseThrow();
+                ProjectId.of(s.projectId()), Scope.ISSUE_CREATE)).orElseThrow();
     }
 
     @Test

@@ -68,7 +68,7 @@ class VerificationToolsTest {
     }
 
     @Test
-    @DisplayName("VER-36: without a record the default deliverable is refused with VERIFICATION_REQUIRED and its details; after ledger_record_verification it resolves the issue; the reads, the issue state and ledger_projects show the record")
+    @DisplayName("VER-36: without a record a deliverable that completes the issue is refused with VERIFICATION_REQUIRED and its details; after ledger_record_verification it resolves the issue; the reads, the issue state and ledger_projects show the record")
     void recordThenComplete(McpSession session, Scenario scenario) {
         scenario.requireVerification();
         String issue = issue(session, scenario, "needs a check");

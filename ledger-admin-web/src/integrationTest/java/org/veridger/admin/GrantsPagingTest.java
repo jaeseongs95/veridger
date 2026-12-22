@@ -84,7 +84,7 @@ class GrantsPagingTest {
 
     /** Grants {@code issue} to {@code author} on {@code project} under the name {@code alias}. */
     private void grantNamed(String author, String alias, Seeded project) {
-        aliases.grant(new GrantCommand(author, project.project(), List.of("issue"), null, null), alias, TestOwners.OWNER);
+        aliases.grant(new GrantCommand(author, project.project(), List.of("issue_create"), null, null), alias, TestOwners.OWNER);
     }
 
     private static MockHttpServletRequestBuilder request(Browser browser, String... parameters) {
@@ -143,7 +143,7 @@ class GrantsPagingTest {
         Seeded project = seeds.project();
         String host = newHost();
         List<String> authors = IntStream.rangeClosed(1, 5).mapToObj(i -> host + ":s" + i).toList();
-        authors.forEach(author -> grant(author, project, "issue"));
+        authors.forEach(author -> grant(author, project, "issue_create"));
         Browser browser = Browser.signedIn(mvc);
 
         String first = list(browser, "host", host, "limit", "2");
@@ -175,8 +175,8 @@ class GrantsPagingTest {
         String host = newHost();
         String one = host + ":one";
         String two = host + ":two";
-        grant(one, project, "issue");
-        grant(two, project, "issue");
+        grant(one, project, "issue_create");
+        grant(two, project, "issue_create");
         Browser browser = Browser.signedIn(mvc);
 
         String exact = list(browser, "host", host, "limit", "2");
@@ -241,8 +241,8 @@ class GrantsPagingTest {
         String verifier = host + ":verifier";
         String split = host + ":split";
         String former = host + ":former";
-        grant(onFirst, first, "issue");
-        grant(onSecond, second, "issue");
+        grant(onFirst, first, "issue_create");
+        grant(onSecond, second, "issue_create");
         grant(verifier, first, "verify");
         grant(verifier, second, "task_create");
         grant(split, first, "task_create");
@@ -293,13 +293,13 @@ class GrantsPagingTest {
         String kept = host + ":kept";
         String gone = host + ":gone";
         String again = host + ":again";
-        grant(kept, project, "issue", "task");
-        grant(gone, project, "issue");
-        grant(again, project, "issue", "issue_create", "verify");
+        grant(kept, project, "issue_create", "task_create");
+        grant(gone, project, "issue_create");
+        grant(again, project, "issue_create", "issue_update", "verify");
         grants.deleteSession(gone, 1, TestOwners.OWNER);
         grants.deleteSession(again, 1, TestOwners.OWNER);
         seeds.tick();
-        grant(again, project, "issue");
+        grant(again, project, "issue_create");
         Browser browser = Browser.signedIn(mvc);
 
         assertThat(cards(list(browser, "host", host))).containsExactly(again, kept);
@@ -326,8 +326,8 @@ class GrantsPagingTest {
         int grantedBefore = grants.countSessions(granted);
         int noneBefore = grants.countSessions(none);
 
-        grant(host + ":holds", project, "issue", "verify");
-        grant(host + ":revoked", project, "issue");
+        grant(host + ":holds", project, "issue_create", "verify");
+        grant(host + ":revoked", project, "issue_create");
         grants.revoke(new RevokeCommand(host + ":revoked", project.project(), null), TestOwners.OWNER);
 
         assertThat(grants.countSessions(granted)).isEqualTo(grantedBefore + 1);
@@ -379,12 +379,12 @@ class GrantsPagingTest {
 
         Browser browser = Browser.signedIn(mvc);
         browser.perform(browser.form("/grants/author", Form.of("author", author, "alias", "Guarded", "project",
-                project.project(), "scopes", "issue"), null).accept(MediaType.APPLICATION_JSON))
+                project.project(), "scopes", "issue_create"), null).accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isForbidden());
         assertThat(grants.live(author)).isEmpty();
 
         browser.perform(browser.form("/grants/author", Form.of("author", author, "alias", "Guarded", "project",
-                project.project(), "scopes", "issue"), browser.csrfOf("/grants")))
+                project.project(), "scopes", "issue_create"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(header().string(HttpHeaders.LOCATION, "/grants?session=" + author + "&limit=50"));
         assertThat(cards(list(browser, "q", author))).containsExactly(author);

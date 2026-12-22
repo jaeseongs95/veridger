@@ -285,7 +285,7 @@ class ReadDetailTest {
         s.deliver(Scenario.REVIEWER, i.id(), Scenario.ref('b'));
         IssueDetail resolved = s.bean(DetailService.class).issue(i.id());
         assertThat(resolved.createdBy()).isEqualTo(Scenario.AUTHOR);
-        assertThat(resolved.ownerActorId()).isEqualTo(Scenario.REVIEWER);
+        assertThat(resolved.ownerActorId()).isEqualTo(Scenario.AUTHOR);
         assertThat(resolved.resolvedBy()).isEqualTo(Scenario.REVIEWER);
         assertThat(resolved.resolvedAt()).isNotNull();
         Expect.fails(() -> s.bean(ReviewService.class).review(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("issue", i.id(), 3, "VERIFIED",
@@ -295,7 +295,7 @@ class ReadDetailTest {
         IssueDetail verified = s.bean(DetailService.class).issue(i.id());
         assertThat(Objects.requireNonNull(verified.lastChange()).author()).isEqualTo(verifier);
         assertThat(verified.createdBy()).isEqualTo(Scenario.AUTHOR);
-        assertThat(verified.ownerActorId()).isEqualTo(Scenario.REVIEWER);
+        assertThat(verified.ownerActorId()).isEqualTo(Scenario.AUTHOR);
     }
 
     @Test

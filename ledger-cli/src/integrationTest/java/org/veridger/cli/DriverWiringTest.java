@@ -59,7 +59,7 @@ class DriverWiringTest {
                 """.formatted(slashed(missingJar), PostgresDriverJar.DRIVER_CLASS, "0".repeat(64)));
 
         Outcome result = cli.withArguments("--spring.config.import=optional:file:" + slashed(registration))
-                .run(secrets(), null, new RecordingOutput(), "grant", "claude:session-1", "e2e", "issue");
+                .run(secrets(), null, new RecordingOutput(), "grant", "claude:session-1", "e2e", "issue_create");
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(result.code()).contains(ErrorCode.DRIVER_NOT_CONFIGURED);

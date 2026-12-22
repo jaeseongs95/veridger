@@ -26,6 +26,7 @@ import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.OperationKey;
+import org.veridger.testing.GrantSets;
 import org.veridger.testing.TestOwners;
 
 /**
@@ -113,7 +114,7 @@ class SaveDigestTest {
         s.bean(ProjectService.class).add(new ProjectCommand(PROJECT, CODE, "digest pin"), TestOwners.OWNER);
         s.bean(MilestoneService.class).add(PROJECT, "r1", null);
         s.bean(GrantService.class).grant(new GrantCommand(Scenario.AUTHOR, PROJECT,
-                List.of("issue", "spec", "task"), null, null), TestOwners.OWNER);
+                GrantSets.tokens("issue", "spec", "task"), null, null), TestOwners.OWNER);
         SaveService saves = s.bean(SaveService.class);
         Map<String, @Nullable String> owner = fields("owner_actor_id", null);
 

@@ -271,7 +271,7 @@ class WorkRuleDraftAndSetBoundaryTest {
         String otherProj = s.projectId() + "-adr";
         String otherProjCode = s.code() + "ADR";
         projects.add(new ProjectCommand(otherProj, otherProjCode, "Other ADR Project"), TestOwners.OWNER);
-        grants.grant(new GrantCommand(Scenario.AUTHOR, otherProj, List.of("spec"), null, null), TestOwners.OWNER);
+        grants.grant(new GrantCommand(Scenario.AUTHOR, otherProj, List.of("adr_create"), null, null), TestOwners.OWNER);
         AdrResult otherAdr = adrs.save(Scenario.AUTHOR, new AdrSaveCommand(Scenario.uuid(), null, 0L, otherProj,
                 "Other ADR", "ctx", "dec", null, null, null, null, null, List.of(), null, List.of(), Scenario.REASON));
         assertThatThrownBy(() -> drafts.validateAdrRef("NOSUCHSET", otherAdr.id()))
@@ -523,7 +523,7 @@ class WorkRuleDraftAndSetBoundaryTest {
         WorkRuleReadService read = s.bean(WorkRuleReadService.class);
         AdrService adrs = s.bean(AdrService.class);
 
-        grants.grant(new GrantCommand(PROPOSER, s.projectId(), List.of("rule_propose", "spec"), null, null),
+        grants.grant(new GrantCommand(PROPOSER, s.projectId(), List.of("rule_propose", "adr_create"), null, null),
                 TestOwners.OWNER);
         grants.grant(new GrantCommand(PUBLISHER, s.projectId(), List.of("rule_publish", "rule_propose"), null, null),
                 TestOwners.OWNER);

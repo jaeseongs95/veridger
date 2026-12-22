@@ -77,14 +77,14 @@ class GrantStateTest {
 
     static Stream<Admission> admissions() {
         return Stream.of(
-                new Admission("live", NOW.plusSeconds(3600), Scope.ISSUE, Seed.ALICE, false, true),
-                new Admission("never expires", null, Scope.ISSUE, Seed.ALICE, false, true),
-                new Admission("expired", NOW.minusSeconds(1), Scope.ISSUE, Seed.ALICE, false, false),
-                new Admission("expires exactly now", NOW, Scope.ISSUE, Seed.ALICE, false, false),
+                new Admission("live", NOW.plusSeconds(3600), Scope.ISSUE_CREATE, Seed.ALICE, false, true),
+                new Admission("never expires", null, Scope.ISSUE_CREATE, Seed.ALICE, false, true),
+                new Admission("expired", NOW.minusSeconds(1), Scope.ISSUE_CREATE, Seed.ALICE, false, false),
+                new Admission("expires exactly now", NOW, Scope.ISSUE_CREATE, Seed.ALICE, false, false),
                 new Admission("other scope", null, Scope.VERIFY, Seed.ALICE, false, false),
-                new Admission("other project", null, Scope.ISSUE, Seed.ALICE, true, false),
-                new Admission("other author", null, Scope.ISSUE, Seed.BOB, false, false),
-                new Admission("author ids are case sensitive", null, Scope.ISSUE, AuthorId.of("claude:ALICE"),
+                new Admission("other project", null, Scope.ISSUE_CREATE, Seed.ALICE, true, false),
+                new Admission("other author", null, Scope.ISSUE_CREATE, Seed.BOB, false, false),
+                new Admission("author ids are case sensitive", null, Scope.ISSUE_CREATE, AuthorId.of("claude:ALICE"),
                         false, false));
     }
 
@@ -94,7 +94,7 @@ class GrantStateTest {
     void repo015_theConditionalUpdateAdmitsOnlyLiveGrants(Admission admission) {
         Project project = seed.project();
         Project other = seed.project();
-        SessionGrant granted = grant(project, Seed.ALICE, Scope.ISSUE, admission.expiresAt());
+        SessionGrant granted = grant(project, Seed.ALICE, Scope.ISSUE_CREATE, admission.expiresAt());
         Project asked = admission.otherProject() ? other : project;
         assertThat(ctx.tx(() -> grants.hasLive(admission.asker(), asked.id(), admission.asked(), NOW)))
                 .isEqualTo(admission.admitted());
@@ -109,11 +109,11 @@ class GrantStateTest {
     @Test
     void repo015_liveGrantsOfAnAuthorAreListedByProjectAndScope() {
         Project project = seed.project();
-        grant(project, Seed.ALICE, Scope.TASK, null);
-        grant(project, Seed.ALICE, Scope.ISSUE, NOW.plusSeconds(60));
-        grant(project, Seed.ALICE, Scope.DELIVERABLE, NOW);
+        grant(project, Seed.ALICE, Scope.TASK_CREATE, null);
+        grant(project, Seed.ALICE, Scope.ISSUE_CREATE, NOW.plusSeconds(60));
+        grant(project, Seed.ALICE, Scope.DELIVERABLE_ADD, NOW);
         assertThat(grants.findLive(Seed.ALICE, NOW)).filteredOn(g -> g.projectId().equals(project.id()))
-                .extracting(SessionGrant::scope).containsExactly(Scope.ISSUE, Scope.TASK);
+                .extracting(SessionGrant::scope).containsExactly(Scope.ISSUE_CREATE, Scope.TASK_CREATE);
     }
 
     @Test
@@ -124,7 +124,7 @@ class GrantStateTest {
         assertThat(grants.hasLiveScopeOnProject(project.id(), Scope.VERIFY, NOW)).isFalse();
 
         grant(project, Seed.ALICE, Scope.VERIFY, NOW);
-        grant(project, Seed.ALICE, Scope.ISSUE, null);
+        grant(project, Seed.ALICE, Scope.ISSUE_CREATE, null);
         grant(other, Seed.ALICE, Scope.VERIFY, null);
         assertThat(grants.hasLiveScopeOnProject(project.id(), Scope.VERIFY, NOW)).as("it expires exactly now").isFalse();
 
@@ -144,11 +144,11 @@ class GrantStateTest {
     void aProjectScopedReadReturnsOnlyLiveGrantsForTheExactAuthorAndProject() {
         Project project = seed.project();
         Project other = seed.project();
-        SessionGrant active = grant(project, Seed.ALICE, Scope.ISSUE, null);
-        SessionGrant revoked = grant(project, Seed.ALICE, Scope.SPEC, null);
+        SessionGrant active = grant(project, Seed.ALICE, Scope.ISSUE_CREATE, null);
+        SessionGrant revoked = grant(project, Seed.ALICE, Scope.SPEC_CREATE, null);
         ctx.tx(() -> grants.revoke(revoked.id(), NOW));
-        grant(project, Seed.ALICE, Scope.TASK, NOW);
-        grant(other, Seed.ALICE, Scope.ISSUE, null);
+        grant(project, Seed.ALICE, Scope.TASK_CREATE, NOW);
+        grant(other, Seed.ALICE, Scope.ISSUE_CREATE, null);
         grant(project, Seed.BOB, Scope.VERIFY, null);
 
         assertThat(grants.findLive(Seed.ALICE, project.id(), NOW)).extracting(SessionGrant::id)
@@ -173,8 +173,8 @@ class GrantStateTest {
     @MethodSource("expiries")
     void svcTz03_expiryDependsOnUtcInstantsOnly(Expiry expiry) {
         Project project = seed.project();
-        grant(project, Seed.ALICE, Scope.ISSUE, expiry.expiresAt());
-        assertThat(ctx.tx(() -> grants.markUsed(Seed.ALICE, project.id(), Scope.ISSUE, expiry.now())))
+        grant(project, Seed.ALICE, Scope.ISSUE_CREATE, expiry.expiresAt());
+        assertThat(ctx.tx(() -> grants.markUsed(Seed.ALICE, project.id(), Scope.ISSUE_CREATE, expiry.now())))
                 .isEqualTo(expiry.admitted());
     }
 
@@ -182,14 +182,14 @@ class GrantStateTest {
     @Test
     void repo016_aRevocationWaitsForTheWriterThatUsedTheGrant() throws Exception {
         Project project = seed.project();
-        SessionGrant grant = grant(project, Seed.ALICE, Scope.ISSUE, null);
+        SessionGrant grant = grant(project, Seed.ALICE, Scope.ISSUE_CREATE, null);
         TransactionTemplate tx = ctx.bean(TransactionTemplate.class);
         JdbcClient jdbc = ctx.bean(JdbcClient.class);
         CountDownLatch used = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         AtomicInteger holderPid = new AtomicInteger();
         Future<Boolean> writer = Parallel.start(() -> tx.execute(_ -> {
-            boolean ok = grants.markUsed(Seed.ALICE, project.id(), Scope.ISSUE, NOW);
+            boolean ok = grants.markUsed(Seed.ALICE, project.id(), Scope.ISSUE_CREATE, NOW);
             holderPid.set(LockWaits.backendPid(jdbc));
             used.countDown();
             await(release);
@@ -201,17 +201,17 @@ class GrantStateTest {
         release.countDown();
         assertThat(writer.get(10, TimeUnit.SECONDS)).isTrue();
         assertThat(revoker.get(10, TimeUnit.SECONDS)).isTrue();
-        assertThat(ctx.tx(() -> grants.markUsed(Seed.ALICE, project.id(), Scope.ISSUE, NOW))).isFalse();
+        assertThat(ctx.tx(() -> grants.markUsed(Seed.ALICE, project.id(), Scope.ISSUE_CREATE, NOW))).isFalse();
     }
 
     @DisplayName("REPO-016: a committed revocation makes the check fail")
     @Test
     void repo016_aCommittedRevocationMakesTheCheckFail() {
         Project project = seed.project();
-        SessionGrant grant = grant(project, Seed.ALICE, Scope.ISSUE, null);
+        SessionGrant grant = grant(project, Seed.ALICE, Scope.ISSUE_CREATE, null);
         assertThat(ctx.tx(() -> grants.revoke(grant.id(), NOW))).isTrue();
         assertThat(ctx.tx(() -> grants.revoke(grant.id(), NOW))).as("already revoked").isFalse();
-        assertThat(ctx.tx(() -> grants.markUsed(Seed.ALICE, project.id(), Scope.ISSUE, NOW))).isFalse();
+        assertThat(ctx.tx(() -> grants.markUsed(Seed.ALICE, project.id(), Scope.ISSUE_CREATE, NOW))).isFalse();
     }
 
     private static void await(CountDownLatch latch) {
@@ -230,18 +230,18 @@ class GrantStateTest {
     void repo020_aLiveGrantExistsOncePerKeyAndRevokedOnesPileUp() {
         Project project = seed.project();
         AuthorId me = AuthorId.of("claude:own" + project.id().value());
-        SessionGrant first = grant(project, me, Scope.ISSUE, null);
-        assertThatThrownBy(() -> grant(project, me, Scope.ISSUE, null)).isInstanceOf(DuplicateKeyException.class);
+        SessionGrant first = grant(project, me, Scope.ISSUE_CREATE, null);
+        assertThatThrownBy(() -> grant(project, me, Scope.ISSUE_CREATE, null)).isInstanceOf(DuplicateKeyException.class);
         assertThat(ctx.tx(() -> grants.revoke(first.id(), NOW))).isTrue();
         assertThat(store.findById(first.id()).orElseThrow().activeKey()).isEqualTo("revoked:" + first.id());
-        SessionGrant second = grant(project, me, Scope.ISSUE, null);
+        SessionGrant second = grant(project, me, Scope.ISSUE_CREATE, null);
         assertThat(ctx.tx(() -> grants.revoke(second.id(), NOW))).isTrue();
-        grant(project, me, Scope.ISSUE, null);
+        grant(project, me, Scope.ISSUE_CREATE, null);
         assertThat(JdbcClient.create(ctx.pool()).sql("SELECT COUNT(*) FROM session_grant WHERE project_id = :p AND "
                 + "revoked_at IS NOT NULL").param("p", project.id().value()).query(Integer.class).single())
                 .isEqualTo(2);
-        grant(project, me, Scope.TASK, null);
-        assertThat(ctx.tx(() -> grants.revokeLive(me, project.id(), Scope.TASK, NOW))).isEqualTo(1);
+        grant(project, me, Scope.TASK_CREATE, null);
+        assertThat(ctx.tx(() -> grants.revokeLive(me, project.id(), Scope.TASK_CREATE, NOW))).isEqualTo(1);
         assertThat(ctx.tx(() -> grants.revokeLive(me, project.id(), null, NOW))).isEqualTo(1);
         assertThat(ctx.tx(() -> grants.revokeLive(me, null, null, NOW))).isZero();
     }

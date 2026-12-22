@@ -119,7 +119,7 @@ class OAuthApplicationFlowTest {
         ApprovalHandoff handoff = consent.approve(new ApproveCommand(
                 query,
                 oauthAuthor,
-                List.of(new ProjectGrantSelection(s.projectId(), List.of("issue", "task"))),
+                List.of(new ProjectGrantSelection(s.projectId(), List.of("issue_create", "task_create"))),
                 "Approved in test"), OWNER);
         assertThat(handoff.authorId().value()).isEqualTo(oauthAuthor);
         assertThat(handoff.issuedGrants()).isEqualTo(2);

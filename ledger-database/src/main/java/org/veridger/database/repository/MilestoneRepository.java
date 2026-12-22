@@ -54,7 +54,7 @@ public class MilestoneRepository {
     public record Readiness(String id, String name, @Nullable String description, MilestoneStatus status,
             long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
             long criteriaTotal, long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification,
-            long sortOrder, long testsUnmet) {
+            long sortOrder, long testsUnmet, long closedUnverified) {
 
         /**
          * A milestone without test counts: of a project whose test gate is off, or with no linked test cases yet.
@@ -64,7 +64,7 @@ public class MilestoneRepository {
                 long criteriaTotal, long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification,
                 long sortOrder) {
             this(id, name, description, status, openIssues, totalIssues, openSpecs, totalSpecs, openTasks, totalTasks,
-                    criteriaTotal, criteriaMet, criteriaNotMet, criteriaAwaitingVerification, sortOrder, 0L);
+                    criteriaTotal, criteriaMet, criteriaNotMet, criteriaAwaitingVerification, sortOrder, 0L, 0L);
         }
 
         public long criteriaRemaining() {
@@ -101,11 +101,14 @@ public class MilestoneRepository {
                    COALESCE(ck.awaiting_n, 0) AS criteria_awaiting,
                    CASE WHEN COALESCE(atc.val_text, dtc.default_val) = %1$s AND COALESCE(atg.val_text, dtg.default_val) = %1$s
                         AND ts.milestone_id IS NOT NULL
-                        THEN ts.member_count - ts.pass_count - ts.waived_count ELSE 0 END AS tests_unmet
+                        THEN ts.member_count - ts.pass_count - ts.waived_count ELSE 0 END AS tests_unmet,
+                   COALESCE(ik.unverified_n, 0) + COALESCE(sk.unverified_n, 0) + COALESCE(tk.unverified_n, 0)
+                       AS closed_unverified
             FROM milestone m
             LEFT JOIN (
                 SELECT ref.milestone_id,
                        COUNT(CASE WHEN i.status NOT IN (%2$s) THEN 1 END) AS open_n,
+                       COUNT(CASE WHEN i.status IN (%13$s) THEN 1 END) AS unverified_n,
                        COUNT(*) AS total_n
                 FROM milestone_item ref
                 JOIN issue i ON i.project_id = ref.project_id AND i.id = ref.item_id
@@ -115,6 +118,7 @@ public class MilestoneRepository {
             LEFT JOIN (
                 SELECT ref.milestone_id,
                        COUNT(CASE WHEN s.status NOT IN (%4$s) THEN 1 END) AS open_n,
+                       COUNT(CASE WHEN s.status IN (%14$s) THEN 1 END) AS unverified_n,
                        COUNT(*) AS total_n
                 FROM milestone_item ref
                 JOIN spec s ON s.project_id = ref.project_id AND s.id = ref.item_id
@@ -124,6 +128,7 @@ public class MilestoneRepository {
             LEFT JOIN (
                 SELECT ref.milestone_id,
                        COUNT(CASE WHEN t.state NOT IN (%6$s) THEN 1 END) AS open_n,
+                       COUNT(CASE WHEN t.state IN (%15$s) THEN 1 END) AS unverified_n,
                        COUNT(*) AS total_n
                 FROM milestone_item ref
                 JOIN task t ON t.project_id = ref.project_id AND t.id = ref.item_id
@@ -154,7 +159,9 @@ public class MilestoneRepository {
             StateParameters.token(HistoryEntity.TASK),
             StateParameters.of(CriterionState.MET), StateParameters.of(CriterionState.NOT_MET),
             StateParameters.of(CriterionState.COMPLETED),
-            StateParameters.flag(ProjectAttrDef.TEST_CASES), StateParameters.flag(ProjectAttrDef.TEST_GATE));
+            StateParameters.flag(ProjectAttrDef.TEST_CASES), StateParameters.flag(ProjectAttrDef.TEST_GATE),
+            StateParameters.of(IssueStatus.NOT_AN_ISSUE, IssueStatus.MERGED), StateParameters.of(SpecStatus.CANCELLED),
+            StateParameters.of(TaskState.CANCELLED));
     private static final String READINESS_ALL_SQL = READINESS_PREFIX + " ORDER BY m.project_id, m.sort_order";
     private static final String READINESS_ACTIVE_SQL = READINESS_PREFIX
             + " AND m.status = :active ORDER BY m.project_id, m.sort_order";
@@ -201,7 +208,8 @@ public class MilestoneRepository {
                             rs.getLong("open_tasks"), rs.getLong("total_tasks"),
                             rs.getLong("criteria_total"), rs.getLong("criteria_met"),
                             rs.getLong("criteria_not_met"), rs.getLong("criteria_awaiting"),
-                            rs.getLong("sort_order"), rs.getLong("tests_unmet"))))
+                            rs.getLong("sort_order"), rs.getLong("tests_unmet"),
+                            rs.getLong("closed_unverified"))))
                     .list()
                     .forEach(entry -> out.computeIfAbsent(entry.getKey(), ignored -> new ArrayList<>())
                             .add(entry.getValue()));

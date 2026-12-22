@@ -95,7 +95,7 @@ class SecurityRemediationTest {
 
         for (String reserved : List.of("user:owner", "user:admin", "USER:owner")) {
             Expect.fails(() -> verifier.verifyForWrite(reserved, new ToolCall.Named("ledger_issue_save"), ""), TrustCode.AUTHOR_ID_FORMAT);
-            Expect.fails(() -> grants.grant(new GrantCommand(reserved, s.projectId(), List.of("issue"), null, null),
+            Expect.fails(() -> grants.grant(new GrantCommand(reserved, s.projectId(), List.of("issue_create"), null, null),
                     TestOwners.OWNER), TrustCode.AUTHOR_ID_FORMAT);
         }
     }

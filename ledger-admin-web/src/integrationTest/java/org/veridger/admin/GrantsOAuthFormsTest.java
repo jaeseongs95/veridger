@@ -63,7 +63,7 @@ class GrantsOAuthFormsTest {
         String csrf = owner.csrfOf("/grants");
 
         owner.perform(owner.form("/grants/author", Form.of("author", author, "alias", "Form one", "project",
-                        project.project(), "scopes", "issue", "returnTo", page), csrf))
+                        project.project(), "scopes", "issue_create", "returnTo", page), csrf))
                 .andExpect(redirectedUrl("/grants?host=" + host + "&status=granted&sort=recent&session=" + author
                         + "&limit=25"))
                 .andExpect(flash().attribute("focusTarget", "edit-scopes-" + project.project()));
@@ -77,7 +77,7 @@ class GrantsOAuthFormsTest {
         assertThat(shown).as("the page marks the control that started the change, and only it")
                 .containsPattern("id=\"session-alias-edit\"[^>]*data-form-result=\"true\" data-grants-focus=\"true\"")
                 .doesNotContainPattern("id=\"session-detail-title\"[^>]*data-grants-focus");
-        owner.perform(owner.form("/grants/sync", Form.of("author", author, "project", project.project(), "scopes", "issue",
+        owner.perform(owner.form("/grants/sync", Form.of("author", author, "project", project.project(), "scopes", "issue_create",
                         "scopes", "verify", "returnTo", selected), csrf))
                 .andExpect(redirectedUrl(selected))
                 .andExpect(flash().attribute("focusTarget", "edit-scopes-" + project.project()));
@@ -93,7 +93,7 @@ class GrantsOAuthFormsTest {
                     .andExpect(redirectedUrl("/grants?limit=50"));
         }
         owner.perform(owner.form("/grants/author", Form.of("author", author, "project", project.project(), "scopes",
-                        "task", "returnTo", "//evil.example/grants"), csrf))
+                        "task_create", "returnTo", "//evil.example/grants"), csrf))
                 .andExpect(redirectedUrl("/grants?session=" + author + "&limit=50"));
         assertThat(aliases.sessionsFor(List.of(author))).extracting(LedgerSession::alias).containsOnly("Form one");
     }
@@ -104,7 +104,7 @@ class GrantsOAuthFormsTest {
         Seeded project = seeds.project();
         String host = "gof" + SEQUENCE.incrementAndGet();
         String author = host + ":named";
-        aliases.grant(new GrantCommand(author, project.project(), List.of("issue"), null, null), "Typed name",
+        aliases.grant(new GrantCommand(author, project.project(), List.of("issue_create"), null, null), "Typed name",
                 TestOwners.OWNER);
         String unnamed = host + ":unnamed";
         String selected = "/grants?host=" + host + "&session=" + author + "&limit=25";
@@ -119,20 +119,20 @@ class GrantsOAuthFormsTest {
                 "<option value=\"" + host + "\" selected=\"selected\">", "data-session-id=\"" + author + "\"");
 
         owner.perform(owner.form("/grants/author", Form.of("author", unnamed, "alias", "", "project", project.project(),
-                        "scopes", "issue", "returnTo", selected), csrf))
+                        "scopes", "issue_create", "returnTo", selected), csrf))
                 .andExpect(status().isBadRequest());
         assertThat(grants.live(unnamed)).isEmpty();
         String withoutName = host + ":without-name";
-        grants.grant(new GrantCommand(withoutName, project.project(), List.of("issue"), null, null), TestOwners.OWNER);
+        grants.grant(new GrantCommand(withoutName, project.project(), List.of("issue_create"), null, null), TestOwners.OWNER);
         owner.perform(owner.form("/grants/author", Form.of("author", withoutName, "alias", "", "project",
-                project.project(), "scopes", "task", "returnTo", selected), csrf))
+                project.project(), "scopes", "task_create", "returnTo", selected), csrf))
                 .andExpect(status().isBadRequest());
         assertThat(grants.live(withoutName)).as("a listed session without a name needs one too").hasSize(1);
         owner.perform(owner.form("/grants/author", Form.of("author", author, "project", project.project(), "scopes",
-                "task", "returnTo", selected), csrf)).andExpect(status().is3xxRedirection());
+                "task_create", "returnTo", selected), csrf)).andExpect(status().is3xxRedirection());
         assertThat(grants.live(author)).as("a named session keeps its name without the field").hasSize(2);
         owner.perform(owner.form("/grants/sync", Form.of("author", author, "project", project.project(), "scopes",
-                "issue", "returnTo", selected), csrf)).andExpect(status().is3xxRedirection());
+                "issue_create", "returnTo", selected), csrf)).andExpect(status().is3xxRedirection());
         assertThat(owner.perform(owner.get(selected)).andReturn().getResponse().getContentAsString())
                 .contains("Typed name");
         String elsewhere = owner.perform(owner.get("/grants?host=" + host + "&limit=1&session=" + author))
@@ -165,7 +165,7 @@ class GrantsOAuthFormsTest {
                 .andExpect(flash().attribute("focusTarget", "sessions-directory-title"));
         assertThat(grants.live(author)).isEmpty();
         owner.perform(owner.form("/grants/author", Form.of("author", author, "alias", "", "project", project.project(),
-                "scopes", "issue", "returnTo", selected), csrf)).andExpect(status().isBadRequest());
+                "scopes", "issue_create", "returnTo", selected), csrf)).andExpect(status().isBadRequest());
         assertThat(grants.live(author)).as("a deleted session is granted again only with a name").isEmpty();
     }
 

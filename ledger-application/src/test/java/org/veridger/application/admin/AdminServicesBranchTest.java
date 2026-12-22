@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -88,8 +89,8 @@ class AdminServicesBranchTest {
     private static final OwnerIdentity OWNER = TestOwners.OWNER;
 
     @Test
-    @DisplayName("GrantService handles session creation races, grant duplicate races, bundle splits, and outlives comparisons")
-    void grantServiceWriteAndSplitBranches() {
+    @DisplayName("GrantService handles session creation races, grant duplicate races, new terms, and concurrent revocations")
+    void grantServiceWriteBranches() {
         GrantStateRepository state = mock(GrantStateRepository.class);
         SessionGrantRepository grants = mock(SessionGrantRepository.class);
         LedgerSessionRepository sessions = mock(LedgerSessionRepository.class);
@@ -129,52 +130,32 @@ class AdminServicesBranchTest {
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.DUPLICATE_KEY));
 
-        // Reset grants.insert mock for syncProjectScopes bundle split + outlives branches
-        GrantService fresh = new GrantService(state, mock(SessionGrantRepository.class), sessions, projects, pinner,
-                ids, audit, CLOCK);
-        Instant tShort = NOW.plusSeconds(60);
-        Instant tLong = NOW.plusSeconds(3600);
+        // A new expiry closes and issues again only the grant that has another one, with its own note and last use
+        SessionGrantRepository freshGrants = mock(SessionGrantRepository.class);
+        GrantService fresh = new GrantService(state, freshGrants, sessions, projects, pinner, ids, audit, CLOCK);
+        Instant soon = NOW.plusSeconds(60);
+        Instant later = NOW.plusSeconds(3600);
+        SessionGrant expiring = SessionGrant.issue(2L, AUTHOR, PROJECT, Scope.ISSUE_CREATE, AuthorId.OWNER, NOW, soon, "i", 3L);
+        SessionGrant lasting = SessionGrant.issue(3L, AUTHOR, PROJECT, Scope.ISSUE_UPDATE, AuthorId.OWNER, NOW, later, "u", 3L);
+        when(state.findLive(AUTHOR, PROJECT, NOW)).thenReturn(List.of(expiring, lasting));
+        when(state.revoke(2L, NOW)).thenReturn(true);
 
-        // Bundle ISSUE (never expires) + individual ISSUE_CREATE (expires tShort) + individual ISSUE_UPDATE (never expires)
-        // Desired: ISSUE_CREATE, ISSUE_UPDATE -> bundle revoked; ISSUE_CREATE outlives (bundle null > tShort) -> split;
-        // ISSUE_UPDATE does NOT outlive (individual null) -> kept!
-        SessionGrant bundleNever = SessionGrant.issue(1L, AUTHOR, PROJECT, Scope.ISSUE, AuthorId.OWNER, NOW, null, "b", 3L);
-        SessionGrant indShort = SessionGrant.issue(2L, AUTHOR, PROJECT, Scope.ISSUE_CREATE, AuthorId.OWNER, NOW, tShort, "i", 3L);
-        SessionGrant indNever = SessionGrant.issue(3L, AUTHOR, PROJECT, Scope.ISSUE_UPDATE, AuthorId.OWNER, NOW, null, "i2", 3L);
-        when(state.findLive(AUTHOR, PROJECT, NOW)).thenReturn(List.of(bundleNever, indShort, indNever));
-        when(state.revoke(1L, NOW)).thenReturn(true);
+        assertThat(fresh.syncProjectScopes(new SyncCommand(AUTHOR.value(), PROJECT.value(),
+                List.of("issue_create", "issue_update"), later.toString(), null), OWNER)).isEqualTo(new SyncResult(0, 0, 1));
 
-        SyncResult splitNever = fresh.syncProjectScopes(
-                new SyncCommand(AUTHOR.value(), PROJECT.value(), List.of("issue_create", "issue_update"), null, null), OWNER);
-        assertThat(splitNever.added()).isEqualTo(1);
-        assertThat(splitNever.revoked()).isEqualTo(2);
-
-        // Bundle ISSUE (expires tLong) + individual ISSUE_CREATE (expires tShort) -> bundle outlives -> split!
-        // Plus individual ISSUE_UPDATE (expires tLong) -> bundle does NOT outlive (equal) -> kept!
-        SessionGrant bundleLong = SessionGrant.issue(4L, AUTHOR, PROJECT, Scope.ISSUE, AuthorId.OWNER, NOW, tLong, "b", 3L);
-        SessionGrant indLong = SessionGrant.issue(5L, AUTHOR, PROJECT, Scope.ISSUE_UPDATE, AuthorId.OWNER, NOW, tLong, "u", 3L);
-        when(state.findLive(AUTHOR, PROJECT, NOW)).thenReturn(List.of(bundleLong, indShort, indLong));
-        when(state.revoke(4L, NOW)).thenReturn(true);
-        SyncResult splitLong = fresh.syncProjectScopes(
-                new SyncCommand(AUTHOR.value(), PROJECT.value(), List.of("issue_create", "issue_update"), null, null), OWNER);
-        assertThat(splitLong.added()).isEqualTo(1);
+        verify(freshGrants).insert(argThat(grant -> grant.scope() == Scope.ISSUE_CREATE && later.equals(grant.expiresAt())
+                && "i".equals(grant.note())));
+        verify(state, never()).revoke(3L, NOW);
 
         // Revoke failure during syncProjectScopes throws CONCURRENT_MODIFICATION
-        when(state.findLive(AUTHOR, PROJECT, NOW)).thenReturn(List.of(indNever));
+        when(state.findLive(AUTHOR, PROJECT, NOW)).thenReturn(List.of(lasting));
         when(state.revoke(3L, NOW)).thenReturn(false);
         assertThatThrownBy(() -> fresh.syncProjectScopes(
                 new SyncCommand(AUTHOR.value(), PROJECT.value(), List.of(), null, null), OWNER))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION));
 
-        // Revoking a sub-scope when a live bundle exists splits the bundle via syncProjectScopes
-        when(state.findLive(AUTHOR, PROJECT, NOW)).thenReturn(List.of(bundleNever));
-        when(state.revoke(1L, NOW)).thenReturn(true);
-        int splitRevoked = fresh.revoke(new RevokeCommand(AUTHOR.value(), PROJECT.value(), "issue_create"), OWNER);
-        assertThat(splitRevoked).isEqualTo(1);
-
-        // Revoking a sub-scope when no live bundle exists revokes directly and closes session if no grants left
-        when(state.findLive(AUTHOR, PROJECT, NOW)).thenReturn(List.of());
+        // Revoking the last scope closes the session
         when(state.revokeLive(AUTHOR, PROJECT, Scope.ISSUE_CREATE, NOW)).thenReturn(1);
         when(state.findLive(AUTHOR, NOW)).thenReturn(List.of());
         assertThat(fresh.revoke(new RevokeCommand(AUTHOR.value(), PROJECT.value(), "issue_create"), OWNER)).isEqualTo(1);

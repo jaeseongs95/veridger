@@ -263,7 +263,7 @@ class FourPagesUiScriptTest {
     void uip03_grantsFilterSummaryButtonAndScopeAlignment() throws Exception {
         Seeded project = seeds.project();
         String host = "uip" + SEQUENCE.incrementAndGet();
-        aliases.grant(new GrantCommand(host + ":s1", project.project(), List.of("issue"), null, null), "Alias One",
+        aliases.grant(new GrantCommand(host + ":s1", project.project(), List.of("issue_create"), null, null), "Alias One",
                 TestOwners.OWNER);
         Browser owner = Browser.signedIn(mvc);
         String html = render(owner, "/grants?host=" + host);
@@ -394,7 +394,7 @@ class FourPagesUiScriptTest {
         Seeded project = seeds.project();
         seeds.requireVerification(project);
         String host = "cur" + SEQUENCE.incrementAndGet();
-        aliases.grant(new GrantCommand(host + ":s1", project.project(), List.of("issue", "verification_record"), null, null),
+        aliases.grant(new GrantCommand(host + ":s1", project.project(), List.of("issue_create", "verification_record"), null, null),
                 "Cursor Session", TestOwners.OWNER);
         String task = seeds.task(project, "Cursor task");
         verifications.recordVerification(host + ":s1", new RecordVerificationCommand(UUID.randomUUID().toString(),

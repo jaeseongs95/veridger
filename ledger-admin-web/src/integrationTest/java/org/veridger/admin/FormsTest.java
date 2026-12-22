@@ -108,17 +108,17 @@ class FormsTest {
         String author = "gemini:admin-ui-test";
         Browser browser = Browser.signedIn(mvc);
 
-        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "author", author, "project", project.project(), "scopes", "issue",
-                "scopes", "task", "expiresAt", "2099-12-31T00:00:00Z", "note", "a note"), browser.csrfOf("/grants")))
+        browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "author", author, "project", project.project(), "scopes", "issue_create",
+                "scopes", "task_create", "expiresAt", "2099-12-31T00:00:00Z", "note", "a note"), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
-        assertThat(grants.live(author)).extracting(g -> g.scope().token()).containsExactlyInAnyOrder("issue", "task");
+        assertThat(grants.live(author)).extracting(g -> g.scope().token()).containsExactlyInAnyOrder("issue_create", "task_create");
         assertThat(grants.live(author)).allMatch(g -> "user:owner".equals(g.grantedBy().value()));
         assertThat(browser.perform(browser.get("/grants").param("q", author).param("session", author)).andReturn()
                 .getResponse().getContentAsString()).contains(author, "a note");
 
         browser.perform(browser.form("/grants/revoke", Form.of("author", author, "project", project.project(), "scope",
-                "task"), browser.csrfOf("/grants"))).andExpect(status().is3xxRedirection());
-        assertThat(grants.live(author)).extracting(g -> g.scope().token()).containsExactly("issue");
+                "task_create"), browser.csrfOf("/grants"))).andExpect(status().is3xxRedirection());
+        assertThat(grants.live(author)).extracting(g -> g.scope().token()).containsExactly("issue_create");
 
         browser.perform(browser.form("/grants/revoke", Form.of("author", author), browser.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
@@ -127,11 +127,12 @@ class FormsTest {
 
     static Stream<Invalid> invalidGrants() {
         return Stream.of(
-                new Invalid("no author", Form.of("author", "", "project", "p", "scopes", "issue")),
-                new Invalid("bad author", Form.of("author", "no-colon", "project", "p", "scopes", "issue")),
+                new Invalid("no author", Form.of("author", "", "project", "p", "scopes", "issue_create")),
+                new Invalid("bad author", Form.of("author", "no-colon", "project", "p", "scopes", "issue_create")),
                 new Invalid("no scope", Form.of("author", "claude:a", "project", "p")),
                 new Invalid("unknown scope", Form.of("author", "claude:a", "project", "p", "scopes", "root")),
-                new Invalid("bad expiry", Form.of("author", "claude:a", "project", "p", "scopes", "issue", "expiresAt",
+                new Invalid("retired scope", Form.of("author", "claude:a", "project", "p", "scopes", "issue")),
+                new Invalid("bad expiry", Form.of("author", "claude:a", "project", "p", "scopes", "issue_create", "expiresAt",
                         "tomorrow")));
     }
 
@@ -157,7 +158,7 @@ class FormsTest {
     void adm021_revokeNeedsWhatItNeeds() throws Exception {
         Browser browser = Browser.signedIn(mvc);
 
-        post(browser, "/grants", "/grants/revoke", Form.of("author", "claude:admin-ui-test", "scope", "issue"))
+        post(browser, "/grants", "/grants/revoke", Form.of("author", "claude:admin-ui-test", "scope", "issue_create"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors[0].path").value("project"));
         post(browser, "/grants", "/grants/revoke", Form.of("author", "")).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));

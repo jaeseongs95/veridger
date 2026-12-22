@@ -619,13 +619,13 @@ class GrantsOAuthScriptTest {
         Seeded other = seeds.project();
         String host = "gbx" + SEQUENCE.incrementAndGet();
         for (int i = 1; i < count; i++) {
-            grants.grant(new GrantCommand(host + ":s" + String.format("%02d", i), project.project(), List.of("issue"), null,
+            grants.grant(new GrantCommand(host + ":s" + String.format("%02d", i), project.project(), List.of("issue_create"), null,
                     null), TestOwners.OWNER);
         }
         String named = host + ":zz-named";
-        aliases.grant(new GrantCommand(named, project.project(), List.of("issue", "verify"), null, null), "Named " + host,
+        aliases.grant(new GrantCommand(named, project.project(), List.of("issue_create", "verify"), null, null), "Named " + host,
                 TestOwners.OWNER);
-        grants.grant(new GrantCommand(named, other.project(), List.of("task"), null, null), TestOwners.OWNER);
+        grants.grant(new GrantCommand(named, other.project(), List.of("task_create"), null, null), TestOwners.OWNER);
         return new Fixture(host, named, project.project());
     }
 

@@ -416,10 +416,10 @@ class DmlAccountTest {
                 return ctx.bean(ReceiptCompletionRepository.class).finish(Seed.ALICE, request, JsonDocument.EMPTY_OBJECT);
             });
             SessionGrant grant = ctx.tx(() -> ctx.bean(SessionGrantRepository.class).insert(SessionGrant.issue(
-                    ids.next(Counter.SESSION_GRANT), Seed.ALICE, project.id(), Scope.ISSUE, AuthorId.OWNER, now, null,
+                    ids.next(Counter.SESSION_GRANT), Seed.ALICE, project.id(), Scope.ISSUE_CREATE, AuthorId.OWNER, now, null,
                     null)));
             assertThat(ctx.tx(() -> ctx.bean(GrantStateRepository.class).markUsed(Seed.ALICE, project.id(),
-                    Scope.ISSUE, now))).isTrue();
+                    Scope.ISSUE_CREATE, now))).isTrue();
             assertThat(ctx.tx(() -> ctx.bean(GrantStateRepository.class).revoke(grant.id(), now))).isTrue();
             var task = seed.task(project, 1, "linked task");
             IssueTaskLink link = new IssueTaskLink(issue.id(), task.id(), Seed.ALICE);

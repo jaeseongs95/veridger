@@ -101,7 +101,7 @@ class ItemStatusTest {
         String id = seeds.issue(project, "Issue for the console");
         deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(), "issue",
                 id, "code_change", "0123456789abcdef0123456789abcdef01234567", Seeds.REASON, "repo/console",
-                "the fix", null, null, null, null, seeds.archivedAttachment()));
+                "the fix", null, null, null, true, seeds.archivedAttachment()));
         return id;
     }
 

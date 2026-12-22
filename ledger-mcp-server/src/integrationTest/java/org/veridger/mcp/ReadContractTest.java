@@ -55,6 +55,7 @@ import org.veridger.mcp.support.Seed;
 import org.veridger.mcp.support.SharedSeed;
 import org.veridger.mcp.support.ToolNames;
 import org.veridger.mcp.tool.ReadOutputs;
+import org.veridger.testing.GrantSets;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
 
@@ -353,7 +354,7 @@ class ReadContractTest {
         Seed seed = Seed.create(session, scenario);
         String other = seed.project() + "-other";
         scenario.bean(ProjectService.class).add(new ProjectCommand(other, scenario.code() + "O", "Other"), TestOwners.OWNER);
-        scenario.bean(GrantService.class).grant(new GrantCommand(Scenario.AUTHOR, other, List.of("issue", "task"),
+        scenario.bean(GrantService.class).grant(new GrantCommand(Scenario.AUTHOR, other, GrantSets.tokens("issue", "task"),
                 null, null), TestOwners.OWNER);
         String name = "Roll back";
         var milestone = Args.of().with("op", "milestone").with("project_id", seed.project()).with("name", name);
@@ -504,6 +505,7 @@ class ReadContractTest {
         expected.put("criteria_met", 0L);
         expected.put("criteria_not_met", 0L);
         expected.put("criteria_awaiting_verification", 0L);
+        expected.put("closed_without_verification", 2L);
         expected.forEach((field, _) -> assertThat(milestones.get(name).path(field).isNumber()).as(field).isTrue());
         expected.forEach((field, count) -> assertThat(milestones.get(name).path(field).asLong()).as(field).isEqualTo(count));
         // M1 holds the seed's criterion (UNKNOWN) and no item
@@ -627,7 +629,7 @@ class ReadContractTest {
                 .with("create", true);
         var outside = first.with("name", "B").with("project_id", other)
                 .with("link_items", Map.of("issue", List.of(seed.issue())));
-        scenario.bean(GrantService.class).grant(new GrantCommand(Scenario.AUTHOR, other, List.of("issue"), null, null),
+        scenario.bean(GrantService.class).grant(new GrantCommand(Scenario.AUTHOR, other, GrantSets.tokens("issue"), null, null),
                 TestOwners.OWNER);
         var batch = Args.of().with("operationKey", Calls.freshKey()).with("default_reason", Scenario.REASON)
                 .with("ops", List.of(first, outside)).with("_hostAttestation", Scenario.AUTHOR);

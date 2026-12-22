@@ -48,15 +48,15 @@ class OwnerAuditTest {
     void grt07_grantAndRevokeAreAudited(Scenario s) {
         GrantService grants = s.bean(GrantService.class);
         String author = newAuthor();
-        List<Long> ids = grants.grant(new GrantCommand(author, s.projectId(), List.of("issue", "task"), null, null), OWNER);
+        List<Long> ids = grants.grant(new GrantCommand(author, s.projectId(), List.of("issue_create", "task_create"), null, null), OWNER);
 
         assertThat(audit(s, author + "|" + s.projectId())).singleElement().satisfies(row -> assertThat(row)
-                .startsWith("GRANT_ISSUED token:owner scopes=issue,task expires=never grants=" + ids.getFirst() + ","
+                .startsWith("GRANT_ISSUED token:owner scopes=issue_create,task_create expires=never grants=" + ids.getFirst() + ","
                         + ids.get(1)));
-        assertThat(grants.revoke(new RevokeCommand(author, s.projectId(), "task"), OWNER)).isEqualTo(1);
+        assertThat(grants.revoke(new RevokeCommand(author, s.projectId(), "task_create"), OWNER)).isEqualTo(1);
         assertThat(grants.revoke(new RevokeCommand(author, null, null), OWNER)).isEqualTo(1);
         assertThat(audit(s, author + "|" + s.projectId())).hasSize(2).last().isEqualTo(
-                "GRANT_REVOKED token:owner scope=task revoked=1");
+                "GRANT_REVOKED token:owner scope=task_create revoked=1");
         assertThat(audit(s, author)).containsExactly("GRANT_REVOKED token:owner scope=all revoked=1");
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM session_grant WHERE author_id = ? AND granted_by = 'user:owner'").param(author).query(Long.class).single())
                 .isEqualTo(2);
@@ -67,8 +67,8 @@ class OwnerAuditTest {
     void grt07_otherOwnerAndRefused(Scenario s) {
         GrantService grants = s.bean(GrantService.class);
         String author = newAuthor();
-        grants.grant(new GrantCommand(author, s.projectId(), List.of("deliverable"), null, null), OTHER_OWNER);
-        Expect.fails(() -> grants.grant(new GrantCommand(author, "nowhere", List.of("deliverable"), null, null), OWNER),
+        grants.grant(new GrantCommand(author, s.projectId(), List.of("deliverable_create"), null, null), OTHER_OWNER);
+        Expect.fails(() -> grants.grant(new GrantCommand(author, "nowhere", List.of("deliverable_create"), null, null), OWNER),
                 LookupCode.NOT_FOUND);
 
         assertThat(audit(s, author + "|" + s.projectId())).singleElement().satisfies(row -> assertThat(row)

@@ -82,7 +82,7 @@ class SessionListOrderTest {
     }
 
     private void used(Project project, String author, Instant at) {
-        assertThat(ctx.tx(() -> state.markUsed(AuthorId.of(author), project.id(), Scope.ISSUE, at))).isTrue();
+        assertThat(ctx.tx(() -> state.markUsed(AuthorId.of(author), project.id(), Scope.ISSUE_CREATE, at))).isTrue();
     }
 
     /** Every session the filter lets through in {@code sort}, read {@code limit} at a time after the last one of each page. */
@@ -107,7 +107,7 @@ class SessionListOrderTest {
         Authors by = Authors.onANewHost();
         for (String author : List.of(by.a(), by.b(), by.c(), by.d(), by.e())) {
             session(author, null);
-            grant(p, author, Scope.ISSUE, null);
+            grant(p, author, Scope.ISSUE_CREATE, null);
         }
         Instant early = NOW.minusSeconds(3600);
         Instant late = NOW.minusSeconds(60);
@@ -139,14 +139,14 @@ class SessionListOrderTest {
         session(by.e(), "Gamma");
         Instant soon = NOW.plusSeconds(3600);
         Instant later = NOW.plusSeconds(7200);
-        grant(p, by.a(), Scope.ISSUE, later);
-        grant(q, by.a(), Scope.SPEC, null);
-        grant(p, by.b(), Scope.ISSUE, soon);
-        grant(p, by.c(), Scope.ISSUE, soon);
-        SessionGrant revoked = grant(p, by.d(), Scope.ISSUE, NOW.plusSeconds(60));
+        grant(p, by.a(), Scope.ISSUE_CREATE, later);
+        grant(q, by.a(), Scope.SPEC_CREATE, null);
+        grant(p, by.b(), Scope.ISSUE_CREATE, soon);
+        grant(p, by.c(), Scope.ISSUE_CREATE, soon);
+        SessionGrant revoked = grant(p, by.d(), Scope.ISSUE_CREATE, NOW.plusSeconds(60));
         ctx.tx(() -> state.revoke(revoked.id(), NOW));
-        grant(q, by.d(), Scope.SPEC, NOW);
-        grant(p, by.e(), Scope.ISSUE, null);
+        grant(q, by.d(), Scope.SPEC_CREATE, NOW);
+        grant(p, by.e(), Scope.ISSUE_CREATE, null);
         SessionFilter byHost = new SessionFilter(null, by.host(), null, null);
 
         List<String> byExpiry = List.of(by.b(), by.c(), by.a(), by.d(), by.e());
@@ -175,9 +175,9 @@ class SessionListOrderTest {
         session(none, null);
         session(expiring, null);
         session(revokedOnly, null);
-        grant(p, granted, Scope.ISSUE, NOW.plus(SessionStatus.EXPIRING_WINDOW).plusSeconds(1));
-        grant(p, expiring, Scope.ISSUE, NOW.plus(SessionStatus.EXPIRING_WINDOW));
-        SessionGrant revoked = grant(p, revokedOnly, Scope.ISSUE, NOW.plusSeconds(60));
+        grant(p, granted, Scope.ISSUE_CREATE, NOW.plus(SessionStatus.EXPIRING_WINDOW).plusSeconds(1));
+        grant(p, expiring, Scope.ISSUE_CREATE, NOW.plus(SessionStatus.EXPIRING_WINDOW));
+        SessionGrant revoked = grant(p, revokedOnly, Scope.ISSUE_CREATE, NOW.plusSeconds(60));
         ctx.tx(() -> state.revoke(revoked.id(), NOW));
         SessionFilter byHost = new SessionFilter(null, host, null, null);
 

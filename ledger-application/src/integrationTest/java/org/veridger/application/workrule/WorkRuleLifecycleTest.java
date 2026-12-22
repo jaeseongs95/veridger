@@ -266,7 +266,7 @@ class WorkRuleLifecycleTest {
         projects.add(new ProjectCommand(otherProj, otherCode, "Other"), TestOwners.OWNER);
         s.ctx().bean(org.veridger.application.admin.GrantService.class).grant(
                 new org.veridger.application.admin.GrantService.GrantCommand(Scenario.AUTHOR, otherProj,
-                        List.of("spec"), null, null),
+                        List.of("adr_create", "adr_update"), null, null),
                 TestOwners.OWNER);
         AdrResult foreignAdr = adrs.save(Scenario.AUTHOR, new AdrSaveCommand(Scenario.uuid(), null, null,
                 otherProj, "Foreign ADR", "ctx", "dec", null, null, null, null, "ACCEPTED",

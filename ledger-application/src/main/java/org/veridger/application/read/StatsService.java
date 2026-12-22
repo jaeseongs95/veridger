@@ -59,7 +59,8 @@ public class StatsService {
 
     public record ReadinessSummary(String milestoneId, String name, @Nullable String description, String status,
             long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
-            long criteriaTotal, long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification) {
+            long criteriaTotal, long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification,
+            long closedUnverified) {
     }
 
     /** The key of {@link Stats#projectsByKind()} that counts the projects without a main kind. */
@@ -132,7 +133,7 @@ public class StatsService {
                     readiness = new ReadinessSummary(r.id(), r.name(), r.description(), r.status().name(),
                             r.openIssues(), r.totalIssues(), r.openSpecs(), r.totalSpecs(), r.openTasks(),
                             r.totalTasks(), r.criteriaTotal(), r.criteriaMet(), r.criteriaNotMet(),
-                            r.criteriaAwaitingVerification());
+                            r.criteriaAwaitingVerification(), r.closedUnverified());
                     break;
                 }
             }

@@ -40,6 +40,7 @@ import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testing.GrantSets;
 import org.veridger.testing.TestOwners;
 
 /**
@@ -229,7 +230,7 @@ class DemoLedger {
     private void owner() {
         projects.add(new ProjectCommand(PROJECT, CODE, "Harbor Response Drill", "Harbor Response Drill"), TestOwners.OWNER);
         codes.set(new CodeCommand("ISSUE_CATEGORY", "OPS", "운영", "Operations", null, null, 2, "ACTIVE"), TestOwners.OWNER);
-        grants.grant(new GrantCommand(WORKER, PROJECT, List.of("issue", "spec", "task", "deliverable",
+        grants.grant(new GrantCommand(WORKER, PROJECT, GrantSets.tokens("issue", "spec", "task", "deliverable",
                 "verification_record", "adr_create", "adr_update"), null, "Drill coordinator"), TestOwners.OWNER);
         grants.grant(new GrantCommand(REVIEWER, PROJECT, List.of("verify", "issue_update"), null, "Independent reviewer"),
                 TestOwners.OWNER);

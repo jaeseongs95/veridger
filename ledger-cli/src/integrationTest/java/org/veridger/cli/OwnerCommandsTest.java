@@ -335,16 +335,16 @@ class OwnerCommandsTest {
         addProject(cli);
         RecordingOutput output = new RecordingOutput();
 
-        Outcome result = run(cli, output, "grant", AUTHOR, "e2e", "issue", "spec", "task", "deliverable", "verify", "--note=x",
+        Outcome result = run(cli, output, "grant", AUTHOR, "e2e", "issue_create", "spec_create", "task_create", "deliverable_create", "verify", "--note=x",
                 "--expires=2099-01-01T10:00:00+09:00");
 
         assertThat(result.exitCode()).isZero();
         assertThat(result.failure()).isNull();
-        assertThat(output.info()).contains(AUTHOR).contains("e2e").contains("issue,spec,task,deliverable,verify");
+        assertThat(output.info()).contains(AUTHOR).contains("e2e").contains("issue_create,spec_create,task_create,deliverable_create,verify");
         List<Map<String, @Nullable Object>> grants = database.jdbc().sql(GRANTS).query().listOfRows();
         assertThat(grants).hasSize(5);
         assertThat(grants).extracting(row -> row.get("grant_scope"))
-                .containsExactly("ISSUE", "SPEC", "TASK", "DELIVERABLE", "VERIFY");
+                .containsExactly("ISSUE_CREATE", "SPEC_CREATE", "TASK_CREATE", "DELIVERABLE_ADD", "VERIFY");
         for (Map<String, @Nullable Object> grant : grants) {
             assertThat(grant.get("author_id")).isEqualTo(AUTHOR);
             assertThat(grant.get("project_id")).isEqualTo("e2e");
@@ -357,7 +357,7 @@ class OwnerCommandsTest {
         assertThat(audit.get("actor")).isEqualTo("cli:" + USER);
         assertThat(audit.get("operation")).isEqualTo("GRANT_ISSUED");
         assertThat(audit.get("subject")).isEqualTo(AUTHOR + "|e2e");
-        assertThat(Objects.requireNonNull(audit.get("detail")).toString()).contains("scopes=issue,spec,task,deliverable,verify");
+        assertThat(Objects.requireNonNull(audit.get("detail")).toString()).contains("scopes=issue_create,spec_create,task_create,deliverable_create,verify");
     }
 
     @Test
@@ -383,14 +383,14 @@ class OwnerCommandsTest {
         assertThat(run(cli, listed, "grants", AUTHOR).exitCode()).isZero();
         assertThat(listed.info()).isEqualTo(AUTHOR + " e2e read expires 2099-01-01T01:00:00Z read-only");
 
-        assertThat(run(cli, "grant", AUTHOR, "e2e", "read", "issue").exitCode()).isZero();
+        assertThat(run(cli, "grant", AUTHOR, "e2e", "read", "issue_create").exitCode()).isZero();
         RecordingOutput revoked = new RecordingOutput();
         assertThat(run(cli, revoked, "revoke", AUTHOR, "e2e", "read").exitCode()).isZero();
         assertThat(revoked.info()).isEqualTo("Revoked 1 live grant(s) of " + AUTHOR + ".");
 
         RecordingOutput remaining = new RecordingOutput();
         assertThat(run(cli, remaining, "grants", AUTHOR).exitCode()).isZero();
-        assertThat(remaining.info()).isEqualTo(AUTHOR + " e2e issue expires never ");
+        assertThat(remaining.info()).isEqualTo(AUTHOR + " e2e issue_create expires never ");
     }
 
     @Test
@@ -399,14 +399,14 @@ class OwnerCommandsTest {
         addProject(cli);
 
         for (String expires : List.of("2099-01-01T10:00:00", "2099-01-01")) {
-            Outcome result = run(cli, "grant", AUTHOR, "e2e", "issue", "--expires=" + expires);
+            Outcome result = run(cli, "grant", AUTHOR, "e2e", "issue_create", "--expires=" + expires);
 
             assertThat(result.exitCode()).as(expires).isEqualTo(ExitStatus.FAILURE.code());
             assertThat(detailOfFirstRefusal(result)).startsWith("VALIDATION_FAILED");
         }
         assertThat(database.jdbc().sql(GRANTS).query().listOfRows()).isEmpty();
 
-        Outcome zulu = run(cli, "grant", AUTHOR, "e2e", "issue", "--expires=2099-01-01T10:00:00Z");
+        Outcome zulu = run(cli, "grant", AUTHOR, "e2e", "issue_create", "--expires=2099-01-01T10:00:00Z");
 
         assertThat(zulu.exitCode()).isZero();
         assertThat(String.valueOf(database.jdbc().sql(GRANTS).query().singleRow().get("expires_at")))
@@ -417,10 +417,10 @@ class OwnerCommandsTest {
     @DisplayName("CLI-008 granting again closes the earlier live grant of the same key (the row stays) and leaves exactly one live grant; an unknown project is NOT_FOUND and an unknown scope VALIDATION_FAILED")
     void grantsAgainAndRefuses(Cli cli) {
         addProject(cli);
-        assertThat(run(cli, "grant", AUTHOR, "e2e", "issue").exitCode()).isZero();
+        assertThat(run(cli, "grant", AUTHOR, "e2e", "issue_create").exitCode()).isZero();
 
-        Outcome again = run(cli, "grant", AUTHOR, "e2e", "issue", "--note=second");
-        Outcome noProject = run(cli, "grant", AUTHOR, "nope", "issue");
+        Outcome again = run(cli, "grant", AUTHOR, "e2e", "issue_create", "--note=second");
+        Outcome noProject = run(cli, "grant", AUTHOR, "nope", "issue_create");
         Outcome noScope = run(cli, "grant", AUTHOR, "e2e", "bogus");
 
         assertThat(again.exitCode()).isZero();
@@ -440,9 +440,9 @@ class OwnerCommandsTest {
     @DisplayName("CLI-008 grants [author] lists the live grants (author, project, scope, expiry in UTC with Z or never, note); another author has none")
     void listsGrants(Cli cli) {
         addProject(cli);
-        assertThat(run(cli, "grant", AUTHOR, "e2e", "issue", "task", "--note=first", "--expires=2099-01-01T10:00:00+09:00")
+        assertThat(run(cli, "grant", AUTHOR, "e2e", "issue_create", "task_create", "--note=first", "--expires=2099-01-01T10:00:00+09:00")
                 .exitCode()).isZero();
-        assertThat(run(cli, "grant", AUTHOR, "e2e", "deliverable").exitCode()).isZero();
+        assertThat(run(cli, "grant", AUTHOR, "e2e", "deliverable_create").exitCode()).isZero();
         RecordingOutput all = new RecordingOutput();
         RecordingOutput one = new RecordingOutput();
         RecordingOutput none = new RecordingOutput();
@@ -453,9 +453,9 @@ class OwnerCommandsTest {
 
         assertThat(everyone.exitCode()).isZero();
         assertThat(all.info().lines().toList()).containsExactlyInAnyOrder(
-                AUTHOR + " e2e issue expires 2099-01-01T01:00:00Z first",
-                AUTHOR + " e2e task expires 2099-01-01T01:00:00Z first",
-                AUTHOR + " e2e deliverable expires never ");
+                AUTHOR + " e2e issue_create expires 2099-01-01T01:00:00Z first",
+                AUTHOR + " e2e task_create expires 2099-01-01T01:00:00Z first",
+                AUTHOR + " e2e deliverable_create expires never ");
         assertThat(author.exitCode()).isZero();
         assertThat(one.info()).isEqualTo(all.info());
         assertThat(other.exitCode()).isZero();
@@ -463,15 +463,28 @@ class OwnerCommandsTest {
     }
 
     @Test
+    @DisplayName("grant and revoke refuse a scope that stood for several permissions, and change nothing")
+    void refusesTheRetiredScopes(Cli cli) {
+        addProject(cli);
+        assertThat(run(cli, "grant", AUTHOR, "e2e", "issue_create").exitCode()).isZero();
+        for (String retired : List.of("issue", "spec", "task", "deliverable")) {
+            assertThat(run(cli, "grant", AUTHOR, "e2e", "read", retired).exitCode()).as(retired).isNotZero();
+            assertThat(run(cli, "revoke", AUTHOR, "e2e", retired).exitCode()).as(retired).isNotZero();
+        }
+        assertThat(database.jdbc().sql(GRANTS).query().listOfRows()).singleElement()
+                .satisfies(row -> assertThat(row.get("revoked_at")).isNull());
+    }
+
+    @Test
     @DisplayName("CLI-008 revoke <author> [project [scope]] revokes exactly the matching live grants and prints how many (rows stay, revoked_at is set); GRANT_REVOKED is recorded as cli:<user> each time")
     void revokesGrants(Cli cli) {
         addProject(cli);
-        assertThat(run(cli, "grant", AUTHOR, "e2e", "issue", "spec", "task", "deliverable", "verify").exitCode()).isZero();
+        assertThat(run(cli, "grant", AUTHOR, "e2e", "issue_create", "spec_create", "task_create", "deliverable_create", "verify").exitCode()).isZero();
         RecordingOutput scope = new RecordingOutput();
         RecordingOutput project = new RecordingOutput();
         RecordingOutput all = new RecordingOutput();
 
-        Outcome oneScope = run(cli, scope, "revoke", AUTHOR, "e2e", "task");
+        Outcome oneScope = run(cli, scope, "revoke", AUTHOR, "e2e", "task_create");
         Outcome oneProject = run(cli, project, "revoke", AUTHOR, "e2e");
         Outcome nothingLeft = run(cli, all, "revoke", AUTHOR);
 
@@ -497,8 +510,8 @@ class OwnerCommandsTest {
     void rowsAreOwnedByTheOwnerAndAuditedAsTheCli(Cli cli) {
         addProject(cli);
         assertThat(run(cli, "code-set", "ISSUE_CATEGORY", "BUG", "ko-name").exitCode()).isZero();
-        assertThat(run(cli, "grant", AUTHOR, "e2e", "issue").exitCode()).isZero();
-        assertThat(run(cli, "revoke", AUTHOR, "e2e", "issue").exitCode()).isZero();
+        assertThat(run(cli, "grant", AUTHOR, "e2e", "issue_create").exitCode()).isZero();
+        assertThat(run(cli, "revoke", AUTHOR, "e2e", "issue_create").exitCode()).isZero();
 
         assertThat(database.jdbc().sql(PROJECTS).query().listOfRows())
                 .allSatisfy(row -> assertThat(row.get("created_by")).isEqualTo(OWNER));

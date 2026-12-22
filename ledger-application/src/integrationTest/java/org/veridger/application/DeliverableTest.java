@@ -14,7 +14,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.veridger.application.history.Change;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.support.Expect;
@@ -64,7 +63,7 @@ class DeliverableTest {
     void dlv01_firstIssueDeliverable(Scenario s) {
         SaveResult i = s.newIssue("i");
         RecordDeliverableResult result = record(s, Scenario.AUTHOR,
-                cmd("issue", i.id(), Scenario.ref('a'), null, null, null, null));
+                cmd("issue", i.id(), Scenario.ref('a'), null, null, null, true));
         assertThat(result.targetState()).isEqualTo("RESOLVED");
         assertThat(result.ownerActorId()).isEqualTo(Scenario.AUTHOR);
         assertThat(result.version()).isEqualTo(2);
@@ -86,7 +85,7 @@ class DeliverableTest {
         };
         String entity = kind.token();
         String creator = s.actorWith("deliverable_create");
-        String updater = s.actorWith("deliverable_update");
+        String updater = s.actorWith("deliverable_update", kind.historyEntity().updateScope().token());
         var reference = Scenario.ref('a');
         var added = record(s, creator, cmd(entity, target.id(), reference, "check", "failed", null, false));
         var amended = record(s, updater, cmd(entity, target.id(), reference, "check", "passed", null, true));
@@ -121,25 +120,22 @@ class DeliverableTest {
     }
 
     @Test
-    @DisplayName("DLV-04: second deliverable by another actor updates owner while keeping RESOLVED")
-    void dlv04_ownerChangesOnSecondDeliverable(Scenario s) {
+    @DisplayName("DLV-04: a second deliverable by another actor keeps RESOLVED and the owner who completed the issue")
+    void dlv04_ownerStaysOnSecondDeliverable(Scenario s) {
         SaveResult i = s.resolvedIssue("i");
         RecordDeliverableResult second = record(s, Scenario.REVIEWER,
                 cmd("issue", i.id(), Scenario.ref('b'), null, null, null, null));
         assertThat(second.version()).isEqualTo(3);
         assertThat(second.targetState()).isEqualTo("RESOLVED");
-        assertThat(second.ownerActorId()).isEqualTo(Scenario.REVIEWER);
-        HistoryEntry edit = s.historyRow(Objects.requireNonNull(second.transitionHistoryId()));
-        assertThat(edit.op()).isEqualTo(HistoryOp.EDIT);
-        assertThat(s.changes(Objects.requireNonNull(edit.id())).entries()).containsExactly(Map.entry("owner_actor_id",
-                new Change(Scenario.AUTHOR, Scenario.REVIEWER)));
+        assertThat(second.ownerActorId()).isEqualTo(Scenario.AUTHOR);
+        assertThat(second.transitionHistoryId()).isNull();
     }
 
     @Test
     @DisplayName("DLV-05: duplicate deliverable without check_ref is DELIVERABLE_ALREADY_RECORDED; amending check facts writes EDIT and blocks amender from self-verifying (VRF-052)")
     void dlv05_amendAndSelfVerifyGuard(Scenario s) {
         SaveResult i = s.newIssue("i");
-        record(s, Scenario.AUTHOR, cmd("issue", i.id(), Scenario.ref('a'), "chk-1", "failed", null, null));
+        record(s, Scenario.AUTHOR, cmd("issue", i.id(), Scenario.ref('a'), "chk-1", "failed", null, true));
         Expect.fails(() -> record(s, Scenario.AUTHOR,
                 cmd("issue", i.id(), Scenario.ref('a'), null, null, null, null)),
                 TransitionCode.DELIVERABLE_ALREADY_RECORDED);
@@ -170,7 +166,7 @@ class DeliverableTest {
         RecordDeliverableResult noMark = record(s, Scenario.AUTHOR,
                 cmd("issue", i.id(), Scenario.ref('a'), null, null, null, false));
         assertThat(noMark.targetState()).isEqualTo("OPEN");
-        assertThat(Objects.requireNonNull(s.issue(i.id()).ownerActorId()).value()).isEqualTo(Scenario.AUTHOR);
+        assertThat(s.issue(i.id()).ownerActorId()).isNull();
 
         SaveResult t = s.newTask("render reel");
         RecordDeliverableResult taskDeliv = record(s, Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(),
@@ -199,7 +195,7 @@ class DeliverableTest {
         SaveResult i = s.newIssue("i");
         String res = checkCase.result();
         record(s, Scenario.AUTHOR, cmd("issue", i.id(), Scenario.ref('a'), res == null ? null : "chk-1", res, null,
-                null));
+                true));
         s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, s.move("issue", i.id(), 2, "VERIFIED",
                 Scenario.EVIDENCE)));
         assertThat(s.issue(i.id()).status()).isEqualTo(IssueStatus.VERIFIED);

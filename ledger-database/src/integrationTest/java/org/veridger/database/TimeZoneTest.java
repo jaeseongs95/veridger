@@ -460,10 +460,10 @@ class TimeZoneTest {
         assertThat(sessions.findByAuthors(List.of(Seed.ALICE.value())))
                 .singleElement().satisfies(session -> assertThat(session.openedAt()).isEqualTo(I));
         SessionGrant grant = ctx.tx(() -> ctx.bean(SessionGrantRepository.class).insert(SessionGrant.issue(
-                ids.next(Counter.SESSION_GRANT), Seed.ALICE, project.id(), Scope.ISSUE, AuthorId.OWNER, I,
+                ids.next(Counter.SESSION_GRANT), Seed.ALICE, project.id(), Scope.ISSUE_CREATE, AuthorId.OWNER, I,
                 I.plusSeconds(3600), null)));
         GrantStateRepository grants = ctx.bean(GrantStateRepository.class);
-        ctx.tx(() -> grants.markUsed(Seed.ALICE, project.id(), Scope.ISSUE, I.plusSeconds(4)));
+        ctx.tx(() -> grants.markUsed(Seed.ALICE, project.id(), Scope.ISSUE_CREATE, I.plusSeconds(4)));
         ctx.tx(() -> grants.revoke(grant.id(), I.plusSeconds(5)));
         SessionPublicKey key = ctx.tx(() -> ctx.bean(SessionKeyRepository.class).insert(SessionPublicKey.register(
                 ids.next(Counter.SESSION_KEY), Seed.ALICE, "MCowBQYDK2VwAyEA" + "A".repeat(43), "c".repeat(64),

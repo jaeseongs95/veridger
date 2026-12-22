@@ -27,6 +27,7 @@ import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.AttachmentOutputs;
 import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
+import org.veridger.testing.GrantSets;
 import org.veridger.testing.TestOwners;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -55,7 +56,7 @@ class StandardBearerAuthTest {
         String reviewer = "agent:reviewer-" + suffix;
 
         grants.grant(new GrantCommand(author, scenario.projectId(),
-                List.of("issue", "spec", "task", "deliverable", "verify"), null, "author session"),
+                GrantSets.tokens("issue", "spec", "task", "deliverable", "verify"), null, "author session"),
                 TestOwners.OWNER);
         grants.grant(new GrantCommand(reviewer, scenario.projectId(), List.of("verify"), null, "reviewer session"),
                 TestOwners.OWNER);
@@ -66,7 +67,8 @@ class StandardBearerAuthTest {
         assertThat(who.authorFormatOk()).isTrue();
         assertThat(who.grants()).hasSize(1);
         assertThat(who.grants().getFirst().scopes())
-                .containsExactlyInAnyOrder("deliverable", "issue", "spec", "task", "verify");
+                .containsExactlyInAnyOrderElementsOf(
+                        GrantSets.tokens("issue", "spec", "task", "deliverable", "verify"));
 
         String authorAttachment = Ledger.uploadEvidence(session, author);
         String reviewerAttachment = Ledger.uploadEvidence(session, reviewer);

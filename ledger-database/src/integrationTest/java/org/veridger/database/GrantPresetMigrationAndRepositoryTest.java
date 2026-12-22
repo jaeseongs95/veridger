@@ -138,15 +138,13 @@ class GrantPresetMigrationAndRepositoryTest {
             assertThat(updated.scopes()).containsExactly(Scope.READ, Scope.SPEC_UPDATE);
         });
 
-        // DB CHECK constraints reject invalid default_expiry_days and invalid/bundled grant_scope
+        // DB CHECK constraints reject invalid default_expiry_days
         assertThatThrownBy(() -> appJdbc.sql("INSERT INTO grant_preset (preset_id, name, name_key, default_expiry_days, "
                 + "version, created_at, updated_at) VALUES ('bad1', 'Bad1', 'bad1', 0, 1, :ts, :ts)")
                 .param("ts", UtcTime.toDb(T0)).update()).isInstanceOf(DataIntegrityViolationException.class);
         assertThatThrownBy(() -> appJdbc.sql("INSERT INTO grant_preset (preset_id, name, name_key, default_expiry_days, "
                 + "version, created_at, updated_at) VALUES ('bad2', 'Bad2', 'bad2', 3651, 1, :ts, :ts)")
                 .param("ts", UtcTime.toDb(T0)).update()).isInstanceOf(DataIntegrityViolationException.class);
-        assertThatThrownBy(() -> appJdbc.sql("INSERT INTO grant_preset_scope (preset_id, grant_scope) VALUES ('gp-1', 'ISSUE')")
-                .update()).isInstanceOf(DataIntegrityViolationException.class);
 
         // Least-privilege enforcement: appUser cannot UPDATE grant_preset_scope, TRUNCATE, or run DDL
         assertThatThrownBy(() -> appJdbc.sql(

@@ -65,9 +65,10 @@ class ConsolePresentersTest {
     @Test
     @DisplayName("the sentence after a synchronization is the unchanged one when nothing was added or revoked, else the synced one; the sentences of a place of attachments follow the answer")
     void flashKeys() {
-        assertThat(FlashKeys.grantSync(new SyncResult(0, 0))).isEqualTo("flash.grantUnchanged");
-        assertThat(FlashKeys.grantSync(new SyncResult(1, 0))).isEqualTo("flash.grantSynced");
-        assertThat(FlashKeys.grantSync(new SyncResult(0, 2))).isEqualTo("flash.grantSynced");
+        assertThat(FlashKeys.grantSync(new SyncResult(0, 0, 0))).isEqualTo("flash.grantUnchanged");
+        assertThat(FlashKeys.grantSync(new SyncResult(1, 0, 0))).isEqualTo("flash.grantSynced");
+        assertThat(FlashKeys.grantSync(new SyncResult(0, 2, 0))).isEqualTo("flash.grantSynced");
+        assertThat(FlashKeys.grantSync(new SyncResult(0, 0, 1))).isEqualTo("flash.grantSynced");
         assertThat(FlashKeys.storageChoice(Change.NOT_ALLOWED)).isEqualTo("attachments.storage.not_allowed");
         assertThat(FlashKeys.storageCreation(Change.SAVED)).isEqualTo("attachments.storage.created");
         assertThat(FlashKeys.storageCreation(Change.INVALID_NAME)).isEqualTo("attachments.storage.invalid_name");

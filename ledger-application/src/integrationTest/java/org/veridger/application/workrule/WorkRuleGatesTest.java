@@ -239,7 +239,7 @@ class WorkRuleGatesTest {
         ackBoth(s, read, ruleWrites);
 
         // Grant REVIEWER task scope too so it can run same-batch VER + transition in one batch
-        s.bean(GrantService.class).grant(new GrantCommand(Scenario.REVIEWER, s.projectId(), List.of("task"), null,
+        s.bean(GrantService.class).grant(new GrantCommand(Scenario.REVIEWER, s.projectId(), List.of("task_update"), null,
                 null), TestOwners.OWNER);
         SaveResult task2 = saves.save(Scenario.AUTHOR,
                 new SaveCommand(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("Same-batch task")), Scenario.REASON));

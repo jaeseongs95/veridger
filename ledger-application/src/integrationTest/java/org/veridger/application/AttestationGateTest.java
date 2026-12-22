@@ -183,7 +183,7 @@ class AttestationGateTest {
     @Test
     @DisplayName("whoami and review work with the signed attestation")
     void whoamiAndReview(Scenario s) {
-        String author = s.actorWith("issue");
+        String author = s.actorWith("issue_create");
         WhoamiService whoami = s.bean(WhoamiService.class);
         assertThat(whoami.whoami(author, Channel.AUTHOR).grants()).hasSize(1);
         assertThat(whoami.whoami(author, Channel.AUTHOR).author()).isEqualTo(author);

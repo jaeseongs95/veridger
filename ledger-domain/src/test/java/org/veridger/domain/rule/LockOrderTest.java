@@ -42,9 +42,9 @@ class LockOrderTest {
         List<Scope> reversed = new ArrayList<>(List.of(Scope.values()));
         Collections.reverse(reversed);
         assertThat(reversed.stream().sorted(LockOrder.SCOPE).map(Scope::name)).containsExactly(
-                "ADR_CREATE", "ADR_UPDATE", "CRITERION_CREATE", "CRITERION_UPDATE", "DELIVERABLE", "DELIVERABLE_ADD", "DELIVERABLE_EDIT",
-                "ISSUE", "ISSUE_CREATE", "ISSUE_UPDATE", "MILESTONE_CREATE", "MILESTONE_UPDATE", "READ", "RULE_PROPOSE", "RULE_PUBLISH",
-                "SPEC", "SPEC_CREATE", "SPEC_UPDATE", "TASK", "TASK_CREATE", "TASK_UPDATE", "TEST_REVIEW", "TEST_SCOPE", "TEST_SYNC",
+                "ADR_CREATE", "ADR_UPDATE", "CRITERION_CREATE", "CRITERION_UPDATE", "DELIVERABLE_ADD", "DELIVERABLE_EDIT",
+                "ISSUE_CREATE", "ISSUE_UPDATE", "MILESTONE_CREATE", "MILESTONE_UPDATE", "READ", "RULE_PROPOSE", "RULE_PUBLISH",
+                "SPEC_CREATE", "SPEC_UPDATE", "TASK_CREATE", "TASK_UPDATE", "TEST_REVIEW", "TEST_SCOPE", "TEST_SYNC",
                 "TEST_UPLOAD", "VERIFICATION_REC", "VERIFY");
     }
 
@@ -54,14 +54,14 @@ class LockOrderTest {
     void grantsByProjectThenScope() {
         List<Grant> grants = new ArrayList<>();
         for (String project : BYTE_ORDER.reversed()) {
-            for (Scope scope : List.of(Scope.TASK, Scope.ISSUE)) {
+            for (Scope scope : List.of(Scope.TASK_CREATE, Scope.ISSUE_CREATE)) {
                 grants.add(new Grant(project, scope));
             }
         }
         List<Grant> expected = new ArrayList<>();
         for (String project : BYTE_ORDER) {
-            expected.add(new Grant(project, Scope.ISSUE));
-            expected.add(new Grant(project, Scope.TASK));
+            expected.add(new Grant(project, Scope.ISSUE_CREATE));
+            expected.add(new Grant(project, Scope.TASK_CREATE));
         }
         assertThat(grants.stream().sorted(LockOrder.grant(g -> ProjectId.of(g.project()), Grant::scope)))
                 .containsExactlyElementsOf(expected);

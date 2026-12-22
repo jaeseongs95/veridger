@@ -132,26 +132,26 @@ class PerformanceOptimizationTest {
         ctx.txVoid(() -> {
             for (int i = 0; i < 10; i++) {
                 long gid = ids.next(Counter.SESSION_GRANT);
-                grants.insert(new SessionGrant(gid, author, project.id(), Scope.ISSUE,
+                grants.insert(new SessionGrant(gid, author, project.id(), Scope.ISSUE_CREATE,
                         owner, T0.minusSeconds(100 + i), T0.plusSeconds(3600),
                         T0.minusSeconds(50 + i), null, null, SessionGrant.revokedKey(gid)));
             }
         });
 
-        assertThat(state.hasLive(author, project.id(), Scope.ISSUE, T0)).isFalse();
+        assertThat(state.hasLive(author, project.id(), Scope.ISSUE_CREATE, T0)).isFalse();
 
         long liveId = ctx.tx(() -> {
             long gid = ids.next(Counter.SESSION_GRANT);
-            grants.insert(SessionGrant.issue(gid, author, project.id(), Scope.ISSUE,
+            grants.insert(SessionGrant.issue(gid, author, project.id(), Scope.ISSUE_CREATE,
                     owner, T0.minusSeconds(10), T0.plusSeconds(3600), null));
             return gid;
         });
 
-        assertThat(state.hasLive(author, project.id(), Scope.ISSUE, T0)).isTrue();
-        assertThat(state.hasLive(author, project.id(), Scope.ISSUE, T0.plusSeconds(3600))).isFalse();
+        assertThat(state.hasLive(author, project.id(), Scope.ISSUE_CREATE, T0)).isTrue();
+        assertThat(state.hasLive(author, project.id(), Scope.ISSUE_CREATE, T0.plusSeconds(3600))).isFalse();
 
         Instant usedAt = T0.plusSeconds(5);
-        ctx.txVoid(() -> state.markUsed(author, project.id(), Scope.ISSUE, usedAt));
+        ctx.txVoid(() -> state.markUsed(author, project.id(), Scope.ISSUE_CREATE, usedAt));
         assertThat(grants.findById(liveId).orElseThrow().lastUsedAt()).isEqualTo(usedAt);
     }
 

@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import org.jspecify.annotations.Nullable;
+import org.veridger.application.admin.ProjectGrantTerms;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.Scope;
 
@@ -160,25 +161,9 @@ public final class SessionAccessView {
 
     private static ProjectGrantRow toProjectRow(String project, List<SessionGrant> projectGrants) {
         Set<String> scopes = new LinkedHashSet<>();
-        Instant earliest = null;
-        boolean hasNullExpiry = false;
-        Set<Instant> distinctExpiries = new LinkedHashSet<>();
-        String note = null;
-        for (SessionGrant grant : projectGrants) {
-            grant.scope().effectiveScopes().stream().map(Scope::token).forEach(scopes::add);
-            if (grant.expiresAt() == null) {
-                hasNullExpiry = true;
-            } else {
-                distinctExpiries.add(grant.expiresAt());
-                if (earliest == null || grant.expiresAt().isBefore(earliest)) {
-                    earliest = grant.expiresAt();
-                }
-            }
-            if (note == null && grant.note() != null && !grant.note().isBlank()) {
-                note = grant.note();
-            }
-        }
-        boolean mixedExpiry = distinctExpiries.size() > 1 || (hasNullExpiry && !distinctExpiries.isEmpty());
-        return new ProjectGrantRow(project, Collections.unmodifiableSet(scopes), earliest, mixedExpiry, note);
+        projectGrants.forEach(grant -> scopes.add(grant.scope().token()));
+        ProjectGrantTerms shown = ProjectGrantTerms.of(projectGrants);
+        return new ProjectGrantRow(project, Collections.unmodifiableSet(scopes), shown.expiresAt(), shown.mixedExpiry(),
+                shown.note());
     }
 }

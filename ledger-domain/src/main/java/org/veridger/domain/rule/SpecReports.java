@@ -3,7 +3,6 @@
 package org.veridger.domain.rule;
 
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import org.veridger.domain.value.SessionKey;
 
@@ -20,8 +19,12 @@ public record SpecReports(List<SpecTransition> transitions) {
 
     /** True when {@code session} moved the spec to {@link SpecStatus#COMPLETED} from a non-verified state. */
     public boolean completedBy(SessionKey session) {
-        return transitions.stream().filter(SpecReports::isCompletion)
-                .anyMatch(t -> Objects.equals(t.author().sessionKey(), session));
+        return reporters().contains(session);
+    }
+
+    /** Every session that moved the spec to {@link SpecStatus#COMPLETED} from a non-verified state. */
+    public List<SessionKey> reporters() {
+        return transitions.stream().filter(SpecReports::isCompletion).map(t -> t.author().sessionKey()).distinct().toList();
     }
 
     private static boolean isCompletion(SpecTransition t) {

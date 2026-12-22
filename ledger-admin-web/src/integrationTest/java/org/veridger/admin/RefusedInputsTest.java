@@ -109,7 +109,7 @@ class RefusedInputsTest {
         Browser owner = Browser.signedIn(mvc);
         Seeded project = seeds.project();
         String author = "claude:refused-" + UUID.randomUUID();
-        grants.grant(new GrantCommand(author, project.project(), List.of("issue"), null, null), TestOwners.OWNER);
+        grants.grant(new GrantCommand(author, project.project(), List.of("issue_create"), null, null), TestOwners.OWNER);
         String preset = "Refused " + UUID.randomUUID();
         owner.perform(owner.form("/grants/presets", Form.of("name", preset, "scopes", "read"), owner.csrfOf("/grants")))
                 .andExpect(status().is3xxRedirection());
@@ -117,10 +117,10 @@ class RefusedInputsTest {
         assertThat(RefusedInput.of(refused(owner, "/grants", "/grants/alias", Form.of("author", author, "alias", "  "),
                 status().isBadRequest()))).containsExactly(new RefusedInput("session-alias-name", REQUIRED));
         assertThat(RefusedInput.of(refused(owner, "/grants", "/grants/sync", Form.of("author", author, "project",
-                project.project(), "scopes", "issue", "expiresAt", "soon"), status().isBadRequest())))
+                project.project(), "scopes", "issue_create", "expiresAt", "soon"), status().isBadRequest())))
                 .extracting(RefusedInput::id).containsExactly("edit-scopes-expires");
         assertThat(RefusedInput.of(refused(owner, "/grants", "/grants/author", Form.of("author", author, "alias", "Named",
-                "project", project.project(), "scopes", "task", "expiresAt", "soon"), status().isBadRequest())))
+                "project", project.project(), "scopes", "task_create", "expiresAt", "soon"), status().isBadRequest())))
                 .extracting(RefusedInput::id).containsExactly("enrolled-expires");
         assertThat(RefusedInput.of(refused(owner, "/grants", "/grants/presets", Form.of("name", " ", "scopes", "read"),
                 status().isBadRequest()))).containsExactly(new RefusedInput("preset-editor-name", REQUIRED));

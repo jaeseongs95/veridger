@@ -148,11 +148,11 @@ class SessionListQueryTest {
         session(two, 1, "weekly", false);
         session(three, 1, null, false);
         session(other + ":one", 1, "Nightly Review", false);
-        grant(p1, one, Scope.ISSUE, null);
+        grant(p1, one, Scope.ISSUE_CREATE, null);
         grant(p2, one, Scope.VERIFY, null);
         grant(p1, two, Scope.TASK_CREATE, NOW.plusSeconds(60));
-        grant(p2, two, Scope.SPEC, NOW);
-        SessionGrant revoked = grant(p1, three, Scope.ISSUE, null);
+        grant(p2, two, Scope.SPEC_CREATE, NOW);
+        SessionGrant revoked = grant(p1, three, Scope.ISSUE_CREATE, null);
         ctx.tx(() -> state.revoke(revoked.id(), NOW));
 
         assertThat(authors(new SessionFilter(null, host, null, null), NOW)).containsExactly(three, one, two);
@@ -174,12 +174,12 @@ class SessionListQueryTest {
                 .containsExactly(one, two);
         assertThat(authors(new SessionFilter(null, host, List.of(p1.id().value(), p2.id().value()), null), NOW))
                 .containsExactly(one, two);
-        assertThat(authors(new SessionFilter(null, host, null, List.of("ISSUE")), NOW)).containsExactly(one);
+        assertThat(authors(new SessionFilter(null, host, null, List.of("ISSUE_CREATE")), NOW)).containsExactly(one);
         assertThat(authors(new SessionFilter(null, host, null, List.of("VERIFY", "TASK_CREATE")), NOW))
                 .containsExactly(one, two);
-        assertThat(authors(new SessionFilter(null, host, List.of(p2.id().value()), List.of("ISSUE")), NOW))
+        assertThat(authors(new SessionFilter(null, host, List.of(p2.id().value()), List.of("ISSUE_CREATE")), NOW))
                 .as("one grant must fit the project and the scope").isEmpty();
-        assertThat(authors(new SessionFilter(null, host, List.of(p1.id().value()), List.of("ISSUE")), NOW))
+        assertThat(authors(new SessionFilter(null, host, List.of(p1.id().value()), List.of("ISSUE_CREATE")), NOW))
                 .containsExactly(one);
         assertThat(authors(new SessionFilter("nightly", host, List.of(p2.id().value()), List.of("VERIFY")), NOW))
                 .as("every narrowing together").containsExactly(one);
@@ -201,16 +201,16 @@ class SessionListQueryTest {
         int number = SEQUENCE.incrementAndGet();
         String a = "claude:agg" + number + "a";
         String b = "claude:agg" + number + "b";
-        grant(p, a, Scope.ISSUE, null);
         grant(p, a, Scope.ISSUE_CREATE, null);
-        grant(p, a, Scope.TASK, null);
+        grant(p, a, Scope.ISSUE_UPDATE, null);
         grant(p, a, Scope.TASK_CREATE, null);
+        grant(p, a, Scope.TASK_UPDATE, null);
         grant(p, a, Scope.VERIFY, null);
-        grant(q, a, Scope.ISSUE, null);
+        grant(q, a, Scope.ISSUE_CREATE, null);
         grant(p, b, Scope.ISSUE_CREATE, NOW.plusSeconds(1));
-        SessionGrant closed = grant(p, a, Scope.SPEC, null);
+        SessionGrant closed = grant(p, a, Scope.SPEC_CREATE, null);
         ctx.tx(() -> state.revoke(closed.id(), NOW));
-        grant(p, a, Scope.DELIVERABLE, NOW);
+        grant(p, a, Scope.DELIVERABLE_ADD, NOW);
 
         List<String> asked = new ArrayList<>();
         asked.add(a);
@@ -220,8 +220,8 @@ class SessionListQueryTest {
         assertThat(found).extracting(grant -> grant.authorId().value()).containsOnly(a, b);
         assertThat(found).filteredOn(grant -> Objects.equals(a, grant.authorId().value())).hasSize(6);
         assertThat(found).filteredOn(grant -> Objects.equals(a, grant.authorId().value()) && Objects.equals(p.id(), grant.projectId()))
-                .extracting(SessionGrant::scope).containsExactly(Scope.ISSUE, Scope.ISSUE_CREATE, Scope.TASK,
-                        Scope.TASK_CREATE, Scope.VERIFY);
+                .extracting(SessionGrant::scope).containsExactly(Scope.ISSUE_CREATE, Scope.ISSUE_UPDATE, Scope.TASK_CREATE,
+                        Scope.TASK_UPDATE, Scope.VERIFY);
         assertThat(found).filteredOn(grant -> Objects.equals(b, grant.authorId().value())).hasSize(1);
         assertThat(found.getFirst().authorId().value()).as("in author order").isEqualTo(a);
         assertThat(found.getLast().authorId().value()).isEqualTo(b);

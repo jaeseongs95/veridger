@@ -52,7 +52,7 @@ class GrantLockOrderTest {
     private static final List<String> BYTE_ORDER = List.of("Zeta", "_x", "a-b", "alpha");
 
     /** The scopes granted on every project, in the order of their names. */
-    private static final List<Scope> SCOPES = List.of(Scope.ISSUE, Scope.TASK);
+    private static final List<Scope> SCOPES = List.of(Scope.ISSUE_CREATE, Scope.TASK_CREATE);
 
     private static String suffix() {
         return UUID.randomUUID().toString().replace("-", "").substring(0, 6);
@@ -155,7 +155,7 @@ class GrantLockOrderTest {
     private static Runnable directGrant(Scenario s) {
         String author = "claude:wk" + suffix();
         GrantService grants = s.bean(GrantService.class);
-        GrantCommand command = new GrantCommand(author, s.projectId(), List.of("issue", "task"), null, null);
+        GrantCommand command = new GrantCommand(author, s.projectId(), List.of("issue_create", "task_create"), null, null);
         return () -> grants.grant(command, TestOwners.OWNER);
     }
 
@@ -232,11 +232,11 @@ class GrantLockOrderTest {
         List<String> projectIds = projects(s);
         String author = "claude:regrant" + suffix();
         GrantService grants = s.bean(GrantService.class);
-        grants.grant(new GrantCommand(author, projectIds.getFirst(), List.of("issue"), null, null), TestOwners.OWNER);
+        grants.grant(new GrantCommand(author, projectIds.getFirst(), List.of("issue_create"), null, null), TestOwners.OWNER);
         var closing = HeldTransaction.start(s.ctx(), () -> grants.revoke(new RevokeCommand(author, null, null), TestOwners.OWNER));
         int holderPid = closing.awaitHeld();
         Future<?> regrant = Parallel.start(() -> grants.grant(
-                new GrantCommand(author, projectIds.getLast(), List.of("task"), null, null), TestOwners.OWNER));
+                new GrantCommand(author, projectIds.getLast(), List.of("task_create"), null, null), TestOwners.OWNER));
         try {
             LockWaits.awaitWaitingFor(s.ctx().jdbc(), holderPid);
         } finally {

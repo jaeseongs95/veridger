@@ -124,7 +124,7 @@ final class FlashKeys {
 
     /** What a synchronization of the scopes of a session did: nothing, or something. */
     static String grantSync(SyncResult result) {
-        return result.added() == 0 && result.revoked() == 0 ? "flash.grantUnchanged" : "flash.grantSynced";
+        return result.added() + result.revoked() + result.changed() == 0 ? "flash.grantUnchanged" : "flash.grantSynced";
     }
 
     /** The sentence of the choice of the place of the new attachment files. */

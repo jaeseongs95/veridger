@@ -320,6 +320,7 @@ class OAuthSystemTest {
                     "kind", "document",
                     "deliverable_ref", "oauth-e2e-ref-1",
                     "summary", "Remote evidence archived",
+                    "mark_done", true,
                     "attachment_id", attachmentId,
                     "reason", "Deliverable attached over OAuth"));
 

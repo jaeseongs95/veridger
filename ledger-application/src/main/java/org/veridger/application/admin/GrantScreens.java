@@ -4,13 +4,11 @@ package org.veridger.application.admin;
 
 import java.util.Comparator;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
@@ -254,17 +252,10 @@ public class GrantScreens {
                 narrowing.status() == SessionListStatus.ANY ? null : narrowing.status());
     }
 
-    /** The stored names of the scopes a grant holds for the tokens: a token is held by its own grant or by its bundle. */
+    /** The stored names of the scopes of the tokens; a text that is no token of a scope narrows nothing. */
     private static @Nullable List<String> grantScopes(List<String> tokens) {
-        Set<String> names = new LinkedHashSet<>();
-        for (Scope candidate : Scope.assignable()) {
-            if (tokens.contains(candidate.token())) {
-                names.add(candidate.name());
-                if (candidate.bundledScope() != null) {
-                    names.add(candidate.bundledScope().name());
-                }
-            }
-        }
-        return names.isEmpty() ? null : List.copyOf(names);
+        List<String> names = Scope.assignable().stream().filter(scope -> tokens.contains(scope.token())).map(Scope::name)
+                .toList();
+        return names.isEmpty() ? null : names;
     }
 }

@@ -127,17 +127,17 @@ class OAuthConsentEdgeTest {
         Expect.fails(() -> consent.approve(new ApproveCommand(query, "not-an-author", List.of(), null),
                 OAuthFlows.OWNER), TrustCode.AUTHOR_ID_FORMAT);
         Expect.fails(() -> consent.approve(new ApproveCommand(query, "oauth:edge-unknown", List.of(
-                new ProjectGrantSelection("NOPE", List.of("issue"))), null), OAuthFlows.OWNER),
+                new ProjectGrantSelection("NOPE", List.of("issue_create"))), null), OAuthFlows.OWNER),
                 LookupCode.NOT_FOUND);
 
         ApprovalHandoff skipped = consent.approve(new ApproveCommand(query, "oauth:edge-skip", Arrays.asList(null,
-                new ProjectGrantSelection(null, List.of("issue")), new ProjectGrantSelection(" ", List.of("issue")),
+                new ProjectGrantSelection(null, List.of("issue_create")), new ProjectGrantSelection(" ", List.of("issue_create")),
                 new ProjectGrantSelection(s.projectId(), null), new ProjectGrantSelection(s.projectId(), List.of()),
                 new ProjectGrantSelection(s.projectId(), Arrays.asList(null, " "))), " "), OAuthFlows.OWNER);
         assertThat(skipped.issuedGrants()).isZero();
 
         ApprovalHandoff granted = consent.approve(new ApproveCommand(query, "oauth:edge-skip", List.of(
-                new ProjectGrantSelection(" " + s.projectId() + " ", List.of("issue"))), "edge note"),
+                new ProjectGrantSelection(" " + s.projectId() + " ", List.of("issue_create"))), "edge note"),
                 OAuthFlows.OWNER);
         assertThat(granted.issuedGrants()).isEqualTo(1);
         assertThat(granted.authorId()).isEqualTo(skipped.authorId());

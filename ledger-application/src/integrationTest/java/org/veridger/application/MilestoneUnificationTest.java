@@ -166,7 +166,7 @@ class MilestoneUnificationTest {
         s.bean(ProjectService.class).add(new ProjectCommand(secondProject, s.code() + "B", "Second Project"),
                 TestOwners.OWNER);
         s.bean(GrantService.class).grant(new GrantCommand(Scenario.AUTHOR, secondProject,
-                List.of("spec", "task"), null, null), TestOwners.OWNER);
+                List.of("spec_create", "spec_update", "task_create", "task_update"), null, null), TestOwners.OWNER);
         milestones.changeStatus(s.projectId(), msId, MilestoneStatus.ACTIVE, false, TestOwners.OWNER);
         SaveResult movableSpec = saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "spec",
                 "FREE-SPEC-MOVE", 0L, Fields.of(s.specFields("movable")), Scenario.REASON, "M-ACT"));

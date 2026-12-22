@@ -204,7 +204,7 @@ public final class Calls {
 
         public static RecordDeliverable ofIssue(String issueId, String deliverableRef, @Nullable String author) {
             return new RecordDeliverable("issue", issueId, "document", deliverableRef,
-                    "deliverable summary for " + issueId, Scenario.REASON, "vault/docs", null, null, null, null,
+                    "deliverable summary for " + issueId, Scenario.REASON, "vault/docs", null, null, null, true,
                     freshKey(), author);
         }
 

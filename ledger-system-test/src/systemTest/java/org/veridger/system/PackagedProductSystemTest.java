@@ -292,12 +292,15 @@ class PackagedProductSystemTest {
         JavaProcess.Result code = cli(true, null, "code-set", "ISSUE_CATEGORY", "ARC", "Architecture");
         assertThat(code.exit()).as(code.streams()).isZero();
 
-        JavaProcess.Result granted = cli(true, null, "grant", author, projectId, "issue", "spec", "task",
-                "deliverable", "verify", "read");
+        JavaProcess.Result granted = cli(true, null, "grant", author, projectId, "issue_create",
+                "issue_update", "milestone_create", "milestone_update", "spec_create", "spec_update", "adr_create",
+                "adr_update", "task_create", "task_update", "criterion_create", "criterion_update", "deliverable_create",
+                "deliverable_update", "verification_record", "verify", "read");
         assertThat(granted.exit()).as(granted.streams()).isZero();
         JavaProcess.Result listed = cli(true, null, "grants", author);
         assertThat(listed.exit()).as(listed.streams()).isZero();
-        assertThat(listed.out()).contains(author, projectId, "issue", "spec", "task", "deliverable", "verify", "read");
+        assertThat(listed.out()).contains(author, projectId, "issue_create", "spec_update", "task_create",
+                "deliverable_create", "verify", "read");
 
         // the hook of this PC prints the host key for the server name of the host (ledger); the owner compares the fingerprint
         // and registers the key. Every session of this PC is proven by it, the grants decide what a session may do
@@ -317,7 +320,8 @@ class PackagedProductSystemTest {
         assertThat(keyList.exit()).as(keyList.streams()).isZero();
         assertThat(keyList.out()).contains("system-pc", fingerprint);
 
-        JavaProcess.Result secondGranted = cli(true, null, "grant", secondAuthor, projectId, "spec", "deliverable");
+        JavaProcess.Result secondGranted = cli(true, null, "grant", secondAuthor, projectId, "spec_create",
+                "spec_update", "deliverable_create");
         assertThat(secondGranted.exit()).as(secondGranted.streams()).isZero();
     }
 
@@ -368,7 +372,7 @@ class PackagedProductSystemTest {
 
         JsonNode secondWho = call(client, "ledger_whoami", hookedAs("codex", secondHostId, secondAuthor, "ledger_whoami", Map.of()));
         assertThat(secondWho.path("author").asString()).isEqualTo(secondAuthor);
-        assertThat(secondWho.path("grants").toString()).contains("spec", "deliverable", projectId);
+        assertThat(secondWho.path("grants").toString()).contains("spec_update", "deliverable_create", projectId);
 
         JsonNode spec = writeAs("codex", secondHostId, secondAuthor, "ledger_spec_save", Map.of("project_id", projectId,
                 "title", "scene lighting spec", "summary", "universal spec summary",
@@ -402,7 +406,8 @@ class PackagedProductSystemTest {
 
         JsonNode who = call(client, "ledger_whoami", hooked("ledger_whoami", Map.of()));
         assertThat(who.path("author").asString()).isEqualTo(author);
-        assertThat(who.path("grants").toString()).contains("issue", "spec", "task", "deliverable", "verify", "read", projectId);
+        assertThat(who.path("grants").toString()).contains("issue_create", "spec_update", "task_create", "deliverable_create", "verify",
+                "read", projectId);
 
         JsonNode specDetail = call(client, "ledger_spec", hooked("ledger_spec", Map.of("id", specId)));
         assertThat(specDetail.path("status").asString()).isEqualTo("VERIFIED");

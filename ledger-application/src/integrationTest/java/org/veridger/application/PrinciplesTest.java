@@ -64,6 +64,7 @@ import org.veridger.domain.value.ImportedActorId;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.PageCursor;
+import org.veridger.testing.GrantSets;
 
 /**
  * SVC-PRN-01 to SVC-PRN-07 and SVC-PRN-10 to SVC-PRN-12: correctness invariants in the application module (F1, F4, F5, 2.5, 2.6).
@@ -262,7 +263,7 @@ class PrinciplesTest {
         assertThat(granted.login()).isEqualTo("ledger_reviewer");
         assertThat(granted.author()).isEqualTo(Scenario.AUTHOR);
         assertThat(granted.grants().stream().filter(grant -> Objects.equals(grant.project(), s.projectId()))
-                .map(WhoamiService.GrantView::scope).toList()).containsExactlyInAnyOrder("issue", "spec", "task",
-                        "deliverable", "verify");
+                .map(WhoamiService.GrantView::scope).toList()).containsExactlyInAnyOrderElementsOf(
+                        GrantSets.tokens("issue", "spec", "task", "deliverable", "verify"));
     }
 }

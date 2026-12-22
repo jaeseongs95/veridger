@@ -312,12 +312,12 @@ class WriteCallTest {
     @DisplayName("E-06 / MCW-010: whoami of a granted attestation: session_user, author, author_format_ok, can_verify_login, "
             + "grants")
     void whoamiOfAGrantedAuthor(McpSession session, Scenario scenario) {
-        String author = scenario.actorWith("issue-only", "issue");
+        String author = scenario.actorWith("issue-only", "issue_create");
 
         Whoami who = session.ok("ledger_whoami", Calls.Whoami.as(author), Whoami.class);
 
         assertThat(who).isEqualTo(new Whoami("ledger_author", author, true, false,
-                List.of(new ProjectGrant(scenario.projectId(), List.of("issue"), Map.of()))));
+                List.of(new ProjectGrant(scenario.projectId(), List.of("issue_create"), Map.of()))));
     }
 
     @Test

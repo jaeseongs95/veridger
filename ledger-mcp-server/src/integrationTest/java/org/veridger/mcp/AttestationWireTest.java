@@ -269,12 +269,12 @@ class AttestationWireTest {
     @Test
     @DisplayName("MCW-038: whoami lists grants for a signed valid author, empty grants for an ungranted author, author_format_ok=false for malformed text, and is ATTESTATION_UNSIGNED for a plain author")
     void whoami(McpSession session, Scenario scenario) {
-        String author = scenario.actorWith("who", "issue", "task");
+        String author = scenario.actorWith("who", "issue_create", "task_create");
         WriteOutputs.Whoami who = session.ok(WHOAMI, Args.of().with(ATTESTATION, author), WriteOutputs.Whoami.class);
         assertThat(who.author()).isEqualTo(author);
         assertThat(who.authorFormatOk()).isTrue();
         assertThat(who.grants()).containsExactly(
-                new WriteOutputs.ProjectGrant(scenario.projectId(), List.of("issue", "task"), Map.of()));
+                new WriteOutputs.ProjectGrant(scenario.projectId(), List.of("issue_create", "task_create"), Map.of()));
 
         WriteOutputs.Whoami ungranted = session.ok(WHOAMI, Args.of().with(ATTESTATION, Scenario.NOGRANT),
                 WriteOutputs.Whoami.class);

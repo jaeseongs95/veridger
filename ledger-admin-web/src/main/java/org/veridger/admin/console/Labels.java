@@ -170,6 +170,13 @@ public class Labels {
             "a", "issue.relationEnd.a",
             "b", "issue.relationEnd.b");
 
+    /** The scopes that stood for several permissions at once: none is granted any more, and revoked grants keep the name. */
+    private static final Map<String, String> RETIRED_SCOPE_KEYS = Map.of(
+            "issue", "grants.scope.issue",
+            "spec", "grants.scope.spec",
+            "task", "grants.scope.task",
+            "deliverable", "grants.scope.deliverable");
+
     private static final Map<String, String> GRANT_GROUP_KEYS = Map.of(
             "issue", "grants.group.issue",
             "spec", "grants.group.spec",
@@ -639,20 +646,16 @@ public class Labels {
         return lookup(ISSUE_RELATION_END_KEYS, end);
     }
 
-    /** Localized label for a {@link Scope} token (e.g. {@code issue}, {@code verify}). */
+    /** Localized label for a {@link Scope} token, or for the token of a scope that only the history still names. */
     public String scope(@Nullable String token) {
         if (!StringUtils.hasText(token)) {
             return "";
         }
         Optional<Scope> parsed = Tokens.find(token, Scope.values());
         if (parsed.isEmpty()) {
-            return token;
+            return lookup(RETIRED_SCOPE_KEYS, token);
         }
         String key = switch (parsed.orElseThrow()) {
-            case ISSUE -> "grants.scope.issue";
-            case SPEC -> "grants.scope.spec";
-            case TASK -> "grants.scope.task";
-            case DELIVERABLE -> "grants.scope.deliverable";
             case READ -> "grants.scope.read";
             case ISSUE_CREATE -> "grants.scope.issue_create";
             case ISSUE_UPDATE -> "grants.scope.issue_update";

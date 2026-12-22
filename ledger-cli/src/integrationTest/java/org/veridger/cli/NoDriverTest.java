@@ -43,7 +43,7 @@ class NoDriverTest {
                 Arguments.of((Object) new String[] { "project-add", "e2e", "E2E", "End-to-end test project" }),
                 Arguments.of((Object) new String[] { "code-set", "ISSUE_CATEGORY", "BUG", "ko-name" }),
                 Arguments.of((Object) new String[] { "codes" }),
-                Arguments.of((Object) new String[] { "grant", "claude:e2e-author", "e2e", "issue" }),
+                Arguments.of((Object) new String[] { "grant", "claude:e2e-author", "e2e", "issue_create" }),
                 Arguments.of((Object) new String[] { "revoke", "claude:e2e-author" }),
                 Arguments.of((Object) new String[] { "grants" }),
                 Arguments.of((Object) new String[] { "host-key-revoke", "work-pc" }),

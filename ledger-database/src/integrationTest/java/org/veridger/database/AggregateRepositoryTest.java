@@ -245,7 +245,7 @@ class AggregateRepositoryTest {
         assertThat(receipt.response()).isNull();
 
         SessionGrant grant = grants.insert(SessionGrant.issue(
-                ids.next(Counter.SESSION_GRANT), Seed.ALICE, project.id(), Scope.ISSUE, AuthorId.OWNER,
+                ids.next(Counter.SESSION_GRANT), Seed.ALICE, project.id(), Scope.ISSUE_CREATE, AuthorId.OWNER,
                 LedgerTestContext.START, null, "note"));
         assertThat(grants.findById(grant.id())).hasValue(grant);
         assertThat(grants.findByActiveKey(grant.activeKey())).hasValue(grant);

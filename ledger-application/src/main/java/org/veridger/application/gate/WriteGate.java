@@ -5,7 +5,6 @@ package org.veridger.application.gate;
 import java.time.Clock;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -222,7 +221,7 @@ public class WriteGate {
 
     /** Read-only liveness check for one grant without locking {@code session_grant}. */
     public void requireLive(AuthorId author, Target target) {
-        if (liveGrantTarget(author, target).isEmpty()) {
+        if (!grants.hasLive(author, target.project(), target.scope(), clock.instant())) {
             throw notGranted(author, target);
         }
     }
@@ -233,16 +232,15 @@ public class WriteGate {
      * of the operation have been acquired.
      */
     public void authorizeAll(AuthorId author, Collection<Target> targets) {
-        Map<Target, Target> required = new LinkedHashMap<>();
-        for (Target requested : targets) {
-            Target live = liveGrantTarget(author, requested).orElseThrow(() -> notGranted(author, requested));
-            required.putIfAbsent(live, requested);
+        List<Target> required = targets.stream().distinct().sorted(TARGET_LOCK_ORDER).toList();
+        for (Target target : targets) {
+            requireLive(author, target);
         }
-        required.keySet().stream().sorted(TARGET_LOCK_ORDER).forEach(live -> {
-            if (!stamp(author, live)) {
-                throw notGranted(author, required.get(live));
+        for (Target target : required) {
+            if (!stamp(author, target)) {
+                throw notGranted(author, target);
             }
-        });
+        }
     }
 
     /**
@@ -252,20 +250,13 @@ public class WriteGate {
      * {@code SESSION_NOT_GRANTED} at the exact failing operation index.
      */
     public Set<Target> authorizeAvailable(AuthorId author, Collection<Target> targets) {
-        Map<Target, Target> requestedToLive = new LinkedHashMap<>();
-        for (Target requested : new LinkedHashSet<>(targets)) {
-            liveGrantTarget(author, requested).ifPresent(live -> requestedToLive.put(requested, live));
-        }
         Set<Target> authorized = new LinkedHashSet<>();
-        requestedToLive.values().stream().distinct().sorted(TARGET_LOCK_ORDER)
-                .filter(live -> stamp(author, live)).forEach(authorized::add);
-        Set<Target> accepted = new LinkedHashSet<>();
-        requestedToLive.forEach((requested, live) -> {
-            if (authorized.contains(live)) {
-                accepted.add(requested);
+        for (Target target : targets.stream().distinct().sorted(TARGET_LOCK_ORDER).toList()) {
+            if (stamp(author, target)) {
+                authorized.add(target);
             }
-        });
-        return Set.copyOf(accepted);
+        }
+        return Set.copyOf(authorized);
     }
 
     /** Checks and stamps the exact permission used by a single-target write. */
@@ -290,18 +281,6 @@ public class WriteGate {
         }
         List<ProjectId> projectIds = targets.stream().map(Target::project).distinct().toList();
         workRuleAckGate.requireAcknowledged(author, channel, false, projectIds, cache);
-    }
-
-    private Optional<Target> liveGrantTarget(AuthorId author, Target requested) {
-        var now = clock.instant();
-        if (grants.hasLive(author, requested.project(), requested.scope(), now)) {
-            return Optional.of(requested);
-        }
-        Scope bundle = requested.scope().bundledScope();
-        if (bundle != null && grants.hasLive(author, requested.project(), bundle, now)) {
-            return Optional.of(new Target(requested.project(), bundle));
-        }
-        return Optional.empty();
     }
 
     private boolean stamp(AuthorId author, Target target) {

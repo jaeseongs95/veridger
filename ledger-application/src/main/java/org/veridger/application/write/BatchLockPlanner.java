@@ -202,14 +202,22 @@ class BatchLockPlanner {
 
     /**
      * The projects in which the author holds the grants of {@code op}: those of all its targets, or none when one target is
-     * not granted. A deliverable needs only one of its two targets, which its operation picks.
+     * not granted. A deliverable needs only one of its two permissions for deliverables, which its operation picks, and the
+     * one that completes its target when it does.
      */
     private static Set<String> grantedProjects(BatchOpInput op, Set<Target> targets, Set<Target> authorized) {
-        if (!(op instanceof BatchOpInput.RecordDeliverable) && !authorized.containsAll(targets)) {
+        boolean granted = authorized.containsAll(targets) || op instanceof BatchOpInput.RecordDeliverable
+                && targets.stream().filter(target -> isDeliverable(target.scope())).anyMatch(authorized::contains)
+                && targets.stream().filter(target -> !isDeliverable(target.scope())).allMatch(authorized::contains);
+        if (!granted) {
             return Set.of();
         }
         return targets.stream().filter(authorized::contains).map(target -> target.project().value())
                 .collect(Collectors.toUnmodifiableSet());
+    }
+
+    private static boolean isDeliverable(Scope scope) {
+        return scope == Scope.DELIVERABLE_ADD || scope == Scope.DELIVERABLE_EDIT;
     }
 
     /** Whether {@code op} is a test scope that takes its milestone from the milestones its issue or task is linked to. */
@@ -754,8 +762,9 @@ class BatchLockPlanner {
             case TASK -> resolveTaskProject(d.targetId(), taskProjects);
         };
         project.ifPresent(p -> {
-            targets.add(new Target(p, Scope.DELIVERABLE_ADD));
-            targets.add(new Target(p, Scope.DELIVERABLE_EDIT));
+            boolean completes = Boolean.TRUE.equals(d.markDone());
+            targets.addAll(RecordDeliverableOperation.targets(p, parsed.orElseThrow(), false, completes));
+            targets.addAll(RecordDeliverableOperation.targets(p, parsed.orElseThrow(), true, completes));
         });
     }
 
