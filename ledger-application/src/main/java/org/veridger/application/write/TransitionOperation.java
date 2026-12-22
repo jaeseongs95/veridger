@@ -519,10 +519,10 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
             List<HistoryEntry> entries = historyRows.findByEntityAndEntityIdOrderById(HistoryEntity.ISSUE,
                     source.id().value());
             reporters.addAll(ownerContributors(HistoryEntity.ISSUE, source.ownerActorId(), entries));
-            for (HistoryEntry entry : entries) {
+            for (HistoryEntry entry : reversals.workRows(HistoryEntity.ISSUE, source.id().value(), entries)) {
                 if (entry.op() == HistoryOp.EDIT) {
                     reporters.add(entry.authorId().sessionKey());
-                } else if (entry.op() == HistoryOp.TRANSITION && ReviewReversals.isWorkRow(entry)
+                } else if (entry.op() == HistoryOp.TRANSITION
                         && Objects.equals(IssueStatus.RESOLVED.name(), entry.toState())) {
                     reporters.add(entry.authorId().sessionKey());
                 }
@@ -542,8 +542,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         boolean reversal = reported.isPresent();
         recheck(ctx, HistoryEntity.SPEC, pinnedProject, row.status(), to, reversal);
         Rows.requireVersion(HistoryEntity.SPEC.token(), id.value(), expected, row.version());
-        SpecReports reports = new SpecHistory(entries.stream().filter(ReviewReversals::isWorkRow).toList())
-                .reports();
+        SpecReports reports = new SpecHistory(reversals.workRows(HistoryEntity.SPEC, id.value(), entries)).reports();
         List<SessionKey> contributors = new ArrayList<>(deliverableContributors(DeliverableTarget.SPEC, id.value()));
         contributors.addAll(ownerContributors(HistoryEntity.SPEC, row.ownerActorId(), entries));
         contributors.addAll(creatorAndEditors(row.createdBy(), entries));
@@ -574,8 +573,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         boolean reversal = reported.isPresent();
         recheck(ctx, HistoryEntity.TASK, pinnedProject, row.state(), to, reversal);
         Rows.requireVersion(HistoryEntity.TASK.token(), id.value(), expected, row.version());
-        TaskReports reports = new TaskHistory(entries.stream().filter(ReviewReversals::isWorkRow).toList())
-                .reports();
+        TaskReports reports = new TaskHistory(reversals.workRows(HistoryEntity.TASK, id.value(), entries)).reports();
         List<SessionKey> registrants = new ArrayList<>(deliverableContributors(DeliverableTarget.TASK, id.value()));
         registrants.addAll(ownerContributors(HistoryEntity.TASK, row.ownerActorId(), entries));
         registrants.addAll(creatorAndEditors(row.createdBy(), entries));
@@ -647,8 +645,8 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                         List.of(stored.name(), stored.status().name()));
             }
         }
-        CriterionReports reports = new CriterionHistory(
-                entries.stream().filter(ReviewReversals::isWorkRow).toList()).reports();
+        CriterionReports reports = new CriterionHistory(reversals.workRows(HistoryEntity.CRITERION, id.value(), entries))
+                .reports();
         List<SessionKey> contributors = creatorAndEditors(row.createdBy(), entries);
         SessionKey actor = actorOf(ctx);
         boolean reviewReturn = isReviewReturn(ctx.session().channel(), row.state(), to);

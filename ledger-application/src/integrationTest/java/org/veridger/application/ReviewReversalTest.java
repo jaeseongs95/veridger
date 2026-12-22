@@ -120,6 +120,83 @@ class ReviewReversalTest {
         assertThat(review(s, reviewer, kind, record.id(), 4, to, EVIDENCE).to()).isEqualTo(to);
     }
 
+    private String updateScope(HistoryEntity kind) {
+        return kind.token() + "_update";
+    }
+
+    /** What the session that judges its own work is told: the verdict of a criterion is MET, of the others VERIFIED. */
+    private void refusesItsOwnReport(Scenario s, String session, HistoryEntity kind, String id, long version) {
+        String verdict = kind == HistoryEntity.CRITERION ? "MET" : "VERIFIED";
+        Expect.fails(() -> review(s, session, kind, id, version, verdict, EVIDENCE), TransitionCode.SAME_SESSION);
+        assertThat(s.stateOf(kind, id)).isEqualTo(reported(kind));
+        assertThat(review(s, s.actorWith("verify"), kind, id, version, verdict, EVIDENCE).to()).isEqualTo(verdict);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK", "CRITERION"})
+    @DisplayName("a session that reports finished work through the review tool is a session of the work: it cannot verify it, another reviewer can")
+    void aReportThroughTheReviewToolIsWork(HistoryEntity kind, Scenario s) {
+        SaveResult record = switch (kind) {
+            case ISSUE -> s.newIssue("reported by a reviewer");
+            case SPEC -> s.newSpec("reported by a reviewer");
+            case TASK -> s.newTask("reported by a reviewer");
+            default -> s.newCriterion("review", "milestone", "criterion");
+        };
+        if (kind == HistoryEntity.ISSUE) {
+            s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
+                    new RecordDeliverableCommand(Scenario.uuid(), "issue", record.id(), "code_change", Scenario.ref('c'),
+                            Scenario.REASON, "repo/e2e", "the fix", null, null, null, Boolean.FALSE, null)));
+        } else {
+            s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
+                    s.move(kind.token(), record.id(), 1, "ACTIVE", null)));
+        }
+        String session = s.actorWith("verify", updateScope(kind));
+
+        TransitionResult report = review(s, session, kind, record.id(), 2, reported(kind), EVIDENCE);
+
+        assertThat(report.reviewReversal()).as("there is no return to undo").isNull();
+        refusesItsOwnReport(s, session, kind, record.id(), report.version());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
+    @DisplayName("a report through the review tool after the return no longer stood is work: its session cannot verify it")
+    void aReportAfterAnEndedReturnIsWork(HistoryEntity kind, Scenario s) {
+        SaveResult record = s.reported(kind);
+        String session = s.actorWith("verify", updateScope(kind));
+        returned(s, session, kind, record.id());
+        workerEditsAfterReturn(s, kind, record.id());
+
+        TransitionResult report = review(s, session, kind, record.id(), 4, reported(kind), EVIDENCE);
+
+        assertThat(report.reviewReversal()).isNull();
+        refusesItsOwnReport(s, session, kind, record.id(), report.version());
+    }
+
+    @Test
+    @DisplayName("a deliverable between the return and the report makes the report work, one after an undone return does not")
+    void aDeliverableTellsAReportFromAnUndoneReturn(Scenario s) {
+        SaveResult changed = s.resolvedIssue("deliverable before the report");
+        String session = s.actorWith("verify", "issue_update");
+        returned(s, session, HistoryEntity.ISSUE, changed.id());
+        deliverMore(s, changed.id(), 'd');
+        TransitionResult report = review(s, session, HistoryEntity.ISSUE, changed.id(), 4, "RESOLVED", EVIDENCE);
+        refusesItsOwnReport(s, session, HistoryEntity.ISSUE, changed.id(), report.version());
+
+        SaveResult undone = s.resolvedIssue("deliverable after the undoing");
+        returned(s, session, HistoryEntity.ISSUE, undone.id());
+        TransitionResult restored = review(s, session, HistoryEntity.ISSUE, undone.id(), 3, "RESOLVED", EVIDENCE);
+        assertThat(restored.reviewReversal()).isTrue();
+        deliverMore(s, undone.id(), 'e');
+        assertThat(review(s, session, HistoryEntity.ISSUE, undone.id(), 5, "VERIFIED", EVIDENCE).to()).isEqualTo("VERIFIED");
+    }
+
+    private void deliverMore(Scenario s, String issueId, char ref) {
+        s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
+                new RecordDeliverableCommand(Scenario.uuid(), "issue", issueId, "code_change", Scenario.ref(ref),
+                        Scenario.REASON, "repo/e2e", "more", null, null, null, Boolean.FALSE, null)));
+    }
+
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("the session that did the work cannot undo the return into a verification")

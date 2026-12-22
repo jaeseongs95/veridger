@@ -585,20 +585,21 @@ public class HistoryQueryRepository {
 
     /**
      * Whether any child history row of {@code childEntity} belonging to {@code ownerKey} (or matching {@code entityIds}
-     * when the row stores no owner) after {@code afterId} has a login other than {@code reviewerLogin}. The second read stays for
-     * the old rows whose owner is not certain: leaving them out would let a review be reversed that someone followed up.
+     * when the row stores no owner) after {@code afterId} and before {@code beforeId} has a login other than
+     * {@code reviewerLogin}. The second read stays for the old rows whose owner is not certain: leaving them out would let a
+     * review be reversed that someone followed up.
      */
-    public boolean hasChildNonReviewerChangeAfter(HistoryEntity childEntity, String ownerKey,
-            @Nullable Collection<String> entityIds, long afterId, String reviewerLogin) {
+    public boolean hasChildNonReviewerChangeBetween(HistoryEntity childEntity, String ownerKey,
+            @Nullable Collection<String> entityIds, long afterId, long beforeId, String reviewerLogin) {
         if (count("SELECT COUNT(*) FROM history WHERE owner_key = :ownerKey AND entity = :entity AND id > :afterId "
-                + "AND login <> :reviewerLogin", Map.of("entity", childEntity.name(), "ownerKey", ownerKey, "afterId", afterId,
-                        "reviewerLogin", reviewerLogin)) > 0) {
+                + "AND id < :beforeId AND login <> :reviewerLogin", Map.of("entity", childEntity.name(), "ownerKey", ownerKey,
+                        "afterId", afterId, "beforeId", beforeId, "reviewerLogin", reviewerLogin)) > 0) {
             return true;
         }
         for (List<String> chunk : InLists.chunks(entityIds)) {
             if (count("SELECT COUNT(*) FROM history WHERE entity_id IN (:ids) AND owner_key IS NULL AND entity = :entity "
-                    + "AND id > :afterId AND login <> :reviewerLogin", Map.of("entity", childEntity.name(), "ids", chunk,
-                            "afterId", afterId, "reviewerLogin", reviewerLogin)) > 0) {
+                    + "AND id > :afterId AND id < :beforeId AND login <> :reviewerLogin", Map.of("entity", childEntity.name(),
+                            "ids", chunk, "afterId", afterId, "beforeId", beforeId, "reviewerLogin", reviewerLogin)) > 0) {
                 return true;
             }
         }

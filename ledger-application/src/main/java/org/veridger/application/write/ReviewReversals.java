@@ -2,9 +2,11 @@
 
 package org.veridger.application.write;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.HistoryQueryRepository;
@@ -42,13 +44,42 @@ class ReviewReversals {
     }
 
     /**
-     * Whether a row is a step of the work, and not the undoing of a return: a transition written by the reviewer channel from
-     * the working state to the reported state or to {@code VERIFIED}. Such a row does not make the reviewer one of the people
-     * who did the work: the reviewer stays independent of the work it reviews.
+     * The rows of a record that are steps of the work, without those that undid a return that stood. The reviewer who undoes a
+     * return did not do the work and stays independent of it. The same move without a return to undo is a report of finished
+     * work, also when it came through the reviewer channel, so it stays among the rows and its session is one of the work.
+     *
+     * @param entries the whole history of the record, oldest first
      */
-    static boolean isWorkRow(HistoryEntry row) {
-        return row.op() != HistoryOp.TRANSITION || !Objects.equals(Channel.REVIEWER.login(), row.login())
-                || !LifecycleState.isReviewReversal(row.fromState(), row.toState());
+    List<HistoryEntry> workRows(HistoryEntity entity, String id, List<HistoryEntry> entries) {
+        List<HistoryEntry> work = new ArrayList<>();
+        HistoryEntry previousMove = null;
+        boolean changedSinceMove = false;
+        for (HistoryEntry row : entries) {
+            if (row.op() != HistoryOp.TRANSITION) {
+                work.add(row);
+                changedSinceMove |= !Objects.equals(Channel.REVIEWER.login(), row.login());
+                continue;
+            }
+            if (changedSinceMove || !undoes(entity, id, row, previousMove)) {
+                work.add(row);
+            }
+            previousMove = row;
+            changedSinceMove = false;
+        }
+        return work;
+    }
+
+    /** Whether the move undid the return {@code previous}, and no deliverable or observation came between the two. */
+    private boolean undoes(HistoryEntity entity, String id, HistoryEntry row, @Nullable HistoryEntry previous) {
+        return previous != null && Objects.equals(Channel.REVIEWER.login(), row.login())
+                && LifecycleState.isReviewReversal(row.fromState(), row.toState())
+                && isReturnInto(previous, row.fromState())
+                && !childrenChangedBetween(entity, id, Objects.requireNonNull(previous.id()), Objects.requireNonNull(row.id()));
+    }
+
+    private static boolean isReturnInto(HistoryEntry row, @Nullable String state) {
+        return Objects.equals(Channel.REVIEWER.login(), row.login()) && row.sourceRef() == null
+                && LifecycleState.isReviewReturn(row.fromState(), row.toState()) && Objects.equals(state, row.toState());
     }
 
     /**
@@ -69,9 +100,7 @@ class ReviewReversals {
     Optional<String> standingReturn(HistoryEntity entity, String id, LifecycleState current,
             List<HistoryEntry> entries) {
         return entries.reversed().stream().filter(row -> row.op() == HistoryOp.TRANSITION).findFirst()
-                .filter(row -> Objects.equals(Channel.REVIEWER.login(), row.login()) && row.sourceRef() == null
-                        && LifecycleState.isReviewReturn(row.fromState(), row.toState())
-                        && Objects.equals(current.name(), row.toState()))
+                .filter(row -> isReturnInto(row, current.name()))
                 .filter(row -> !changedSince(entity, id, Objects.requireNonNull(row.id()), entries))
                 .map(HistoryEntry::fromState);
     }
@@ -81,11 +110,15 @@ class ReviewReversals {
     }
 
     private boolean childrenChangedSince(HistoryEntity entity, String id, long returnId) {
+        return childrenChangedBetween(entity, id, returnId, Long.MAX_VALUE);
+    }
+
+    private boolean childrenChangedBetween(HistoryEntity entity, String id, long returnId, long beforeId) {
         return switch (entity) {
-            case ISSUE -> deliverableChangedSince(DeliverableTarget.ISSUE, id, returnId)
-                    || caseRecordedSince(id, returnId);
-            case SPEC -> deliverableChangedSince(DeliverableTarget.SPEC, id, returnId);
-            case TASK -> deliverableChangedSince(DeliverableTarget.TASK, id, returnId);
+            case ISSUE -> deliverableChangedBetween(DeliverableTarget.ISSUE, id, returnId, beforeId)
+                    || caseRecordedBetween(id, returnId, beforeId);
+            case SPEC -> deliverableChangedBetween(DeliverableTarget.SPEC, id, returnId, beforeId);
+            case TASK -> deliverableChangedBetween(DeliverableTarget.TASK, id, returnId, beforeId);
             default -> false;
         };
     }
@@ -94,7 +127,7 @@ class ReviewReversals {
         return Objects.requireNonNull(row.id()) > returnId && !Objects.equals(Channel.REVIEWER.login(), row.login());
     }
 
-    private boolean deliverableChangedSince(DeliverableTarget target, String targetId, long returnId) {
+    private boolean deliverableChangedBetween(DeliverableTarget target, String targetId, long returnId, long beforeId) {
         List<Deliverable> rows = deliverables.findByTargetEntityAndTargetIdOrderById(target, targetId);
         if (rows.isEmpty()) {
             return false;
@@ -102,18 +135,18 @@ class ReviewReversals {
         List<String> keys = rows.stream()
                 .map(d -> HistoryKey.deliverableEntityId(target.token(), targetId, d.kind().value(), d.deliverableRef()))
                 .toList();
-        return historyQueries.hasChildNonReviewerChangeAfter(HistoryEntity.DELIVERABLE, targetId, keys, returnId,
+        return historyQueries.hasChildNonReviewerChangeBetween(HistoryEntity.DELIVERABLE, targetId, keys, returnId, beforeId,
                 Channel.REVIEWER.login());
     }
 
-    private boolean caseRecordedSince(String issueId, long returnId) {
+    private boolean caseRecordedBetween(String issueId, long returnId, long beforeId) {
         List<String> keys = cases.findByIssueIdOrderById(IssueId.of(issueId)).stream()
                 .map(c -> HistoryKey.caseEntityId(issueId, c.id()))
                 .toList();
         if (keys.isEmpty()) {
             return false;
         }
-        return historyQueries.hasChildNonReviewerChangeAfter(HistoryEntity.ISSUE_CASE, issueId, keys, returnId,
+        return historyQueries.hasChildNonReviewerChangeBetween(HistoryEntity.ISSUE_CASE, issueId, keys, returnId, beforeId,
                 Channel.REVIEWER.login());
     }
 }
