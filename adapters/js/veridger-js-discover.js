@@ -16,7 +16,7 @@ const CHAIN_MODIFIERS = new Set([
 ]);
 const SKIPPED_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', 'coverage', '.next', '.nuxt']);
 const MAX_WALK_DEPTH = 64;
-const MAX_TEMPLATE_DEPTH = 64;
+const MAX_NESTING_DEPTH = 64;
 const MAX_METADATA_FILE_BYTES = 2 * 1024 * 1024;
 
 /** Gives the case the details that another declaration of the same test reference has and it lacks. */
@@ -26,12 +26,19 @@ function fillMissingDetails(existing, item) {
   }
 }
 
-function isIdentStart(ch) {
-  return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch === '_' || ch === '$';
-}
+/** An identifier or a private name (`#x`), with the letters of every script and Unicode escapes. */
+const IDENTIFIER_RE = /#?(?:[$_\p{ID_Start}]|\\u(?:[0-9a-fA-F]{4}|\{[0-9a-fA-F]+\}))(?:[$\u200C\u200D\p{ID_Continue}]|\\u(?:[0-9a-fA-F]{4}|\{[0-9a-fA-F]+\}))*/uy;
+const NUMBER_RE = /[0-9][0-9A-Za-z_.]*/y;
+const REGEX_FLAGS_RE = /[0-9A-Za-z_$]*/y;
+const BRACED_HEX_RE = /\{[0-9a-fA-F]+}/y;
+/** What follows a `?` that marks something optional (TypeScript) and not a condition. */
+const OPTIONAL_MARK_RE = /\?\s*[:),;=\]}]/y;
 
-function isIdentPart(ch) {
-  return isIdentStart(ch) || (ch >= '0' && ch <= '9');
+/** The text that the sticky expression matches at `index`, or null. */
+function matchAt(regex, text, index) {
+  regex.lastIndex = index;
+  const found = regex.exec(text);
+  return found === null ? null : found[0];
 }
 
 function cleanDocComment(rawBody) {
@@ -62,54 +69,284 @@ function cleanDocComment(rawBody) {
   return cleaned.length === 0 ? null : cleaned;
 }
 
-function tokenize(source, docsBeforeToken) {
+/**
+ * How many characters may be read in vain for the end of an element that has none; type parameters look like one until then.
+ * Past it every '<' is an operator, so no file takes long.
+ */
+const MAX_CHARS_READ_IN_VAIN = 4 * 1024 * 1024;
+/** What stands in a tag only in quotes, in braces, in a comment or in type arguments. */
+const NOT_IN_TAG_RE = /[;,()[\]}`!?+*&|%^~@#]/;
+/** A '<' and what may follow it in JSX: a name or, for a fragment, the '>'. */
+const JSX_START_RE = /<\s*(?:>|[$_\p{ID_Start}])/uy;
+/** Type parameters where JSX is allowed too: TypeScript tells them by the ',', the '=' or the `extends` after the name. */
+const TYPE_PARAMETERS_RE = /<\s*(?:const\s+)?[$_\p{ID_Start}][$\p{ID_Continue}]*\s*(?:,|=|extends\s+[^\s=>/])/uy;
+
+function tokenize(source, docsBeforeToken, filePath) {
   const tokens = [];
   const text = source && source.charCodeAt(0) === 0xFEFF ? source.slice(1) : (source || '');
-  lex(text, 0, tokens, docsBeforeToken, false, 0);
+  const hashbang = text.startsWith('#!') ? text.search(/[\r\n\u2028\u2029]|$/) : 0;
+  // in a .ts file a '<' before an expression is a type assertion; TypeScript allows JSX in .tsx files only
+  const jsx = { allowed: !/\.[cm]?ts$/i.test(filePath), unclosed: new Set(), charsLeft: MAX_CHARS_READ_IN_VAIN };
+  const nesting = { depth: 0, jsx };
+  lex(text, hashbang, tokens, docsBeforeToken, false, nesting);
   return tokens;
 }
 
-const CONTROL_KEYWORDS = new Set(['if', 'while', 'for', 'with']);
-const EXPRESSION_KEYWORDS = new Set([
-  'return', 'throw', 'case', 'in', 'of', 'typeof', 'void', 'delete', 'await', 'yield', 'new', 'instanceof', 'else', 'do'
-]);
-
-/** True when a '{' after these tokens opens an object literal (an expression), false when it opens a block or a body. */
-function braceOpensExpression(tokens) {
-  const n = tokens.length;
-  if (n === 0) {
-    return false;
+/** The nesting inside a template interpolation or an element of JSX in `nesting`. */
+function nestedIn(nesting) {
+  if (nesting.depth >= MAX_NESTING_DEPTH) {
+    throw new Error(`template literals and JSX expressions are nested deeper than ${MAX_NESTING_DEPTH}`);
   }
-  const prev = tokens[n - 1];
-  if (prev.type === 'punctuator') {
-    if (prev.value === '>' && n >= 2 && tokens[n - 2].type === 'punctuator' && tokens[n - 2].value === '=') {
+  return { ...nesting, depth: nesting.depth + 1 };
+}
+
+const CONTROL_KEYWORDS = new Set(['if', 'while', 'for', 'with']);
+/** Keywords that an expression follows. */
+const OPERATOR_KEYWORDS = new Set([
+  'return', 'throw', 'case', 'default', 'in', 'typeof', 'void', 'delete', 'await', 'yield', 'new', 'instanceof', 'extends'
+]);
+/** Keywords that a statement follows. */
+const STATEMENT_KEYWORDS = new Set(['else', 'do']);
+/** Keywords that a pattern or a list of names in braces may follow. */
+const BINDING_KEYWORDS = new Set(['const', 'let', 'var', 'import']);
+const CLOSER_OF = Object.freeze({ '(': ')', '[': ']', '{': '}' });
+const OPENER_OF = Object.freeze({ ')': '(', ']': '[', '}': '{' });
+
+/** What a pair of brackets holds. */
+const FrameKind = Object.freeze({ BLOCK: 'block', OBJECT: 'object', CLASS: 'class', GROUP: 'group' });
+
+function isPunctuator(token, value) {
+  return token !== undefined && token.type === 'punctuator' && token.value === value;
+}
+
+function isKeyword(token, value) {
+  return token !== undefined && token.type === 'ident' && !token.property && token.value === value;
+}
+
+/**
+ * Adds tokens to a list and tells what the grammar of JavaScript says at its end, which one character of the text does not:
+ * whether a '/' divides or starts a regular expression, and whether a '{' opens a block or an object. For that every token
+ * carries, from the moment it is added,
+ *  - `operand`: a value has just ended (a '/' divides it),
+ *  - `opensStatement`: a statement may start after it,
+ *  - `atStatementStart`: it is the first token of a statement (a name there with a ':' is a label),
+ *  - `property`: a name after a '.' or the name of a member of an object or a class, which is never a keyword,
+ *  - `close`: on an opening bracket, the index of the bracket that closes it.
+ */
+class TokenContext {
+  constructor(tokens, startsWithExpression) {
+    this.tokens = tokens;
+    this.startsWithExpression = startsWithExpression;
+    this.frames = [TokenContext.newFrame(null, FrameKind.BLOCK, true)];
+    this.openBrackets = { '(': 0, '[': 0, '{': 0 };
+  }
+
+  /** `endsStatement`: the closing brace ends a statement, so nothing is left there for a '/' to divide. */
+  static newFrame(opener, kind, endsStatement) {
+    return { opener, kind, endsStatement, control: false, forHead: false, conditions: 0, caseOpen: false, declaration: null };
+  }
+
+  get frame() {
+    return this.frames[this.frames.length - 1];
+  }
+
+  get last() {
+    return this.tokens[this.tokens.length - 1];
+  }
+
+  isInside(opener) {
+    return this.openBrackets[opener] > 0;
+  }
+
+  /** Whether a statement may start at the next token; a line break after a value or a `return` ends the one before it. */
+  statementStarts(newline) {
+    const prev = this.last;
+    if (prev === undefined) {
+      return !this.startsWithExpression;
+    }
+    return prev.opensStatement || (newline && (prev.operand || isKeyword(prev, 'return')));
+  }
+
+  expressionExpected(newline) {
+    const prev = this.last;
+    return (prev === undefined || !prev.operand) && !this.statementStarts(newline);
+  }
+
+  valueMayStart() {
+    const prev = this.last;
+    return prev === undefined || !prev.operand;
+  }
+
+  add(type, value, flags, spacing) {
+    const token = {
+      type, value, operand: true, opensStatement: false, property: false, glued: spacing.glued,
+      atStatementStart: this.statementStarts(spacing.newline), ...flags
+    };
+    this.tokens.push(token);
+    return token;
+  }
+
+  addName(name, spacing) {
+    const prev = this.last;
+    const isMember = this.startsMemberName(spacing.newline);
+    if (isMember || name.startsWith('#') || (isPunctuator(prev, '.') && prev.operand)) {
+      this.add('ident', name, { property: true, member: isMember }, spacing);
+      return;
+    }
+    const frame = this.frame;
+    if (name === 'function' || name === 'class') {
+      const beforeAsync = isKeyword(prev, 'async') && !spacing.newline ? prev : null;
+      const isExpression = beforeAsync ? beforeAsync.expressionExpected : this.expressionExpected(spacing.newline);
+      const isExported = isKeyword(beforeAsync ? this.tokens[this.tokens.length - 2] : prev, 'default');
+      frame.declaration = { isClass: name === 'class', isExpression: isExpression && !isExported };
+    } else if (name === 'case') {
+      frame.caseOpen = true;
+    }
+    const isForOf = name === 'of' && frame.forHead && prev !== undefined && prev.operand;
+    this.add('ident', name, {
+      operand: !OPERATOR_KEYWORDS.has(name) && !STATEMENT_KEYWORDS.has(name) && !isForOf,
+      opensStatement: STATEMENT_KEYWORDS.has(name),
+      expressionExpected: this.expressionExpected(spacing.newline)
+    }, spacing);
+  }
+
+  /** Whether a name at this place names a member of the object literal or the class body around it. */
+  startsMemberName(newline) {
+    const { kind, opener } = this.frame;
+    if (kind !== FrameKind.OBJECT && kind !== FrameKind.CLASS) {
       return false;
     }
-    return '(,=:[!&|?+-*%<>~^'.indexOf(prev.value) >= 0;
+    const startsMember = (token) => token === opener || Boolean(token.member)
+      || (kind === FrameKind.OBJECT ? isPunctuator(token, ',') : isPunctuator(token, ';') || isPunctuator(token, '}'));
+    const prev = this.last;
+    if (startsMember(prev) || (isPunctuator(prev, '*') && startsMember(this.tokens[this.tokens.length - 2]))) {
+      return true;
+    }
+    return kind === FrameKind.CLASS && newline && prev.operand;
   }
-  return prev.type === 'ident' && EXPRESSION_KEYWORDS.has(prev.value) && prev.value !== 'else' && prev.value !== 'do';
+
+  open(bracket, spacing) {
+    const frame = bracket === '{' ? this.braceFrame(spacing) : TokenContext.newFrame(null, FrameKind.GROUP, false);
+    if (bracket === '(') {
+      const prev = this.last;
+      frame.forHead = isKeyword(prev, 'for')
+        || (isKeyword(prev, 'await') && isKeyword(this.tokens[this.tokens.length - 2], 'for'));
+      frame.control = frame.forHead || (prev !== undefined && isKeyword(prev, prev.value) && CONTROL_KEYWORDS.has(prev.value));
+    }
+    frame.opener = this.add('punctuator', bracket, { operand: false, opensStatement: frame.kind === FrameKind.BLOCK }, spacing);
+    frame.bracket = bracket;
+    this.frames.push(frame);
+    this.openBrackets[bracket]++;
+  }
+
+  /** The frame of a '{': an object, or the body of a class, a function or a member, or a plain block. */
+  braceFrame(spacing) {
+    const outer = this.frame;
+    const prev = this.last;
+    const inMembers = outer.kind === FrameKind.OBJECT || outer.kind === FrameKind.CLASS;
+    if (isPunctuator(prev, '>') && prev.glued && isPunctuator(this.tokens[this.tokens.length - 2], '=')) {
+      return TokenContext.newFrame(null, FrameKind.BLOCK, true);
+    }
+    // a '>' before the body of a class, a function or a member ends the type arguments of its type
+    const endsType = isPunctuator(prev, '>') && (outer.declaration !== null || inMembers);
+    if (!endsType && this.expressionExpected(spacing.newline)) {
+      return TokenContext.newFrame(null, FrameKind.OBJECT, false);
+    }
+    if (outer.declaration !== null) {
+      const { isClass, isExpression } = outer.declaration;
+      outer.declaration = null;
+      return TokenContext.newFrame(null, isClass ? FrameKind.CLASS : FrameKind.BLOCK, !isExpression);
+    }
+    if (!inMembers && prev !== undefined && isKeyword(prev, prev.value) && BINDING_KEYWORDS.has(prev.value)) {
+      return TokenContext.newFrame(null, FrameKind.OBJECT, false);
+    }
+    return TokenContext.newFrame(null, FrameKind.BLOCK, true);
+  }
+
+  close(bracket, spacing) {
+    const opener = OPENER_OF[bracket];
+    let closed = null;
+    if (this.isInside(opener)) {
+      do {
+        closed = this.frames.pop();
+        this.openBrackets[closed.bracket]--;
+      } while (closed.bracket !== opener);
+      closed.opener.close = this.tokens.length;
+    }
+    const endsStatement = bracket === '}' ? closed === null || closed.endsStatement : closed !== null && closed.control;
+    this.add('punctuator', bracket, { operand: !endsStatement, opensStatement: endsStatement }, spacing);
+  }
+
+  addPunctuator(value, spacing, isOptionalMark) {
+    const frame = this.frame;
+    const prev = this.last;
+    let operand = false;
+    let opensStatement = false;
+    if (value === ';') {
+      frame.declaration = null;
+      frame.conditions = 0;
+      frame.caseOpen = false;
+      opensStatement = true;
+    } else if (value === '?') {
+      if (!isOptionalMark && !(prev !== undefined && prev.member)) {
+        frame.conditions++;
+      }
+    } else if (value === ':') {
+      opensStatement = this.endsLabel();
+    } else if (value === '.') {
+      // after the three dots of a spread an expression starts; after one dot a property name does
+      operand = !(isPunctuator(prev, '.') && spacing.glued && prev.glued && isPunctuator(this.tokens[this.tokens.length - 2], '.'));
+    } else if (value === '!') {
+      // the '!' of TypeScript after a value leaves it a value
+      operand = prev !== undefined && prev.operand && !spacing.newline;
+    } else if ((value === '+' || value === '-') && isPunctuator(prev, value) && spacing.glued) {
+      // x++ and x--: a postfix operator, on the line of its operand, leaves a value
+      operand = Boolean(prev.followsOperand);
+    }
+    const followsOperand = prev !== undefined && prev.operand && !spacing.newline;
+    this.add('punctuator', value, { operand, opensStatement, followsOperand }, spacing);
+  }
+
+  /** Whether the ':' at this place ends a label or a `case`, so that a statement follows it, and not a value or a type. */
+  endsLabel() {
+    const frame = this.frame;
+    const prev = this.last;
+    if (frame.conditions > 0) {
+      frame.conditions--;
+      return false;
+    }
+    if (frame.kind !== FrameKind.BLOCK) {
+      return false;
+    }
+    if (frame.caseOpen) {
+      frame.caseOpen = false;
+      return true;
+    }
+    return prev !== undefined && prev.type === 'ident' && !prev.property && prev.atStatementStart;
+  }
 }
 
 /**
  * Reads tokens from text[start] into tokens until the end, or, with stopAtBrace, until the '}' that closes a template
- * interpolation; answers the index after what it read. Every '}' and ')' token says whether it ends a block or the condition
- * of an if/while/for/with, after which a '/' starts a regular expression and not a division.
+ * interpolation or an expression in JSX; answers the index after what it read.
  */
-function lex(text, start, tokens, docsBeforeToken, stopAtBrace, templateDepth) {
+function lex(text, start, tokens, docsBeforeToken, stopAtBrace, nesting) {
   const len = text.length;
-  const braces = [];
-  const parens = [];
+  const context = new TokenContext(tokens, stopAtBrace);
   let i = start;
+  let tokenEnd = -1;
+  let newline = false;
 
   while (i < len) {
     const ch = text[i];
-    if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') {
+    if (/\s/.test(ch)) {
+      newline = newline || /[\r\n\u2028\u2029]/.test(ch);
       i++;
       continue;
     }
     if (ch === '/' && i + 1 < len && text[i + 1] === '/') {
       i += 2;
-      while (i < len && text[i] !== '\n') {
+      while (i < len && !/[\r\n\u2028\u2029]/.test(text[i])) {
         i++;
       }
       continue;
@@ -121,6 +358,7 @@ function lex(text, start, tokens, docsBeforeToken, stopAtBrace, templateDepth) {
         i++;
       }
       const end = Math.min(len, i + 2);
+      newline = newline || /[\r\n\u2028\u2029]/.test(text.slice(start, end));
       if (docsBeforeToken && text.startsWith('/**', start) && !text.startsWith('/**/', start) && end >= start + 5) {
         const cleaned = cleanDocComment(text.slice(start + 3, end - 2));
         if (cleaned !== null) {
@@ -130,116 +368,147 @@ function lex(text, start, tokens, docsBeforeToken, stopAtBrace, templateDepth) {
       i = end;
       continue;
     }
-    if (ch === '\'' || ch === '"') {
+    const spacing = { newline, glued: tokenEnd === i };
+    const count = tokens.length;
+    const elementEnd = ch === '<' && context.valueMayStart() ? jsxElementEnd(text, i, nesting) : -1;
+    if (elementEnd >= 0) {
+      context.add('jsx', '', null, spacing);
+      i = elementEnd;
+    } else if (ch === '\'' || ch === '"') {
       const parsed = readQuotedString(text, i, ch);
-      tokens.push({ type: 'string', value: parsed.value });
+      context.add('string', parsed.value, null, spacing);
       i = parsed.next;
-      continue;
-    }
-    if (ch === '`') {
-      const parsed = readTemplateLiteral(text, i, templateDepth);
-      tokens.push({ type: parsed.dynamic ? 'template' : 'string', value: parsed.value });
+    } else if (ch === '`') {
+      const parsed = readTemplateLiteral(text, i, nestedIn(nesting));
+      context.add(parsed.dynamic ? 'template' : 'string', parsed.value, null, spacing);
       i = parsed.next;
-      continue;
-    }
-    if (isIdentStart(ch)) {
-      const start = i;
-      i++;
-      while (i < len && isIdentPart(text[i])) {
-        i++;
-      }
-      tokens.push({ type: 'ident', value: text.slice(start, i) });
-      continue;
-    }
-    if (ch >= '0' && ch <= '9') {
-      const start = i;
-      i++;
-      while (i < len && (isIdentPart(text[i]) || text[i] === '.')) {
-        i++;
-      }
-      tokens.push({ type: 'number', value: text.slice(start, i) });
-      continue;
-    }
-    if (ch === '/' && mayStartRegex(tokens)) {
+    } else if (ch >= '0' && ch <= '9') {
+      const number = matchAt(NUMBER_RE, text, i);
+      context.add('number', number, null, spacing);
+      i += number.length;
+    } else if (ch === '/' && context.valueMayStart()) {
       i = skipRegexLiteral(text, i);
-      tokens.push({ type: 'regex', value: '' });
-      continue;
-    }
-    if (ch === '{') {
-      braces.push(!braceOpensExpression(tokens));
-      tokens.push({ type: 'punctuator', value: ch });
+      context.add('regex', '', null, spacing);
+    } else if (Object.hasOwn(CLOSER_OF, ch)) {
+      context.open(ch, spacing);
       i++;
-      continue;
-    }
-    if (ch === '}') {
-      if (stopAtBrace && braces.length === 0) {
+    } else if (Object.hasOwn(OPENER_OF, ch)) {
+      if (ch === '}' && stopAtBrace && !context.isInside('{')) {
         return i + 1;
       }
-      const closesBlock = braces.length > 0 ? braces.pop() : true;
-      tokens.push({ type: 'punctuator', value: ch, closesBlock });
+      context.close(ch, spacing);
       i++;
-      continue;
-    }
-    if (ch === '(') {
-      const prev = tokens.length > 0 ? tokens[tokens.length - 1] : null;
-      parens.push(Boolean(prev && prev.type === 'ident' && CONTROL_KEYWORDS.has(prev.value)));
-      tokens.push({ type: 'punctuator', value: ch });
+    } else if ('.,;:=!&|^~+-*/%<>?'.indexOf(ch) >= 0) {
+      context.addPunctuator(ch, spacing, ch === '?' && isOptionalMark(text, i));
       i++;
-      continue;
+    } else {
+      const name = matchAt(IDENTIFIER_RE, text, i);
+      if (name === null) {
+        i++;
+      } else {
+        context.addName(name.includes('\\') ? readQuotedString(`${name}'`, -1, '\'').value : name, spacing);
+        i += name.length;
+      }
     }
-    if (ch === ')') {
-      tokens.push({ type: 'punctuator', value: ch, closesControl: parens.length > 0 ? parens.pop() : false });
-      i++;
-      continue;
+    if (tokens.length > count) {
+      tokenEnd = i;
+      newline = false;
     }
-    if ('{}().,;[]:=!&|^~+-*%<>?'.indexOf(ch) >= 0) {
-      tokens.push({ type: 'punctuator', value: ch });
-      i++;
-      continue;
-    }
-    i++;
   }
   return i;
 }
 
-/** True for a token after which an expression has a value, so that a following '/' divides it. */
-function endsOperand(tok) {
-  if (!tok) {
-    return false;
+/** The index after the element of JSX whose '<' is at text[start], or -1 when none starts there or it never ends. */
+function jsxElementEnd(text, start, nesting) {
+  const { jsx } = nesting;
+  if (!jsx.allowed || jsx.unclosed.has(start) || jsx.charsLeft <= 0
+    || matchAt(JSX_START_RE, text, start) === null || matchAt(TYPE_PARAMETERS_RE, text, start) !== null) {
+    return -1;
   }
-  if (tok.type === 'ident') {
-    return !EXPRESSION_KEYWORDS.has(tok.value);
+  const end = readJsxElement(text, start, nestedIn(nesting));
+  if (end < 0) {
+    jsx.unclosed.add(start);
+    jsx.charsLeft -= text.length - start;
   }
-  if (tok.type === 'punctuator') {
-    return (tok.value === ')' && !tok.closesControl) || tok.value === ']' || (tok.value === '}' && !tok.closesBlock);
-  }
-  return true;
+  return end;
 }
 
-function mayStartRegex(tokens) {
-  if (tokens.length === 0) {
-    return true;
-  }
-  const n = tokens.length;
-  const prev = tokens[n - 1];
-  if (prev.type === 'punctuator') {
-    if (prev.value === ')') {
-      return Boolean(prev.closesControl);
+/** Reads an element with its children. The text between tags is no code: only what stands in braces there is. */
+function readJsxElement(text, start, nesting) {
+  let open = 0;
+  let i = start;
+  while (i < text.length) {
+    if (text[i] === '{') {
+      i = lex(text, i + 1, [], null, true, nesting);
+    } else if (text[i] === '<') {
+      const tag = readJsxTag(text, i, nesting);
+      if (tag === null) {
+        return -1;
+      }
+      open += tag.opens;
+      i = tag.next;
+      if (open <= 0) {
+        return i;
+      }
+    } else {
+      i++;
     }
-    if (prev.value === '}') {
-      return Boolean(prev.closesBlock);
-    }
-    if ((prev.value === '+' || prev.value === '-') && n >= 3 && tokens[n - 2].type === 'punctuator'
-        && tokens[n - 2].value === prev.value && endsOperand(tokens[n - 3])) {
-      // x++ / y and x-- / y: a postfix operator leaves a value, so the '/' divides it
-      return false;
-    }
-    return prev.value !== '.' && prev.value !== ']';
   }
-  if (prev.type === 'ident') {
-    return EXPRESSION_KEYWORDS.has(prev.value);
+  return -1;
+}
+
+/**
+ * Reads the tag whose '<' is at text[start]; `opens` is 1 for an opening tag, -1 for a closing one and 0 for one that closes
+ * itself. Answers null when the text ends in it or holds what no tag can, so that no tag started there.
+ */
+function readJsxTag(text, start, nesting) {
+  const closing = /^<\s*\//.test(text.slice(start, start + 64));
+  let i = start + 1;
+  let typeArguments = 0;
+  let previous = '<';
+  while (i < text.length) {
+    const c = text[i];
+    if (text.startsWith('/*', i)) {
+      const end = text.indexOf('*/', i + 2);
+      i = end < 0 ? text.length : end + 2;
+    } else if (c === '"' || c === '\'') {
+      // a value in quotes has no escapes and may go over lines
+      const end = text.indexOf(c, i + 1);
+      i = end < 0 ? text.length : end + 1;
+      previous = c;
+    } else if (c === '{') {
+      i = lex(text, i + 1, [], null, true, nesting);
+      previous = '}';
+    } else if (c === '<' && previous === '=') {
+      const end = jsxElementEnd(text, i, nesting);
+      if (end < 0) {
+        return null;
+      }
+      i = end;
+      previous = '>';
+    } else if (c === '<') {
+      typeArguments++;
+      i++;
+    } else if (c === '>' && typeArguments > 0) {
+      typeArguments--;
+      i++;
+    } else if (c === '>') {
+      return { opens: closing ? -1 : Number(previous !== '/'), next: i + 1 };
+    } else if (typeArguments === 0 && NOT_IN_TAG_RE.test(c)) {
+      return null;
+    } else {
+      previous = /\s/.test(c) ? previous : c;
+      i++;
+    }
   }
-  return false;
+  return null;
+}
+
+/** Whether the '?' at text[i] belongs to `?.` or `??`, or marks a TypeScript name as optional, and so asks no condition. */
+function isOptionalMark(text, i) {
+  const next = text[i + 1];
+  return next === '?' || (i > 0 && text[i - 1] === '?') || (next === '.' && !/[0-9]/.test(text[i + 2] || ''))
+    || matchAt(OPTIONAL_MARK_RE, text, i) !== null;
 }
 
 function skipRegexLiteral(source, start) {
@@ -260,11 +529,7 @@ function skipRegexLiteral(source, start) {
     } else if (c === ']') {
       inClass = false;
     } else if (c === '/' && !inClass) {
-      i++;
-      while (i < len && isIdentPart(source[i])) {
-        i++;
-      }
-      return i;
+      return i + 1 + matchAt(REGEX_FLAGS_RE, source, i + 1).length;
     }
     i++;
   }
@@ -299,10 +564,11 @@ function readEscape(source, start) {
     return { text: String.fromCharCode(parseInt(source.slice(start + 1, start + 3), 16)), next: start + 3 };
   }
   if (esc === 'u' && source[start + 1] === '{') {
-    const close = source.indexOf('}', start + 2);
-    const hex = close > 0 ? source.slice(start + 2, close) : '';
-    if (isHex(hex) && hex.length <= 6 && parseInt(hex, 16) <= 0x10FFFF) {
-      return { text: String.fromCodePoint(parseInt(hex, 16)), next: close + 1 };
+    const braced = matchAt(BRACED_HEX_RE, source, start + 1);
+    // any number of leading zeros: the value counts, not the digits
+    const codePoint = braced === null ? Number.POSITIVE_INFINITY : parseInt(braced.slice(1, -1), 16);
+    if (codePoint <= 0x10FFFF) {
+      return { text: String.fromCodePoint(codePoint), next: start + 1 + braced.length };
     }
   } else if (esc === 'u' && start + 5 <= len && isHex(source.slice(start + 1, start + 5))
       && source.slice(start + 1, start + 5).length === 4) {
@@ -311,12 +577,17 @@ function readEscape(source, start) {
   return { text: esc, next: start + 1 };
 }
 
+/** A string literal from its opening quote at source[start]; a line break ends one that is not closed, as nothing else can. */
 function readQuotedString(source, start, quote) {
   const len = source.length;
   let i = start + 1;
   let out = '';
   while (i < len) {
-    const c = source[i++];
+    const c = source[i];
+    if (c === '\n' || c === '\r') {
+      return { value: out, next: i };
+    }
+    i++;
     if (c === quote) {
       return { value: out, next: i };
     }
@@ -336,10 +607,7 @@ function readQuotedString(source, start, quote) {
  * after it. An interpolation is read with the lexer of the code, so a string, a regular expression or a nested template in it
  * ends where JavaScript ends it.
  */
-function readTemplateLiteral(source, start, recursionDepth) {
-  if (recursionDepth >= MAX_TEMPLATE_DEPTH) {
-    throw new Error(`template literals are nested deeper than ${MAX_TEMPLATE_DEPTH}`);
-  }
+function readTemplateLiteral(source, start, nesting) {
   const len = source.length;
   let i = start + 1;
   let out = '';
@@ -357,7 +625,7 @@ function readTemplateLiteral(source, start, recursionDepth) {
     }
     if (c === '$' && i < len && source[i] === '{') {
       dynamic = true;
-      i = lex(source, i + 1, [], null, true, recursionDepth + 1);
+      i = lex(source, i + 1, [], null, true, nesting);
       continue;
     }
     if (c === '\r') {
@@ -373,56 +641,72 @@ function readTemplateLiteral(source, start, recursionDepth) {
   return { value: out, dynamic, next: i };
 }
 
-function matchingClose(openChar) {
-  if (openChar === '(') return ')';
-  if (openChar === '[') return ']';
-  return '}';
+/** The index after the bracket that closes the one at tokens[index], or the end of the tokens when none does. */
+function skipBalanced(tokens, index) {
+  const { close } = tokens[index];
+  return close === undefined ? tokens.length : close + 1;
 }
 
-function skipBalanced(tokens, index, openChar, closeChar) {
-  let depth = 0;
-  let i = index;
-  while (i < tokens.length) {
-    const tok = tokens[i];
-    if (tok.type === 'punctuator' && tok.value === openChar) {
-      depth++;
-    } else if (tok.type === 'punctuator' && tok.value === closeChar) {
-      depth--;
-      if (depth === 0) {
-        return i + 1;
-      }
+/** The range [start, end) without the pairs of parentheses around the whole of it, which change nothing at run time. */
+function unwrapParentheses(tokens, start, end) {
+  let from = start;
+  let to = end;
+  while (from < to && isPunctuator(tokens[from], '(') && tokens[from].close === to - 1) {
+    from++;
+    to--;
+  }
+  return { start: from, end: to };
+}
+
+/** The value of the range when it is one string literal, also in parentheses; else null. */
+function stringLiteral(tokens, start, end) {
+  const range = unwrapParentheses(tokens, start, end);
+  return range.end === range.start + 1 && tokens[range.start].type === 'string' ? tokens[range.start].value : null;
+}
+
+/** Whether the range is one pair of brackets `opener` and what is in it. */
+function isBracketed(tokens, start, end, opener) {
+  return start < end && isPunctuator(tokens[start], opener) && tokens[start].close === end - 1;
+}
+
+const CONSTANTS = new Map([
+  ['true', true], ['false', false], ['null', null], ['undefined', undefined], ['Infinity', Infinity], ['NaN', NaN]
+]);
+/** The value of an expression that only a run can tell. */
+const UNKNOWN_VALUE = Symbol('unknownValue');
+
+/** The value of the literal in the range (an empty object for every object, list and regular expression), or UNKNOWN_VALUE. */
+function literalValue(tokens, start, end) {
+  let { start: from, end: to } = unwrapParentheses(tokens, start, end);
+  let negations = 0;
+  while (from < to && isPunctuator(tokens[from], '!')) {
+    negations++;
+    ({ start: from, end: to } = unwrapParentheses(tokens, from + 1, to));
+  }
+  let value = UNKNOWN_VALUE;
+  if (isBracketed(tokens, from, to, '{') || isBracketed(tokens, from, to, '[')) {
+    value = {};
+  } else if (to === from + 1) {
+    const token = tokens[from];
+    if (token.type === 'string' || (token.type === 'template' && token.value.length > 0)) {
+      value = token.value;
+    } else if (token.type === 'number') {
+      value = numberValue(token.value);
+    } else if (token.type === 'regex') {
+      value = {};
+    } else if (token.type === 'ident' && CONSTANTS.has(token.value)) {
+      value = CONSTANTS.get(token.value);
     }
-    i++;
   }
-  return i;
+  if (value === UNKNOWN_VALUE || negations === 0) {
+    return value;
+  }
+  return negations % 2 === 1 ? !value : Boolean(value);
 }
 
-function isTruthyOption(value) {
-  return value === true || (typeof value === 'string' && value.length > 0);
-}
-
-/**
- * A string literal in one or more pairs of parentheses starting at tokens[index] ('(' ... ')'), as { value, end } where end is
- * the index after the last ')'; null for anything else (a call, an operator, an empty pair).
- */
-function parenthesizedString(tokens, index) {
-  let open = 0;
-  let k = index;
-  while (k < tokens.length && tokens[k].type === 'punctuator' && tokens[k].value === '(') {
-    open++;
-    k++;
-  }
-  if (open === 0 || k >= tokens.length || tokens[k].type !== 'string') {
-    return null;
-  }
-  const value = tokens[k].value;
-  k++;
-  for (let closed = 0; closed < open; closed++, k++) {
-    if (k >= tokens.length || tokens[k].type !== 'punctuator' || tokens[k].value !== ')') {
-      return null;
-    }
-  }
-  return { value, end: k };
+/** The value of a number literal, with its separators and the mark of a big integer. */
+function numberValue(literal) {
+  return Number(literal.replace(/_/g, '').replace(/n$/, ''));
 }
 
 function isModuleImportTarget(tokens, stringIndex) {
@@ -457,166 +741,123 @@ function detectFrameworkFromTokens(tokens, fallback) {
   return fallback || 'jest';
 }
 
-function splitTopLevelArgs(tokens, openParenIndex, callEndIndex) {
-  const args = [];
-  let parenDepth = 0;
-  let braceDepth = 0;
-  let bracketDepth = 0;
-  let start = openParenIndex + 1;
-  const limit = Math.max(start, callEndIndex - 1);
+/** The parts of [start, limit) between the commas that are in no brackets of their own; nothing after a last comma. */
+function splitAtCommas(tokens, start, limit) {
+  const parts = [];
+  let from = start;
   for (let k = start; k < limit; k++) {
-    const tok = tokens[k];
-    if (tok.type === 'punctuator') {
-      if (tok.value === '(') parenDepth++;
-      else if (tok.value === ')') parenDepth = Math.max(0, parenDepth - 1);
-      else if (tok.value === '{') braceDepth++;
-      else if (tok.value === '}') braceDepth = Math.max(0, braceDepth - 1);
-      else if (tok.value === '[') bracketDepth++;
-      else if (tok.value === ']') bracketDepth = Math.max(0, bracketDepth - 1);
-      else if (tok.value === ',' && parenDepth === 0 && braceDepth === 0 && bracketDepth === 0) {
-        args.push({ start, end: k });
-        start = k + 1;
-      }
+    if (tokens[k].close !== undefined) {
+      k = tokens[k].close;
+    } else if (isPunctuator(tokens[k], ',')) {
+      parts.push({ start: from, end: k });
+      from = k + 1;
     }
   }
-  if (start < limit) {
-    args.push({ start, end: limit });
+  if (from < limit) {
+    parts.push({ start: from, end: limit });
   }
-  return args;
+  return parts;
 }
 
-function findNextPropertyComma(tokens, start, limit) {
-  let parenDepth = 0;
-  let braceDepth = 0;
-  let bracketDepth = 0;
-  for (let k = start; k < limit; k++) {
-    const tok = tokens[k];
-    if (tok.type === 'punctuator') {
-      if (tok.value === '(') parenDepth++;
-      else if (tok.value === ')') parenDepth = Math.max(0, parenDepth - 1);
-      else if (tok.value === '{') braceDepth++;
-      else if (tok.value === '}') braceDepth = Math.max(0, braceDepth - 1);
-      else if (tok.value === '[') bracketDepth++;
-      else if (tok.value === ']') bracketDepth = Math.max(0, bracketDepth - 1);
-      else if (tok.value === ',' && parenDepth === 0 && braceDepth === 0 && bracketDepth === 0) {
-        return k;
-      }
-    }
-  }
-  return limit;
+function splitTopLevelArgs(tokens, openParenIndex, callEndIndex) {
+  return splitAtCommas(tokens, openParenIndex + 1, callEndIndex - 1);
 }
 
 /**
- * @param {Array<{ type: string, value: string }>} tokens
- * @param {number} openBraceIndex
- * @param {number} endIndex
- * @param {{ strictVeridgerCase?: boolean }} [options]
- * @returns {Record<string, unknown>}
+ * The members of the object literal that opens at tokens[openBraceIndex], each with the range it takes and, when it is written
+ * as `name: value`, the range of its value (`valueStart` is -1 for a method, an accessor, a shorthand, a spread or a computed
+ * key). `name` is the property name of a member that starts with a name, a string or a number, else null.
  */
-function parseSimpleObjectLiteral(tokens, openBraceIndex, endIndex, options) {
-  const strictMeta = Boolean(options && options.strictVeridgerCase);
-  const out = {};
-  const seenKeys = [];
-  let k = openBraceIndex + 1;
-  const limit = endIndex - 1;
-  while (k < limit) {
-    const keyTok = tokens[k];
-    if (strictMeta && keyTok.type === 'punctuator' && keyTok.value === '.'
-        && k + 2 < limit
-        && tokens[k + 1].type === 'punctuator' && tokens[k + 1].value === '.'
-        && tokens[k + 2].type === 'punctuator' && tokens[k + 2].value === '.') {
-      throw new TypeError('veridgerCase: object spread (...) is not supported in static metadata literals');
-    }
-    if (strictMeta && keyTok.type === 'punctuator' && keyTok.value === '[') {
-      throw new TypeError('veridgerCase: computed keys are not supported in static metadata literals');
-    }
-    if ((keyTok.type === 'ident' || keyTok.type === 'string')
-        && k + 2 < limit
-        && tokens[k + 1].type === 'punctuator' && tokens[k + 1].value === ':') {
-      const prop = keyTok.value;
-      seenKeys.push(prop);
-      const valStart = k + 2;
-      const valEnd = findNextPropertyComma(tokens, valStart, limit);
-      const valTok = tokens[valStart];
-      if (valEnd === valStart + 1 && valTok.type === 'string') {
-        out[prop] = strictMeta && prop === 'tags' ? [valTok.value] : valTok.value;
-      } else if (valEnd === valStart + 1 && valTok.type === 'ident'
-          && (valTok.value === 'true' || valTok.value === 'false') && !strictMeta) {
-        out[prop] = valTok.value === 'true';
-      } else if (strictMeta && valEnd === valStart + 1 && valTok.type === 'ident'
-          && (valTok.value === 'null' || valTok.value === 'undefined')) {
-        // an absent value, as the SDK reads it
-      } else if (valTok.type === 'punctuator' && valTok.value === '[') {
-        const arrEnd = skipBalanced(tokens, valStart, '[', ']');
-        if (strictMeta && (prop !== 'tags' || arrEnd !== valEnd)) {
-          throw new TypeError(`veridgerCase: the value of '${prop}' must be a string literal`);
-        }
-        if (arrEnd <= valEnd) {
-          const items = [];
-          let m = valStart + 1;
-          while (m < arrEnd - 1) {
-            const elem = tokens[m];
-            const wrapped = strictMeta ? parenthesizedString(tokens, m) : null;
-            if (wrapped) {
-              // ('p') is the string literal 'p' in parentheses: the value the test gets at run time
-              if (wrapped.value.trim().length > 0) {
-                items.push(wrapped.value.trim());
-              }
-              m = wrapped.end;
-              continue;
-            }
-            if (strictMeta && !(elem.type === 'string' || (elem.type === 'punctuator' && elem.value === ','))) {
-              throw new TypeError("veridgerCase: 'tags' must list string literals only");
-            }
-            if (elem.type === 'punctuator' && (elem.value === '{' || elem.value === '[' || elem.value === '(')) {
-              m = skipBalanced(tokens, m, elem.value, matchingClose(elem.value));
-              continue;
-            }
-            if (elem.type === 'string' && elem.value.trim().length > 0) {
-              items.push(elem.value.trim());
-            }
-            m++;
-          }
-          out[prop] = items;
-        }
-      } else if (strictMeta) {
-        // a variable, a call or an expression is known only when the test runs, so discovery cannot write it
-        throw new TypeError(`veridgerCase: the value of '${prop}' must be a string literal`);
+function objectMembers(tokens, openBraceIndex) {
+  return splitAtCommas(tokens, openBraceIndex + 1, skipBalanced(tokens, openBraceIndex) - 1)
+    .filter((part) => part.start < part.end)
+    .map(({ start, end }) => {
+      const first = tokens[start];
+      let name = null;
+      if (first.type === 'ident' || first.type === 'string') {
+        name = first.value;
+      } else if (first.type === 'number') {
+        name = String(numberValue(first.value));
       }
-      k = valEnd + 1;
-      continue;
-    }
-    if (strictMeta && keyTok.type === 'ident') {
-      sdk.validateMetaKeys([keyTok.value], null);
-      throw new TypeError(`veridgerCase: '${keyTok.value}' must be written as a key with a string literal value`);
-    }
-    k = findNextPropertyComma(tokens, k, limit) + 1;
-  }
-  if (strictMeta) {
-    sdk.validateMetaKeys(seenKeys, null);
-  }
-  return out;
+      const hasValue = name !== null && start + 2 < end && isPunctuator(tokens[start + 1], ':');
+      return { start, end, name, valueStart: hasValue ? start + 2 : -1 };
+    });
 }
 
-function parseSuiteCall(tokens, openParenIndex) {
-  const callEnd = skipBalanced(tokens, openParenIndex, '(', ')');
+/**
+ * The metadata of a `veridgerCase` call from its object literal, checked and normalized as the SDK does when the test runs.
+ * Only `name: 'text'` members and a list of texts as tags can be read without running the source; every other form is refused
+ * and named, since the manifest, the reporters and tests-scan would all lose what it declares.
+ */
+function parseCaseMetadata(tokens, openBraceIndex) {
+  const declared = {};
+  for (const member of objectMembers(tokens, openBraceIndex)) {
+    const { name, valueStart, end } = member;
+    if (name === null) {
+      if (isPunctuator(tokens[member.start], '.')) {
+        throw new TypeError('veridgerCase: object spread (...) is not supported in static metadata literals');
+      }
+      if (isPunctuator(tokens[member.start], '[')) {
+        throw new TypeError('veridgerCase: computed keys are not supported in static metadata literals');
+      }
+      throw new TypeError('veridgerCase: a member of the metadata must be a key with a string literal value');
+    }
+    sdk.validateMetaKeys([name], null);
+    if (valueStart < 0) {
+      throw new TypeError(`veridgerCase: '${name}' must be written as a key with a string literal value`);
+    }
+    declared[name] = parseMetadataValue(tokens, name, valueStart, end);
+  }
+  return sdk.normalizeMeta(declared, null);
+}
+
+function parseMetadataValue(tokens, name, start, end) {
+  const text = stringLiteral(tokens, start, end);
+  if (text !== null) {
+    return text;
+  }
+  if (end === start + 1 && (isKeyword(tokens[start], 'null') || isKeyword(tokens[start], 'undefined'))) {
+    return null;
+  }
+  if (name === 'tags' && isBracketed(tokens, start, end, '[')) {
+    return splitAtCommas(tokens, start + 1, end - 1).map((part) => {
+      const tag = stringLiteral(tokens, part.start, part.end);
+      if (tag === null) {
+        throw new TypeError("veridgerCase: 'tags' must list string literals only");
+      }
+      return tag;
+    });
+  }
+  // a variable, a call or an expression is known only when the test runs, so discovery cannot write it
+  throw new TypeError(`veridgerCase: the value of '${name}' must be a string literal`);
+}
+
+/**
+ * Whether the argument is an object literal as a whole, the options of the runner, that skips the test or suite. node:test
+ * marks a test for every value of `skip` and `todo` but false and undefined, so also for 0 and null; the others ask if the
+ * value is true. An empty text gives no reason and runs the test, and counts as no mark, here as in the node:test reporter.
+ */
+function optionsDisable(tokens, start, end, framework) {
+  if (!isBracketed(tokens, start, end, '{')) {
+    return false;
+  }
+  const disables = (value) => value !== UNKNOWN_VALUE
+    && (framework === 'node-test' ? value !== undefined && value !== false && value !== '' : Boolean(value));
+  return objectMembers(tokens, start).some((member) => member.valueStart >= 0 && DISABLED_MODIFIERS.has(member.name)
+    && disables(literalValue(tokens, member.valueStart, member.end)));
+}
+
+function parseSuiteCall(tokens, openParenIndex, framework) {
+  const callEnd = skipBalanced(tokens, openParenIndex);
   const args = splitTopLevelArgs(tokens, openParenIndex, callEnd);
   let optionsDisabled = false;
   for (let idx = 1; idx < args.length; idx++) {
-    const arg = args[idx];
+    const arg = unwrapParentheses(tokens, args[idx].start, args[idx].end);
     if (arg.start >= arg.end) {
       continue;
     }
-    const first = tokens[arg.start];
-    if (idx === 1 && first.type === 'punctuator' && first.value === '{') {
-      const objEnd = skipBalanced(tokens, arg.start, '{', '}');
-      // only an object literal that is the whole argument is the options object of the runner
-      if (objEnd === arg.end) {
-        const opts = parseSimpleObjectLiteral(tokens, arg.start, objEnd);
-        if (isTruthyOption(opts.skip) || isTruthyOption(opts.todo)) {
-          optionsDisabled = true;
-        }
-      }
+    if (idx === 1 && isPunctuator(tokens[arg.start], '{')) {
+      optionsDisabled = optionsDisable(tokens, arg.start, arg.end, framework);
       continue;
     }
     const cb = extractCallbackInfo(tokens, arg.start, arg.end);
@@ -632,7 +873,7 @@ function parseSuiteCall(tokens, openParenIndex) {
 
 function arrowBodyInfo(tokens, param, bodyIdx, end) {
   if (bodyIdx < end && tokens[bodyIdx].type === 'punctuator' && tokens[bodyIdx].value === '{') {
-    return { param, bodyOpenBrace: bodyIdx, bodyEnd: skipBalanced(tokens, bodyIdx, '{', '}') };
+    return { param, bodyOpenBrace: bodyIdx, bodyEnd: skipBalanced(tokens, bodyIdx) };
   }
   return { param, bodyOpenBrace: -1, bodyEnd: -1, expressionStart: bodyIdx < end ? bodyIdx : -1, expressionEnd: end };
 }
@@ -663,10 +904,10 @@ function extractCallbackInfo(tokens, start, end) {
     }
     if (k < end && tokens[k].type === 'punctuator' && tokens[k].value === '(') {
       const param = (k + 1 < end && tokens[k + 1].type === 'ident') ? tokens[k + 1].value : null;
-      const afterParams = skipBalanced(tokens, k, '(', ')');
+      const afterParams = skipBalanced(tokens, k);
       for (let m = afterParams; m < end; m++) {
         if (tokens[m].type === 'punctuator' && tokens[m].value === '{') {
-          return { param, bodyOpenBrace: m, bodyEnd: skipBalanced(tokens, m, '{', '}') };
+          return { param, bodyOpenBrace: m, bodyEnd: skipBalanced(tokens, m) };
         }
       }
     }
@@ -675,7 +916,7 @@ function extractCallbackInfo(tokens, start, end) {
   // (param, ...) => { ... }
   if (tokens[k].type === 'punctuator' && tokens[k].value === '(') {
     const param = (k + 1 < end && tokens[k + 1].type === 'ident') ? tokens[k + 1].value : null;
-    const afterParams = skipBalanced(tokens, k, '(', ')');
+    const afterParams = skipBalanced(tokens, k);
     for (let m = afterParams; m + 1 < end; m++) {
       if (tokens[m].type === 'punctuator' && tokens[m].value === '='
           && tokens[m + 1].type === 'punctuator' && tokens[m + 1].value === '>') {
@@ -693,11 +934,31 @@ function extractCallbackInfo(tokens, start, end) {
   return null;
 }
 
-function nonBlankStringProp(obj, prop, fallback) {
-  if (typeof obj[prop] === 'string' && obj[prop].trim().length > 0) {
-    return obj[prop].trim();
+/**
+ * The index of the '(' of the call `veridgerCase(...)` or `sdk.veridgerCase(...)` that starts the range, or -1 when the range
+ * names no `veridgerCase`. One that is named elsewhere in the argument (another function wraps the call, a condition chooses
+ * it) is refused: what it declares would be lost without a word.
+ */
+function findVeridgerCaseCall(tokens, start, end) {
+  let k = start;
+  while (k + 2 < end && tokens[k].type === 'ident' && tokens[k].value !== 'veridgerCase' && isPunctuator(tokens[k + 1], '.')) {
+    k += 2;
   }
-  return fallback;
+  if (tokens[k].type === 'ident' && tokens[k].value === 'veridgerCase') {
+    const open = skipTypeArguments(tokens, k + 1, end);
+    if (open < end && isPunctuator(tokens[open], '(')) {
+      return open;
+    }
+  }
+  for (let m = start; m < end; m++) {
+    if (isPunctuator(tokens[m], '{')) {
+      // the body of a function or an object has its own tests
+      m = skipBalanced(tokens, m) - 1;
+    } else if (tokens[m].type === 'ident' && tokens[m].value === 'veridgerCase') {
+      throw new TypeError('veridgerCase: the call veridgerCase({ ... }, callback) must be the whole argument of the test');
+    }
+  }
+  return -1;
 }
 
 /**
@@ -706,78 +967,30 @@ function nonBlankStringProp(obj, prop, fallback) {
  *  2. veridgerCase({ kind, testRef, title, purpose, preconditions, steps, expectedResult, priority, tags }, callback)
  *  3. callback parameter and body range for node:test nested subtests (`t.test(...)`)
  */
-function parseTestCallExtras(tokens, openParenIndex, callEndIndex) {
-  const result = {
-    kind: null,
-    testRef: null,
-    title: null,
-    purpose: null,
-    preconditions: null,
-    steps: null,
-    expectedResult: null,
-    priority: null,
-    tags: [],
-    disabled: false,
-    callbackParam: null,
-    callbackBodyOpenBrace: -1,
-    callbackBodyEnd: -1
-  };
+function parseTestCallExtras(tokens, openParenIndex, callEndIndex, framework) {
+  let declared = sdk.normalizeMeta({}, null);
+  const result = { disabled: false, callbackParam: null, callbackBodyOpenBrace: -1, callbackBodyEnd: -1 };
   const args = splitTopLevelArgs(tokens, openParenIndex, callEndIndex);
 
   for (let idx = 1; idx < args.length; idx++) {
-    const arg = args[idx];
+    const arg = unwrapParentheses(tokens, args[idx].start, args[idx].end);
     if (arg.start >= arg.end) {
       continue;
     }
-    const first = tokens[arg.start];
-    if (idx === 1 && first.type === 'punctuator' && first.value === '{') {
-      const objEnd = skipBalanced(tokens, arg.start, '{', '}');
-      // only an object literal that is the whole argument is the options object of the runner
-      if (objEnd === arg.end) {
-        const opts = parseSimpleObjectLiteral(tokens, arg.start, objEnd);
-        if (isTruthyOption(opts.skip) || isTruthyOption(opts.todo)) {
-          result.disabled = true;
-        }
-      }
+    if (idx === 1 && isPunctuator(tokens[arg.start], '{')) {
+      result.disabled = optionsDisable(tokens, arg.start, arg.end, framework);
       continue;
     }
-    // Check veridgerCase({ ... }, cb) or sdk.veridgerCase({ ... }, cb)
-    let vcIdx = -1;
-    if (first.type === 'ident' && first.value === 'veridgerCase') {
-      vcIdx = arg.start;
-    } else if (arg.start + 2 < arg.end
-        && first.type === 'ident'
-        && tokens[arg.start + 1].type === 'punctuator' && tokens[arg.start + 1].value === '.'
-        && tokens[arg.start + 2].type === 'ident' && tokens[arg.start + 2].value === 'veridgerCase') {
-      vcIdx = arg.start + 2;
-    }
-    if (vcIdx >= 0 && vcIdx + 1 < arg.end
-        && tokens[vcIdx + 1].type === 'punctuator' && tokens[vcIdx + 1].value === '(') {
-      const vcEnd = skipBalanced(tokens, vcIdx + 1, '(', ')');
-      const vcArgs = splitTopLevelArgs(tokens, vcIdx + 1, vcEnd);
-      const literal = vcArgs.length >= 1 && vcArgs[0].start < vcArgs[0].end
-          && tokens[vcArgs[0].start].type === 'punctuator' && tokens[vcArgs[0].start].value === '{'
-          && skipBalanced(tokens, vcArgs[0].start, '{', '}') === vcArgs[0].end;
-      if (!literal) {
+    const vcOpen = findVeridgerCaseCall(tokens, arg.start, arg.end);
+    if (vcOpen >= 0) {
+      const vcArgs = splitTopLevelArgs(tokens, vcOpen, skipBalanced(tokens, vcOpen))
+        .map((vcArg) => unwrapParentheses(tokens, vcArg.start, vcArg.end));
+      if (vcArgs.length === 0 || !isBracketed(tokens, vcArgs[0].start, vcArgs[0].end, '{')) {
         // metadata held in a variable is known only when the test runs: the manifest, the reporters and tests-scan
         // read the source, so they would all lose it without a word
         throw new TypeError('veridgerCase: the metadata must be an object literal written in the call');
       }
-      {
-        const objEnd = skipBalanced(tokens, vcArgs[0].start, '{', '}');
-        const meta = parseSimpleObjectLiteral(tokens, vcArgs[0].start, objEnd, { strictVeridgerCase: true });
-        result.kind = nonBlankStringProp(meta, 'kind', result.kind);
-        result.testRef = nonBlankStringProp(meta, 'testRef', result.testRef);
-        result.title = nonBlankStringProp(meta, 'title', result.title);
-        result.purpose = nonBlankStringProp(meta, 'purpose', result.purpose);
-        result.preconditions = nonBlankStringProp(meta, 'preconditions', result.preconditions);
-        result.steps = nonBlankStringProp(meta, 'steps', result.steps);
-        result.expectedResult = nonBlankStringProp(meta, 'expectedResult', result.expectedResult);
-        result.priority = nonBlankStringProp(meta, 'priority', result.priority);
-        if (Array.isArray(meta.tags)) {
-          result.tags = meta.tags;
-        }
-      }
+      declared = parseCaseMetadata(tokens, vcArgs[0].start);
       if (vcArgs.length >= 2) {
         const cb = extractCallbackInfo(tokens, vcArgs[1].start, vcArgs[1].end);
         if (cb && cb.bodyOpenBrace >= 0) {
@@ -795,7 +1008,7 @@ function parseTestCallExtras(tokens, openParenIndex, callEndIndex) {
       result.callbackBodyEnd = cb.bodyEnd;
     }
   }
-  return result;
+  return { ...declared, ...result };
 }
 
 const CALL_PREFIX_KEYWORDS = new Set(['await', 'void', 'return', 'export', 'default']);
@@ -907,19 +1120,20 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
         j = skipTypeArguments(tokens, j + 2, endIdx);
         if ((mod === 'each' || mod === 'for' || mod === 'skipIf' || mod === 'runIf')
             && j < endIdx && tokens[j].type === 'punctuator' && tokens[j].value === '(') {
-          j = skipBalanced(tokens, j, '(', ')');
+          j = skipBalanced(tokens, j);
         } else if (mod === 'each' && j < endIdx && (tokens[j].type === 'string' || tokens[j].type === 'template')) {
           j++;
         }
       }
 
       if (j < endIdx && tokens[j].type === 'punctuator' && tokens[j].value === '(') {
-        const titleTok = tokens[j + 1];
+        const [titleArg] = splitTopLevelArgs(tokens, j, skipBalanced(tokens, j));
+        const titleTok = titleArg && tokens[unwrapParentheses(tokens, titleArg.start, titleArg.end).start];
         if (titleTok && titleTok.type === 'string' && titleTok.value.trim().length > 0) {
           const title = titleTok.value.trim();
           const inheritedDisabled = disabled || suiteStack.some((s) => s.disabled);
           if (isSuite) {
-            const suiteInfo = parseSuiteCall(tokens, j);
+            const suiteInfo = parseSuiteCall(tokens, j, ctx.framework);
             const frame = { title, disabled: inheritedDisabled || suiteInfo.optionsDisabled, tags: [], each };
             if (suiteInfo.bodyOpenBrace >= 0 && suiteInfo.bodyOpenBrace < endIdx) {
               suiteStack.push({ ...frame, bodyDepth: braceDepth + 1 });
@@ -932,12 +1146,12 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
               scanTokenRange(tokens, docsBeforeToken, suiteInfo.expressionStart, suiteInfo.expressionEnd, suiteStack, null,
                 ctx, outCases);
               suiteStack.pop();
-              i = skipBalanced(tokens, j, '(', ')');
+              i = skipBalanced(tokens, j);
               continue;
             }
           } else {
-            const callEnd = skipBalanced(tokens, j, '(', ')');
-            const extra = parseTestCallExtras(tokens, j, callEnd);
+            const callEnd = skipBalanced(tokens, j);
+            const extra = parseTestCallExtras(tokens, j, callEnd, ctx.framework);
             const inheritedTags = [];
             for (const frame of suiteStack) {
               if (frame.tags && frame.tags.length > 0) {
@@ -977,11 +1191,10 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
             // a name that holds a ledger ID is masked, as every reporter masks it, so one test never voids the file
             const defaultRef = manifest.normalizeDerivedTestRef(
               [...suiteStack.map((s) => s.title), title].join(' '), ctx.relPath);
-            const finalTestRef = extra.testRef ? manifest.normalizeTestRef(extra.testRef) : defaultRef;
+            const finalTestRef = extra.testRef || defaultRef;
             const finalCaseKind = ctx.kinds.resolve(extra.kind, ctx.relPath);
             const finalTitle = extra.title || title;
             const finalPurpose = extra.purpose || pendingDoc || finalTitle;
-            const finalPriority = extra.priority ? manifest.normalizePriority(extra.priority) : null;
             const finalTags = manifest.normalizeTags(combinedTags);
             const entry = {
               caseKind: finalCaseKind,
@@ -991,7 +1204,7 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
               preconditions: extra.preconditions,
               steps: extra.steps,
               expectedResult: extra.expectedResult,
-              priority: finalPriority,
+              priority: extra.priority,
               framework: ctx.framework,
               path: ctx.relPath,
               tags: finalTags,
@@ -1007,9 +1220,9 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
               const firstEach = suiteStack.findIndex((s) => s.each);
               const formatted = firstEach >= 0 ? [...suiteStack.slice(firstEach).map((s) => s.title), title] : [title];
               entry._templateLiteral = entry._template ? templateLiteralLength(formatted.join(' ')) : 0;
-              entry._customKind = extra.kind ? manifest.normalizeCaseKind(extra.kind) : null;
-              entry._customTestRef = extra.testRef ? manifest.normalizeTestRef(extra.testRef) : null;
-              entry._customTitle = extra.title || null;
+              entry._customKind = extra.kind;
+              entry._customTestRef = extra.testRef;
+              entry._customTitle = extra.title;
               entry._customPurpose = extra.purpose || pendingDoc || null;
             }
             outCases.push(entry);
@@ -1136,7 +1349,7 @@ class CaseMetadataMap extends Map {
 
 /** The number of characters of a `.each`/`.for` title that are not placeholders. */
 function templateLiteralLength(template) {
-  return template.replace(/%[sdifjop#]|\$[A-Za-z_][A-Za-z0-9_.]*/g, '').replace(/\s+/g, '').length;
+  return templateSegments(template).join('').replace(/\s+/g, '').length;
 }
 
 function discoverInSource(source, filePath, options) {
@@ -1144,7 +1357,7 @@ function discoverInSource(source, filePath, options) {
   const projectRoot = opts.projectRoot || process.cwd();
   const relPath = manifest.sanitizePath(filePath, projectRoot);
   const docsBeforeToken = new Map();
-  const tokens = tokenize(source, docsBeforeToken);
+  const tokens = tokenize(source, docsBeforeToken, filePath);
   const framework = opts.framework || detectFrameworkFromTokens(tokens, 'jest');
   const kinds = opts.kinds || manifest.loadTestKindMap(projectRoot);
   const cases = [];
@@ -1165,9 +1378,10 @@ function discoverInSource(source, filePath, options) {
  * Safely reads a single local test source file, rejecting symlinks, junctions, UNC/device paths,
  * and files larger than 2 MiB. Returns a Map from normalized default full title to
  * `veridgerCase` / JSDoc metadata (`{ kind, testRef, title, purpose, preconditions, steps, expectedResult, priority, tags }`).
- * Returns an empty Map only when no file is there (a runner may name a synthetic path); a path that is unsafe, reached
- * through a link, not a plain file, too large, unreadable or with invalid metadata throws, so a reporter never writes
- * cases that silently lost what their source declares.
+ * A relative name is one below the project root. Returns an empty Map only when no file is there (a runner may name a
+ * synthetic path); a path that is unsafe as it is given, a relative one that leaves the project root, one reached through a
+ * link, not a plain file, too large, unreadable or with invalid metadata throws, so a reporter never writes cases that
+ * silently lost what their source declares.
  */
 function loadFileCaseMetadata(filePath, options) {
   const empty = new Map();
@@ -1176,11 +1390,10 @@ function loadFileCaseMetadata(filePath, options) {
   }
   const opts = options || {};
   const projectRoot = opts.projectRoot || process.cwd();
-  let candidate = filePath.trim();
-  if (!path.isAbsolute(candidate)) {
-    candidate = path.resolve(projectRoot, candidate);
+  const resolved = manifest.validateSafePath(filePath, 'source file path', projectRoot);
+  if (!path.isAbsolute(filePath) && !manifest.isInsideFolder(path.resolve(projectRoot), resolved)) {
+    throw new Error(`the source file path leaves the project root: ${filePath}`);
   }
-  const resolved = manifest.validateSafePath(candidate, 'source file path');
   manifest.rejectLinksAlongPath(resolved);
   let source;
   try {
@@ -1400,9 +1613,8 @@ function runCli(argv, defaultFramework) {
       throw new Error(`invalid --files-from path: ${filesFrom} (${refused.message})`, { cause: refused });
     }
     for (const line of content.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (trimmed.length > 0) {
-        inputs.push(trimmed);
+      if (line.trim().length > 0) {
+        inputs.push(line);
       }
     }
   }

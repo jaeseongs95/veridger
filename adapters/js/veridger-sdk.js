@@ -43,35 +43,24 @@ function requirePlainObject(meta, label) {
   }
 }
 
-function normalizeMeta(meta) {
-  requirePlainObject(meta, 'veridgerCase metadata');
-  validateMetaKeys(Object.keys(meta), null);
-  const kind = meta.kind != null && String(meta.kind).trim().length > 0
-    ? manifest.normalizeCaseKind(String(meta.kind))
-    : null;
-  const testRef = meta.testRef != null && String(meta.testRef).trim().length > 0
-    ? manifest.normalizeTestRef(String(meta.testRef))
-    : null;
-  const title = meta.title != null && String(meta.title).trim().length > 0
-    ? manifest.sanitizeQaSingleLine(String(meta.title), manifest.MAX_TITLE_CHARS)
-    : null;
-  const purpose = meta.purpose != null && String(meta.purpose).trim().length > 0
-    ? manifest.sanitizeQaMultiLine(String(meta.purpose), manifest.MAX_PURPOSE_CHARS)
-    : null;
-  const preconditions = meta.preconditions != null && String(meta.preconditions).trim().length > 0
-    ? manifest.sanitizeQaMultiLine(String(meta.preconditions), manifest.MAX_PRECONDITIONS_CHARS)
-    : null;
-  const steps = meta.steps != null && String(meta.steps).trim().length > 0
-    ? manifest.sanitizeQaMultiLine(String(meta.steps), manifest.MAX_STEPS_CHARS)
-    : null;
-  const expectedResult = meta.expectedResult != null && String(meta.expectedResult).trim().length > 0
-    ? manifest.sanitizeQaMultiLine(String(meta.expectedResult), manifest.MAX_EXPECTED_RESULT_CHARS)
-    : null;
-  const priority = meta.priority != null && String(meta.priority).trim().length > 0
-    ? manifest.normalizePriority(String(meta.priority))
-    : null;
-  const rawTags = meta.tags == null ? [] : (Array.isArray(meta.tags) ? meta.tags : [meta.tags]);
-  const tags = Object.freeze(manifest.normalizeTags(rawTags));
+/**
+ * The checked and normalized form of the metadata of a case, the one rule of `veridgerCase`, of the `veridger` object in the
+ * meta of a Vitest test (`locationLabel` names it in an error) and of the discovery that reads `veridgerCase` from the source.
+ */
+function normalizeMeta(meta, locationLabel) {
+  requirePlainObject(meta, locationLabel || 'veridgerCase metadata');
+  validateMetaKeys(Object.keys(meta), locationLabel);
+  const declaredKind = manifest.strictText(meta.kind, 'case_kind');
+  const kind = declaredKind === null ? null : manifest.normalizeCaseKind(declaredKind);
+  const declaredRef = manifest.strictText(meta.testRef, 'test_ref');
+  const testRef = declaredRef === null ? null : manifest.normalizeTestRef(declaredRef);
+  const title = manifest.sanitizeQaSingleLine(meta.title, manifest.MAX_TITLE_CHARS);
+  const purpose = manifest.sanitizeQaMultiLine(meta.purpose, manifest.MAX_PURPOSE_CHARS);
+  const preconditions = manifest.sanitizeQaMultiLine(meta.preconditions, manifest.MAX_PRECONDITIONS_CHARS);
+  const steps = manifest.sanitizeQaMultiLine(meta.steps, manifest.MAX_STEPS_CHARS);
+  const expectedResult = manifest.sanitizeQaMultiLine(meta.expectedResult, manifest.MAX_EXPECTED_RESULT_CHARS);
+  const priority = manifest.normalizePriority(meta.priority);
+  const tags = Object.freeze(manifest.normalizeTags(manifest.declaredTags(meta.tags)));
   return Object.freeze({
     kind,
     testRef,
@@ -103,7 +92,7 @@ function normalizeMeta(meta) {
  *   }, () => { ... }));
  */
 function veridgerCase(meta, fn) {
-  const normalized = normalizeMeta(meta);
+  const normalized = normalizeMeta(meta, null);
   if (typeof fn !== 'function') {
     throw new TypeError('veridgerCase requires a test callback function as its second argument');
   }
@@ -124,6 +113,7 @@ module.exports = {
   ALLOWED_META_KEYS,
   validateMetaKeys,
   requirePlainObject,
+  normalizeMeta,
   veridgerCase,
   getVeridgerCaseMeta
 };

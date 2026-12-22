@@ -56,23 +56,19 @@ function extractRetryMessage(assertionResult) {
   return null;
 }
 
-/** The text of a Jest test file error, which may be an Error, a string, or a plain object without a message. */
-function execErrorMessage(execError) {
-  if (typeof execError === 'string') {
-    return execError;
+/**
+ * The error of a test file outside its tests, or null: `testExecError`, or the `failureMessage` of the file when none of its
+ * tests failed, which then speaks of the file itself. An execution error with no text of its own takes that message too.
+ */
+function fileFailure(testResult, assertions) {
+  const { testExecError, failureMessage } = testResult;
+  const fileMessage = typeof failureMessage === 'string' && failureMessage.trim().length > 0 ? failureMessage : null;
+  if (testExecError) {
+    const saysSomething = typeof testExecError !== 'object'
+      || [testExecError.message, testExecError.stack].some((text) => typeof text === 'string' && text.trim().length > 0);
+    return saysSomething || fileMessage === null ? testExecError : fileMessage;
   }
-  const parts = [execError.message, execError.stack, execError.code]
-    .filter((part) => typeof part === 'string' && part.trim().length > 0);
-  if (parts.length > 0) {
-    return parts[0];
-  }
-  let serialized = null;
-  try {
-    serialized = JSON.stringify(execError);
-  } catch (circular) {
-    serialized = `${circular && circular.name ? circular.name : 'Error'} while describing the error`;
-  }
-  return serialized && serialized !== '{}' ? serialized : 'the test file failed without an error message';
+  return assertions.some((assertion) => assertion.status === 'failed') ? null : fileMessage;
 }
 
 class VeridgerJestReporter {
@@ -137,9 +133,8 @@ class VeridgerJestReporter {
       const disabled = isDisabledStatus(status);
       const title = (sdkMeta && sdkMeta.title) || assertion.title || assertion.fullName || testRef;
       const purpose = (sdkMeta && sdkMeta.purpose) || title;
-      const assertionTags = Array.isArray(assertion.tags) ? assertion.tags : [];
       const sdkTags = sdkMeta && Array.isArray(sdkMeta.tags) ? sdkMeta.tags : [];
-      const tags = sdkTags.length > 0 ? manifest.normalizeTags([...assertionTags, ...sdkTags]) : assertionTags;
+      const tags = manifest.normalizeTags([...manifest.normalizeTags(manifest.declaredTags(assertion.tags)), ...sdkTags]);
       this._recordCase({
         caseKind,
         testRef,
@@ -197,7 +192,8 @@ class VeridgerJestReporter {
 
     // Always record file/suite-level hook or execution errors (e.g. a throwing `afterAll`/`beforeAll` hook)
     // even when leaf assertions passed, so a failing Jest suite can never report 100% PASS.
-    if (testResult.testExecError) {
+    const failure = fileFailure(testResult, assertions);
+    if (failure !== null) {
       const baseRef = manifest.normalizeDerivedTestRef(relPath || 'jest-file-error', 'jest');
       const testRef = this._cases.has(baseRef) ? manifest.hookTestRef(baseRef, 'jest') : baseRef;
       const fallbackTitle = relPath || testRef;
@@ -219,7 +215,7 @@ class VeridgerJestReporter {
         flaky: false,
         attempts: 1,
         durationMs: null,
-        message: execErrorMessage(testResult.testExecError)
+        message: manifest.errorText(failure, 'the test file failed without an error message')
       });
     }
   }

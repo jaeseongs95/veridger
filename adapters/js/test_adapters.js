@@ -7,6 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const url = require('url');
+const util = require('util');
 
 const manifest = require('./veridger-manifest.js');
 const VeridgerJestReporter = require('./veridger-jest-reporter.js');
@@ -28,6 +29,16 @@ function test(name, fn) {
   process.stdout.write(`PASS: ${name}\n`);
 }
 
+/** Runs action within limitMs of the processor time of this process, which other work of the machine does not use up. */
+function withinCpuTime(what, limitMs, action) {
+  const before = process.cpuUsage();
+  const result = action();
+  const used = process.cpuUsage(before);
+  const usedMs = (used.user + used.system) / 1000;
+  assert.ok(usedMs < limitMs, `${what} took ${usedMs} ms of processor time, the limit is ${limitMs} ms`);
+  return result;
+}
+
 /** A project folder under the temporary root with a kind map (by default every path is UNIT). */
 function kindRoot(name, mapText) {
   const dir = path.join(tmpRoot, name);
@@ -41,6 +52,38 @@ function readNdjson(filePath) {
   assert.strictEqual(raw.endsWith('\n'), true, 'NDJSON must end with LF');
   assert.strictEqual(raw.includes('\r\n'), false, 'NDJSON must use LF only');
   return raw.trim().split('\n').map((line) => JSON.parse(line));
+}
+
+/** Links `link` to the folder `target`: a symbolic link, or a junction where the user may make no symbolic link. */
+function linkFolder(target, link) {
+  try {
+    fs.symlinkSync(target, link, 'dir');
+  } catch (err) {
+    if (!err || (err.code !== 'EPERM' && err.code !== 'EACCES' && err.code !== 'ENOTSUP')) {
+      throw err;
+    }
+    fs.symlinkSync(target, link, 'junction');
+  }
+}
+
+/** Runs `action` while fs[name] is `replacement(original)`; the original is back whatever happens. */
+function withFs(name, replacement, action) {
+  const original = fs[name];
+  fs[name] = replacement(original);
+  try {
+    return action();
+  } finally {
+    fs[name] = original;
+  }
+}
+
+/** The test_refs that static discovery finds in one source file of its own project. */
+function refsOfSource(name, source, framework, fileName = 'probe.test.ts') {
+  const projectRoot = kindRoot(name);
+  const file = path.join(projectRoot, 'src', fileName);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, source, 'utf8');
+  return discover.discoverFiles([file], { projectRoot, framework: framework || 'jest' });
 }
 
 /**
@@ -93,7 +136,9 @@ function vitestChildren(specs, parent, mod) {
     const fullName = parent.type === 'module' ? name : `${parent.fullName} > ${name}`;
     const options = { mode: spec.mode || 'run', each: Boolean(spec.each), concurrent: false, shuffle: false, retry: 0, repeats: 0 };
     if (spec.suite !== undefined) {
-      const suite = { type: 'suite', name, fullName, parent, module: mod, options, errors: () => spec.errors || [] };
+      const suite = {
+        type: 'suite', name, fullName, parent, module: mod, options, errors: () => spec.errors || [], state: () => spec.state || 'passed'
+      };
       suite.children = vitestCollection(vitestChildren(spec.children || [], suite, mod));
       return suite;
     }
@@ -123,14 +168,40 @@ function vitestChildren(specs, parent, mod) {
  * (`parent`, `module`), whose children are TestCollections, with `result()`, `diagnostic()`, `meta()` and `errors()`
  * methods and a `fullName` joined with ' > '. Only Vitest 4 gives `relativeModuleId`.
  */
-function vitestModule({ moduleId, relativeModuleId, errors, children }) {
-  const mod = { type: 'module', moduleId, errors: () => errors || [], diagnostic: () => ({ duration: 1 }) };
+function vitestModule({ moduleId, relativeModuleId, errors, state, children }) {
+  const mod = {
+    type: 'module', moduleId, errors: () => errors || [], state: () => state || 'passed', diagnostic: () => ({ duration: 1 })
+  };
   mod.module = mod;
   if (relativeModuleId !== undefined) {
     mod.relativeModuleId = relativeModuleId;
   }
   mod.children = vitestCollection(vitestChildren(children, mod, mod));
   return mod;
+}
+
+/** Loads a test file whose runner gives `describe`, `test` and `it` as globals; answers the tests it declares, one per row. */
+function runWithGlobals(file) {
+  const found = [];
+  const suites = [];
+  const declare = (title) => found.push({ suites: [...suites], title });
+  declare.each = (rows) => (title) => rows.forEach((row) => declare(util.format(title, row)));
+  const globals = {
+    test: declare,
+    it: declare,
+    describe: (title, body) => {
+      suites.push(title);
+      body();
+      suites.pop();
+    }
+  };
+  Object.assign(globalThis, globals);
+  try {
+    require(file);
+  } finally {
+    Object.keys(globals).forEach((name) => delete globalThis[name]);
+  }
+  return found;
 }
 
 try {
@@ -217,14 +288,7 @@ try {
     fs.mkdirSync(nestedReal, { recursive: true });
     fs.writeFileSync(path.join(nestedReal, 'secret.test.js'), "test('leaked', () => {});\n", 'utf8');
     const linkDir = path.join(tmpRoot, 'junction-dir');
-    try {
-      fs.symlinkSync(realDir, linkDir, 'dir');
-    } catch (err) {
-      if (!err || (err.code !== 'EPERM' && err.code !== 'EACCES' && err.code !== 'ENOTSUP')) {
-        throw err;
-      }
-      fs.symlinkSync(realDir, linkDir, 'junction');
-    }
+    linkFolder(realDir, linkDir);
     assert.throws(() => {
       manifest.writeNdjsonAtomically(path.join(linkDir, 'escape.ndjson'), [
         manifest.formatHeaderLine('test', manifest.DEFAULT_TOOL_VERSION)
@@ -248,11 +312,12 @@ try {
     assert.strictEqual(discover.loadFileCaseMetadata(path.join(tmpRoot, 'missing.test.js')).size, 0);
 
     // Discovery refuses direct and ancestor junctions/symlinks, drive-relative paths, and reserved names
-    assert.throws(() => discover.discoverFiles([linkDir]), /symlink or junction/);
-    assert.throws(() => discover.discoverFiles([path.join(linkDir, 'sub')]), /symlink or junction/);
-    assert.throws(() => discover.discoverFiles([path.join(linkDir, 'sub', 'secret.test.js')]), /symlink or junction/);
-    assert.throws(() => discover.discoverFiles(['C:rel.test.js']), /drive-relative/);
-    assert.throws(() => discover.discoverFiles([path.join(tmpRoot, 'NUL .test.js')]), /reserved device name/);
+    const inRoot = { projectRoot: kindRoot('refused-inputs') };
+    assert.throws(() => discover.discoverFiles([linkDir], inRoot), /symlink or junction/);
+    assert.throws(() => discover.discoverFiles([path.join(linkDir, 'sub')], inRoot), /symlink or junction/);
+    assert.throws(() => discover.discoverFiles([path.join(linkDir, 'sub', 'secret.test.js')], inRoot), /symlink or junction/);
+    assert.throws(() => discover.discoverFiles(['C:rel.test.js'], inRoot), /drive-relative/);
+    assert.throws(() => discover.discoverFiles([path.join(tmpRoot, 'NUL .test.js')], inRoot), /reserved device name/);
     assert.throws(() => discover.runCli([
       `--out=${path.join(tmpRoot, 'ok-out.ndjson')}`,
       `--root=${path.join(linkDir, 'sub')}`,
@@ -1356,6 +1421,16 @@ try {
     for (const entry of caseText.invalidTags) {
       assert.throws(() => manifest.normalizeTags(entry.tags.map(expandVector)), Error, entry.why);
     }
+    for (const entry of caseText.invalidTagValues) {
+      assert.throws(() => manifest.normalizeTags(entry.tags), /must be a list/, entry.why);
+    }
+    for (const entry of caseText.priorities) {
+      assert.strictEqual(manifest.normalizePriority(entry.input), entry.expect, entry.name);
+    }
+    for (const entry of caseText.invalidPriorities) {
+      assert.throws(() => manifest.normalizePriority(entry.input), Error, entry.why);
+    }
+    assert.ok(caseText.invalidTagValues.length > 0 && caseText.priorities.length > 0 && caseText.invalidPriorities.length > 0);
   });
 
   test('the kind map is read at the project root without following a link, and a producer that writes refuses to run without it', () => {
@@ -1573,7 +1648,7 @@ try {
     const rOut = path.join(projectRoot, 'out', `${prefix}-r.ndjson`);
     const reporter = new VeridgerVitestReporter({ manifestOut: mOut, resultsOut: rOut });
     reporter.onInit({ config: { root: projectRoot } });
-    reporter.onTestRunEnd(Object.freeze([mod]), Object.freeze([]), 'failed');
+    reporter.onTestRunEnd(Object.freeze([mod]), Object.freeze([]), 'passed');
     return {
       cases: new Map(readNdjson(mOut).slice(1).map((c) => [c.test_ref, c])),
       results: new Map(readNdjson(rOut).slice(1).map((r) => [r.test_ref, r]))
@@ -1876,10 +1951,8 @@ try {
       "it.each([[1]])('100%% of %s', () => {});"
     ].join('\n'), 'utf8');
     const meta = discover.loadFileCaseMetadata(file, { projectRoot, framework: 'jest' });
-    const started = process.hrtime.bigint();
-    assert.strictEqual(meta.get('-'.repeat(400)), undefined, 'a name without the fixed text names no template');
-    const elapsedMs = Number(process.hrtime.bigint() - started) / 1e6;
-    assert.ok(elapsedMs < 1000, `matching took ${elapsedMs} ms`);
+    assert.strictEqual(withinCpuTime('matching', 1000, () => meta.get('-'.repeat(400))), undefined,
+      'a name without the fixed text names no template');
     assert.strictEqual(meta.get(`${Array(60).fill('v').join('-')} end`).testRef, title);
     assert.strictEqual(meta.get('100% of rows').testRef, '100%% of %s');
     assert.strictEqual(meta.get('100 of rows'), undefined);
@@ -1928,6 +2001,420 @@ try {
       );
       assert.strictEqual(readNdjson(toolOut)[0].tool, 'veridger-jest-discover');
     }
+  });
+
+  test('a kind map glob with any number of stars is matched in polynomial time and as its definition says', () => {
+    const inTime = (what, action) => withinCpuTime(what, 1000, action);
+    for (const count of [14, 40, 400]) {
+      const deepPath = `${Array(count).fill('a').join('/')}/end.js`;
+      inTime(`${count} times '**'`, () => {
+        const stars = Array(count).fill('**').join('/');
+        assert.strictEqual(manifest.parseTestKindMap(`${stars}/x = INT\n`).kindOf(deepPath), 'UNIT');
+        assert.strictEqual(manifest.parseTestKindMap(`${stars}/end.js = INT\n`).kindOf(deepPath), 'INT');
+        const between = Array(count).fill('**/a').join('/');
+        assert.strictEqual(manifest.parseTestKindMap(`${between}/x = INT\n`).kindOf(deepPath), 'UNIT');
+        assert.strictEqual(manifest.parseTestKindMap(`${'*a'.repeat(count)}*b = INT\n`).kindOf('a'.repeat(count * 4)), 'UNIT');
+      });
+    }
+
+    // every short pattern against every short path, next to the definition written down as it reads
+    const matches = (pattern, parts) => {
+      if (pattern.length === 0) {
+        return parts.length === 0;
+      }
+      if (pattern[0] === '**') {
+        return matches(pattern.slice(1), parts) || (parts.length > 0 && matches(pattern, parts.slice(1)));
+      }
+      return parts.length > 0 && (pattern[0] === '*' || pattern[0] === parts[0]) && matches(pattern.slice(1), parts.slice(1));
+    };
+    const words = (letters, max) => (max === 0 ? [[]] : [[], ...letters.flatMap((l) => words(letters, max - 1).map((w) => [l, ...w]))]);
+    let compared = 0;
+    for (const pattern of words(['**', '*', 'a', 'b'], 4).filter((w) => w.length > 0)) {
+      const kinds = manifest.parseTestKindMap(`${pattern.join('/')} = INT\n`);
+      for (const parts of words(['a', 'b'], 4).filter((w) => w.length > 0)) {
+        assert.strictEqual(kinds.kindOf(parts.join('/')), matches(pattern, parts) ? 'INT' : 'UNIT', `${pattern.join('/')} on ${parts.join('/')}`);
+        compared++;
+      }
+    }
+    assert.strictEqual(compared, 340 * 30);
+  });
+
+  test('a path is checked as it is given: white space at an edge, a drive-relative path and a step out are refused before anything resolves them', () => {
+    for (const [given, expected] of [
+      [' out.ndjson', /white space/], ['out.ndjson ', /white space/], ['out.ndjson\n', /white space/], ['\tout.ndjson', /white space/],
+      [`${path.join(tmpRoot, 'out.ndjson')}\r\n`, /white space/], ['a\u202Eb.ndjson', /direction of text/],
+      ['CLOCK$', /reserved device name/], ['nul .txt', /reserved device name/]
+    ]) {
+      assert.throws(() => manifest.validateOutputPath(given), expected, JSON.stringify(given));
+    }
+    const projectRoot = kindRoot('guarded-root');
+    const outside = kindRoot('guarded-outside');
+    fs.writeFileSync(path.join(outside, 'meta_secret.test.js'), "test('LEAKED', veridgerCase({ testRef: 'leaked.ref' }, () => {}));\n", 'utf8');
+    fs.writeFileSync(path.join(projectRoot, 'plain.txt'), 'x', 'utf8');
+    const drive = /^[A-Za-z]:/.test(tmpRoot) ? tmpRoot.slice(0, 2) : 'D:';
+    const refused = [
+      [`${drive}..\\guarded-outside\\meta_secret.test.js`, /drive-relative/], [`${drive}meta_secret.test.js`, /drive-relative/],
+      ['\\\\host\\share\\a.test.js', /UNC and device/], ['//host/share/a.test.js', /UNC and device/], ['\\??\\C:\\a.test.js', /UNC and device/],
+      ['a.test.js:stream', /alternate data streams/], ['NUL.test.js', /reserved device name/], [' a.test.js', /white space/],
+      ['../guarded-outside/meta_secret.test.js', /leaves the project root/], ['..', /leaves the project root/],
+      [`plain.txt${path.sep}..${path.sep}a.test.js`, /step back over a file/]
+    ];
+    for (const [given, expected] of refused) {
+      assert.throws(() => discover.loadFileCaseMetadata(given, { projectRoot }), expected, given);
+    }
+
+    // a folder whose name starts with two dots is a folder like any other: it is no step out, and its path is kept
+    const dotted = path.join(projectRoot, '..dir', 'a.test.js');
+    fs.mkdirSync(path.dirname(dotted), { recursive: true });
+    fs.writeFileSync(dotted, "test('kept', veridgerCase({ testRef: 'dotted.ref' }, () => {}));\n", 'utf8');
+    assert.strictEqual(discover.loadFileCaseMetadata('..dir/a.test.js', { projectRoot }).get('kept').testRef, 'dotted.ref');
+    assert.strictEqual(manifest.sanitizePath(dotted, projectRoot), '..dir/a.test.js');
+    assert.strictEqual(manifest.sanitizePath(path.join(outside, 'meta_secret.test.js'), projectRoot), 'meta_secret.test.js');
+
+    // the project root itself may be no link, else the kind map would be read from wherever it leads
+    const linkedRoot = path.join(tmpRoot, 'guarded-link');
+    linkFolder(projectRoot, linkedRoot);
+    assert.throws(() => manifest.loadTestKindMap(linkedRoot), /symlink or junction/);
+    assert.throws(() => manifest.loadTestKindMap(` ${projectRoot}`), /white space/);
+    assert.strictEqual(manifest.loadTestKindMap(projectRoot).kindOf('a.js'), 'UNIT');
+  });
+
+  test('a folder swapped for a link after the paths were checked never gives a file from outside', () => {
+    const outside = path.join(tmpRoot, 'swap-outside');
+    fs.mkdirSync(outside, { recursive: true });
+    fs.writeFileSync(path.join(outside, 't.test.js'), "test('LEAKED_SECRET', () => {});\n", 'utf8');
+    const swapped = (name) => {
+      const projectRoot = kindRoot(name);
+      for (const folder of ['a', 'sub']) {
+        fs.mkdirSync(path.join(projectRoot, folder));
+        fs.writeFileSync(path.join(projectRoot, folder, 't.test.js'), `test('${folder} case', () => {});\n`, 'utf8');
+      }
+      const swap = () => {
+        fs.renameSync(path.join(projectRoot, 'sub'), path.join(projectRoot, 'aside'));
+        linkFolder(outside, path.join(projectRoot, 'sub'));
+      };
+      return { projectRoot, inputs: [path.join(projectRoot, 'a'), path.join(projectRoot, 'sub')], swap };
+    };
+    // `folder` is the one whose file is about to be opened when the other folder is swapped
+    for (const [name, folder] of [['swap-between-files', 'a'], ['swap-at-open', 'sub']]) {
+      const { projectRoot, inputs, swap } = swapped(name);
+      let done = false;
+      withFs('openSync', (open) => (file, ...rest) => {
+        if (!done && file === path.join(projectRoot, folder, 't.test.js')) {
+          done = true;
+          swap();
+        }
+        return open(file, ...rest);
+      }, () => {
+        assert.throws(() => discover.discoverFiles(inputs, { projectRoot, framework: 'jest' }), /symlink or junction|changed while it was read/, name);
+      });
+      assert.strictEqual(done, true, `${name}: the folder was swapped`);
+    }
+  });
+
+  test('a failed close or a broken error stream never replaces the error that came first', () => {
+    const file = path.join(tmpRoot, 'close-mask.txt');
+    fs.writeFileSync(file, 'abc', 'utf8');
+    const closeFailure = new Error('close failed');
+    const failingClose = (close) => (fd) => {
+      close(fd);
+      throw closeFailure;
+    };
+    withFs('closeSync', failingClose, () => {
+      const readFailure = new Error('read failed');
+      withFs('readSync', () => () => { throw readFailure; }, () => {
+        assert.throws(() => manifest.readPlainFileSync(file, 10),
+          (thrown) => thrown === readFailure && thrown.suppressed.includes(closeFailure));
+      });
+      assert.throws(() => manifest.readPlainFileSync(file, 10), (thrown) => thrown === closeFailure);
+    });
+
+    const frozen = Object.freeze(new Error('primary-frozen'));
+    const guarded = Object.defineProperty(new Error('primary-guarded'), 'suppressed', { get() { throw new Error('unreadable'); }, set() {} });
+    const originalWrite = process.stderr.write;
+    process.stderr.write = () => { throw new Error('stderr is gone'); };
+    try {
+      for (const primary of [frozen, guarded]) {
+        withFs('renameSync', () => () => { throw primary; }, () => withFs('unlinkSync', (unlink) => (target) => {
+          unlink(target);
+          throw new Error('cleanup failed');
+        }, () => {
+          assert.throws(() => manifest.writeNdjsonAtomically(path.join(tmpRoot, 'broken-stderr', 'o.ndjson'), ['{}']),
+            (thrown) => thrown === primary);
+        }));
+      }
+      assert.strictEqual(manifest.normalizeDerivedTestRef('fix ACME-I-0001'), 'fix [id]');
+    } finally {
+      process.stderr.write = originalWrite;
+    }
+  });
+
+  test('a name that no test_ref could hold as it is still names its test, the same in discovery and in a run', () => {
+    const long = `${'\u00e9'.repeat(300)} end`;
+    const longRef = manifest.normalizeDerivedTestRef(long);
+    assert.ok(Buffer.byteLength(longRef, 'utf8') <= manifest.MAX_KEY_BYTES);
+    assert.match(longRef, /^\u00e9{240,}~[0-9a-f]{16}$/);
+    assert.notStrictEqual(longRef, manifest.normalizeDerivedTestRef(`${long}!`), 'two long names stay two');
+    assert.strictEqual(manifest.normalizeDerivedTestRef('k'.repeat(512)), 'k'.repeat(512));
+    assert.strictEqual(manifest.normalizeDerivedTestRef('a\tb\nc\u202e'), 'a b c');
+    assert.strictEqual(manifest.normalizeDerivedTestRef('\u3164 '), '(unnamed test)');
+    assert.throws(() => manifest.normalizeTestRef('k'.repeat(513)), /exceeds 512/, 'a declared test_ref is never changed');
+
+    const projectRoot = kindRoot('odd-names');
+    const file = path.join(projectRoot, 'src', 'odd.test.js');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `test('${long}', () => {});\ntest('tab\\there', () => {});\ntest('plain', () => {});\n`, 'utf8');
+    const statics = discover.discoverFiles([file], { projectRoot, framework: 'jest' }).map((c) => c.testRef);
+    const out = path.join(projectRoot, 'out', 'r.ndjson');
+    const reporter = new VeridgerJestReporter({ rootDir: projectRoot }, { resultsOut: out, projectRoot });
+    reporter.onRunStart();
+    reporter.onTestFileResult(null, { testFilePath: file, testResults: [long, 'tab\there', 'plain']
+      .map((title) => ({ fullName: title, title, ancestorTitles: [], status: 'passed', failureMessages: [] })) });
+    reporter.onRunComplete();
+    assert.deepStrictEqual(readNdjson(out).slice(1).map((r) => r.test_ref), statics);
+    assert.deepStrictEqual(statics, [longRef, 'tab here', 'plain']);
+  });
+
+  test('a slash is a division or a regular expression by the grammar around it, never by the one token before it', () => {
+    // each probe holds a quote in what must be a division, or a test in what must be a regular expression
+    const divisions = [
+      'const a = obj.return / 2, b = "/";', 'const a = obj.in / 2, b = "/";', 'const a = obj.for(1) / 2, b = "/";',
+      'const a = obj?.typeof / 2, b = "/";', 'const a = this.#case / 2, b = "/";', 'const a = obj.if(1) / 2, b = "/";',
+      'const a = { while(x) { return 1; }, return: 2 }.return / 2, b = "/";', 'const a = { v: 1 } / 2, b = "/";',
+      'const a = function () {} / 2, b = "/";', 'const a = class { in() {} } / 2, b = "/";', 'const a = x++ / 2, b = "/";',
+      'const a = x! / 2, b = "/";', 'const a = \uC774\uB984 / 2, b = "/";', 'const a = `${{ v: 1 } / 2}` + "/";',
+      'const a = b ? { v: 1 } / 2 : 3, c = "/";', 'const a = async function () {} / 2, b = "/";',
+      'const a = [1].length / 2, b = "/";', 'switch (1) { case { v: 1 } / 2: break; }; const b = "/";',
+      'const a = (b) / 2, c = "/";', 'const of = 4, a = of / 2, b = "/";'
+    ];
+    const literal = '/test("GHOST", () => {})/';
+    const regexes = [
+      `lbl: { run(); } ${literal}.test(x);`, `switch (y) { case x: { run(); } ${literal}.test(x); }`,
+      `switch (y) { case a ? b : c: { run(); } ${literal}.test(x); }`, `switch (y) { default: { run(); } ${literal}.test(x); }`,
+      `function f() {} ${literal}.test(x);`, `class C { return() {} } ${literal}.test(x);`, `if (y) ${literal}.test(x);`,
+      `for (const r of ${literal}.source) {}`, `const f = () => { run(); }\n${literal}.test(x);`, `const a = [...${literal}.source];`,
+      `export default function () {} ${literal}.test(x);`, `const a = b ? ${literal} : c;`, `try { run(); } finally { run(); } ${literal}.test(x);`,
+      `const a = { r: ${literal} };`, `a\nlbl: { run(); } ${literal}.test(x);`, `do ${literal}.test(x); while (y) ${literal}.test(x);`,
+      `function g(): Promise<void> { run(); } ${literal}.test(x);`, `function h() { return\n{ run(); } ${literal}.test(x); }`
+    ];
+    divisions.forEach((line, index) => {
+      assert.deepStrictEqual(refsOfSource(`division-${index}`, `${line}\ntest('real', () => {});\n`).map((c) => c.testRef), ['real'], line);
+    });
+    regexes.forEach((line, index) => {
+      assert.deepStrictEqual(refsOfSource(`regex-${index}`, `${line}\ntest('real', () => {});\n`).map((c) => c.testRef), ['real'], line);
+    });
+    // the text between the tags of JSX is no code, whatever it looks like; type parameters are no JSX
+    const elements = [
+      "<p>don't</p>", '<>`"</>', "<a href='it\\'>{'}'}</a>", '<Box<Item> of={(x) => <i>`</i>} />', '<p>a // b /* c {`${"</p>"}`} </p>',
+      '<p title="don\'t\n go" icon=<b>\'</b>>(</p>', '<ul>{list.map((x) => (<li key={x}>it\'s {x}</li>))}</ul>', '<a.b />', "x </ don't /.source"
+    ];
+    elements.forEach((element, index) => {
+      for (const fileName of ['probe.test.tsx', 'probe.test.jsx']) {
+        assert.deepStrictEqual(refsOfSource(`jsx-${index}`, `test('renders', () => { render(${element}); });\ntest('next', () => {});\n`,
+          'jest', fileName).map((c) => c.testRef), ['renders', 'next'], element);
+      }
+    });
+    for (const [fileName, line] of [['probe.test.tsx', 'const f = <T,>(x: T) => "/";'], ['probe.test.tsx', 'const f = <T extends U>(x: T) => "/";'],
+      ['probe.test.tsx', 'let f: <T>(x: T) => T;'], ['probe.test.ts', 'const a = <p>b;'], ['probe.test.js', 'const a = b < c, d = "/";']]) {
+      assert.deepStrictEqual(refsOfSource('no-jsx', `${line}\ntest('real', () => {});\n`, 'jest', fileName).map((c) => c.testRef), ['real'], line);
+    }
+    // an element that never ends is read a bounded number of times
+    const unclosed = `test('real', () => {});\n${'a = <b c={'.repeat(20)}\n${'a = <b;'.repeat(50000)}`;
+    withinCpuTime('reading unclosed elements', 5000, () => refsOfSource('unclosed', unclosed, 'jest', 'probe.test.tsx'));
+    assert.deepStrictEqual(refsOfSource('code-points', [
+      "test('\\u{0000041}', () => {});", "test('\\u{00000000000000000000042}', () => {});", "test(`\\u{1F600}`, () => {});"
+    ].join('\n')).map((c) => c.testRef), ['A', 'B', '\u{1F600}']);
+  });
+
+  test('every way to write the metadata is read or refused, never passed over', () => {
+    const metaOf = (call) => refsOfSource('meta-forms', `test('t', ${call});\n`)[0];
+    for (const call of [
+      "(veridgerCase({ testRef: 'read.ref' }, () => {}))", "((sdk.veridgerCase(({ testRef: ('read.ref') }), (() => {}))))",
+      "veridgerCase({ 'testRef': 'read.ref' }, () => {})", "a.b.veridgerCase({ testRef: 'read.ref' }, () => {})",
+      "veridgerCase<Fn>({ testRef: 'read.ref' }, () => {}) as Fn"
+    ]) {
+      assert.strictEqual(metaOf(call).testRef, 'read.ref', call);
+    }
+    for (const [call, expected] of [
+      ["(veridgerCase({ key: 'old.ref' }, () => {}))", /old field 'key'/], ["veridgerCase(({ name: 'old' }), () => {})", /old field 'name'/],
+      ["veridgerCase({ 123: 'bad' }, () => {})", /unknown metadata field '123'/], ["veridgerCase({ 1_0n: 'bad' }, () => {})", /unknown metadata field '10'/],
+      ["veridgerCase({ 'key'() {} }, () => {})", /old field 'key'/], ["veridgerCase({ 'bogus'() {} }, () => {})", /unknown metadata field 'bogus'/],
+      ["veridgerCase({ 'testRef'() {} }, () => {})", /'testRef' must be written as a key/], ["veridgerCase({ testRef() {} }, () => {})", /'testRef' must be written as a key/],
+      ["veridgerCase({ get key() { return 'x'; } }, () => {})", /unknown metadata field 'get'/], ["veridgerCase({ async key() {} }, () => {})", /unknown metadata field 'async'/],
+      ["veridgerCase({ *key() {} }, () => {})", /must be a key with a string literal value/], ["veridgerCase({ __proto__: { key: 'x' } }, () => {})", /unknown metadata field '__proto__'/],
+      ["wrap(veridgerCase({ testRef: 'lost' }, () => {}))", /must be the whole argument/], ["on ? veridgerCase({ testRef: 'lost' }, f) : f", /must be the whole argument/],
+      ["veridgerCase({ tags: ['a', ''] }, () => {})", /must not be blank/], ["veridgerCase({ tags: ['a', , 'b'] }, () => {})", /string literals only/],
+      ["veridgerCase({ priority: 'P9' }, () => {})", /invalid priority/], ["veridgerCase({ testRef: '\\tx' }, () => {})", /control or format/]
+    ]) {
+      assert.throws(() => metaOf(call), expected, call);
+    }
+  });
+
+  test('the options object marks a test as its runner does', () => {
+    const disabled = (options, framework) => refsOfSource('option-forms', `test('t', ${options}, () => {});\n`, framework)[0].disabled;
+    for (const [options, nodeTest, others] of [
+      ['{ skip: 1 }', true, true], ['({ skip: true })', true, true], ["{ 'todo': 'later' }", true, true], ['{ skip: !0 }', true, true],
+      ['{ skip: 0 }', true, false], ['{ todo: null }', true, false], ['{ skip: false }', false, false], ['{ skip: undefined }', false, false],
+      ["{ skip: '' }", false, false], ['{ skip: isCi() }', false, false], ['{ nested: { skip: true } }', false, false]
+    ]) {
+      assert.strictEqual(disabled(options, 'node-test'), nodeTest, `node:test ${options}`);
+      assert.strictEqual(disabled(options, 'vitest'), others, `vitest ${options}`);
+    }
+    // what node:test itself says of the same options
+    const file = path.join(kindRoot('node-marks'), 'marks.js');
+    const given = ['{ skip: 1 }', '{ skip: 0 }', '{ todo: null }', '{ skip: false }', '{ skip: undefined }', "{ skip: '' }"];
+    fs.writeFileSync(file, `const test = require('node:test');\n${given.map((o, i) => `test('t${i}', ${o}, () => {});`).join('\n')}\n`, 'utf8');
+    const run = childProcess.spawnSync(process.execPath,
+      [`--test-reporter=${url.pathToFileURL(path.join(__dirname, 'veridger-node-reporter.js')).href}`, '--test-reporter-destination=stdout', file], {
+        cwd: path.dirname(file), encoding: 'utf8',
+        env: { ...process.env, NODE_TEST_CONTEXT: undefined, VERIDGER_PROJECT_ROOT: path.dirname(file), VERIDGER_MANIFEST_OUT: path.join(path.dirname(file), 'out', 'm.ndjson') }
+      });
+    assert.strictEqual(run.status, 0, run.stderr);
+    assert.deepStrictEqual(readNdjson(path.join(path.dirname(file), 'out', 'm.ndjson')).slice(1).map((c) => c.disabled === true),
+      given.map((o) => disabled(o, 'node-test')));
+  });
+
+  test('one tag given as a text is that tag in every adapter, and wrong metadata is refused also when only results are written', () => {
+    assert.deepStrictEqual(sdk.getVeridgerCaseMeta(sdk.veridgerCase({ tags: 'solo' }, () => {})).tags, ['solo']);
+    assert.throws(() => sdk.veridgerCase({ tags: 5 }, () => {}), /must be a list/);
+
+    const projectRoot = kindRoot('tag-forms');
+    const v3Tags = (meta) => runVitestV3Report(projectRoot, 'tags', vitestModule({
+      moduleId: path.join(projectRoot, 'none.spec.js'), children: [{ test: 't', state: 'passed', meta }] })).cases.get('t').tags;
+    assert.deepStrictEqual(v3Tags({ tags: 'solo' }), ['solo']);
+    assert.deepStrictEqual(v3Tags({ veridger: { tags: 'solo' }, tags: ['b', 'a'] }), ['a', 'b', 'solo']);
+    assert.throws(() => v3Tags({ tags: { a: true } }), /must be a list/);
+
+    const resultsOnly = (meta) => {
+      const reporter = new VeridgerVitestReporter({ resultsOut: path.join(projectRoot, 'out', 'only.ndjson'), projectRoot });
+      reporter.onInit({ config: { root: projectRoot } });
+      reporter.onFinished([{ filepath: path.join(projectRoot, 'none.spec.js'), tasks: [
+        { type: 'test', name: 't', mode: 'run', meta, result: { state: 'pass' } }] }], []);
+    };
+    for (const [veridger, expected] of [[{ priority: 'P9' }, /invalid priority/], [{ kind: 'sec' }, /invalid case_kind/],
+      [{ testRef: 'ACME-I-0001' }, /ledger ID/], [{ tags: ['a,b'] }, /comma/]]) {
+      assert.throws(() => resultsOnly({ veridger }), expected);
+    }
+    assert.doesNotThrow(() => resultsOnly({ veridger: { priority: 'P1' }, title: { of: 'the project' } }));
+
+    const jestCase = (tags) => {
+      const out = path.join(projectRoot, 'out', 'jest-tags.ndjson');
+      const reporter = new VeridgerJestReporter({ rootDir: projectRoot }, { manifestOut: out, projectRoot });
+      reporter.onRunStart();
+      reporter.onTestFileResult(null, { testFilePath: path.join(projectRoot, 'none.test.js'), testResults: [
+        { fullName: 't', title: 't', ancestorTitles: [], status: 'passed', failureMessages: [], tags }] });
+      reporter.onRunComplete();
+      return readNdjson(out)[1].tags;
+    };
+    assert.deepStrictEqual(jestCase('solo'), ['solo']);
+    assert.deepStrictEqual(jestCase(['b', 'a', 'b']), ['a', 'b']);
+    assert.throws(() => jestCase(['a,b']), /comma/);
+  });
+
+  test('a Vitest module, suite or run that failed outside its tests is an ERROR, with or without an error of its own', () => {
+    const projectRoot = kindRoot('vitest-states');
+    const moduleId = path.join(projectRoot, 'src', 's.spec.js');
+    const outcomes = (spec, unhandled, reason) => {
+      const out = path.join(projectRoot, 'out', 'states.ndjson');
+      const reporter = new VeridgerVitestReporter({ resultsOut: out, projectRoot });
+      reporter.onInit({ config: { root: projectRoot } });
+      reporter.onTestRunEnd(spec === null ? [] : [vitestModule({ moduleId, relativeModuleId: 'src/s.spec.js', ...spec })], unhandled || [], reason);
+      return readNdjson(out).slice(1).map((r) => [r.test_ref, r.outcome, r.message]);
+    };
+    const passing = { test: 't', state: 'passed' };
+    const silent = 'failed without an error (a hook, the setup or the module itself)';
+    assert.deepStrictEqual(outcomes({ state: 'failed', children: [passing] }),
+      [['t', 'PASS', undefined], ['src/s.spec.js', 'ERROR', silent]]);
+    assert.deepStrictEqual(outcomes({ state: 'failed', children: [{ suite: 'S', state: 'failed', children: [{ suite: 'In', state: 'failed', children: [passing] }] }] }),
+      [['S In t', 'PASS', undefined], ['S In', 'ERROR', silent]], 'only the innermost failed suite is not explained by another');
+    assert.deepStrictEqual(outcomes({ state: 'failed', children: [{ suite: 'S', state: 'failed', children: [{ test: 't', state: 'failed', errors: [{ message: 'no' }] }] }] }),
+      [['S t', 'FAIL', 'no']], 'a failed test explains its suite and its module');
+    assert.deepStrictEqual(outcomes({ state: 'failed', children: [] }), [['src/s.spec.js', 'ERROR', silent]]);
+    assert.deepStrictEqual(outcomes({ state: 'passed', children: [passing] }, [new Error('unhandled boom')], 'passed'),
+      [['t', 'PASS', undefined], ['vitest-run-error', 'ERROR', 'unhandled boom']]);
+    assert.deepStrictEqual(outcomes(null, [], 'failed'), [['vitest-run-error', 'ERROR', silent]], 'a failed run without a test');
+    assert.deepStrictEqual(outcomes({ state: 'passed', children: [passing] }, [], 'passed'), [['t', 'PASS', undefined]]);
+    for (const error of [{}, { cause: 'x' }, null, undefined]) {
+      const [, [, outcome, message]] = outcomes({ children: [passing], errors: [error] });
+      assert.strictEqual(outcome, 'ERROR');
+      assert.ok(message.length > 0 && !message.includes('[object'), message);
+    }
+
+    const v2 = (errors) => {
+      const out = path.join(projectRoot, 'out', 'v2-errors.ndjson');
+      const reporter = new VeridgerVitestReporter({ resultsOut: out, projectRoot });
+      reporter.onInit({ config: { root: projectRoot } });
+      reporter.onFinished([{ filepath: moduleId, tasks: [{ type: 'test', name: 't', mode: 'run', result: { state: 'pass' } }] }], errors);
+      return readNdjson(out).slice(1).map((r) => [r.test_ref, r.outcome]);
+    };
+    assert.deepStrictEqual(v2([{ message: 'unhandled' }]), [['t', 'PASS'], ['vitest-run-error', 'ERROR']]);
+    assert.deepStrictEqual(v2([]), [['t', 'PASS']]);
+  });
+
+  test('a Jest file that only its failureMessage calls failed is an ERROR, and no message is ever "[object Object]"', () => {
+    const projectRoot = kindRoot('jest-file-failure');
+    const rows = (testResult) => {
+      const out = path.join(projectRoot, 'out', 'r.ndjson');
+      const reporter = new VeridgerJestReporter({ rootDir: projectRoot }, { resultsOut: out, projectRoot });
+      reporter.onRunStart();
+      reporter.onTestFileResult(null, { testFilePath: path.join(projectRoot, 'a.test.js'), ...testResult });
+      reporter.onRunComplete();
+      return readNdjson(out).slice(1).map((r) => [r.test_ref, r.outcome, r.message]);
+    };
+    const assertion = (status, failureMessages) => ({ fullName: 't', title: 't', ancestorTitles: [], status, failureMessages });
+    assert.deepStrictEqual(rows({ testResults: [assertion('passed', [])], failureMessage: 'open handle' }),
+      [['t', 'PASS', undefined], ['a.test.js', 'ERROR', 'open handle']]);
+    assert.deepStrictEqual(rows({ testResults: [assertion('failed', ['no'])], failureMessage: 't: no' }), [['t', 'FAIL', 'no']]);
+    assert.deepStrictEqual(rows({ testResults: [], testExecError: {}, failureMessage: 'suite failed to run' }),
+      [['a.test.js', 'ERROR', 'suite failed to run']]);
+    assert.deepStrictEqual(rows({ testResults: [assertion('failed', [{ message: 'from an object' }])] }), [['t', 'FAIL', 'from an object']]);
+  });
+
+  test('the sources of the contract vectors get, from discovery and from every reporter, the test_ref and the case_kind the contract names', () => {
+    const { js, kindMap } = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'contract', 'manifest-vectors.json'), 'utf8')).testRefs;
+    const named = (cases) => cases.map((c) => ({ testRef: c.test_ref || c.testRef, kind: c.case_kind || c.caseKind }));
+    js.forEach((entry, index) => {
+      const projectRoot = kindRoot(`vector-${index}`, kindMap);
+      const file = path.join(projectRoot, entry.path);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, entry.source, 'utf8');
+      fs.writeFileSync(path.join(path.dirname(file), 'veridger-sdk.js'),
+        `module.exports = require(${JSON.stringify(path.join(__dirname, 'veridger-sdk.js'))});\n`, 'utf8');
+      assert.deepStrictEqual(named(discover.discoverFiles([file], { projectRoot })), entry.cases, entry.name);
+
+      const ran = runWithGlobals(file);
+      const out = (name) => path.join(projectRoot, 'out', `${name}.ndjson`);
+      const jest = new VeridgerJestReporter({ rootDir: projectRoot }, { manifestOut: out('jest'), projectRoot });
+      jest.onRunStart();
+      jest.onTestFileResult(null, { testFilePath: file, testResults: ran.map(({ suites, title }) => ({
+        fullName: [...suites, title].join(' '), ancestorTitles: suites, title, status: 'passed', failureMessages: [] })) });
+      jest.onRunComplete();
+      assert.deepStrictEqual(named(readNdjson(out('jest')).slice(1)), entry.cases, `jest: ${entry.name}`);
+
+      const vitest = new VeridgerVitestReporter({ manifestOut: out('vitest'), projectRoot });
+      vitest.onInit({ config: { root: projectRoot } });
+      vitest.onTestRunEnd([vitestModule({ moduleId: file, children: ran.map(({ suites, title }) => suites
+        .reduceRight((child, suite) => ({ suite, children: [child] }), { test: title, state: 'passed' })) })], [], 'passed');
+      assert.deepStrictEqual(named(readNdjson(out('vitest')).slice(1)), entry.cases, `vitest: ${entry.name}`);
+
+      const events = ran.flatMap(({ suites, title }) => [
+        ...[...suites, title].map((name, nesting) => ({ type: 'test:start', data: { name, nesting, file } })),
+        { type: 'test:pass', data: { name: title, nesting: suites.length, file, details: {} } }]);
+      assert.deepStrictEqual(named(nodeReporter.collectNodeTestEvents(events, { projectRoot }).cases), entry.cases, `node: ${entry.name}`);
+    });
+    assert.ok(js.length > 0);
+  });
+
+  test('a placeholder that a percent sign escapes is fixed text of a .each title', () => {
+    const projectRoot = kindRoot('escaped-placeholder');
+    const file = path.join(projectRoot, 'e.test.js');
+    fs.writeFileSync(file, "it.each([[1]])('%%s%s', () => {});\nit.each([[1]])('%s%s', () => {});\n", 'utf8');
+    const meta = discover.loadFileCaseMetadata(file, { projectRoot, framework: 'jest' });
+    assert.strictEqual(meta.get('%s1').testRef, '%%s%s');
+    assert.strictEqual(meta.get('11'), undefined, 'a template of placeholders alone names nothing');
+    // of two templates that make the same name, the one with more fixed text is meant: '%%s' counts two characters, '%%' one
+    fs.writeFileSync(file, "it.each([[1]])('%%%s', () => {});\nit.each([[1]])('%%s%s', () => {});\n", 'utf8');
+    assert.strictEqual(discover.loadFileCaseMetadata(file, { projectRoot, framework: 'jest' }).get('%s1').testRef, '%%s%s');
   });
 
   process.stdout.write(`ALL ${passed} JS ADAPTER TESTS PASSED\n`);

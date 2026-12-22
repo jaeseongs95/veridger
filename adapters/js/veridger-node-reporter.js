@@ -18,7 +18,7 @@ function classifyNodeError(details) {
   const failureType = String(err.failureType || '');
   const msg = typeof cause.message === 'string' && cause.message.trim().length > 0
     ? cause.message
-    : (typeof err.message === 'string' ? err.message : String(err));
+    : manifest.errorText(err);
   if (failureType === 'hookFailed') {
     return { outcome: 'ERROR', message: msg };
   }
@@ -134,6 +134,7 @@ function createNodeTestCollector(options) {
     const purpose = (sdkMeta && sdkMeta.purpose) || title;
     const tags = sdkMeta && Array.isArray(sdkMeta.tags) ? sdkMeta.tags : [];
 
+    // node:test gives the reason or true; an empty reason is no mark, as in the static discovery
     const skipped = Boolean(data.skip) || Boolean(data.todo);
     const durationMs = typeof details.duration_ms === 'number' && Number.isFinite(details.duration_ms) && details.duration_ms >= 0
       ? details.duration_ms
@@ -175,8 +176,8 @@ function createNodeTestCollector(options) {
     }
     const fold = manifest.createFold(testRef);
     if (skipped) {
-      const reason = typeof data.skip === 'string' ? data.skip
-        : (typeof data.todo === 'string' ? data.todo : (data.todo ? 'todo' : 'skipped'));
+      const reason = [data.skip, data.todo].find((text) => typeof text === 'string' && text.trim().length > 0)
+        || (data.skip ? 'skipped' : 'todo');
       manifest.addAttemptToFold(fold, {
         outcome: 'SKIP',
         flaky: false,

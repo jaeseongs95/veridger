@@ -9,6 +9,7 @@ for flaky retry reporting.
 
 from __future__ import annotations
 
+import hashlib
 import inspect
 import json
 import os
@@ -16,9 +17,11 @@ import re
 import stat
 import sys
 import tempfile
+from contextlib import contextmanager
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import IO, Any, Callable, Iterable, Iterator, Sequence
 
 import veridger_sdk
 from veridger_sdk import LEDGER_ID_PATTERN, check_identifier, is_controlling
@@ -44,7 +47,6 @@ MAX_MESSAGE_CHARS = 2000
 MAX_ATTEMPTS = 100
 MAX_CASES = 100_000
 
-_CASE_KIND_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,31}$")
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-?]{0,32}[ -/]{0,8}[@-~]")
 _FRAMEWORK_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$")
 
@@ -56,12 +58,16 @@ _RESERVED_WINDOWS_NAMES = frozenset(
         "NUL",
         "CONIN$",
         "CONOUT$",
+        "CLOCK$",
         *(f"COM{i}" for i in range(10)),
         *(f"LPT{i}" for i in range(10)),
         *(f"COM{d}" for d in "\u00b9\u00b2\u00b3"),
         *(f"LPT{d}" for d in "\u00b9\u00b2\u00b3"),
     }
 )
+
+# The characters that embed, override or isolate the direction of text, so that a name reads as another one.
+_DIRECTION_CONTROL_RE = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 
 BUILTIN_MARKERS = frozenset(
     {
@@ -97,12 +103,10 @@ def normalize_test_ref(raw: str) -> str:
 
 def normalize_case_kind(raw: str | None) -> str:
     """A case always has a kind (declared, or from the test kind map), so a missing one is refused."""
-    trimmed = "" if raw is None else str(raw).strip()
-    if not trimmed:
+    kind = veridger_sdk.validate_kind(raw)
+    if kind is None:
         raise ValueError("case_kind is required")
-    if not _CASE_KIND_RE.match(trimmed):
-        raise ValueError(f"invalid case_kind: {trimmed}")
-    return trimmed
+    return kind
 
 
 # One rule for a priority and for QA prose, the one of the SDK that @veridger_case applies.
@@ -153,8 +157,8 @@ def sanitize_path(
 ) -> str | None:
     if file_path is None:
         return None
-    candidate = veridger_sdk.strip_edges(str(file_path))
-    if not candidate:
+    candidate = veridger_sdk.visible_or_none(str(file_path))
+    if candidate is None:
         return None
     if project_root is not None:
         p = Path(candidate)
@@ -164,11 +168,11 @@ def sanitize_path(
                 candidate = str(p.resolve().relative_to(resolved_root))
             except ValueError:
                 candidate = p.name
-    normalized = candidate.replace("\\", "/")
+    normalized = veridger_sdk.single_line(candidate).replace("\\", "/")
     while normalized.startswith("./"):
         normalized = normalized[2:]
-    cleaned = _strip_controlling(mask_ledger_ids(normalized) or "")
-    if not cleaned or len(cleaned) > MAX_PATH_CHARS:
+    cleaned = veridger_sdk.visible_or_none(mask_ledger_ids(normalized) or "")
+    if cleaned is None or len(cleaned) > MAX_PATH_CHARS:
         return None
     return cleaned
 
@@ -196,23 +200,80 @@ def normalize_tags(raw_tags: Iterable[str | None] | None) -> list[str]:
     return list(veridger_sdk.normalize_tags(raw_tags))
 
 
+def warn(text: str) -> Exception | None:
+    """Writes one warning line to the standard error stream. A stream that is gone or broken never replaces the error or
+    the result that the caller is about: the failure is answered, and there is no other place to tell it."""
+    try:
+        sys.stderr.write(f"veridger: {text}\n")
+    except Exception as stream_failure:
+        return stream_failure
+    return None
+
+
+def _note(primary: BaseException, text: str) -> None:
+    """Adds what failed after ``primary`` to it as a note; Python 3.10 has no notes on an exception, so there it is said."""
+    if hasattr(primary, "add_note"):
+        primary.add_note(text)
+    else:
+        warn(text)
+
+
+_UNNAMED_TEST = "(unnamed test)"
+
+
+@lru_cache(maxsize=MAX_CASES)
+def derived_test_ref(raw: str) -> str:
+    """The test_ref of a test from the name its runner gives it. Nobody declared that name as an identifier, so whatever
+    it holds, it never costs the output file of the whole run: line breaks and tabs become spaces, characters that a
+    test_ref may not hold are dropped, a ledger ID is masked with a warning (one for a name, which the cache is for), and
+    a name of more than ``MAX_KEY_BYTES`` keeps its start and ends with ``~`` and the first 16 hex digits of the SHA-256 of
+    the whole, so that two long names stay two. Static discovery and the plugin come here, as the JavaScript adapters do
+    with the same rules."""
+    ref = veridger_sdk.visible_or_none(veridger_sdk.single_line(raw)) or _UNNAMED_TEST
+    if LEDGER_ID_PATTERN.search(ref):
+        ref = LEDGER_ID_PATTERN.sub("[id]", ref)
+        warn(f"derived test_ref contained a ledger ID; masked to '{ref}'. "
+             "Use @veridger_case(test_ref='...') for a stable runner identifier.")
+    encoded = ref.encode("utf-8")
+    if len(encoded) > MAX_KEY_BYTES:
+        digest = "~" + hashlib.sha256(encoded).hexdigest()[:16]
+        # "ignore" drops the bytes of a code point that the cut went through, and only those
+        ref = veridger_sdk.strip_edges(encoded[:MAX_KEY_BYTES - len(digest)].decode("utf-8", "ignore")) + digest
+    return normalize_test_ref(ref)
+
+
+# The parameters of a class or another node above the test: a closed group that a further name of Python follows.
+_INNER_PARAMETERS_RE = re.compile(r"\[[^\[\]]*\](?=::[^\W\d]\w*(?:::|\[|$))")
+
+
+def _split_nodeid(nodeid: str) -> tuple[str, list[str]]:
+    """The file of a nodeid and the names below it, without the parameters of a parametrized test. The file comes off
+    first, since a folder may have a '[' in its name; and a parameter may hold a '::', a '[' or a ']'."""
+    in_python = nodeid.find(".py::")
+    file_end = in_python + len(".py") if in_python >= 0 else nodeid.find("::")
+    if file_end < 0:
+        file_part, names = nodeid, ""
+    else:
+        file_part, names = nodeid[:file_end], nodeid[file_end + len("::"):]
+    file_part = file_part.replace("\\", "/")
+    while file_part.startswith("./"):
+        file_part = file_part[2:]
+    if in_python >= 0:
+        # no name of Python holds a '[', so whatever starts there is no part of the name
+        names = _INNER_PARAMETERS_RE.sub("", names).partition("[")[0]
+    elif names.endswith("]"):
+        names = names.partition("[")[0]
+    return file_part, names.split("::") if names else []
+
+
 def nodeid_to_key(nodeid: str) -> str:
     """Converts a pytest nodeid into a stable Veridger test reference: the test function, with every parametrized
     invocation folded into it (the parameters are part of the run, not of the case)."""
-    if not isinstance(nodeid, str) or not nodeid.strip():
-        raise ValueError("nodeid must not be blank")
-    stripped = nodeid.strip()
-    bracket = stripped.find("[")
-    head = stripped[:bracket] if bracket >= 0 and stripped.endswith("]") else stripped
-    parts = head.split("::")
-    file_part = parts[0].replace("\\", "/")
-    while file_part.startswith("./"):
-        file_part = file_part[2:]
-    if file_part.endswith(".py") and len(parts) > 1:
+    file_part, names = _split_nodeid(nodeid)
+    if file_part.endswith(".py") and names:
         module_part = file_part[:-3].replace("/", ".")
-        key_parts = [module_part, *parts[1:]] if module_part else parts[1:]
-        return normalize_test_ref(".".join(key_parts))
-    return normalize_test_ref("::".join([file_part, *parts[1:]]))
+        return derived_test_ref(".".join([module_part, *names] if module_part else names))
+    return derived_test_ref("::".join([file_part, *names]))
 
 
 @dataclass
@@ -350,38 +411,48 @@ _ANY_SEGMENTS = object()
 
 
 def _compile_kind_glob(glob: str, line_no: int) -> list[Any]:
+    """The segments of a glob: ``_ANY_SEGMENTS`` for a ``**``, else the text of the segment."""
     segments: list[Any] = []
     for segment in glob.split("/"):
         if segment == "**":
             segments.append(_ANY_SEGMENTS)
-            continue
-        if "**" in segment:
+        elif "**" in segment:
             raise ValueError(f"line {line_no} uses '**' inside a segment; it stands for whole segments only")
-        regex = ""
-        literal = ""
-        for ch in segment:
-            if ch in "*?":
-                regex += re.escape(literal)
-                literal = ""
-                regex += "[^/]*" if ch == "*" else "[^/]"
-            else:
-                literal += ch
-        regex += re.escape(literal)
-        segments.append(re.compile(regex))
+        else:
+            segments.append(segment)
     return segments
 
 
-def _match_kind_segments(pattern: list[Any], p: int, path_segments: list[str], s: int) -> bool:
-    if p == len(pattern):
-        return s == len(path_segments)
-    segment = pattern[p]
-    if segment is _ANY_SEGMENTS:
-        return any(_match_kind_segments(pattern, p + 1, path_segments, nxt) for nxt in range(s, len(path_segments) + 1))
-    return (
-        s < len(path_segments)
-        and segment.fullmatch(path_segments[s]) is not None
-        and _match_kind_segments(pattern, p + 1, path_segments, s + 1)
-    )
+def _matches_with_star(
+    pattern: Sequence[Any], items: Sequence[str], star: Any, matches_one: Callable[[Any, str], bool]
+) -> bool:
+    """Whether ``pattern`` matches all of ``items``, where its element ``star`` stands for any run of items, also an empty
+    one, and any other element for one item that ``matches_one`` accepts. Only the last star is ever tried again (what an
+    earlier one took is enough for it), so the time is at most the product of the two lengths, however many stars follow
+    each other."""
+    p = 0
+    i = 0
+    after_star = -1
+    resume_at = 0
+    while i < len(items):
+        if p < len(pattern) and pattern[p] == star:
+            p += 1
+            after_star = p
+            resume_at = i
+        elif p < len(pattern) and matches_one(pattern[p], items[i]):
+            p += 1
+            i += 1
+        elif after_star >= 0:
+            resume_at += 1
+            p = after_star
+            i = resume_at
+        else:
+            return False
+    return all(rest == star for rest in pattern[p:])
+
+
+def _matches_kind_segment(segment: str, name: str) -> bool:
+    return _matches_with_star(segment, name, "*", lambda wanted, ch: wanted in ("?", ch))
 
 
 class TestKindMap:
@@ -400,14 +471,12 @@ class TestKindMap:
             normalized = normalized[2:]
         segments = normalized.split("/") if normalized else []
         for _glob, pattern, kind in self._rules:
-            if _match_kind_segments(pattern, 0, segments, 0):
+            if _matches_with_star(pattern, segments, _ANY_SEGMENTS, _matches_kind_segment):
                 return kind
         return TEST_KIND_FALLBACK
 
     def resolve(self, declared_kind: str | None, relative_path: str | None) -> str:
-        if declared_kind is not None and str(declared_kind).strip():
-            return normalize_case_kind(declared_kind)
-        return self.kind_of(relative_path)
+        return veridger_sdk.validate_kind(declared_kind) or self.kind_of(relative_path)
 
 
 def parse_test_kind_map(text: str) -> TestKindMap:
@@ -425,7 +494,7 @@ def parse_test_kind_map(text: str) -> TestKindMap:
         kind = line[equals + 1 :].strip()
         if not glob:
             raise ValueError(f"line {index} has no glob")
-        if not _CASE_KIND_RE.fullmatch(kind):
+        if not veridger_sdk.CASE_KIND_RE.fullmatch(kind):
             raise ValueError(
                 f"line {index} names the kind '{kind}', which is not upper case letters, digits and '_' "
                 "starting with a letter (at most 32)"
@@ -439,26 +508,18 @@ def parse_test_kind_map(text: str) -> TestKindMap:
 
 
 def load_test_kind_map(project_root: str | os.PathLike[str]) -> TestKindMap:
-    """Reads veridger-test-kinds.txt at project_root without following a link; raises ValueError when missing or invalid."""
-    file = Path(os.path.abspath(Path(project_root))) / TEST_KIND_MAP_FILE
-    st = lstat_or_none(file)
-    if st is None:
+    """Reads veridger-test-kinds.txt at project_root, which is checked as a path that a person gave (``OSError``), without
+    following a link in it or above it; raises ValueError when the file is missing or invalid."""
+    file = validate_user_path(os.fspath(project_root), "project root") / TEST_KIND_MAP_FILE
+    try:
+        data = read_plain_file(file, _TEST_KIND_MAP_MAX_BYTES)
+    except FileNotFoundError as missing:
         raise ValueError(
             f"the test kind map {file} is missing: create it with one '<glob> = <KIND>' rule per line "
             "(for example '**/src/integrationTest/** = INT')"
-        )
-    if is_link_or_reparse(st) or not stat.S_ISREG(st.st_mode):
-        raise ValueError(f"the test kind map {file} is not a regular file")
-    if st.st_size > _TEST_KIND_MAP_MAX_BYTES:
-        raise ValueError(f"the test kind map {file} is larger than {_TEST_KIND_MAP_MAX_BYTES} bytes")
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
-    with os.fdopen(os.open(file, flags), "rb") as handle:
-        opened = os.fstat(handle.fileno())
-        if (opened.st_dev, opened.st_ino) != (st.st_dev, st.st_ino) or not stat.S_ISREG(opened.st_mode):
-            raise ValueError(f"the test kind map {file} changed while it was read")
-        data = handle.read(_TEST_KIND_MAP_MAX_BYTES + 1)
-    if len(data) > _TEST_KIND_MAP_MAX_BYTES:
-        raise ValueError(f"the test kind map {file} is larger than {_TEST_KIND_MAP_MAX_BYTES} bytes")
+        ) from missing
+    except OSError as refused:
+        raise ValueError(f"the test kind map {file}: {refused}") from refused
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError as not_utf8:
@@ -564,8 +625,8 @@ def _is_object_manager_path(raw: str) -> bool:
 
 
 def _reject_links_stepped_out_of(raw: str, label: str) -> None:
-    """Refuses a parent-directory segment of ``raw`` that steps back out of a symbolic link or a junction: a POSIX system resolves the link
-    before its parent, so the folder reached would not be the one the normalized path names."""
+    """Refuses a parent-directory segment of ``raw`` that steps back out of a symbolic link, a junction or a file: a POSIX
+    system resolves the link before its parent, so the folder reached would not be the one the normalized path names."""
     absolute = os.path.join(os.getcwd(), raw)
     drive, rest = os.path.splitdrive(absolute)
     current = Path(drive + os.sep) if rest[:1] in ("\\", "/") else Path(drive)
@@ -576,6 +637,8 @@ def _reject_links_stepped_out_of(raw: str, label: str) -> None:
             st = lstat_or_none(current)
             if st is not None and is_link_or_reparse(st):
                 raise OSError(f"refusing to step back out of a symlink or reparse point in {label}: {current}")
+            if st is not None and not stat.S_ISDIR(st.st_mode):
+                raise OSError(f"refusing to step back over a file in {label}: {current}")
             current = current.parent
         else:
             current = current / part
@@ -597,16 +660,22 @@ def _is_reserved_windows_name(segment: str) -> bool:
 
 
 def validate_user_path(raw_path: str, label: str) -> Path:
-    """The absolute path of ``raw_path``, a path a person gave: refused (``OSError``) when it is blank, holds a NUL, is a
-    UNC or device path, is relative to the current directory of a drive, or names a Windows device or an alternate data
-    stream (a colon outside the drive) in any segment. Refused on every system, so a path names the same thing everywhere.
-    Links are looked at by the caller."""
+    """The absolute path of ``raw_path``, a path a person gave: refused (``OSError``) when it is blank, starts or ends with
+    white space (which one program would cut and another keep, so that they would open two files), holds a NUL or a
+    character that changes the direction of text, is a UNC or device path, is relative to the current directory of a drive,
+    or names a Windows device or an alternate data stream (a colon outside the drive) in any segment. The text is checked
+    as given, before anything resolves it. Refused on every system, so a path names the same thing everywhere. Links are
+    looked at by the caller."""
     if not isinstance(raw_path, str) or not raw_path.strip():
         raise OSError(f"{label} must not be blank")
-    raw = raw_path.strip()
+    raw = raw_path
     if "\0" in raw:
         raise OSError(f"{label} must not contain NUL character")
-    if _is_unc_or_device_path(raw_path) or _is_unc_or_device_path(raw) or _is_object_manager_path(raw):
+    if raw != raw.strip():
+        raise OSError(f"{label} must not start or end with white space")
+    if _DIRECTION_CONTROL_RE.search(raw):
+        raise OSError(f"{label} must not contain a character that changes the direction of text")
+    if _is_unc_or_device_path(raw) or _is_object_manager_path(raw):
         raise OSError(f"UNC and device {label}s are not permitted")
     if _is_drive_relative_path(raw):
         raise OSError(f"drive-relative {label}s are not permitted")
@@ -682,6 +751,52 @@ def _reject_link_or_dir_target(target: Path) -> None:
         raise OSError(f"output target is a directory: {target}")
 
 
+@contextmanager
+def _opened(fd: int, mode: str, **text: Any) -> Iterator[IO[Any]]:
+    """The file of the descriptor ``fd``; it is closed whatever happens, and a failed close never replaces the error of
+    the block."""
+    handle = os.fdopen(fd, mode, **text)
+    try:
+        yield handle
+    except BaseException as primary:
+        try:
+            handle.close()
+        except OSError as unclosed:
+            _note(primary, f"failed to close the file: {unclosed}")
+        raise
+    handle.close()
+
+
+def read_plain_file(file: Path, max_bytes: int) -> bytes:
+    """The bytes of the plain file at the absolute path ``file``, at most ``max_bytes``: every folder above it must be a
+    plain folder, it is looked at without following a link, then opened (with O_NOFOLLOW where the system has it), and the
+    opened file must be the one looked at (same device and inode). O_NOFOLLOW says nothing of the folders above the file and
+    does not exist on every system, so the folders and the file are looked at again while the file is open, before any of
+    its bytes is given: a file or a folder swapped for a link or another one since an earlier check is refused
+    (``OSError``). A missing file raises ``FileNotFoundError``."""
+    reject_links_along_ancestors(file.parent)
+    before = os.lstat(file)
+    if is_link_or_reparse(before) or not stat.S_ISREG(before.st_mode):
+        raise OSError("not a regular file")
+    if before.st_size > max_bytes:
+        raise OSError(f"larger than {max_bytes} bytes")
+    try:
+        fd = os.open(file, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
+    except OSError as unopened:
+        raise OSError(f"cannot be opened ({unopened.strerror})") from unopened
+    with _opened(fd, "rb") as handle:
+        opened = os.fstat(handle.fileno())
+        reject_links_along_ancestors(file.parent)
+        after = lstat_or_none(file)
+        if (not stat.S_ISREG(opened.st_mode) or not os.path.samestat(opened, before)
+                or after is None or is_link_or_reparse(after) or not os.path.samestat(opened, after)):
+            raise OSError("changed while it was read")
+        data = handle.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise OSError(f"larger than {max_bytes} bytes")
+    return data
+
+
 def write_ndjson_atomically(raw_path: str, lines: Sequence[str]) -> Path:
     target = validate_output_path(raw_path)
     parent = target.parent
@@ -693,31 +808,18 @@ def write_ndjson_atomically(raw_path: str, lines: Sequence[str]) -> Path:
     payload = "\n".join(lines) + "\n"
     fd, tmp_name = tempfile.mkstemp(prefix=".veridger-adapter-", suffix=".tmp", dir=str(parent))
     tmp_path = Path(tmp_name)
-    moved = False
-    primary_error: BaseException | None = None
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+        with _opened(fd, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(payload)
         _reject_link_or_dir_target(target)
         os.replace(tmp_path, target)
-        moved = True
-        return target
-    except BaseException as exc:
-        primary_error = exc
+    except BaseException as primary:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError as cleanup_err:
+            _note(primary, f"failed to remove temporary file {tmp_path}: {cleanup_err}")
         raise
-    finally:
-        if not moved:
-            try:
-                tmp_path.unlink(missing_ok=True)
-            except OSError as cleanup_err:
-                if primary_error is None:
-                    raise
-                note = f"failed to remove temporary file {tmp_path}: {cleanup_err}"
-                if hasattr(primary_error, "add_note"):
-                    primary_error.add_note(note)
-                else:
-                    # Python 3.10 has no notes on an exception: the cleanup failure is said, never dropped
-                    print(f"veridger: {note}", file=sys.stderr)
+    return target
 
 
 def _extract_skip_reason(report: Any) -> str | None:
@@ -760,17 +862,25 @@ def _is_unittest_item(item: Any) -> bool:
         return False
 
 
+_LITERAL_TYPES = (bool, int, float, complex, bytes, tuple, list, dict, set, type(None), type(...))
+
+
+def skipif_holds(args: Sequence[Any], kwargs: dict[str, Any]) -> bool:
+    """Whether ``@pytest.mark.skipif`` with these arguments skips its test, as pytest decides it: ``condition=`` stands
+    before the positional ones, one that holds is enough, and none at all skips always. A string is an expression that
+    only the run evaluates, and another object may not even have a truth: neither says that the source disables the test."""
+    conditions = (kwargs["condition"],) if "condition" in kwargs else tuple(args)
+    return not conditions or any(isinstance(c, _LITERAL_TYPES) and bool(c) for c in conditions)
+
+
 def _is_item_disabled_in_source(item: Any) -> bool:
     if item.get_closest_marker("skip") is not None:
         return True
-    # unittest.skip and a skipIf whose condition held mark the method or its class with __unittest_skip__.
+    # unittest.skip, and a skipIf or skipUnless whose condition says so, mark the method or its class.
     for target in (getattr(item, "obj", None), getattr(item, "cls", None)):
         if getattr(target, "__unittest_skip__", False) is True:
             return True
-    for marker in item.iter_markers("skipif"):
-        if (marker.args and marker.args[0] is True) or marker.kwargs.get("condition") is True:
-            return True
-    return False
+    return any(skipif_holds(marker.args, marker.kwargs) for marker in item.iter_markers("skipif"))
 
 
 def _get_sdk_meta(target: Any) -> dict[str, Any] | None:
@@ -783,6 +893,11 @@ def _resolve_item_test_ref(item: Any) -> str:
     meta = _get_sdk_meta(obj)
     if meta and isinstance(meta.get("test_ref"), str) and meta["test_ref"].strip():
         return normalize_test_ref(meta["test_ref"])
+    # pytest knows the name without the parameters; the text of a nodeid only lets one read it
+    name = getattr(item, "name", None)
+    original = getattr(item, "originalname", None)
+    if name and original and item.nodeid.endswith(f"::{name}"):
+        return nodeid_to_key(item.nodeid[:-len(name)] + original)
     return nodeid_to_key(item.nodeid)
 
 
@@ -876,7 +991,18 @@ class _AttemptState:
     outcome: str | None = None
     message: str | None = None
     duration_sec: float = 0.0
-    finalized: bool = False
+    # reported as "rerun": it failed and the test runs again
+    rerun: bool = False
+
+    def fail(self, when: str, message: str | None) -> None:
+        """A failure of the call is a FAIL, one around it an ERROR, the worst outcome, whatever the call did (a failed call
+        included); an ERROR of the setup keeps its message."""
+        if when == "call":
+            self.outcome = "FAIL"
+            self.message = message
+        elif self.outcome != "ERROR":
+            self.outcome = "ERROR"
+            self.message = message
 
 
 class VeridgerPytestPlugin:
@@ -887,16 +1013,23 @@ class VeridgerPytestPlugin:
         *,
         manifest_out: str | None,
         results_out: str | None,
-        project_root: Path,
+        project_root: str | os.PathLike[str],
         framework: str | None = None,
         kinds: TestKindMap | None = None,
         tool_name: str = DEFAULT_TOOL_NAME,
         tool_version: str = DEFAULT_TOOL_VERSION,
         is_xdist_worker: bool = False,
     ) -> None:
-        self.manifest_out = manifest_out.strip() if manifest_out and manifest_out.strip() else None
-        self.results_out = results_out.strip() if results_out and results_out.strip() else None
-        self.project_root = project_root.resolve()
+        self.manifest_out = manifest_out if manifest_out and manifest_out.strip() else None
+        self.results_out = results_out if results_out and results_out.strip() else None
+        # a path that cannot be written is said before the tests run, not after them
+        for output in (self.manifest_out, self.results_out):
+            if output is not None:
+                validate_output_path(output)
+        self.project_root = validate_user_path(os.fspath(project_root), "project root")
+        reject_links_along_ancestors(self.project_root)
+        # one spelling of the same folder (letter case, short names of Windows) for the paths that are made relative to it
+        self._resolved_root = self.project_root.resolve()
         # A framework given by option or environment names every case; otherwise a case of a unittest.TestCase is
         # unittest and any other is pytest, as the static discovery (veridger_discover) names them.
         self.framework = sanitize_framework(framework) if framework else None
@@ -917,7 +1050,7 @@ class VeridgerPytestPlugin:
         key = str(item_path)
         if key in self._path_cache:
             return self._path_cache[key]
-        result = sanitize_path(key, self.project_root, root_resolved=True)
+        result = sanitize_path(key, self._resolved_root, root_resolved=True)
         self._path_cache[key] = result
         return result
 
@@ -960,7 +1093,7 @@ class VeridgerPytestPlugin:
         if test_ref not in self._cases:
             if len(self._cases) >= MAX_CASES:
                 raise RuntimeError(f"test case count exceeds limit {MAX_CASES}")
-            rel_path = self._sanitize_item_path(nodeid.split("::")[0]) if nodeid != "<session>" else None
+            rel_path = self._sanitize_item_path(_split_nodeid(nodeid)[0]) if nodeid != "<session>" else None
             title = f"collection of {rel_path or nodeid}"
             self._cases[test_ref] = CaseEntry(
                 test_ref=test_ref,
@@ -1069,13 +1202,9 @@ class VeridgerPytestPlugin:
         if test_ref not in self._cases:
             if len(self._cases) >= MAX_CASES:
                 raise RuntimeError(f"test case count exceeds limit {MAX_CASES}")
-            # the name of the test as nodeid_to_key folds it: parameters (which may hold "::") are not part of it
-            nodeid = report.nodeid.strip()
-            bracket = nodeid.find("[")
-            head = nodeid[:bracket] if bracket >= 0 and nodeid.endswith("]") else nodeid
-            parts = head.split("::")
-            rel_path = self._sanitize_item_path(parts[0])
-            fallback_title = parts[-1] if len(parts) > 1 else test_ref
+            file_part, names = _split_nodeid(report.nodeid)
+            rel_path = self._sanitize_item_path(file_part)
+            fallback_title = names[-1] if names else test_ref
             self._cases[test_ref] = CaseEntry(
                 test_ref=test_ref,
                 case_kind=self.kinds.kind_of(rel_path),
@@ -1091,46 +1220,32 @@ class VeridgerPytestPlugin:
         outcome = getattr(report, "outcome", "")
         duration = float(getattr(report, "duration", 0.0) or 0.0)
 
-        if outcome == "rerun":
-            rerun_outcome = "ERROR" if when in ("setup", "teardown") else "FAIL"
-            state = self._in_progress.pop(report.nodeid, None)
-            total_sec = (state.duration_sec if state else 0.0) + max(0.0, duration)
-            duration_ms = int(round(total_sec * 1000.0))
-            self._record_attempt(report.nodeid, test_ref, rerun_outcome, duration_ms, _extract_failure_message(report))
-            return
-
-        state = self._in_progress.setdefault(report.nodeid, _AttemptState())
+        state = self._in_progress.get(report.nodeid)
+        if state is not None and state.rerun and when != "teardown":
+            # The report "rerun" does not end an attempt: its teardown may still follow, which is no attempt of its own.
+            # Only the next setup or call starts another one.
+            self._finish_attempt(report.nodeid, test_ref, state)
+            state = None
+        if state is None:
+            state = self._in_progress[report.nodeid] = _AttemptState()
         if duration > 0.0:
             state.duration_sec += duration
 
-        if when == "setup":
-            if outcome == "failed":
-                state.outcome = "ERROR"
-                state.message = _extract_failure_message(report)
-            elif outcome == "skipped":
-                state.outcome = "SKIP"
-                state.message = _extract_skip_reason(report)
-        elif when == "call":
-            if outcome == "passed":
-                if state.outcome is None:
-                    state.outcome = "PASS"
-            elif outcome == "failed":
-                state.outcome = "FAIL"
-                state.message = _extract_failure_message(report)
-            elif outcome == "skipped":
-                state.outcome = "SKIP"
-                state.message = _extract_skip_reason(report)
-        elif when == "teardown":
-            if outcome == "failed":
-                # a teardown that fails is an ERROR of the test, the worst outcome, whatever its call did (a failed
-                # call included); an ERROR of its setup keeps the message of the setup
-                if state.outcome != "ERROR":
-                    state.outcome = "ERROR"
-                    state.message = _extract_failure_message(report)
-            final_outcome = state.outcome or "PASS"
-            duration_ms = int(round(state.duration_sec * 1000.0))
-            self._record_attempt(report.nodeid, test_ref, final_outcome, duration_ms, state.message)
-            self._in_progress.pop(report.nodeid, None)
+        if outcome in ("failed", "rerun"):
+            state.fail(when, _extract_failure_message(report))
+            state.rerun = state.rerun or outcome == "rerun"
+        elif outcome == "skipped" and when != "teardown":
+            state.outcome = "SKIP"
+            state.message = _extract_skip_reason(report)
+        elif outcome == "passed" and when == "call" and state.outcome is None:
+            state.outcome = "PASS"
+        if when == "teardown" and not state.rerun:
+            self._finish_attempt(report.nodeid, test_ref, state)
+
+    def _finish_attempt(self, nodeid: str, test_ref: str, state: _AttemptState) -> None:
+        duration_ms = int(round(state.duration_sec * 1000.0))
+        self._record_attempt(nodeid, test_ref, state.outcome or "PASS", duration_ms, state.message)
+        self._in_progress.pop(nodeid, None)
 
     def _record_attempt(
         self, nodeid: str, test_ref: str, outcome: str, duration_ms: int | None, message: str | None
@@ -1150,9 +1265,7 @@ class VeridgerPytestPlugin:
             return
         for nodeid, state in list(self._in_progress.items()):
             if state.outcome is not None:
-                test_ref = self._nodeid_refs.get(nodeid) or nodeid_to_key(nodeid)
-                duration_ms = int(round(state.duration_sec * 1000.0))
-                self._record_attempt(nodeid, test_ref, state.outcome, duration_ms, state.message)
+                self._finish_attempt(nodeid, self._nodeid_refs.get(nodeid) or nodeid_to_key(nodeid), state)
         self._in_progress.clear()
 
         header = format_header_line(self.tool_name, self.tool_version)
@@ -1207,7 +1320,7 @@ def pytest_configure(config: Any) -> None:
     if not (manifest_out and manifest_out.strip()) and not (results_out and results_out.strip()):
         return
     root_opt = config.getoption("veridger_project_root") or os.environ.get("VERIDGER_PROJECT_ROOT")
-    project_root = Path(root_opt) if root_opt else Path(str(getattr(config, "rootpath", os.getcwd())))
+    project_root = root_opt or str(getattr(config, "rootpath", os.getcwd()))
     framework = config.getoption("veridger_framework") or os.environ.get("VERIDGER_FRAMEWORK") or None
     is_xdist_worker = hasattr(config, "workerinput") or bool(os.environ.get("PYTEST_XDIST_WORKER"))
     try:
@@ -1218,7 +1331,7 @@ def pytest_configure(config: Any) -> None:
             framework=framework,
             is_xdist_worker=is_xdist_worker,
         )
-    except ValueError as refused:
+    except (OSError, ValueError) as refused:
         import pytest
 
         raise pytest.UsageError(f"veridger: {refused}") from refused

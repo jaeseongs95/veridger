@@ -29,15 +29,16 @@ const PRIORITY_SET = new Set(['P1', 'P2', 'P3']);
 const CONTROLLING_RE = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/u;
 const CONTROLLING_GLOBAL_RE = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/gu;
 const INVISIBLE_EDGE_CHAR_RE = /[\s\p{Zs}\u001C-\u001F\u115F\u1160\u3164\uFFA0\u2800\u034F]/u;
+/** A character of its own: not white space, a filler or a mark that needs a base character. */
+const VISIBLE_GLYPH_RE = /[^\s\p{Zs}\p{Mn}\p{Me}\u001C-\u001F\u115F\u1160\u3164\uFFA0\u2800]/u;
 const ANSI_ESCAPE_RE = /\u001B\[[0-?]{0,32}[ -/]{0,8}[@-~]/g;
 const FRAMEWORK_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
 
-const RESERVED_WINDOWS_NAMES = new Set([
-  'CON', 'PRN', 'AUX', 'NUL', 'CONIN$', 'CONOUT$',
-  'COM0', 'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9',
-  'LPT0', 'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9',
-  'COM\u00B9', 'COM\u00B2', 'COM\u00B3', 'LPT\u00B9', 'LPT\u00B2', 'LPT\u00B3'
-]);
+/** A device name of Windows, also with an extension, a stream or trailing spaces and dots; the same names as PathGuards. */
+const RESERVED_WINDOWS_NAME_RE =
+  /^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|CLOCK\$|COM[0-9\u00B9\u00B2\u00B3]|LPT[0-9\u00B9\u00B2\u00B3]) *(?:[.:].*)?$/is;
+/** A character that embeds, overrides or isolates the direction of text, so that a name reads as another one. */
+const DIRECTION_CONTROL_RE = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
 
 const OUTCOME_RANK = Object.freeze({
   PASS: 0,
@@ -46,21 +47,33 @@ const OUTCOME_RANK = Object.freeze({
   ERROR: 3
 });
 
+/**
+ * The text of a one-line field in NFC without its invisible edges, or null when none is given or nothing in it is visible. A
+ * control or format character is refused, also at an edge: it is looked for before the edges are cut.
+ */
+function strictText(raw, field) {
+  if (raw == null) {
+    return null;
+  }
+  const normalized = String(raw).normalize('NFC');
+  if (CONTROLLING_RE.test(normalized)) {
+    throw new Error(`${field} contains forbidden control or format characters`);
+  }
+  return VISIBLE_GLYPH_RE.test(normalized) ? stripEdges(normalized) : null;
+}
+
 function checkIdentifierText(raw, field) {
   if (typeof raw !== 'string') {
     throw new Error(`${field} is required`);
   }
-  const normalized = raw.trim().normalize('NFC');
-  if (normalized.length === 0) {
+  const checked = strictText(raw, field);
+  if (checked === null) {
     throw new Error(`${field} must not be blank`);
   }
-  if (CONTROLLING_RE.test(normalized)) {
-    throw new Error(`${field} contains forbidden control or format characters`);
-  }
-  if (LEDGER_ID_TEST_RE.test(normalized)) {
+  if (LEDGER_ID_TEST_RE.test(checked)) {
     throw new Error(`${field} must not contain a ledger ID`);
   }
-  return normalized;
+  return checked;
 }
 
 function normalizeTestRef(raw) {
@@ -73,28 +86,26 @@ function normalizeTestRef(raw) {
 
 /** A case always has a kind (declared, or from the test kind map), so a missing one is refused. */
 function normalizeCaseKind(raw) {
-  const trimmed = raw == null ? '' : String(raw).trim();
-  if (trimmed.length === 0) {
+  const kind = strictText(raw, 'case_kind');
+  if (kind === null) {
     throw new Error('case_kind is required');
   }
-  if (!CASE_KIND_RE.test(trimmed)) {
-    throw new Error(`invalid case_kind: ${trimmed}`);
+  if (!CASE_KIND_RE.test(kind)) {
+    throw new Error(`invalid case_kind: ${kind}`);
   }
-  return trimmed;
+  return kind;
 }
 
+/** The priority `P1`, `P2` or `P3` (case-sensitive), or null when the text has no visible character. */
 function normalizePriority(raw) {
-  if (raw == null) {
+  const priority = strictText(raw, 'priority');
+  if (priority === null) {
     return null;
   }
-  const trimmed = String(raw).trim();
-  if (trimmed.length === 0) {
-    return null;
+  if (!PRIORITY_SET.has(priority)) {
+    throw new Error(`invalid priority: ${priority}`);
   }
-  if (!PRIORITY_SET.has(trimmed)) {
-    throw new Error(`invalid priority: ${trimmed}`);
-  }
-  return trimmed;
+  return priority;
 }
 
 function maskLedgerIds(text) {
@@ -131,42 +142,34 @@ function stripEdges(text) {
   return text.slice(start, end);
 }
 
+function visibleOrNull(text) {
+  return VISIBLE_GLYPH_RE.test(text) ? stripEdges(text) : null;
+}
+
+/** The text clipped to `maxCodePoints` and trimmed again, or null when nothing visible is left. */
+function clippedOrNull(text, maxCodePoints) {
+  const visible = visibleOrNull(text);
+  return visible === null ? null : visibleOrNull(clipCodePoints(visible, maxCodePoints));
+}
+
+/** One line: line breaks and tabs become spaces, characters that the field may not hold are dropped. */
+function cleanedSingleLine(raw) {
+  return String(raw)
+    .replace(/\r\n|[\r\n\t]/g, ' ')
+    .normalize('NFC')
+    .replace(CONTROLLING_GLOBAL_RE, '');
+}
+
 function sanitizeQaSingleLine(raw, maxCodePoints) {
-  if (raw == null) {
-    return null;
-  }
-  const collapsed = stripEdges(String(raw)
-    .replace(/\r\n/g, ' ')
-    .replace(/[\r\n\t]/g, ' ')
-    .normalize('NFC'));
-  if (collapsed.length === 0) {
-    return null;
-  }
-  const cleaned = stripEdges(collapsed.replace(CONTROLLING_GLOBAL_RE, ''));
-  if (cleaned.length === 0) {
-    return null;
-  }
-  const clipped = stripEdges(clipCodePoints(cleaned, maxCodePoints));
-  return clipped.length === 0 ? null : clipped;
+  return raw == null ? null : clippedOrNull(cleanedSingleLine(raw), maxCodePoints);
 }
 
 function sanitizeQaMultiLine(raw, maxCodePoints) {
   if (raw == null) {
     return null;
   }
-  const normalized = stripEdges(String(raw)
-    .replace(/\r\n/g, '\n')
-    .replace(/\r/g, '\n')
-    .normalize('NFC'));
-  if (normalized.length === 0) {
-    return null;
-  }
-  const cleaned = stripEdges(stripControllingMultiLine(normalized));
-  if (cleaned.length === 0) {
-    return null;
-  }
-  const clipped = stripEdges(clipCodePoints(cleaned, maxCodePoints));
-  return clipped.length === 0 ? null : clipped;
+  const lines = String(raw).replace(/\r\n?/g, '\n').normalize('NFC');
+  return clippedOrNull(stripControllingMultiLine(lines), maxCodePoints);
 }
 
 function sanitizeFramework(raw) {
@@ -203,39 +206,64 @@ function sanitizePath(filePath, projectRoot) {
   if (filePath == null) {
     return null;
   }
-  let candidate = stripEdges(String(filePath));
-  if (candidate.length === 0) {
+  let candidate = visibleOrNull(String(filePath));
+  if (candidate === null) {
     return null;
   }
   if (projectRoot && path.isAbsolute(candidate)) {
     const resolvedRoot = path.resolve(projectRoot);
     const resolvedFile = path.resolve(candidate);
-    const rel = path.relative(resolvedRoot, resolvedFile);
-    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
-      candidate = rel;
+    if (resolvedFile !== resolvedRoot && isInsideFolder(resolvedRoot, resolvedFile)) {
+      candidate = path.relative(resolvedRoot, resolvedFile);
     } else {
       candidate = path.basename(resolvedFile);
     }
   }
-  candidate = candidate.replace(/\\/g, '/');
+  candidate = cleanedSingleLine(candidate).replace(/\\/g, '/');
   while (candidate.startsWith('./')) {
     candidate = candidate.slice(2);
   }
-  const cleaned = stripEdges(maskLedgerIds(candidate).replace(CONTROLLING_GLOBAL_RE, ''));
-  if (cleaned.length === 0) {
-    return null;
-  }
-  if (Array.from(cleaned).length > MAX_PATH_CHARS) {
+  const cleaned = visibleOrNull(maskLedgerIds(candidate));
+  if (cleaned === null || Array.from(cleaned).length > MAX_PATH_CHARS) {
     return null;
   }
   return cleaned;
+}
+
+/** Whether `file` is `folder` or below it; a folder whose name only starts with two dots is no way out. */
+function isInsideFolder(folder, file) {
+  const rel = path.relative(folder, file);
+  return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+/**
+ * The text of what a runner gives as an error: a string, an Error, or any other thrown value. An object says its message, its
+ * stack or its code, else its own content; `[object Object]` tells nobody anything, so it is never the answer. `emptyText` is
+ * the answer for an object that says nothing.
+ */
+function errorText(error, emptyText = 'failed without an error message') {
+  if (error === null || typeof error !== 'object') {
+    return String(error);
+  }
+  const parts = [error.message, error.stack, error.code]
+    .filter((part) => typeof part === 'string' && part.trim().length > 0);
+  if (parts.length > 0) {
+    return parts[0];
+  }
+  let serialized;
+  try {
+    serialized = JSON.stringify(error);
+  } catch (circular) {
+    serialized = `${circular && circular.name ? circular.name : 'Error'} while describing the error`;
+  }
+  return serialized && serialized !== '{}' ? serialized : emptyText;
 }
 
 function sanitizeMessage(raw) {
   if (raw == null) {
     return null;
   }
-  const noAnsi = String(raw).replace(ANSI_ESCAPE_RE, '');
+  const noAnsi = errorText(raw).replace(ANSI_ESCAPE_RE, '');
   const lines = noAnsi.split(/\r?\n/);
   const limit = Math.min(lines.length, 64);
   let first = null;
@@ -256,9 +284,21 @@ function sanitizeMessage(raw) {
   return clipCodePoints(cleaned, MAX_MESSAGE_CHARS);
 }
 
+/**
+ * The tags as a person declares them (`veridgerCase`, the meta of a test): a list, or one tag as a plain string, which is
+ * the list of that one tag. Anything else is given on as it is, for `normalizeTags` to refuse.
+ */
+function declaredTags(raw) {
+  return typeof raw === 'string' ? [raw] : raw;
+}
+
+/** The tags of a case, sorted and unique; null is none, and a value that is no list is refused, never dropped. */
 function normalizeTags(rawTags) {
-  if (!Array.isArray(rawTags) || rawTags.length === 0) {
+  if (rawTags == null) {
     return [];
+  }
+  if (!Array.isArray(rawTags)) {
+    throw new Error('tags must be a list of strings');
   }
   const unique = new Set();
   for (const item of rawTags) {
@@ -542,31 +582,16 @@ function isDriveRelativePath(raw) {
   return raw.length === 2 || (raw.charCodeAt(2) !== 92 && raw.charCodeAt(2) !== 47);
 }
 
-/** Whether a segment names a Windows device, also with an extension, a stream or trailing spaces and dots. */
-function isReservedWindowsName(segment) {
-  let trimmed = segment;
-  while (trimmed.endsWith('.') || trimmed.endsWith(' ')) {
-    trimmed = trimmed.slice(0, -1);
-  }
-  const cut = trimmed.search(/[.:]/);
-  let base = cut >= 0 ? trimmed.slice(0, cut) : trimmed;
-  while (base.endsWith(' ') || base.endsWith('.')) {
-    base = base.slice(0, -1);
-  }
-  return RESERVED_WINDOWS_NAMES.has(base.toUpperCase());
-}
-
 /** Whether a path starts with the prefix `\??\` that Windows passes through to the object manager. */
 function isObjectManagerPath(raw) {
   return /^[\\/]\?\?(?:[\\/]|$)/.test(raw);
 }
 
 /**
- * Refuses a parent-directory segment of the given path that steps back out of a symbolic link or a junction: a POSIX system resolves the
- * link before its parent, so the folder reached would not be the one the normalized path names.
+ * Refuses a parent-directory segment of `absolute` that steps back out of a symbolic link, a junction or a file: a POSIX system
+ * resolves the link before its parent, so the folder reached would not be the one the normalized path names.
  */
-function rejectLinksSteppedOutOf(raw, kind) {
-  const absolute = path.isAbsolute(raw) ? raw : `${process.cwd()}${path.sep}${raw}`;
+function rejectLinksSteppedOutOf(absolute, kind) {
   const parsed = path.parse(absolute);
   const segments = absolute.slice(parsed.root.length).split(/[\\/]+/).filter((segment) => segment.length > 0);
   let current = parsed.root;
@@ -576,6 +601,9 @@ function rejectLinksSteppedOutOf(raw, kind) {
       if (stat !== null && stat.isSymbolicLink()) {
         throw new Error(`refusing to step back out of a symlink or junction in ${kind}: ${current}`);
       }
+      if (stat !== null && !stat.isDirectory()) {
+        throw new Error(`refusing to step back over a file in ${kind}: ${current}`);
+      }
       current = path.dirname(current);
     } else if (seg !== '.') {
       current = path.join(current, seg);
@@ -584,32 +612,40 @@ function rejectLinksSteppedOutOf(raw, kind) {
 }
 
 /**
- * The absolute path of a path a person gave: refused when it is blank, holds a NUL, is a UNC or device path, is relative
- * to the current directory of a drive, or names a Windows device or an alternate data stream (a colon outside the drive)
- * in any segment. Refused on every system, so a path names the same thing everywhere. Links are looked at by the caller.
+ * The absolute path of a path a person gave, a relative one below `baseFolder` (the current directory by default): refused
+ * when it is blank, starts or ends with white space (which one program would cut and another keep, so that they would open two
+ * files), holds a NUL or a character that changes the direction of text, is a UNC or device path, is relative to the current
+ * directory of a drive, or names a Windows device or an alternate data stream (a colon outside the drive) in any segment.
+ * The text is checked as given, before anything resolves it. Refused on every system, so a path names the same thing
+ * everywhere. Links are looked at by the caller.
  */
-function validateSafePath(rawPath, label) {
+function validateSafePath(rawPath, label, baseFolder) {
   const kind = label || 'path';
   if (typeof rawPath !== 'string' || rawPath.trim().length === 0) {
     throw new Error(`${kind} must not be blank`);
   }
-  const raw = rawPath.trim();
-  if (raw.includes('\0')) {
+  if (rawPath.includes('\0')) {
     throw new Error(`${kind} must not contain NUL character`);
   }
-  if (isUncOrDevicePath(rawPath) || isUncOrDevicePath(raw) || isObjectManagerPath(raw)) {
+  if (rawPath !== rawPath.trim()) {
+    throw new Error(`${kind} must not start or end with white space`);
+  }
+  if (DIRECTION_CONTROL_RE.test(rawPath)) {
+    throw new Error(`${kind} must not contain a character that changes the direction of text`);
+  }
+  if (isUncOrDevicePath(rawPath) || isObjectManagerPath(rawPath)) {
     throw new Error(`UNC and device ${kind}s are not permitted`);
   }
-  if (isDriveRelativePath(rawPath) || isDriveRelativePath(raw)) {
+  if (isDriveRelativePath(rawPath)) {
     throw new Error(`drive-relative ${kind}s are not permitted`);
   }
-  const rawParts = raw.split(/[\\/]+/);
+  const rawParts = rawPath.split(/[\\/]+/);
   for (let i = 0; i < rawParts.length; i++) {
     const seg = rawParts[i];
     if (seg.length === 0) {
       continue;
     }
-    if (isReservedWindowsName(seg)) {
+    if (RESERVED_WINDOWS_NAME_RE.test(seg)) {
       throw new Error(`reserved device name in ${kind}: ${seg}`);
     }
     const isDrive = i === 0 && /^[A-Za-z]:$/.test(seg);
@@ -617,8 +653,9 @@ function validateSafePath(rawPath, label) {
       throw new Error(`alternate data streams are not permitted in ${kind}: ${seg}`);
     }
   }
-  rejectLinksSteppedOutOf(raw, kind);
-  const resolved = path.resolve(raw);
+  const base = path.resolve(baseFolder || process.cwd());
+  rejectLinksSteppedOutOf(path.isAbsolute(rawPath) ? rawPath : `${base}${path.sep}${rawPath}`, kind);
+  const resolved = path.resolve(base, rawPath);
   const parsed = path.parse(resolved);
   if (parsed.root.startsWith('\\\\') || parsed.root.startsWith('//')) {
     throw new Error(`UNC root ${kind}s are not permitted`);
@@ -626,7 +663,7 @@ function validateSafePath(rawPath, label) {
   const withoutRoot = resolved.slice(parsed.root.length);
   const segments = withoutRoot.split(/[\\/]+/).filter((segment) => segment.length > 0);
   for (const seg of segments) {
-    if (isReservedWindowsName(seg)) {
+    if (RESERVED_WINDOWS_NAME_RE.test(seg)) {
       throw new Error(`reserved device name in ${kind}: ${seg}`);
     }
     if (seg.includes(':')) {
@@ -647,7 +684,7 @@ function validateOutputPath(rawPath) {
 
 function lstatOrNull(target) {
   try {
-    return fs.lstatSync(target);
+    return fs.lstatSync(target, { bigint: true });
   } catch (err) {
     if (err && err.code === 'ENOENT') {
       return null;
@@ -656,14 +693,11 @@ function lstatOrNull(target) {
   }
 }
 
-/** Creates a file that must not exist yet, readable by the owner only, with the text; it is closed whatever happens. */
-function writeNewFile(file, text, onOpen) {
-  const fd = fs.openSync(file, 'wx', 0o600);
-  if (onOpen) {
-    onOpen();
-  }
+/** The result of `action(fd)`; the file is closed whatever happens, and a failed close never replaces the error of the action. */
+function withDescriptor(fd, action) {
+  let result;
   try {
-    fs.writeFileSync(fd, text, 'utf8');
+    result = action(fd);
   } catch (err) {
     try {
       fs.closeSync(fd);
@@ -673,35 +707,22 @@ function writeNewFile(file, text, onOpen) {
     throw err;
   }
   fs.closeSync(fd);
+  return result;
+}
+
+/** Creates a file that must not exist yet, readable by the owner only, with the text; it is closed whatever happens. */
+function writeNewFile(file, text, onOpen) {
+  withDescriptor(fs.openSync(file, 'wx', 0o600), (fd) => {
+    onOpen();
+    fs.writeFileSync(fd, text, 'utf8');
+  });
 }
 
 /**
- * @param {string} dirPath absolute directory path whose existing components must be real directories
+ * Requires every existing component of the absolute path to be no link and every one above the last to be a folder; with
+ * `leafIsFolder` the last one as well.
  */
-function rejectLinksAlongAncestors(dirPath) {
-  const parsed = path.parse(dirPath);
-  const remainder = dirPath.slice(parsed.root.length);
-  const segments = remainder.split(/[\\/]+/).filter((segment) => segment.length > 0);
-  let current = parsed.root;
-  for (const seg of segments) {
-    current = path.join(current, seg);
-    const stat = lstatOrNull(current);
-    if (stat === null) {
-      continue;
-    }
-    if (stat.isSymbolicLink()) {
-      throw new Error(`refusing to traverse symlink or junction: ${current}`);
-    }
-    if (!stat.isDirectory()) {
-      throw new Error(`ancestor is not a directory: ${current}`);
-    }
-  }
-}
-
-/**
- * @param {string} targetPath absolute path whose existing components must not be links
- */
-function rejectLinksAlongPath(targetPath) {
+function rejectLinksAlong(targetPath, leafIsFolder) {
   const parsed = path.parse(targetPath);
   const remainder = targetPath.slice(parsed.root.length);
   const segments = remainder.split(/[\\/]+/).filter((segment) => segment.length > 0);
@@ -716,10 +737,20 @@ function rejectLinksAlongPath(targetPath) {
     if (stat.isSymbolicLink()) {
       throw new Error(`refusing to traverse symlink or junction: ${current}`);
     }
-    if (!isLeaf && !stat.isDirectory()) {
+    if ((leafIsFolder || !isLeaf) && !stat.isDirectory()) {
       throw new Error(`ancestor is not a directory: ${current}`);
     }
   }
+}
+
+/** @param {string} dirPath absolute directory path whose existing components must be real directories */
+function rejectLinksAlongAncestors(dirPath) {
+  rejectLinksAlong(dirPath, true);
+}
+
+/** @param {string} targetPath absolute path whose existing components must not be links */
+function rejectLinksAlongPath(targetPath) {
+  rejectLinksAlong(targetPath, false);
 }
 
 function rejectSymlinkOrDirectory(target) {
@@ -744,6 +775,19 @@ function formatErrorDetail(error) {
   } catch (formatErr) {
     const name = formatErr && typeof formatErr.name === 'string' ? formatErr.name : 'unknown';
     return `[unformattable error: ${name}]`;
+  }
+}
+
+/**
+ * Writes one warning line to the standard error stream. A stream that is gone or broken never replaces the error or the
+ * result that the caller is about: the failure is answered, and there is no other place to tell it.
+ */
+function warn(text) {
+  try {
+    process.stderr.write(`[veridger-js-adapter] WARN: ${text}\n`);
+    return null;
+  } catch (streamFailure) {
+    return streamFailure;
   }
 }
 
@@ -783,8 +827,7 @@ function tryPushSuppressed(primaryError, secondaryError) {
     return false;
   } catch (attachErr) {
     // Never replace primaryError with a secondary attachment error; report both failures to stderr.
-    const attachDetail = formatErrorDetail(attachErr);
-    process.stderr.write(`[veridger-js-adapter] WARN: unable to attach cleanup error: ${attachDetail}\n`);
+    warn(`unable to attach cleanup error: ${formatErrorDetail(attachErr)}`);
     return false;
   }
 }
@@ -795,26 +838,45 @@ function attachSuppressed(primaryError, secondaryError) {
   if (tryPushSuppressed(primaryError, secondaryError)) {
     return;
   }
-  const detail = formatErrorDetail(secondaryError);
-  process.stderr.write(`[veridger-js-adapter] WARN: a second failure during cleanup: ${detail}\n`);
+  warn(`a second failure during cleanup: ${formatErrorDetail(secondaryError)}`);
+}
+
+const UNNAMED_TEST = '(unnamed test)';
+
+/** The start of `text` of at most `maxBytes` UTF-8 bytes, cut at a whole code point. */
+function clipUtf8(text, maxBytes) {
+  let kept = '';
+  let bytes = 0;
+  for (const ch of text) {
+    bytes += Buffer.byteLength(ch, 'utf8');
+    if (bytes > maxBytes) {
+      break;
+    }
+    kept += ch;
+  }
+  return kept;
 }
 
 /**
- * Normalizes a derived test title/fullName into a valid test_ref. If a test's display title embeds a Veridger
- * ledger ID (e.g. `fix ACME-I-0001 regression`), emits a diagnostic warning for that single test and masks the
- * ledger ID token instead of aborting the entire suite's output file.
+ * The test_ref of a test from the name its runner gives it. Nobody declared that name as an identifier, so whatever it
+ * holds, it never costs the output file of the whole run: line breaks and tabs become spaces, characters that a test_ref may
+ * not hold are dropped, a ledger ID (e.g. `fix ACME-I-0001 regression`) is masked with a warning, and a name of more than
+ * MAX_KEY_BYTES keeps its start and ends with `~` and the first 16 hex digits of the SHA-256 of the whole, so that two long
+ * names stay two. Static discovery and every reporter come here, as the pytest adapter does with the same rules.
  */
 function normalizeDerivedTestRef(raw, contextLabel) {
-  if (typeof raw === 'string' && LEDGER_ID_TEST_RE.test(raw.normalize('NFC'))) {
-    const masked = maskLedgerIds(raw.normalize('NFC'));
+  let ref = visibleOrNull(cleanedSingleLine(raw == null ? '' : raw)) || UNNAMED_TEST;
+  if (LEDGER_ID_TEST_RE.test(ref)) {
+    ref = maskLedgerIds(ref);
     const label = contextLabel ? ` (${contextLabel})` : '';
-    process.stderr.write(
-      `[veridger-js-adapter] WARN: derived test_ref${label} contained a ledger ID; masked to '${masked.trim()}'. `
-      + `Use veridgerCase({ testRef: '...' }) for a stable runner identifier.\n`
-    );
-    return normalizeTestRef(masked);
+    warn(`derived test_ref${label} contained a ledger ID; masked to '${ref}'. `
+      + `Use veridgerCase({ testRef: '...' }) for a stable runner identifier.`);
   }
-  return normalizeTestRef(raw);
+  if (Buffer.byteLength(ref, 'utf8') > MAX_KEY_BYTES) {
+    const digest = `~${crypto.createHash('sha256').update(ref, 'utf8').digest('hex').slice(0, 16)}`;
+    ref = `${stripEdges(clipUtf8(ref, MAX_KEY_BYTES - digest.length))}${digest}`;
+  }
+  return normalizeTestRef(ref);
 }
 
 const HOOK_SUFFIX = '#hook';
@@ -826,17 +888,7 @@ const HOOK_SUFFIX = '#hook';
  */
 function hookTestRef(baseRef, contextLabel) {
   const budget = MAX_KEY_BYTES - Buffer.byteLength(HOOK_SUFFIX, 'utf8');
-  let kept = '';
-  let bytes = 0;
-  for (const ch of baseRef) {
-    const size = Buffer.byteLength(ch, 'utf8');
-    if (bytes + size > budget) {
-      break;
-    }
-    kept += ch;
-    bytes += size;
-  }
-  return normalizeDerivedTestRef(`${kept}${HOOK_SUFFIX}`, contextLabel);
+  return normalizeDerivedTestRef(`${clipUtf8(baseRef, budget)}${HOOK_SUFFIX}`, contextLabel);
 }
 
 function writeNdjsonAtomically(rawPath, lines) {
@@ -884,10 +936,7 @@ const TEST_KIND_MAP_MAX_RULES = 1000;
 const TEST_KIND_RE = /^[A-Z][A-Z0-9_]{0,31}$/;
 const ANY_SEGMENTS = Symbol('anySegments');
 
-function escapeRegexLiteral(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
+/** The segments of a glob: ANY_SEGMENTS for a `**`, else the characters (code points) of the segment. */
 function compileKindGlob(glob, lineNo) {
   return glob.split('/').map((segment) => {
     if (segment === '**') {
@@ -896,36 +945,44 @@ function compileKindGlob(glob, lineNo) {
     if (segment.includes('**')) {
       throw new Error(`line ${lineNo} uses '**' inside a segment; it stands for whole segments only`);
     }
-    let regex = '';
-    let literal = '';
-    for (const ch of segment) {
-      if (ch === '*' || ch === '?') {
-        regex += escapeRegexLiteral(literal);
-        literal = '';
-        regex += ch === '*' ? '[^/]*' : '[^/]';
-      } else {
-        literal += ch;
-      }
-    }
-    regex += escapeRegexLiteral(literal);
-    return new RegExp(`^${regex}$`, 'u');
+    return Array.from(segment);
   });
 }
 
-function matchKindSegments(pattern, p, pathSegments, s) {
-  if (p === pattern.length) {
-    return s === pathSegments.length;
-  }
-  const segment = pattern[p];
-  if (segment === ANY_SEGMENTS) {
-    for (let next = s; next <= pathSegments.length; next++) {
-      if (matchKindSegments(pattern, p + 1, pathSegments, next)) {
-        return true;
-      }
+/**
+ * Whether `pattern` matches all of `items`, where its element `star` stands for any run of items, also an empty one, and any
+ * other element for one item that `matchesOne` accepts. Only the last star is ever tried again (what an earlier one took is
+ * enough for it), so the time is at most the product of the two lengths, however many stars follow each other.
+ */
+function matchesWithStar(pattern, items, star, matchesOne) {
+  let p = 0;
+  let i = 0;
+  let afterStar = -1;
+  let resumeAt = 0;
+  while (i < items.length) {
+    if (p < pattern.length && pattern[p] === star) {
+      p++;
+      afterStar = p;
+      resumeAt = i;
+    } else if (p < pattern.length && matchesOne(pattern[p], items[i])) {
+      p++;
+      i++;
+    } else if (afterStar >= 0) {
+      resumeAt++;
+      p = afterStar;
+      i = resumeAt;
+    } else {
+      return false;
     }
-    return false;
   }
-  return s < pathSegments.length && segment.test(pathSegments[s]) && matchKindSegments(pattern, p + 1, pathSegments, s + 1);
+  while (p < pattern.length && pattern[p] === star) {
+    p++;
+  }
+  return p === pattern.length;
+}
+
+function matchesKindSegment(segment, name) {
+  return matchesWithStar(segment, Array.from(name), '*', (wanted, ch) => wanted === '?' || wanted === ch);
 }
 
 /** Parses the text of a kind map; throws naming the first line that is not a rule. */
@@ -973,38 +1030,42 @@ function parseTestKindMap(text) {
       }
       const segments = normalized.length === 0 ? [] : normalized.split('/');
       for (const rule of rules) {
-        if (matchKindSegments(rule.segments, 0, segments, 0)) {
+        if (matchesWithStar(rule.segments, segments, ANY_SEGMENTS, matchesKindSegment)) {
           return rule.kind;
         }
       }
       return TEST_KIND_FALLBACK;
     },
     resolve(declaredKind, relativePath) {
-      if (declaredKind != null && String(declaredKind).trim().length > 0) {
-        return normalizeCaseKind(declaredKind);
-      }
-      return this.kindOf(relativePath);
+      const declared = strictText(declaredKind, 'case_kind');
+      return declared === null ? this.kindOf(relativePath) : normalizeCaseKind(declared);
     }
   });
 }
 
 /**
- * The bytes of the plain file at `file`, at most `maxBytes`: it is looked at without following a link, then opened (with
- * O_NOFOLLOW where the system has it), and the opened file must be the one looked at (same device and inode), so a file
- * swapped for a link or another file in between is refused. A missing file throws an error whose code is ENOENT.
+ * The bytes of the plain file at `file`, at most `maxBytes`: every folder above it must be a plain folder, it is looked at
+ * without following a link, then opened (with O_NOFOLLOW where the system has it), and the opened file must be the one looked
+ * at (same device and inode). O_NOFOLLOW says nothing of the folders above the file and does not exist on every system, so the
+ * folders and the file are looked at again while the file is open, before any of its bytes is given: a file or a folder swapped
+ * for a link or another one since an earlier check is refused. A missing file throws an error whose code is ENOENT.
  */
 function readPlainFileSync(file, maxBytes) {
-  const before = fs.lstatSync(file, { bigint: true });
+  const target = path.resolve(file);
+  const folder = path.dirname(target);
+  rejectLinksAlongAncestors(folder);
+  const before = fs.lstatSync(target, { bigint: true });
   if (before.isSymbolicLink() || !before.isFile()) {
     throw new Error('not a regular file');
   }
   if (before.size > BigInt(maxBytes)) {
     throw new Error(`larger than ${maxBytes} bytes`);
   }
-  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
-  try {
+  return withDescriptor(fs.openSync(target, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0)), (fd) => {
     const opened = fs.fstatSync(fd, { bigint: true });
-    if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino) {
+    rejectLinksAlongAncestors(folder);
+    const after = lstatOrNull(target);
+    if (!opened.isFile() || !isSameFile(opened, before) || after === null || !isSameFile(opened, after)) {
       throw new Error('changed while it was read');
     }
     const buffer = Buffer.alloc(maxBytes + 1);
@@ -1021,14 +1082,19 @@ function readPlainFileSync(file, maxBytes) {
       throw new Error(`larger than ${maxBytes} bytes`);
     }
     return buffer.subarray(0, length);
-  } finally {
-    fs.closeSync(fd);
-  }
+  });
 }
 
-/** Reads veridger-test-kinds.txt at projectRoot without following a link; throws when it is missing or invalid. */
+function isSameFile(one, other) {
+  return !other.isSymbolicLink() && one.dev === other.dev && one.ino === other.ino;
+}
+
+/**
+ * Reads veridger-test-kinds.txt at projectRoot, which is checked as a path that a person gave, without following a link in it
+ * or above it; throws when the file is missing or invalid.
+ */
 function loadTestKindMap(projectRoot) {
-  const file = path.join(path.resolve(projectRoot), TEST_KIND_MAP_FILE);
+  const file = path.join(validateSafePath(projectRoot, 'project root'), TEST_KIND_MAP_FILE);
   let bytes;
   try {
     bytes = readPlainFileSync(file, TEST_KIND_MAP_MAX_BYTES);
@@ -1128,13 +1194,17 @@ module.exports = {
   combineResultsByRef,
   normalizePriority,
   maskLedgerIds,
+  warn,
+  strictText,
   sanitizeQaSingleLine,
   sanitizeQaMultiLine,
   sanitizeFreeText,
   sanitizeFramework,
   sanitizePath,
   sanitizeMessage,
+  errorText,
   normalizeTags,
+  declaredTags,
   createFold,
   addAttemptToFold,
   finalizeFold,
@@ -1144,6 +1214,7 @@ module.exports = {
   validateSafePath,
   rejectLinksAlongPath,
   validateOutputPath,
+  isInsideFolder,
   readPlainFileSync,
   writeNdjsonAtomically,
   recordCase,

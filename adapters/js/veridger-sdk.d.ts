@@ -21,8 +21,8 @@ export interface VeridgerCaseMeta {
   readonly expectedResult?: string;
   /** Optional QA priority (`'P1' | 'P2' | 'P3'`). */
   readonly priority?: VeridgerCasePriority;
-  /** Optional normalized tags attached to this test case (no commas or ledger IDs). */
-  readonly tags?: readonly string[];
+  /** Optional tags of this test case (no commas or ledger IDs); one tag may be given as a plain string. */
+  readonly tags?: string | readonly string[];
 }
 
 export interface NormalizedVeridgerCaseMeta {
@@ -45,6 +45,9 @@ export declare function validateMetaKeys(keys: Iterable<string>, locationLabel: 
 
 /** Throws a `TypeError` unless `meta` is a plain object (its prototype `Object.prototype` or `null`). */
 export declare function requirePlainObject(meta: unknown, label: string): void;
+
+/** The checked and normalized metadata, by the rules of `veridgerCase`; `locationLabel` names the object in an error. */
+export declare function normalizeMeta(meta: unknown, locationLabel: string | null): NormalizedVeridgerCaseMeta;
 
 export declare function veridgerCase<F extends (...args: any[]) => any>(meta: VeridgerCaseMeta, fn: F): F;
 

@@ -7,6 +7,8 @@ const sdk = require('./veridger-sdk.js');
 
 const DEFAULT_TOOL = 'veridger-vitest-reporter';
 const DEFAULT_FRAMEWORK = 'vitest';
+/** The test_ref of what fails in a run outside every file. */
+const RUN_ERROR_REF = 'vitest-run-error';
 
 function isDisabledMode(mode) {
   return mode === 'skip' || mode === 'todo';
@@ -18,7 +20,7 @@ function classifyVitestError(errors) {
     return { outcome: 'ERROR', message: null };
   }
   const first = errors[0];
-  const msg = first && typeof first.message === 'string' ? first.message : String(first);
+  const msg = manifest.errorText(first);
   const name = first && typeof first.name === 'string' ? first.name : '';
   if (name === 'ReferenceError' || name === 'TypeError' || name === 'SyntaxError' || name === 'RangeError') {
     return { outcome: 'ERROR', message: msg };
@@ -27,10 +29,6 @@ function classifyVitestError(errors) {
     return { outcome: 'ERROR', message: msg };
   }
   return { outcome: 'FAIL', message: msg };
-}
-
-function nonBlankString(value) {
-  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
 }
 
 /**
@@ -60,22 +58,74 @@ function resolveVitest3FullName(testCase) {
   return ancestors.join(' ');
 }
 
-/** The `veridger` object of a test's meta, checked as `veridgerCase` checks its metadata; else the meta itself. */
+/**
+ * What a test's meta declares of its case, checked and normalized by the rules of `veridgerCase`: its `veridger` object, else
+ * the texts of the meta itself, whose other fields belong to the project. The tags of the meta count in both cases, as a list
+ * or as one text.
+ */
 function veridgerMetaOf(meta) {
-  if (meta && typeof meta === 'object' && meta.veridger !== undefined) {
-    sdk.requirePlainObject(meta.veridger, 'meta.veridger');
-    sdk.validateMetaKeys(Object.keys(meta.veridger), 'meta.veridger');
-    return meta.veridger;
+  const metaTags = manifest.normalizeTags(manifest.declaredTags(meta.tags));
+  if (meta.veridger !== undefined) {
+    const declared = sdk.normalizeMeta(meta.veridger, 'meta.veridger');
+    return { ...declared, tags: [...declared.tags, ...metaTags] };
   }
-  return meta || {};
+  const texts = Object.entries(meta)
+    .filter(([key, value]) => key !== 'tags' && sdk.ALLOWED_META_KEYS.has(key) && typeof value === 'string');
+  return { ...sdk.normalizeMeta(Object.fromEntries(texts), 'meta'), tags: metaTags };
 }
 
-/** True when a test under this v2 task failed, so a failure of the task itself is already reported. */
-function hasFailedTest(task) {
+function v2ErrorsOf(task) {
+  return task.result && Array.isArray(task.result.errors) ? task.result.errors : [];
+}
+
+/** True when something under this v2 task failed, which is reported there and explains the failed state of the task. */
+function hasFailureBelow(task) {
   const children = task && Array.isArray(task.tasks) ? task.tasks : [];
-  return children.some((child) => (child.type === 'suite'
-    ? hasFailedTest(child)
-    : Boolean(child.result && child.result.state === 'fail')));
+  return children.some((child) => Boolean(child) && ((child.result && child.result.state === 'fail')
+    || (child.type === 'suite' && (v2ErrorsOf(child).length > 0 || hasFailureBelow(child)))));
+}
+
+/** Every suite below a `TestCollection` of Vitest 3/4, at any depth. */
+function* suitesBelow(collection) {
+  if (collection && typeof collection.allSuites === 'function') {
+    yield* collection.allSuites();
+  } else if (collection && typeof collection.suites === 'function') {
+    for (const suite of collection.suites()) {
+      yield suite;
+      yield* suitesBelow(suite.children);
+    }
+  }
+}
+
+function testsBelow(collection) {
+  return collection && typeof collection.allTests === 'function' ? Array.from(collection.allTests()) : [];
+}
+
+function v3ErrorsOf(entity) {
+  const errors = typeof entity.errors === 'function' ? entity.errors() : [];
+  return Array.isArray(errors) ? errors : [];
+}
+
+function v3Failed(entity) {
+  return v3ErrorsOf(entity).length > 0 || (typeof entity.state === 'function' && entity.state() === 'failed');
+}
+
+/** @returns {VitestTestResult} */
+function v3ResultOf(testCase) {
+  return (typeof testCase.result === 'function' ? testCase.result() : testCase.result) || {};
+}
+
+/**
+ * Whether a module or a suite of Vitest 3/4 failed in a way that nothing below it reports: it has errors of its own (a hook,
+ * the code outside the tests), or its state is failed while no test and no suite in it failed.
+ */
+function failedItself(entity) {
+  if (v3ErrorsOf(entity).length > 0) {
+    return true;
+  }
+  return v3Failed(entity)
+    && !testsBelow(entity.children).some((testCase) => ['failed', 'fail'].includes(v3ResultOf(testCase).state))
+    && !Array.from(suitesBelow(entity.children)).some(v3Failed);
 }
 
 /**
@@ -86,6 +136,7 @@ function hasFailedTest(task) {
  * @property {{ filepath?: string }} [task] the runner file task behind the module
  * @property {{ allTests?: () => Iterable<object> }} [children]
  * @property {() => unknown[]} [errors]
+ * @property {() => string} [state] `passed`, `failed`, `skipped`, `pending` or `queued`
  */
 
 /**
@@ -147,8 +198,8 @@ class VeridgerVitestReporter {
     return cached;
   }
 
-  /** Vitest v1/v2 completion hook. */
-  onFinished(files) {
+  /** Vitest v1/v2 completion hook; `errors` are the errors that belong to no file (an unhandled rejection). */
+  onFinished(files, errors) {
     if (this._flushed || (!this._manifestOut && !this._resultsOut)) {
       return;
     }
@@ -158,12 +209,16 @@ class VeridgerVitestReporter {
     for (const file of list) {
       this._collectV2File(file);
     }
+    this._recordRunErrors(errors, null);
     this._writeOutputs();
     this._flushed = true;
   }
 
-  /** Vitest v3/v4 completion hook. */
-  onTestRunEnd(testModules) {
+  /**
+   * Vitest v3/v4 completion hook. `reason` comes from the modules alone, so a run with unhandled errors may end as `passed`
+   * though Vitest itself exits with a failure.
+   */
+  onTestRunEnd(testModules, unhandledErrors, reason) {
     if (this._flushed || (!this._manifestOut && !this._resultsOut)) {
       return;
     }
@@ -173,8 +228,18 @@ class VeridgerVitestReporter {
     for (const mod of modules) {
       this._collectTestModule(mod);
     }
+    this._recordRunErrors(unhandledErrors, reason);
     this._writeOutputs();
     this._flushed = true;
+  }
+
+  /** Records the errors of the run that belong to no test, and a failed run in which nothing failed, as one ERROR. */
+  _recordRunErrors(errors, reason) {
+    const list = Array.isArray(errors) ? errors : [];
+    const isUnexplained = reason === 'failed' && !this._results.some((r) => r.outcome === 'FAIL' || r.outcome === 'ERROR');
+    if (list.length > 0 || isUnexplained) {
+      this._recordHookOrModuleError(RUN_ERROR_REF, null, list, null);
+    }
   }
 
   _recordHookOrModuleError(baseRef, relPath, errors, durationMs) {
@@ -213,7 +278,7 @@ class VeridgerVitestReporter {
     }
     const relPath = manifest.sanitizePath(file.filepath || file.name, this._projectRoot || process.cwd());
     const tasks = Array.isArray(file.tasks) ? file.tasks : [];
-    const fileErrors = file.result && Array.isArray(file.result.errors) ? file.result.errors : [];
+    const fileErrors = v2ErrorsOf(file);
     if (tasks.length === 0) {
       if (fileErrors.length > 0 || (file.result && file.result.state === 'fail')) {
         this._recordHookOrModuleError(
@@ -230,7 +295,7 @@ class VeridgerVitestReporter {
       this._walkV2Task(task, [], relPath, isDisabledMode(file.mode), fileMeta);
     }
     // a failed file whose tests all passed failed in a hook or outside any test, and says so even with no error
-    if (fileErrors.length > 0 || (file.result && file.result.state === 'fail' && !hasFailedTest(file))) {
+    if (fileErrors.length > 0 || (file.result && file.result.state === 'fail' && !hasFailureBelow(file))) {
       this._recordHookOrModuleError(
         relPath || file.name || 'vitest-file-error',
         relPath,
@@ -251,8 +316,8 @@ class VeridgerVitestReporter {
       for (const child of children) {
         this._walkV2Task(child, nextAncestors, relPath, disabled, fileMeta);
       }
-      const suiteErrors = task.result && Array.isArray(task.result.errors) ? task.result.errors : [];
-      if (suiteErrors.length > 0 || (task.result && task.result.state === 'fail' && !hasFailedTest(task))) {
+      const suiteErrors = v2ErrorsOf(task);
+      if (suiteErrors.length > 0 || (task.result && task.result.state === 'fail' && !hasFailureBelow(task))) {
         const suiteRef = nextAncestors.filter(Boolean).join(' ') || relPath || 'vitest-suite-error';
         this._recordHookOrModuleError(
           suiteRef,
@@ -269,9 +334,7 @@ class VeridgerVitestReporter {
     const fullName = [...ancestors, task.name].filter(Boolean).join(' ');
     const defaultRef = manifest.normalizeDerivedTestRef(fullName, relPath || 'vitest');
     const sdkMeta = fileMeta ? fileMeta.get(defaultRef) : null;
-    const meta = (task.meta && typeof task.meta === 'object') ? task.meta : {};
-    const vmeta = veridgerMetaOf(meta);
-    const testRef = this._recordCaseOf(vmeta, meta, sdkMeta, { relPath, defaultRef, name: task.name || fullName, disabled });
+    const testRef = this._recordCaseOf(task.meta, sdkMeta, { relPath, defaultRef, name: task.name || fullName, disabled });
 
     const res = task.result || {};
     const state = res.state;
@@ -319,26 +382,19 @@ class VeridgerVitestReporter {
       mod.relativeModuleId || mod.moduleId || (mod.task && mod.task.filepath),
       this._projectRoot || process.cwd()
     );
-    const allTests = mod.children && typeof mod.children.allTests === 'function'
-      ? Array.from(mod.children.allTests())
-      : [];
-
-
     const fileMeta = this._getFileMeta(mod.moduleId || (mod.task && mod.task.filepath) || mod.relativeModuleId);
-    for (const testCase of allTests) {
+    for (const testCase of testsBelow(mod.children)) {
       const fullName = resolveVitest3FullName(testCase);
       const defaultRef = manifest.normalizeDerivedTestRef(fullName, relPath || 'vitest');
       const sdkMeta = fileMeta ? fileMeta.get(defaultRef) : null;
       const mode = (testCase.options && testCase.options.mode) || (testCase.task && testCase.task.mode);
       const disabled = isDisabledMode(mode);
-      const meta = typeof testCase.meta === 'function' ? testCase.meta() : (testCase.meta || {});
-      const vmeta = veridgerMetaOf(meta);
-      const testRef = this._recordCaseOf(vmeta, meta, sdkMeta, {
+      const meta = typeof testCase.meta === 'function' ? testCase.meta() : testCase.meta;
+      const testRef = this._recordCaseOf(meta, sdkMeta, {
         relPath, defaultRef, name: testCase.name || fullName, disabled
       });
 
-      /** @type {VitestTestResult} */
-      const res = typeof testCase.result === 'function' ? testCase.result() : (testCase.result || {});
+      const res = v3ResultOf(testCase);
       const diag = typeof testCase.diagnostic === 'function' ? (testCase.diagnostic() || {}) : {};
       const state = res.state;
       const retryCount = Number.isInteger(diag.retryCount) && diag.retryCount > 0 ? diag.retryCount : 0;
@@ -377,34 +433,14 @@ class VeridgerVitestReporter {
       }
     }
 
-    // Always record module-level and suite-level hook errors (`beforeAll`/`afterAll`) in Vitest v3/v4.
-    const modErrors = typeof mod.errors === 'function' ? mod.errors() : [];
-    if (Array.isArray(modErrors) && modErrors.length > 0) {
-      this._recordHookOrModuleError(relPath || 'vitest-module-error', relPath, modErrors, null);
+    // a failure of the module or of a suite in a hook (`beforeAll`/`afterAll`) or outside any test is always recorded
+    if (failedItself(mod)) {
+      this._recordHookOrModuleError(relPath || 'vitest-module-error', relPath, v3ErrorsOf(mod), null);
     }
-    this._collectV3SuiteErrors(mod.children, relPath);
-  }
-
-  _collectV3SuiteErrors(collection, relPath) {
-    if (!collection || typeof collection.allSuites !== 'function') {
-      if (!collection || typeof collection.suites !== 'function') {
-        return;
-      }
-      for (const suite of collection.suites()) {
-        const sErrs = suite && typeof suite.errors === 'function' ? suite.errors() : [];
-        if (Array.isArray(sErrs) && sErrs.length > 0) {
-          this._recordHookOrModuleError(resolveVitest3FullName(suite) || relPath || 'vitest-suite-error', relPath, sErrs, null);
-        }
-        if (suite && suite.children) {
-          this._collectV3SuiteErrors(suite.children, relPath);
-        }
-      }
-      return;
-    }
-    for (const suite of collection.allSuites()) {
-      const sErrs = suite && typeof suite.errors === 'function' ? suite.errors() : [];
-      if (Array.isArray(sErrs) && sErrs.length > 0) {
-        this._recordHookOrModuleError(resolveVitest3FullName(suite) || relPath || 'vitest-suite-error', relPath, sErrs, null);
+    for (const suite of suitesBelow(mod.children)) {
+      if (failedItself(suite)) {
+        this._recordHookOrModuleError(resolveVitest3FullName(suite) || relPath || 'vitest-suite-error', relPath,
+          v3ErrorsOf(suite), null);
       }
     }
   }
@@ -420,29 +456,25 @@ class VeridgerVitestReporter {
     });
   }
 
-  /**
-   * Records the case of a test from its Vitest meta (`vmeta`, the `veridger` object of `meta` or the meta itself)
-   * and the veridgerCase metadata of its source; returns its test_ref.
-   */
-  _recordCaseOf(vmeta, meta, sdkMeta, { relPath, defaultRef, name, disabled }) {
-    const caseKind = this._kindMap().resolve(nonBlankString(vmeta.kind) || (sdkMeta && sdkMeta.kind), relPath);
-    const explicitRef = nonBlankString(vmeta.testRef) || (sdkMeta && sdkMeta.testRef);
-    const testRef = explicitRef ? manifest.normalizeTestRef(explicitRef) : defaultRef;
-    const title = nonBlankString(vmeta.title) || (sdkMeta && sdkMeta.title) || name;
-    const purpose = nonBlankString(vmeta.purpose) || (sdkMeta && sdkMeta.purpose) || title;
-    // the tags of the meta, of its veridger object and of the source all name the case
-    const tags = [vmeta.tags, meta && meta.tags, sdkMeta && sdkMeta.tags].filter(Array.isArray).flat();
+  /** Records the case of a test from its Vitest meta and the veridgerCase metadata of its source; returns its test_ref. */
+  _recordCaseOf(meta, sdkMeta, { relPath, defaultRef, name, disabled }) {
+    const declared = veridgerMetaOf(meta && typeof meta === 'object' ? meta : {});
+    const caseKind = this._kindMap().resolve(declared.kind || (sdkMeta && sdkMeta.kind), relPath);
+    const testRef = declared.testRef || (sdkMeta && sdkMeta.testRef) || defaultRef;
+    const title = declared.title || (sdkMeta && sdkMeta.title) || name;
+    const purpose = declared.purpose || (sdkMeta && sdkMeta.purpose) || title;
     this._recordCase({
       caseKind,
       testRef,
       title,
       purpose,
-      preconditions: nonBlankString(vmeta.preconditions) || (sdkMeta && sdkMeta.preconditions) || null,
-      steps: nonBlankString(vmeta.steps) || (sdkMeta && sdkMeta.steps) || null,
-      expectedResult: nonBlankString(vmeta.expectedResult) || (sdkMeta && sdkMeta.expectedResult) || null,
-      priority: nonBlankString(vmeta.priority) || (sdkMeta && sdkMeta.priority) || null,
+      preconditions: declared.preconditions || (sdkMeta && sdkMeta.preconditions) || null,
+      steps: declared.steps || (sdkMeta && sdkMeta.steps) || null,
+      expectedResult: declared.expectedResult || (sdkMeta && sdkMeta.expectedResult) || null,
+      priority: declared.priority || (sdkMeta && sdkMeta.priority) || null,
       path: relPath,
-      tags: manifest.normalizeTags(tags),
+      // the tags of the meta, of its veridger object and of the source all name the case
+      tags: manifest.normalizeTags([...declared.tags, ...((sdkMeta && sdkMeta.tags) || [])]),
       disabled
     });
     return testRef;
