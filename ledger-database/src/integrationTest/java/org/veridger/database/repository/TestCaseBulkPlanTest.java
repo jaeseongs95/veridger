@@ -103,6 +103,92 @@ class TestCaseBulkPlanTest {
         });
     }
 
+    @Test
+    @DisplayName("an update of a case reads that case and not its project, also in the transaction that inserted the cases in writes too small to refresh the statistics")
+    void anUpdateReadsOnlyItsCase() {
+        int size = PlannerStatistics.LARGE_WRITE / 5;
+        int writes = 10;
+        try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
+            Project project = new Seed(ctx).project();
+            TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
+            JdbcClient jdbc = ctx.bean(JdbcClient.class);
+            ctx.txVoid(() -> {
+                List<TestCaseRepository.Case> last = List.of();
+                for (int write = 0; write < writes; write++) {
+                    last = manualCases(project, write * size + 1, size);
+                    cases.insertCases(last);
+                }
+                long before = fetchedCases(jdbc);
+                last.forEach(c -> assertThat(cases.updateCase(c, 0)).isTrue());
+                assertThat(fetchedCases(jdbc) - before).as("rows of test_case read for %d updates among %d cases", size,
+                        size * writes).isLessThanOrEqualTo(2L * size);
+            });
+        }
+    }
+
+    @Test
+    @DisplayName("the scope candidates of a milestone are found by one read of the cases of the project, also when the statistics know the other projects and not the new one")
+    void scopeCandidatesReadTheCasesOfTheProjectOnce() {
+        int size = PlannerStatistics.LARGE_WRITE / 5;
+        int writes = 10;
+        try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
+            Seed seed = new Seed(ctx);
+            TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
+            JdbcClient jdbc = ctx.bean(JdbcClient.class);
+            for (int other = 0; other < 3; other++) {
+                Project known = seed.project();
+                ctx.txVoid(() -> addLinked(ctx, known, 1, 2 * PlannerStatistics.LARGE_WRITE));
+            }
+            Project added = seed.project();
+            ctx.txVoid(() -> {
+                for (int write = 0; write < writes; write++) {
+                    addLinked(ctx, added, write * size + 1, size);
+                }
+                String project = added.id().value();
+                long before = readCases(jdbc);
+                assertThat(cases.scopeCandidatesOfMilestone(project, "ms-" + project)).hasSize(size * writes);
+                assertThat(readCases(jdbc) - before).as("rows of test_case read for %d cases", size * writes)
+                        .isLessThanOrEqualTo(4L * 2 * PlannerStatistics.LARGE_WRITE);
+            });
+        }
+    }
+
+    /** Adds cases to the milestone of the project, which the first cases make. */
+    private static void addLinked(LedgerTestContext ctx, Project project, int from, int count) {
+        String pid = project.id().value();
+        TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
+        if (from == 1) {
+            ctx.bean(MilestoneRepository.class).insert(pid, "ms-" + pid, "1.0", "first");
+        }
+        List<TestCaseRepository.Case> added = manualCases(project, from, count);
+        cases.insertCases(added);
+        cases.linkCases(added.stream().map(c -> new TestCaseRepository.MilestoneLink(pid, c.id(), "ms-" + pid, false, 0,
+                Seed.ALICE.value(), T0)).toList());
+    }
+
+    /** The rows of test_case that the current transaction has read, by an index or in the order of the table. */
+    private static long readCases(JdbcClient jdbc) {
+        return jdbc.sql("SELECT COALESCE(idx_tup_fetch, 0) + seq_tup_read FROM pg_stat_xact_user_tables WHERE relname = 'test_case'")
+                .query(Long.class).single();
+    }
+
+    private static List<TestCaseRepository.Case> manualCases(Project project, int from, int count) {
+        List<TestCaseRepository.Case> out = new ArrayList<>(count);
+        for (int i = from; i < from + count; i++) {
+            String id = project.code().value() + "-TC-UNIT-" + String.format("%06d", i);
+            out.add(new TestCaseRepository.Case(id, project.id().value(), "UNIT", i, i, "Case " + i, "Verify case " + i, null,
+                    null, null, null, null, null, null, null, null, "manual:" + id, null, null, null, null, TestCaseState.ACTIVE,
+                    0, Seed.ALICE.value(), T0, Seed.ALICE.value(), T0));
+        }
+        return out;
+    }
+
+    /** The rows of test_case that the index scans of the current transaction have read. */
+    private static long fetchedCases(JdbcClient jdbc) {
+        return jdbc.sql("SELECT idx_tup_fetch FROM pg_stat_xact_user_tables WHERE relname = 'test_case'")
+                .query(Long.class).single();
+    }
+
     private static long rootBuffers(List<String> plan) {
         for (String line : plan) {
             Matcher m = BUFFERS.matcher(line);
