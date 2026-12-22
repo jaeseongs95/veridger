@@ -37,6 +37,7 @@ import org.w3c.dom.Document;
  * zero network API usage, AGPL-3.0-or-later SPDX license headers on every adapter source file, and repository file-tree
  * constraints (no .mjs, .cjs, or package.json).
  */
+@VeridgerKind("UNIT")
 class AdapterRepositoryContractTest {
 
     private static final Set<String> SKIPPED_DIRS = Set.of(".git", "build", ".gradle", "__pycache__", "node_modules", ".pytest_cache");

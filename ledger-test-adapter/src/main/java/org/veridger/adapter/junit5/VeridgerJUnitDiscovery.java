@@ -24,9 +24,10 @@ import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
 import org.junit.platform.launcher.core.LauncherFactory;
 
 /**
- * Discovers JUnit Platform tests without executing them and writes a Veridger test manifest v2 ({@code kind="case"})
- * NDJSON file. Marks source-disabled tests ({@code @Disabled}, {@code @Ignore}) with {@code "disabled":true} and makes
- * zero network calls.
+ * Discovers JUnit Platform tests without executing them and writes them as a file of the Veridger test manifest v3
+ * ({@code kind="test"}), without any network call. A test that the source switches off ({@code @Disabled}, {@code @Ignore})
+ * gets {@code "disabled":true}. When what the tests declare is wrong, no file is written, the file of an earlier discovery is
+ * cleared, and the exception names every problem.
  *
  * <p>The tag filters are the ones the build gives the test run: {@code --include-tag}/{@code --exclude-tag} name one
  * JUnit Platform tag expression each, {@code --include-tags}/{@code --exclude-tags} a comma-separated list of them (a
@@ -41,7 +42,7 @@ public final class VeridgerJUnitDiscovery {
 
     /**
      * CLI entry point:
-     * {@code --out=<file> [--root=<dir>] [--framework=<name>] [--tool=<name>]
+     * {@code --out=<file> [--root=<dir>] [--framework=<name>] [--suite=<name>] [--tool=<name>]
      * [--tool-version=<ver>] [--source-roots=<dir1,dir2>] [--select-package=<pkg>...] [--select-class=<fqcn>...]
      * [--classpath-root=<path>...] [--include-tag=<tag>...] [--exclude-tag=<tag>...] [--include-tags=<tags>]
      * [--exclude-tags=<tags>]}.
@@ -50,11 +51,12 @@ public final class VeridgerJUnitDiscovery {
         run(args);
     }
 
-    /** Executes discovery from CLI arguments and returns the number of discovered cases written. */
+    /** Executes discovery from CLI arguments and returns the number of tests written. */
     public static int run(String[] args) throws IOException {
         String out = null;
         Path projectRoot = Path.of("").toAbsolutePath().normalize();
-        String framework = VeridgerTestExecutionListener.DEFAULT_FRAMEWORK;
+        String framework = null;
+        String suite = null;
         String tool = DEFAULT_TOOL_NAME;
         String toolVersion = ManifestFormat.DEFAULT_TOOL_VERSION;
         List<String> sourceRoots = null;
@@ -71,12 +73,14 @@ public final class VeridgerJUnitDiscovery {
                 projectRoot = Path.of(arg.substring("--root=".length())).toAbsolutePath().normalize();
             } else if (arg.startsWith("--framework=")) {
                 framework = arg.substring("--framework=".length());
+            } else if (arg.startsWith("--suite=")) {
+                suite = arg.substring("--suite=".length());
             } else if (arg.startsWith("--tool=")) {
                 tool = arg.substring("--tool=".length());
             } else if (arg.startsWith("--tool-version=")) {
                 toolVersion = arg.substring("--tool-version=".length());
             } else if (arg.startsWith("--source-roots=")) {
-                sourceRoots = JUnitKeyBuilder.parseSourceRoots(arg.substring("--source-roots=".length()));
+                sourceRoots = JUnitTests.parseSourceRoots(arg.substring("--source-roots=".length()));
             } else if (arg.startsWith("--select-package=")) {
                 packages.add(arg.substring("--select-package=".length()));
             } else if (arg.startsWith("--select-class=")) {
@@ -106,6 +110,11 @@ public final class VeridgerJUnitDiscovery {
         if (out == null || out.isBlank()) {
             throw new IllegalArgumentException("--out=<file> is required");
         }
+        String checkedFramework = Objects.requireNonNullElse(ManifestFormat.sanitizeFramework(framework),
+                VeridgerTestExecutionListener.DEFAULT_FRAMEWORK);
+        String header = ManifestFormat.formatHeader(tool, toolVersion,
+                Objects.requireNonNullElse(ManifestFormat.settingName(suite, "suite"), checkedFramework), null);
+        SafeFileWriter.clearStaleOutput(out);
 
         List<DiscoverySelector> selectors = buildSelectors(packages, classes, classpathRoots);
         LauncherDiscoveryRequestBuilder requestBuilder = LauncherDiscoveryRequestBuilder.request()
@@ -117,44 +126,29 @@ public final class VeridgerJUnitDiscovery {
             requestBuilder.filters(TagFilter.excludeTags(excludeTags));
         }
         LauncherDiscoveryRequest request = requestBuilder.build();
-        List<ManifestFormat.CaseEntry> cases = discover(request, projectRoot, framework, sourceRoots);
-        writeManifest(out, tool, toolVersion, cases);
-        return cases.size();
+        List<TestEntry> tests = discover(request, projectRoot, checkedFramework, sourceRoots);
+        SafeFileWriter.writeLinesAtomically(out,
+                ManifestFormat.file(header, tests.stream().map(ManifestFormat::formatTest).toList()));
+        return tests.size();
     }
 
     /**
-     * Discovers test cases for {@code request} without executing any test; the kind of each case is the declared one or the
-     * one of {@link TestKindMap} at {@code projectRoot}, which is required.
+     * Discovers the tests of {@code request} without executing any of them.
+     *
+     * @param sourceRoots the folders below {@code projectRoot} that hold the sources, or null for the usual ones
+     * @throws IllegalStateException with every problem of what the tests declare
      */
-    public static List<ManifestFormat.CaseEntry> discover(LauncherDiscoveryRequest request, Path projectRoot,
-            @Nullable String framework, @Nullable List<String> sourceRoots) {
-        TestKindMap kinds = TestKindMap.load(projectRoot);
+    public static List<TestEntry> discover(LauncherDiscoveryRequest request, Path projectRoot, String framework,
+            @Nullable List<String> sourceRoots) {
         Launcher launcher = LauncherFactory.create();
         TestPlan plan = launcher.discover(request);
-        JUnitKeyBuilder keyBuilder = new JUnitKeyBuilder(projectRoot, sourceRoots, kinds);
-        String safeFramework = Objects.requireNonNullElse(
-                ManifestFormat.sanitizeFramework(
-                        framework == null || framework.isBlank() ? VeridgerTestExecutionListener.DEFAULT_FRAMEWORK : framework),
-                VeridgerTestExecutionListener.DEFAULT_FRAMEWORK);
-
-        CaseCatalog catalog = new CaseCatalog(ManifestFormat.MAX_CASES);
+        TestCollection collection = new TestCollection();
+        JUnitTests tests = new JUnitTests(projectRoot, sourceRoots == null ? List.of() : sourceRoots, framework, collection);
         for (TestIdentifier root : plan.getRoots()) {
-            for (TestIdentifier id : JUnitKeyBuilder.caseIdentifiers(plan, root)) {
-                catalog.register(keyBuilder, id, plan, safeFramework);
-            }
+            JUnitTests.testsBelow(plan, root).forEach(id -> tests.add(id, plan));
         }
-        return catalog.cases();
-    }
-
-    /** Writes discovered cases as a Veridger test manifest v2 NDJSON file atomically. */
-    public static Path writeManifest(String outputPath, String tool, String toolVersion,
-            List<ManifestFormat.CaseEntry> cases) throws IOException {
-        List<String> lines = new ArrayList<>(cases.size() + 1);
-        lines.add(ManifestFormat.formatHeader(tool, toolVersion));
-        for (ManifestFormat.CaseEntry entry : cases) {
-            lines.add(ManifestFormat.formatCase(entry));
-        }
-        return SafeFileWriter.writeLinesAtomically(outputPath, lines);
+        collection.requireNoProblems(true);
+        return collection.tests();
     }
 
     private static List<DiscoverySelector> buildSelectors(List<String> packages, List<String> classes,

@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.tools.JavaCompiler;
@@ -27,14 +28,16 @@ import org.junit.jupiter.api.io.TempDir;
  * without them fails the test. Maven runs offline and reads no file of the user: its settings files, its home folder and the
  * repository that it writes to are in the folder of the test. Each run is one start of Maven, so a test checks all it can on it.
  */
+@VeridgerKind("CLI")
 class MavenProfileProcessTest {
 
     /** The version of JUnit of the fixture project; its files are in maven-test-repository.txt. */
     private static final String JUNIT = "6.0.3";
     private static final Pattern ADAPTER_VERSION = Pattern.compile("<veridger\\.adapter\\.version>([^<]+)<");
-    private static final Pattern TEST_REF = Pattern.compile("\"test_ref\":\"([^\"]+)\"");
-    private static final String[] FAST = {"p.TaggedTest.fast()", "p.TaggedTest.fastAtTheSecondTry()"};
-    private static final String SLOW = "p.TaggedTest.slow()";
+    private static final Pattern CASE_ID = Pattern.compile("SHOP-TC-UNIT-[0-9]{4}");
+    /** The numbers of the tests {@code fast} and {@code fastAtTheSecondTry} of the fixture, and of {@code slow}. */
+    private static final String[] FAST = {"SHOP-TC-UNIT-0001", "SHOP-TC-UNIT-0002"};
+    private static final String SLOW = "SHOP-TC-UNIT-0003";
 
     @TempDir
     Path tmp;
@@ -47,15 +50,17 @@ class MavenProfileProcessTest {
         Path results = tmp.resolve("results.ndjson");
 
         MavenWrapper.Run run = run(MavenWrapper.POSIX, project, manifest, results, "-Pveridger-tests", "-Dgroups=fast",
-                "-Dsurefire.rerunFailingTestsCount=1");
+                "-Dsurefire.rerunFailingTestsCount=1", "-Dveridger.suite=backend", "-Dveridger.variant=ubuntu");
 
         assertThat(run.exit()).as("exit of the wrapper:%n%s", run.output()).isZero();
-        assertThat(refs(results)).containsExactlyInAnyOrder(FAST);
-        assertThat(refs(manifest)).containsExactlyInAnyOrder(FAST);
+        assertThat(caseIds(results)).containsExactlyInAnyOrder(FAST);
+        assertThat(caseIds(manifest)).containsExactlyInAnyOrder(FAST);
+        assertThat(Files.readAllLines(results, StandardCharsets.UTF_8)).first().asString()
+                .contains("\"suite\":\"backend\",\"variant\":\"ubuntu\"");
         assertThat(line(results, FAST[1])).contains("\"outcome\":\"PASS\"", "\"flaky\":true", "\"attempts\":2");
         assertThat(line(results, FAST[0])).contains("\"outcome\":\"PASS\"").doesNotContain("flaky", "attempts");
-        assertThat(refs(project.resolve("target/slow-results.ndjson"))).containsExactly(SLOW);
-        assertThat(refs(project.resolve("target/slow-manifest.ndjson"))).containsExactly(SLOW);
+        assertThat(caseIds(project.resolve("target/slow-results.ndjson"))).containsExactly(SLOW);
+        assertThat(caseIds(project.resolve("target/slow-manifest.ndjson"))).containsExactly(SLOW);
     }
 
     @Test
@@ -76,9 +81,9 @@ class MavenProfileProcessTest {
 
         assertThat(run.exit()).as("exit of the wrapper:%n%s", run.output()).isZero();
         assertThat(Files.readString(manifest, StandardCharsets.UTF_8)).as("the manifest is the one of the discovery")
-                .contains("\"tool\":\"veridger-maven-discovery\"");
-        assertThat(refs(manifest)).containsExactlyInAnyOrder(FAST);
-        assertThat(refs(results)).containsExactlyInAnyOrderElementsOf(refs(manifest));
+                .contains("\"tool\":\"veridger-maven-discovery\"").contains("\"suite\":\"junit5\"");
+        assertThat(caseIds(manifest)).containsExactlyInAnyOrder(FAST);
+        assertThat(caseIds(results)).containsExactlyInAnyOrderElementsOf(caseIds(manifest));
     }
 
     private MavenWrapper.Run run(MavenWrapper wrapper, Path project, Path manifest, Path results, String... arguments)
@@ -130,21 +135,23 @@ class MavenProfileProcessTest {
                 %s
                 </project>
                 """.formatted(dependencyManagement, JUNIT, profiles.substring(profiles.indexOf("<profiles>"))));
-        write(project.resolve("veridger-test-kinds.txt"), "** = UNIT\n");
         Path source = project.resolve("src/test/java/p/TaggedTest.java");
         write(source, """
                 package p;
                 import org.junit.jupiter.api.Tag;
                 import org.junit.jupiter.api.Test;
+                import org.veridger.adapter.junit5.VeridgerCase;
+                import org.veridger.adapter.junit5.VeridgerKind;
+                @VeridgerKind("UNIT")
                 class TaggedTest {
                     private static int tries;
-                    @Test @Tag("fast") void fast() { }
-                    @Test @Tag("fast") void fastAtTheSecondTry() {
+                    @Test @Tag("fast") @VeridgerCase("SHOP-TC-UNIT-0001") void fast() { }
+                    @Test @Tag("fast") @VeridgerCase("SHOP-TC-UNIT-0002") void fastAtTheSecondTry() {
                         if (tries++ == 0) {
                             throw new AssertionError("the first try");
                         }
                     }
-                    @Test @Tag("slow") void slow() { }
+                    @Test @Tag("slow") @VeridgerCase("SHOP-TC-UNIT-0003") void slow() { }
                 }
                 """);
         compile(source, Files.createDirectories(project.resolve("target/test-classes")));
@@ -190,13 +197,13 @@ class MavenProfileProcessTest {
         return path;
     }
 
-    private static List<String> refs(Path file) throws IOException {
-        return TEST_REF.matcher(Files.readString(file, StandardCharsets.UTF_8)).results().map(match -> match.group(1)).toList();
+    private static List<String> caseIds(Path file) throws IOException {
+        return CASE_ID.matcher(Files.readString(file, StandardCharsets.UTF_8)).results().map(MatchResult::group).toList();
     }
 
-    private static String line(Path file, String ref) throws IOException {
-        return Files.readAllLines(file, StandardCharsets.UTF_8).stream().filter(text -> text.contains('"' + ref + '"')).findFirst()
-                .orElseThrow(() -> new AssertionError("no line of " + ref + " in " + file));
+    private static String line(Path file, String caseId) throws IOException {
+        return Files.readAllLines(file, StandardCharsets.UTF_8).stream().filter(text -> text.contains(caseId)).findFirst()
+                .orElseThrow(() -> new AssertionError("no line of " + caseId + " in " + file));
     }
 
     private static void write(Path file, String text) throws IOException {

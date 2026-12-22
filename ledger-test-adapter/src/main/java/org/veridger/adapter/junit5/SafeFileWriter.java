@@ -120,8 +120,8 @@ final class SafeFileWriter {
     }
 
     /** Atomically writes UTF-8 NDJSON lines (LF endings, no BOM) to {@code rawPath}. */
-    static Path writeLinesAtomically(String rawPath, List<String> lines) throws IOException {
-        return writeLinesAtomically(rawPath, lines, SafeFileWriter::moveAtomically, Files::deleteIfExists);
+    static void writeLinesAtomically(String rawPath, List<String> lines) throws IOException {
+        writeLinesAtomically(rawPath, lines, SafeFileWriter::moveAtomically, Files::deleteIfExists);
     }
 
     /**
@@ -162,7 +162,7 @@ final class SafeFileWriter {
         }
     }
 
-    static Path writeLinesAtomically(String rawPath, List<String> lines,
+    static void writeLinesAtomically(String rawPath, List<String> lines,
             AtomicReplacer replacer, TempCleaner cleaner) throws IOException {
         Path target = validateOutputPath(rawPath);
         Path parent = target.getParent();
@@ -182,7 +182,6 @@ final class SafeFileWriter {
             rejectSymlinkOrDirectoryTarget(target);
             replacer.move(temp, target);
             guard.moved();
-            return target;
         }
     }
 

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
   Drop-in Maven profiles for the Veridger JUnit 5 test client adapter: copy both into the profiles of the project.
-  Writes Veridger test manifest v2 (NDJSON) and result files locally with zero network calls.
+  Writes Veridger test manifest v3 (NDJSON) and result files locally with zero network calls.
 
   Prerequisites:
     Install ledger-test-adapter.jar into your local Maven repository:
@@ -13,9 +13,14 @@
     version the dependencyManagement of the project must give: import the JUnit BOM (org.junit:junit-bom), or manage that one
     artifact with the version of the JUnit Platform in use. Without either, Maven refuses veridger-discover only.
 
-  The kind of each case is the one its test declares, else the one that veridger-test-kinds.txt at the root of the
-  repository (veridger.project.root, by default the top directory of the Maven build) gives its source path; the file is
-  required. The source path is found in the test sources of the module, relative to that root.
+  Every top-level test class states the kind of its tests with @VeridgerKind, and a test names its test cases with
+  @VeridgerCase. When what the tests declare is wrong, no file is written and the output of the tests names every problem;
+  the discovery fails. The path of a test is found in the test sources of the module, relative to veridger.project.root, by
+  default the top directory of the Maven build.
+
+  The property veridger.suite names the suite of the files (the framework, junit5, when it is empty): two manifests of one
+  project, such as the one of the back end and the one of the browser tests, need different suites. The property
+  veridger.variant names the environment of a run when the same tests run in several ones, such as ubuntu and windows.
 
   The tag filters are the Maven properties groups and excludedGroups (for example -Dgroups=fast -DexcludedGroups=slow):
   the profile gives them to Surefire and to the discovery alike, so that the discovered cases are the ones the run
@@ -40,6 +45,8 @@
     <veridger.manifest.out>${project.build.directory}/veridger/manifest.ndjson</veridger.manifest.out>
     <veridger.results.out>${project.build.directory}/veridger/results.ndjson</veridger.results.out>
     <veridger.framework>junit5</veridger.framework>
+    <veridger.suite/>
+    <veridger.variant/>
     <veridger.project.root>${maven.multiModuleProjectDirectory}</veridger.project.root>
     <groups/>
     <excludedGroups/>
@@ -70,6 +77,8 @@
             <veridger.project.root>${veridger.project.root}</veridger.project.root>
             <veridger.source.roots>${project.build.testSourceDirectory}</veridger.source.roots>
             <veridger.framework>${veridger.framework}</veridger.framework>
+            <veridger.suite>${veridger.suite}</veridger.suite>
+            <veridger.variant>${veridger.variant}</veridger.variant>
             <veridger.tool.name>veridger-maven-adapter</veridger.tool.name>
           </systemPropertyVariables>
         </configuration>
@@ -118,6 +127,7 @@
                 <argument>--root=${veridger.project.root}</argument>
                 <argument>--source-roots=${project.build.testSourceDirectory}</argument>
                 <argument>--framework=${veridger.framework}</argument>
+                <argument>--suite=${veridger.suite}</argument>
                 <argument>--tool=veridger-maven-discovery</argument>
                 <argument>--classpath-root=${project.build.testOutputDirectory}</argument>
                 <argument>--include-tags=${groups}</argument>

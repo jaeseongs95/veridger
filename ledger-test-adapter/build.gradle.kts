@@ -1,4 +1,4 @@
-// File-only JUnit 5 / JUnit Platform test client adapter: writes Veridger test manifest v2 (NDJSON) and result files
+// File-only JUnit 5 / JUnit Platform test client adapter: writes Veridger test manifest v3 (NDJSON) and result files
 // with zero network calls and zero runtime dependencies outside the user's test classpath.
 // It is built for Java 25, as every module of the repository is.
 plugins {
@@ -47,8 +47,7 @@ tasks.test {
     useJUnitPlatform {
         excludeTags("veridger-fixture")
     }
-    // The repository root holds the kind map (veridger-test-kinds.txt) that a producer reads at the project root; the tests
-    // that resolve the sources of this module use it as the project root.
+    // The tests that resolve the sources of this module use the repository root as the project root.
     systemProperty("veridger.repo.root", rootProject.layout.projectDirectory.asFile.absolutePath)
 }
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Gradle init script wrapper for the Veridger JUnit 5 test client adapter.
-// Writes Veridger test manifest v2 (NDJSON) and result files locally with zero network calls.
+// Writes Veridger test manifest v3 (NDJSON) and result files locally with zero network calls.
 //
 // Usage:
 //   ./gradlew --init-script path/to/veridger-init.gradle test \
@@ -10,9 +10,14 @@
 //     -Pveridger.results.out=build/veridger/results.ndjson
 //
 // -Pveridger.adapter.jar is required: a Java project without it, or with a path that is not a file, fails the build.
-// The kind of each case is the one its test declares, else the one that veridger-test-kinds.txt at the root project gives
-// its source path; the file is required. The source roots are those of the project's source sets unless
-// -Pveridger.source.roots names them (comma-separated, relative to the root project).
+// Every top-level test class states the kind of its tests with @VeridgerKind, and a test names its test cases with
+// @VeridgerCase. When what the tests declare is wrong, no file is written: the discovery fails, and a test task warns that the
+// file is missing (run it with --info to read the output of the test JVM, which names every problem).
+// -Pveridger.suite names the suite of the files (the framework, junit5, when it is not given): two manifests of one project,
+// such as the one of the back end and the one of the browser tests, need different suites. -Pveridger.variant names the
+// environment of a run when the same tests run in several ones, such as ubuntu and windows.
+// The source roots are those of the project's source sets unless -Pveridger.source.roots names them (comma-separated,
+// relative to the root project).
 //
 // Every test task of a project carries the adapter on its class path and writes files of its own: the task test of a
 // single-project build writes the named files, every other task <project>-<task>-<name> next to them, where <project> is
@@ -107,13 +112,14 @@ gradle.allprojects { proj ->
         def manifestOutProp = proj.findProperty('veridger.manifest.out')?.toString()?.trim()
         def resultsOutProp = proj.findProperty('veridger.results.out')?.toString()?.trim()
         def frameworkProp = proj.findProperty('veridger.framework')?.toString()?.trim() ?: 'junit5'
+        def suiteProp = proj.findProperty('veridger.suite')?.toString()?.trim()
+        def variantProp = proj.findProperty('veridger.variant')?.toString()?.trim()
         def sourceRootsProp = proj.findProperty('veridger.source.roots')?.toString()?.trim()
         def includeTagsProp = proj.findProperty('veridger.include.tags')?.toString()?.trim()
         def excludeTagsProp = proj.findProperty('veridger.exclude.tags')?.toString()?.trim()
         def projectRootDir = proj.rootProject.projectDir.absolutePath
-        def kindMap = proj.rootProject.file('veridger-test-kinds.txt')
-        // The source folders of every source set, relative to the root project, so that the path of a case (and so its
-        // kind) is found in src/integrationTest/java as well as in src/test/java. Read once the projects are evaluated.
+        // The source folders of every source set, relative to the root project, so that the path of a test is found in
+        // src/integrationTest/java as well as in src/test/java. Read once the projects are evaluated.
         def sourceRootsOf = { ->
             if (sourceRootsProp) {
                 return sourceRootsProp
@@ -161,7 +167,7 @@ gradle.allprojects { proj ->
                 : new File(outDir, "${projectSlug}-manifest.ndjson")
         def discoverTaskProvider = proj.tasks.register('veridgerDiscoverTests', JavaExec) { mergeTask ->
             mergeTask.group = 'verification'
-            mergeTask.description = 'Discovers the JUnit 5 tests of every test task without running them and writes one Veridger manifest v2 NDJSON file.'
+            mergeTask.description = 'Discovers the JUnit 5 tests of every test task without running them and writes one Veridger manifest v3 NDJSON file.'
             mergeTask.mainClass.set('org.veridger.adapter.junit5.VeridgerNdjsonMerger')
             mergeTask.outputs.file(discoverTargetFile)
         }
@@ -188,19 +194,35 @@ gradle.allprojects { proj ->
             }
             testTasks.each { Test testTask ->
                 testTask.classpath = testTask.classpath + adapterFiles
+                List<String> expectedFiles = []
                 if (manifestOutProp) {
-                    testTask.systemProperty('veridger.manifest.out', targetOf(manifestOutProp, testTask.name).absolutePath)
+                    expectedFiles.add(targetOf(manifestOutProp, testTask.name).absolutePath)
+                    testTask.systemProperty('veridger.manifest.out', expectedFiles.last())
                 }
                 if (resultsOutProp) {
-                    testTask.systemProperty('veridger.results.out', targetOf(resultsOutProp, testTask.name).absolutePath)
+                    expectedFiles.add(targetOf(resultsOutProp, testTask.name).absolutePath)
+                    testTask.systemProperty('veridger.results.out', expectedFiles.last())
                 }
                 if (manifestOutProp || resultsOutProp) {
                     testTask.systemProperty('veridger.project.root', projectRootDir)
                     testTask.systemProperty('veridger.framework', frameworkProp)
                     testTask.systemProperty('veridger.tool.name', 'veridger-gradle-adapter')
-                    testTask.inputs.files(kindMap).withPropertyName('veridgerKindMap').withPathSensitivity(PathSensitivity.NONE)
+                    if (suiteProp) {
+                        testTask.systemProperty('veridger.suite', suiteProp)
+                    }
+                    if (variantProp) {
+                        testTask.systemProperty('veridger.variant', variantProp)
+                    }
                     if (sourceRoots) {
                         testTask.systemProperty('veridger.source.roots', sourceRoots)
+                    }
+                    testTask.doLast { Task finished ->
+                        expectedFiles.each { String path ->
+                            if (!new File(path).isFile()) {
+                                finished.logger.warn("Veridger: the tests ran, but the adapter did not write ${path}; run the "
+                                        + "task with --info to see why in the output of the test JVM")
+                            }
+                        }
                     }
                 }
                 def includeTags = new LinkedHashSet<String>()
@@ -219,6 +241,9 @@ gradle.allprojects { proj ->
                     "--framework=${frameworkProp}",
                     "--tool=veridger-gradle-discovery"
                 ]
+                if (suiteProp) {
+                    cliArgs.add("--suite=${suiteProp}")
+                }
                 if (sourceRoots) {
                     cliArgs.add("--source-roots=${sourceRoots}")
                 }
@@ -233,7 +258,6 @@ gradle.allprojects { proj ->
                     discoverTask.mainClass.set('org.veridger.adapter.junit5.VeridgerJUnitDiscovery')
                     discoverTask.classpath = taskClasspath
                     discoverTask.inputs.files(classesDirs).withPropertyName('testClasses')
-                    discoverTask.inputs.files(kindMap).withPropertyName('kindMap').withPathSensitivity(PathSensitivity.NONE)
                     discoverTask.outputs.file(partFile)
                     discoverTask.args(cliArgs)
                 }

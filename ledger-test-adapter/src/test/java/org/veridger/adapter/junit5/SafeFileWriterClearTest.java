@@ -18,11 +18,12 @@ import org.veridger.application.tests.ingest.IngestFormatException;
 import org.veridger.application.tests.ingest.TestNdjsonReader;
 
 /** A stale output of an earlier run never survives a clearing as a file the server would take. */
+@VeridgerKind("UNIT")
 class SafeFileWriterClearTest {
 
     private static final String STALE = """
-            {"format_version":2,"kind":"header","tool":"stale"}
-            {"format_version":2,"kind":"result","test_ref":"a.b()","outcome":"PASS"}
+            {"format_version":3,"kind":"header","tool":"stale","suite":"backend"}
+            {"format_version":3,"kind":"result","case_id":"SHOP-TC-UNIT-0001","outcome":"PASS"}
             """;
 
     @TempDir

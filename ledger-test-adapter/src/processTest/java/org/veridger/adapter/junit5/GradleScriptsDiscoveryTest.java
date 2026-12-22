@@ -19,7 +19,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.regex.Matcher;
+import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -45,10 +45,17 @@ import org.junit.jupiter.params.provider.EnumSource;
  * <p>The tests share nothing that changes, so they run at the same time; the build script of the module limits how many.
  */
 @Execution(ExecutionMode.CONCURRENT)
+@VeridgerKind("CLI")
 class GradleScriptsDiscoveryTest {
 
     private static final Path REPOSITORY = Path.of(System.getProperty("veridger.repo.root"));
-    private static final Pattern TEST_REF = Pattern.compile("\"test_ref\":\"([^\"]+)\"");
+    private static final Pattern CASE_ID = Pattern.compile("SHOP-TC-[A-Z]+-[0-9]{4}");
+    /** What the fixtures of several projects import. */
+    private static final String IMPORTS = """
+            import org.junit.jupiter.api.Test;
+            import org.veridger.adapter.junit5.VeridgerCase;
+            import org.veridger.adapter.junit5.VeridgerKind;
+            """;
     private static final long BUILD_MINUTES = 5;
     /** How often the processes that the build started are read while it runs. */
     private static final long WATCH_MILLIS = 100;
@@ -112,8 +119,8 @@ class GradleScriptsDiscoveryTest {
 
         run(project, script, scriptFile, "veridgerDiscoverTests");
 
-        assertThat(refs(project.resolve(script.output("test", "manifest.ndjson"))))
-                .containsExactlyInAnyOrder("p.SmallTest.small()", "p.WideTest.wide()");
+        assertThat(caseIds(project.resolve(script.output("test", "manifest.ndjson"))))
+                .containsExactlyInAnyOrder("SHOP-TC-UNIT-0001", "SHOP-TC-INT-0001");
     }
 
     @ParameterizedTest
@@ -125,10 +132,10 @@ class GradleScriptsDiscoveryTest {
         run(project, script, scriptFile, "test", "integrationTest");
 
         for (String file : List.of("manifest.ndjson", "results.ndjson")) {
-            assertThat(refs(project.resolve(script.output("test", file)))).as("test %s", file)
-                    .containsExactly("p.SmallTest.small()");
-            assertThat(refs(project.resolve(script.output("integrationTest", file)))).as("integrationTest %s", file)
-                    .containsExactly("p.WideTest.wide()");
+            assertThat(caseIds(project.resolve(script.output("test", file)))).as("test %s", file)
+                    .containsExactly("SHOP-TC-UNIT-0001");
+            assertThat(caseIds(project.resolve(script.output("integrationTest", file)))).as("integrationTest %s", file)
+                    .containsExactly("SHOP-TC-INT-0001");
         }
     }
 
@@ -139,7 +146,6 @@ class GradleScriptsDiscoveryTest {
         Files.createDirectories(scriptFile.getParent());
         Files.copy(REPOSITORY.resolve("adapters/gradle").resolve(Script.INIT.fileName), scriptFile);
         write(project.resolve("settings.gradle"), "rootProject.name = 'fixture'\ninclude 'lib'\n");
-        write(project.resolve("veridger-test-kinds.txt"), "**/src/test/** = UNIT\n");
         // The task of the root project is realized while the root is configured, and its configuration reads the files of a
         // configuration that depends on lib: Gradle evaluates lib inside that lazy action.
         write(project.resolve("build.gradle"), """
@@ -166,11 +172,13 @@ class GradleScriptsDiscoveryTest {
         Files.copy(REPOSITORY.resolve("adapters/gradle").resolve(Script.INIT.fileName), scriptFile);
         String libraries = junitLibraries();
         write(project.resolve("settings.gradle"), "rootProject.name = 'fixture'\ninclude 'a:b', 'a_b'\n");
-        write(project.resolve("veridger-test-kinds.txt"), "** = UNIT\n");
         write(project.resolve("build.gradle"), """
                 subprojects { if (path != ':a') {
                     apply plugin: 'java'
-                    dependencies { testImplementation files(%s) }
+                    dependencies {
+                        testImplementation files(%s)
+                        testCompileOnly files('%s')
+                    }
                     test { useJUnitPlatform() }
                 } }
                 project(':a_b') {
@@ -180,21 +188,21 @@ class GradleScriptsDiscoveryTest {
                         useJUnitPlatform()
                     }
                 }
-                """.formatted(libraries));
-        write(project.resolve("a/b/src/test/java/p/NestedTest.java"),
-                "package p;\nclass NestedTest { @org.junit.jupiter.api.Test void nested() { } }\n");
-        write(project.resolve("a_b/src/test/java/p/FlatTest.java"),
-                "package p;\nclass FlatTest { @org.junit.jupiter.api.Test void flat() { } }\n");
+                """.formatted(libraries, adapterJar()));
+        write(project.resolve("a/b/src/test/java/p/NestedTest.java"), "package p;\n" + IMPORTS
+                + "@VeridgerKind(\"UNIT\") class NestedTest { @Test @VeridgerCase(\"SHOP-TC-UNIT-0011\") void nested() { } }\n");
+        write(project.resolve("a_b/src/test/java/p/FlatTest.java"), "package p;\n" + IMPORTS
+                + "@VeridgerKind(\"UNIT\") class FlatTest { @Test @VeridgerCase(\"SHOP-TC-UNIT-0012\") void flat() { } }\n");
 
         run(project, Script.INIT, scriptFile, "test", ":a_b:discover", "veridgerDiscoverTests");
 
         Path out = project.resolve("build/veridger");
-        assertThat(refs(out.resolve("_a_b-test-results.ndjson"))).containsExactly("p.NestedTest.nested()");
-        assertThat(refs(out.resolve("_a~005Fb-test-results.ndjson"))).containsExactly("p.FlatTest.flat()");
-        assertThat(refs(out.resolve("_a~005Fb-discover-results.ndjson"))).containsExactly("p.FlatTest.flat()");
-        assertThat(refs(out.resolve("_a_b-manifest.ndjson"))).containsExactly("p.NestedTest.nested()");
-        assertThat(refs(out.resolve("_a~005Fb-manifest.ndjson"))).containsExactly("p.FlatTest.flat()");
-        assertThat(refs(out.resolve("_a~005Fb-discover-manifest.ndjson"))).containsExactly("p.FlatTest.flat()");
+        assertThat(caseIds(out.resolve("_a_b-test-results.ndjson"))).containsExactly("SHOP-TC-UNIT-0011");
+        assertThat(caseIds(out.resolve("_a~005Fb-test-results.ndjson"))).containsExactly("SHOP-TC-UNIT-0012");
+        assertThat(caseIds(out.resolve("_a~005Fb-discover-results.ndjson"))).containsExactly("SHOP-TC-UNIT-0012");
+        assertThat(caseIds(out.resolve("_a_b-manifest.ndjson"))).containsExactly("SHOP-TC-UNIT-0011");
+        assertThat(caseIds(out.resolve("_a~005Fb-manifest.ndjson"))).containsExactly("SHOP-TC-UNIT-0012");
+        assertThat(caseIds(out.resolve("_a~005Fb-discover-manifest.ndjson"))).containsExactly("SHOP-TC-UNIT-0012");
     }
 
     @ParameterizedTest
@@ -216,14 +224,14 @@ class GradleScriptsDiscoveryTest {
 
         run(project, script, scriptFile, "veridgerDiscoverTests", "integrationTest", "IntegrationTest", "wide_test");
 
-        assertThat(refs(project.resolve(script.output("test", "manifest.ndjson")))).as("discovered cases")
-                .containsExactlyInAnyOrder("p.SmallTest.small()", "p.SmallTest.slow()", "p.WideTest.wide()");
-        assertThat(refs(project.resolve(script.output("integrationTest", "results.ndjson"))))
-                .containsExactly("p.WideTest.wide()");
-        assertThat(refs(project.resolve(script.output("IntegrationTest~2", "results.ndjson"))))
-                .containsExactly("p.SmallTest.slow()");
-        assertThat(refs(project.resolve(script.output("wide~005Ftest", "results.ndjson"))))
-                .containsExactly("p.SmallTest.slow()");
+        assertThat(caseIds(project.resolve(script.output("test", "manifest.ndjson")))).as("discovered tests")
+                .containsExactlyInAnyOrder("SHOP-TC-UNIT-0001", "SHOP-TC-UNIT-0002", "SHOP-TC-INT-0001");
+        assertThat(caseIds(project.resolve(script.output("integrationTest", "results.ndjson"))))
+                .containsExactly("SHOP-TC-INT-0001");
+        assertThat(caseIds(project.resolve(script.output("IntegrationTest~2", "results.ndjson"))))
+                .containsExactly("SHOP-TC-UNIT-0002");
+        assertThat(caseIds(project.resolve(script.output("wide~005Ftest", "results.ndjson"))))
+                .containsExactly("SHOP-TC-UNIT-0002");
     }
 
     @Test
@@ -237,44 +245,52 @@ class GradleScriptsDiscoveryTest {
                 include 'lib', 'Lib'
                 project(':Lib').projectDir = file('other')
                 """);
-        write(project.resolve("veridger-test-kinds.txt"), "** = UNIT\n");
         write(project.resolve("build.gradle"), """
                 subprojects {
                     apply plugin: 'java'
-                    dependencies { testImplementation files(%s) }
+                    dependencies {
+                        testImplementation files(%s)
+                        testCompileOnly files('%s')
+                    }
                     test { useJUnitPlatform() }
                 }
-                """.formatted(junitLibraries()));
-        write(project.resolve("lib/src/test/java/p/LowerTest.java"),
-                "package p;\nclass LowerTest { @org.junit.jupiter.api.Test void lower() { } }\n");
-        write(project.resolve("other/src/test/java/p/UpperTest.java"),
-                "package p;\nclass UpperTest { @org.junit.jupiter.api.Test void upper() { } }\n");
+                """.formatted(junitLibraries(), adapterJar()));
+        write(project.resolve("lib/src/test/java/p/LowerTest.java"), "package p;\n" + IMPORTS
+                + "@VeridgerKind(\"UNIT\") class LowerTest { @Test @VeridgerCase(\"SHOP-TC-UNIT-0021\") void lower() { } }\n");
+        write(project.resolve("other/src/test/java/p/UpperTest.java"), "package p;\n" + IMPORTS
+                + "@VeridgerKind(\"UNIT\") class UpperTest { @Test @VeridgerCase(\"SHOP-TC-UNIT-0022\") void upper() { } }\n");
 
         run(project, Script.INIT, scriptFile, "veridgerDiscoverTests");
 
         Path out = project.resolve("build/veridger");
-        assertThat(refs(out.resolve("_lib-manifest.ndjson"))).containsExactly("p.LowerTest.lower()");
-        assertThat(refs(out.resolve("_Lib~2-manifest.ndjson"))).containsExactly("p.UpperTest.upper()");
+        assertThat(caseIds(out.resolve("_lib-manifest.ndjson"))).containsExactly("SHOP-TC-UNIT-0021");
+        assertThat(caseIds(out.resolve("_Lib~2-manifest.ndjson"))).containsExactly("SHOP-TC-UNIT-0022");
     }
 
     @ParameterizedTest
     @EnumSource(Script.class)
-    @DisplayName("with the configuration cache, a second discovery reads a changed kind map instead of reusing the first result")
-    void aChangedKindMapIsDiscoveredAgainUnderTheConfigurationCache(Script script, @TempDir Path project)
+    @DisplayName("the suite and the variant stand in the files; with the configuration cache, a second build warns of files that the "
+            + "adapter refused to write, and its discovery fails naming the class")
+    void settingsAndRefusalsUnderTheConfigurationCache(Script script, @TempDir Path project)
             throws IOException, InterruptedException {
         Path scriptFile = fixture(project, script);
         Path manifest = project.resolve(script.output("test", "manifest.ndjson"));
+        String[] arguments = { "--configuration-cache", "--continue", "test", "veridgerDiscoverTests",
+                "-Pveridger.suite=backend", "-Pveridger.variant=ubuntu" };
 
-        run(project, script, scriptFile, "--configuration-cache", "veridgerDiscoverTests");
-        assertThat(Files.readString(manifest, StandardCharsets.UTF_8)).contains("\"case_kind\":\"UNIT\"");
+        run(project, script, scriptFile, arguments);
+        assertThat(Files.readString(manifest, StandardCharsets.UTF_8)).contains("\"suite\":\"backend\"");
+        assertThat(Files.readString(project.resolve(script.output("test", "results.ndjson")), StandardCharsets.UTF_8))
+                .contains("\"suite\":\"backend\",\"variant\":\"ubuntu\"");
 
-        write(project.resolve("veridger-test-kinds.txt"), "**/src/integrationTest/** = INT\n**/src/test/** = E2E\n");
-        Result second = build(project, script, scriptFile, adapterJar(), "--configuration-cache", "veridgerDiscoverTests");
+        Path source = project.resolve("src/test/java/p/SmallTest.java");
+        write(source, Files.readString(source, StandardCharsets.UTF_8).replace("@VeridgerKind(\"UNIT\")", ""));
+        Result second = build(project, script, scriptFile, adapterJar(), arguments);
 
-        assertThat(second.exit()).as("exit of the second build:%n%s", second.log()).isZero();
+        assertThat(second.exit()).as("exit of the second build:%n%s", second.log()).isNotZero();
         assertThat(second.log()).as("the second build reuses the configuration").contains("Reusing configuration cache");
-        assertThat(Files.readString(manifest, StandardCharsets.UTF_8)).contains("\"case_kind\":\"E2E\"")
-                .doesNotContain("\"case_kind\":\"UNIT\"");
+        assertThat(second.log()).contains("the adapter did not write")
+                .contains("p.SmallTest: the kind of its tests is missing");
     }
 
     @ParameterizedTest
@@ -372,14 +388,18 @@ class GradleScriptsDiscoveryTest {
         Files.copy(REPOSITORY.resolve("adapters/gradle").resolve(script.fileName), scriptFile);
         String libraries = junitLibraries();
         write(project.resolve("settings.gradle"), "rootProject.name = 'fixture'\n");
-        write(project.resolve("veridger-test-kinds.txt"), "**/src/integrationTest/** = INT\n**/src/test/** = UNIT\n");
         write(project.resolve("build.gradle"), """
                 plugins { id 'java' }
                 def junit = files(%s)
-                dependencies { testImplementation junit }
+                // the annotations to compile with; at run time the adapter must come from the script under test
+                def annotations = files('%s')
+                dependencies {
+                    testImplementation junit
+                    testCompileOnly annotations
+                }
                 sourceSets {
                     integrationTest {
-                        compileClasspath += sourceSets.main.output + junit
+                        compileClasspath += sourceSets.main.output + junit + annotations
                         runtimeClasspath += sourceSets.main.output + junit
                     }
                 }
@@ -389,23 +409,29 @@ class GradleScriptsDiscoveryTest {
                     useJUnitPlatform { excludeTags 'fixture' }
                 }
                 test { useJUnitPlatform { excludeTags 'slow' } }
-                """.formatted(libraries) + script.buildScriptLine(scriptFile));
+                """.formatted(libraries, adapterJar()) + script.buildScriptLine(scriptFile));
         write(project.resolve("src/test/java/p/SmallTest.java"), """
                 package p;
                 import org.junit.jupiter.api.Tag;
                 import org.junit.jupiter.api.Test;
+                import org.veridger.adapter.junit5.VeridgerCase;
+                import org.veridger.adapter.junit5.VeridgerKind;
+                @VeridgerKind("UNIT")
                 class SmallTest {
-                    @Test void small() { }
-                    @Tag("slow") @Test void slow() { }
+                    @Test @VeridgerCase("SHOP-TC-UNIT-0001") void small() { }
+                    @Tag("slow") @Test @VeridgerCase("SHOP-TC-UNIT-0002") void slow() { }
                 }
                 """);
         write(project.resolve("src/integrationTest/java/p/WideTest.java"), """
                 package p;
                 import org.junit.jupiter.api.Tag;
                 import org.junit.jupiter.api.Test;
+                import org.veridger.adapter.junit5.VeridgerCase;
+                import org.veridger.adapter.junit5.VeridgerKind;
+                @VeridgerKind("INT")
                 class WideTest {
-                    @Test void wide() { }
-                    @Tag("fixture") @Test void excluded() { }
+                    @Test @VeridgerCase("SHOP-TC-INT-0001") void wide() { }
+                    @Tag("fixture") @Test @VeridgerCase("SHOP-TC-INT-0002") void excluded() { }
                 }
                 """);
         return scriptFile;
@@ -423,11 +449,10 @@ class GradleScriptsDiscoveryTest {
                 .collect(Collectors.joining(", "));
     }
 
-    /** The test_ref of every line of an NDJSON file, which must exist. */
-    private static List<String> refs(Path file) throws IOException {
+    /** The numbers in an NDJSON file, which must exist. */
+    private static List<String> caseIds(Path file) throws IOException {
         assertThat(file).as("written file").isRegularFile();
-        return Files.readAllLines(file, StandardCharsets.UTF_8).stream().map(TEST_REF::matcher).filter(Matcher::find)
-                .map(matcher -> matcher.group(1)).toList();
+        return CASE_ID.matcher(Files.readString(file, StandardCharsets.UTF_8)).results().map(MatchResult::group).toList();
     }
 
     private static void write(Path file, String text) throws IOException {

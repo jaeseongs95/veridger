@@ -28,6 +28,7 @@ import org.veridger.testing.DirectoryLinks;
  * the place of an output is refused before Maven runs. The POSIX wrapper runs under sh and the PowerShell wrapper under
  * PowerShell ({@link MavenWrapper}). {@link MavenProfileProcessTest} runs them with a real Maven.
  */
+@VeridgerKind("CLI")
 class MavenWrapperProcessTest {
 
     private static final String FRESH = "fresh";
