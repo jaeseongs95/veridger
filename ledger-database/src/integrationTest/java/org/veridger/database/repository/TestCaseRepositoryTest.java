@@ -252,18 +252,15 @@ class TestCaseRepositoryTest {
     }
 
     @Test
-    @DisplayName("a case is unlinked from a milestone once, and several at a time; the other milestone keeps its links")
-    void casesAreUnlinked() {
-        List<Case> stored = insert(testCase(1, "junit5", TestCaseState.ACTIVE, null), testCase(2, "junit5", TestCaseState.ACTIVE, null),
-                testCase(3, "junit5", TestCaseState.ACTIVE, null));
+    @DisplayName("a case is unlinked from a milestone once; the other cases and the other milestone keep their links")
+    void aCaseIsUnlinked() {
+        List<Case> stored = insert(testCase(1, "junit5", TestCaseState.ACTIVE, null), testCase(2, "junit5", TestCaseState.ACTIVE, null));
         link(milestone, false, stored.toArray(Case[]::new));
         link(later, false, stored.getFirst());
 
         assertThat(ctx.tx(() -> catalog.unlinkCase(project, stored.getFirst().id(), milestone))).isTrue();
         assertThat(ctx.tx(() -> catalog.unlinkCase(project, stored.getFirst().id(), milestone))).isFalse();
-        assertThat(ctx.tx(() -> catalog.unlinkCases(project, milestone, List.of(stored.get(1).id(), stored.get(2).id(), "none"))))
-                .isEqualTo(2);
-        assertThat(catalog.milestoneLinks(project, milestone)).isEmpty();
+        assertThat(catalog.milestoneLinks(project, milestone)).containsOnlyKeys(stored.get(1).id());
         assertThat(catalog.milestoneLinks(project, later)).containsOnlyKeys(stored.get(0).id());
     }
 

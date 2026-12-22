@@ -484,17 +484,6 @@ public class TestCaseRepository {
                 .param("project", project).param("case", caseId).param("milestone", milestoneId).update() == 1;
     }
 
-    /** Unlinks a collection of cases from one milestone. */
-    public int unlinkCases(String project, String milestoneId, Collection<String> caseIds) {
-        int removed = 0;
-        for (List<String> chunk : InLists.chunks(caseIds)) {
-            removed += jdbc.sql("DELETE FROM test_case_milestone WHERE project_id = :project "
-                    + "AND milestone_id = :milestone AND case_id IN (:ids)")
-                    .param("project", project).param("milestone", milestoneId).param("ids", chunk).update();
-        }
-        return removed;
-    }
-
     // ---- aliases
 
     /** Records rename aliases that do not already exist for {@code (project, old_case_id)}; returns newly inserted count. */

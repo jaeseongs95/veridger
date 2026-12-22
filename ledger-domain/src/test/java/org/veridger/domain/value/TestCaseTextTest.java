@@ -76,9 +76,7 @@ class TestCaseTextTest {
         assertThat(TestCaseText.optionalPriority(" ", "priority")).isNull();
         assertThat(TestCaseText.optionalTestRef(" ", "test_ref")).isNull();
         assertThat(Objects.requireNonNull(TestCaseText.optionalTestRef("com.acme.A.test()", "test_ref")).value()).isEqualTo("com.acme.A.test()");
-        assertThat(TestCaseText.refKey("VDG-TC-MANUAL-0001", null)).isEqualTo("manual:VDG-TC-MANUAL-0001");
-        String testRefHash = TestCaseKey.of("com.acme.A.test()", "test_ref").hash();
-        assertThat(TestCaseText.refKey("VDG-TC-UNIT-0001", testRefHash)).isEqualTo(testRefHash);
+        assertThat(TestCaseText.manualRefKey("VDG-TC-MANUAL-0001")).isEqualTo("manual:VDG-TC-MANUAL-0001");
         assertThat(TestCaseText.clipTitle("a\nb\tc\u202Ed" + "x".repeat(350))).hasSize(300);
         assertThat(TestCaseText.clipPurpose("a\r\nb\u202Ec" + "x".repeat(2100))).hasSize(2000);
     }

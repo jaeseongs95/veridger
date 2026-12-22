@@ -155,11 +155,6 @@ public final class TestCaseText {
         return MANUAL_REF_KEY_PREFIX + caseId;
     }
 
-    /** Portable NOT NULL {@code test_ref_key}: the SHA-256 hash when {@code test_ref} is present, else {@link #manualRefKey}. */
-    public static String refKey(String caseId, @Nullable String testRefHash) {
-        return testRefHash != null ? testRefHash : manualRefKey(caseId);
-    }
-
     /**
      * Produces a valid single-line title of at most {@value #MAX_TITLE} code points from arbitrary pre-v17 text
      * ({@link VisibleText#clipped}; a line break of either form becomes one space); empty when nothing visible is left.

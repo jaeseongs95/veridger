@@ -382,15 +382,13 @@ class TestRunRepositoryTest {
     }
 
     @Test
-    @DisplayName("the latest state of a case leaves a milestone alone or with others; the other milestone keeps its own")
-    void caseStatesAreDeleted() {
+    @DisplayName("the latest state of a case leaves a milestone; the other cases and the other milestone keep theirs")
+    void aCaseStateIsDeleted() {
         published(1, milestone, List.of(result(0, TestOutcome.PASS), result(1, TestOutcome.FAIL), result(2, TestOutcome.SKIP)));
         published(2, later, List.of(result(0, TestOutcome.PASS)));
 
         ctx.txVoid(() -> runs.deleteCaseState(project, milestone, cases.getFirst()));
         assertThat(runs.countedStates(project, milestone)).containsOnlyKeys(cases.get(1), cases.get(2));
-        ctx.txVoid(() -> runs.deleteCaseStates(project, milestone, List.of(cases.get(1), cases.get(2))));
-        assertThat(runs.countedStates(project, milestone)).isEmpty();
         assertThat(runs.countedStates(project, later)).containsOnlyKeys(cases.get(0));
     }
 

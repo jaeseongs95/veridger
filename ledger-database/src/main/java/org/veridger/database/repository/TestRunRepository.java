@@ -512,15 +512,6 @@ public class TestRunRepository {
                 .param("project", project).param("milestone", milestone).param("case", caseId).update();
     }
 
-    /** Deletes latest-state rows for a collection of cases unlinked from a milestone. */
-    public void deleteCaseStates(String project, String milestone, Collection<String> caseIds) {
-        for (List<String> chunk : InLists.chunks(caseIds)) {
-            jdbc.sql("DELETE FROM test_case_state WHERE project_id = :project AND milestone_id = :milestone "
-                    + "AND case_id IN (:ids)")
-                    .param("project", project).param("milestone", milestone).param("ids", chunk).update();
-        }
-    }
-
     /** The counts of the results of a run by outcome, and how many passed only on a retry. */
     public record Tally(int pass, int fail, int error, int skip, int flaky) {
 
