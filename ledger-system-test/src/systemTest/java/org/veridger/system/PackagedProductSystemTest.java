@@ -3,6 +3,7 @@
 package org.veridger.system;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertAll;
 
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
@@ -99,22 +100,23 @@ class PackagedProductSystemTest {
     static Path work;
 
     private final JsonMapper mapper = JsonMapper.builder().build();
-    private TestDatabaseSettings database;
-    private OwnerDatabase owner;
-    private Path cliJar;
-    private Path mcpJar;
-    private Path hookJar;
-    private Path adminJar;
+    private final TestDatabaseSettings database = TestDatabaseSettings.fromSystemProperties();
+    private final OwnerDatabase owner = new OwnerDatabase(database);
+    private final Path cliJar = jar("ledger.cli.jar");
+    private final Path mcpJar = jar("ledger.mcp.jar");
+    private final Path hookJar = jar("ledger.hook.jar");
+    private final Path adminJar = jar("ledger.admin.jar");
     private InstalledInstance instance;
     private Path etc;
     private Path runs;
-    private String schema;
-    private String otherSchema;
+    /** Only the names: the product makes the schemas, and the leftover sweep of TestDatabase cleans one that a killed run leaves. */
+    private final String schema = TestDatabase.shared().reserveSchemaName();
+    private final String otherSchema = TestDatabase.shared().reserveSchemaName();
     private int port;
     private List<String> serverArguments;
     private String token;
-    private String secondHostId;
-    private String secondAuthor;
+    private final String secondHostId = "rev" + UUID.randomUUID().toString().substring(0, 8);
+    private final String secondAuthor = "codex:" + secondHostId;
     private Process server;
     private Process adminServer;
     private McpSyncClient client;
@@ -126,10 +128,11 @@ class PackagedProductSystemTest {
     private Path serverLog;
 
     // the facts of the steps that later steps need
-    private String projectId;
-    private String author;
-    private Path keys;
-    private String hostId;
+    private final String projectId = "sysproj";
+    private final String hostId = "sys" + UUID.randomUUID().toString().substring(0, 8);
+    private final String author = "claude:" + hostId;
+    /** Whether a step started the resident program of the hook, which {@link #cleanUp} then ends. */
+    private boolean hookStarted;
     private String issueId;
     private final List<String> sentOperationKeys = new ArrayList<>();
     private Map<String, String> issueBeforeEdit;
@@ -141,8 +144,8 @@ class PackagedProductSystemTest {
     private int receiptsAfterWrites;
     private String adminToken;
     private final List<String> retiredTokens = new ArrayList<>();
-    private String restartKey;
-    private Map<String, Object> restartInput;
+    private final String restartKey = UUID.randomUUID().toString();
+    private final Map<String, Object> restartInput = issueInput("written before the restart");
     private JsonNode restartResult;
 
     @BeforeAll
@@ -152,38 +155,28 @@ class PackagedProductSystemTest {
         instance = InstalledInstance.on(work);
         etc = instance.etc();
         runs = Files.createDirectories(work.resolve("runs"));
-        database = TestDatabaseSettings.fromSystemProperties();
-        owner = new OwnerDatabase(database);
-        cliJar = jar("ledger.cli.jar");
-        mcpJar = jar("ledger.mcp.jar");
-        hookJar = jar("ledger.hook.jar");
-        adminJar = jar("ledger.admin.jar");
-        // only the names: the schemas are made by the product, and the leftover sweep of TestDatabase cleans a name that a
-        // killed run leaves (the shared pool of TestDatabase is not opened here)
-        schema = TestDatabase.shared().reserveSchemaName();
-        otherSchema = TestDatabase.shared().reserveSchemaName();
         assertThat(SCHEMA_ACCOUNT.matcher(database.appUser()).matches()).as("the application account is a plain name").isTrue();
         port = freePort();
     }
 
     @AfterAll
-    void cleanUp() throws IOException {
-        // also when a step failed: no process and no schema is left (SYS-011 does the same and checks it)
-        if (keys != null && hookJar != null) {
-            // the resident program of the hook that the steps started (nothing happens if there is none)
-            assertThat(hook(keys, "", "stop").exit()).as("the resident hook program is stopped").isZero();
-        }
-        close();
-        if (owner != null && schema != null) {
-            for (String name : List.of(schema, otherSchema)) {
-                try {
-                    owner.dropSchemaIfExists(name);
-                } catch (RuntimeException failure) {
-                    System.err.println("the schema " + name + " could not be dropped; the next run sweeps it: "
-                            + failure.getMessage());
-                }
-            }
-        }
+    void cleanUp() {
+        // also when a step failed: no process and no schema is left (SYS-011 does the same and checks it); every part is
+        // tried, and what could not be cleaned fails the class
+        assertAll("the clean-up",
+                () -> {
+                    if (hookStarted) {
+                        assertThat(hook(keys(), "", "stop").exit()).as("the resident hook program is stopped").isZero();
+                    }
+                },
+                this::close,
+                () -> owner.dropSchemaIfExists(schema),
+                () -> owner.dropSchemaIfExists(otherSchema));
+    }
+
+    /** The folder of the keys of the hook. */
+    private static Path keys() {
+        return work.resolve("keys");
     }
 
     // ---- the install path ----------------------------------------------------------------------------------------
@@ -283,16 +276,11 @@ class PackagedProductSystemTest {
         assertThat(setup.exit()).as(setup.streams()).isZero();
         assertThat(Files.readString(etc.resolve("local.yaml"))).contains("ledger.attachments.active-key-id");
 
-        projectId = "sysproj";
         JavaProcess.Result project = cli(true, null, "project-add", projectId, "SYSTEST", "SystemTest");
         assertThat(project.exit()).as(project.streams()).isZero();
         // setup added the seed codes; the owner sets the one the issues use (a new name of the seed code ARC)
         JavaProcess.Result code = cli(true, null, "code-set", "ISSUE_CATEGORY", "ARC", "Architecture");
         assertThat(code.exit()).as(code.streams()).isZero();
-
-        hostId = "sys" + UUID.randomUUID().toString().substring(0, 8);
-        author = "claude:" + hostId;
-        keys = work.resolve("keys");
 
         JavaProcess.Result granted = cli(true, null, "grant", author, projectId, "issue", "spec", "task",
                 "deliverable", "verify", "read");
@@ -305,9 +293,10 @@ class PackagedProductSystemTest {
         // and registers the key. Every session of this PC is proven by it, the grants decide what a session may do
         // the installation starts the resident program of the hook (the word start) before the first call, which then finds it
         // running: no step depends on how long a cold start takes on a loaded machine
-        JavaProcess.Result started = hook(keys, "", "start");
+        hookStarted = true;
+        JavaProcess.Result started = hook(keys(), "", "start");
         assertThat(started.exit()).as(started.streams()).isZero();
-        JavaProcess.Result printed = hook(keys, "", "host-key", "ledger");
+        JavaProcess.Result printed = hook(keys(), "", "host-key", "ledger");
         assertThat(printed.exit()).as(printed.streams()).isZero();
         String publicKey = printedLine(printed.out(), "public-key: ");
         String fingerprint = printedLine(printed.out(), "fingerprint: ");
@@ -318,8 +307,6 @@ class PackagedProductSystemTest {
         assertThat(keyList.exit()).as(keyList.streams()).isZero();
         assertThat(keyList.out()).contains("system-pc", fingerprint);
 
-        secondHostId = "rev" + UUID.randomUUID().toString().substring(0, 8);
-        secondAuthor = "codex:" + secondHostId;
         JavaProcess.Result secondGranted = cli(true, null, "grant", secondAuthor, projectId, "spec", "deliverable");
         assertThat(secondGranted.exit()).as(secondGranted.streams()).isZero();
     }
@@ -987,8 +974,6 @@ class PackagedProductSystemTest {
     @DisplayName("E2E-013: the server stops and starts while a client holds a session: a new session works, no row is lost or written twice, and the same operation key replays the first answer")
     void restartDuringTraffic() throws Exception {
         require(client, "SEC-009");
-        restartKey = UUID.randomUUID().toString();
-        restartInput = issueInput(projectId, "written before the restart");
         restartResult = writeIssueKeyed(restartKey, restartInput);
         assertThat(restartResult.path("version").asLong()).isEqualTo(1);
         List<Map<String, String>> historyBefore = owner.historyIdsAndOperationKeys(schema);
@@ -1075,9 +1060,9 @@ class PackagedProductSystemTest {
         McpSyncClient second = openClientWithBearer(token);
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
-            String target = write("ledger_issue_save", issueInput(projectId, "race target")).path("id").asString();
+            String target = write("ledger_issue_save", issueInput("race target")).path("id").asString();
             for (int round = 0; round < RACE_ROUNDS; round++) {
-                String source = write("ledger_issue_save", issueInput(projectId, "race source " + round)).path("id").asString();
+                String source = write("ledger_issue_save", issueInput("race source " + round)).path("id").asString();
                 Map<String, Object> mergeInput = new LinkedHashMap<>(Map.of("entity", "issue", "id", source, "expected_version", 1,
                         "to", "MERGED", "merged_into", target, "reason", REASON, "operationKey", UUID.randomUUID().toString()));
                 Map<String, Object> caseInput = new LinkedHashMap<>(Map.of("issue_id", source, "observation",
@@ -1153,6 +1138,7 @@ class PackagedProductSystemTest {
     @DisplayName("E2E-012: after the whole run no log and no output of a process holds a token or a password, and none holds a stack trace (the refusals of the run are expected errors: an unsigned write, a wrong bearer, a migrate by the application account)")
     void logsHoldNoSecretAndNoStackTrace() throws IOException {
         require(server, "SYS-006");
+        require(adminToken, "E2E-005");
         close();
         List<String> secrets = new ArrayList<>(retiredTokens);
         secrets.add(token);
@@ -1174,7 +1160,7 @@ class PackagedProductSystemTest {
         for (Path log : logs) {
             String content = Files.readString(log, StandardCharsets.UTF_8);
             for (String secret : secrets) {
-                if (secret != null && !secret.isEmpty() && content.contains(secret)) {
+                if (!secret.isEmpty() && content.contains(secret)) {
                     withSecret.add(work.relativize(log).toString());
                 }
             }
@@ -1222,8 +1208,9 @@ class PackagedProductSystemTest {
     @Order(30)
     @DisplayName("SYS-011: the server process ends and the schemas are dropped")
     void stopAndDrop() {
+        require(server, "SYS-006");
         close();
-        assertThat(server == null || !server.isAlive()).as("the server process has ended").isTrue();
+        assertThat(server.isAlive()).as("the server process has ended").isFalse();
         for (String name : List.of(schema, otherSchema)) {
             owner.dropSchemaIfExists(name);
             assertThat(owner.schemaExists(name)).as("the schema %s is dropped", name).isFalse();
@@ -1307,7 +1294,7 @@ class PackagedProductSystemTest {
             Map<String, Object> input) throws IOException {
         String event = mapper.writeValueAsString(Map.of("tool_name", "mcp__ledger__" + tool, "tool_input", input,
                 "session_id", sessionId));
-        JavaProcess.Result run = hook(keys, event, hookClient);
+        JavaProcess.Result run = hook(keys(), event, hookClient);
         assertThat(run.exit()).as(run.streams()).isZero();
         JsonNode updated = mapper.readTree(run.out()).path("hookSpecificOutput").path("updatedInput");
         assertThat(updated.isObject()).as("the hook answered %s", run.out()).isTrue();
@@ -1434,8 +1421,9 @@ class PackagedProductSystemTest {
         }
         try {
             mcp.closeGracefully();
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException failure) {
             // the server is stopped next, or stopped already; a client that cannot close gracefully holds nothing the test needs
+            System.err.println("an MCP client of the test did not close gracefully: " + failure);
         }
     }
 
@@ -1488,7 +1476,8 @@ class PackagedProductSystemTest {
         return call(client, tool, hookedAs("claude", hostId, author, tool, keyed));
     }
 
-    private static Map<String, Object> issueInput(String projectId, String title) {
+    /** The input that creates an issue with this title in the project of the test. */
+    private Map<String, Object> issueInput(String title) {
         return new LinkedHashMap<>(Map.of("project_id", projectId, "title", title, "category", "ARC", "severity", "P2",
                 "symptom", "symptom of the issue", "root_cause", "cause of the issue", "reason", REASON));
     }

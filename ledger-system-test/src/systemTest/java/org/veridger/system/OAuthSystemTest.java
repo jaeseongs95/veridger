@@ -67,13 +67,13 @@ class OAuthSystemTest {
     static Path work;
 
     private final JsonMapper mapper = JsonMapper.builder().build();
-    private TestDatabaseSettings database;
-    private OwnerDatabase owner;
+    private final TestDatabaseSettings database = TestDatabaseSettings.fromSystemProperties();
+    private final OwnerDatabase owner = new OwnerDatabase(database);
     private InstalledInstance instance;
     private Path etc;
     private Path runs;
-    private Path cliJar;
-    private String schema;
+    private final Path cliJar = Path.of(System.getProperty("ledger.cli.jar"));
+    private final String schema = TestDatabase.shared().reserveSchemaName();
     private int mcpPort;
     private int adminPort;
     private String adminToken;
@@ -85,12 +85,8 @@ class OAuthSystemTest {
         instance = InstalledInstance.on(work);
         etc = instance.etc();
         runs = Files.createDirectories(work.resolve("runs"));
-        database = TestDatabaseSettings.fromSystemProperties();
-        owner = new OwnerDatabase(database);
-        cliJar = Path.of(System.getProperty("ledger.cli.jar"));
         Path mcpJar = Path.of(System.getProperty("ledger.mcp.jar"));
         Path adminJar = Path.of(System.getProperty("ledger.admin.jar"));
-        schema = TestDatabase.shared().reserveSchemaName();
         mcpPort = freePort();
         adminPort = freePort();
 
@@ -153,9 +149,7 @@ class OAuthSystemTest {
     void cleanUp() {
         JavaProcess.stop(adminServer);
         JavaProcess.stop(mcpServer);
-        if (owner != null && schema != null) {
-            owner.dropSchemaIfExists(schema);
-        }
+        owner.dropSchemaIfExists(schema);
     }
 
     @Test
@@ -629,9 +623,6 @@ class OAuthSystemTest {
     private static String formPairsBody(List<String[]> pairs) {
         StringBuilder sb = new StringBuilder();
         for (String[] pair : pairs) {
-            if (pair[1] == null) {
-                continue;
-            }
             if (!sb.isEmpty()) {
                 sb.append('&');
             }

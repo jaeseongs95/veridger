@@ -45,13 +45,14 @@ class SetupSystemTest {
     @TempDir
     static Path work;
 
-    private TestDatabaseSettings database;
-    private OwnerDatabase owner;
+    private final TestDatabaseSettings database = TestDatabaseSettings.fromSystemProperties();
+    private final OwnerDatabase owner = new OwnerDatabase(database);
     private InstalledInstance instance;
     private Path etc;
-    private Path cliJar;
+    private final Path cliJar = Path.of(System.getProperty("ledger.cli.jar"));
     private Path runs;
-    private String schema;
+    /** Only the name: the schema is made by the product, and the leftover sweep of TestDatabase cleans one that a killed run leaves. */
+    private final String schema = TestDatabase.shared().reserveSchemaName();
 
     private List<String> firstDigests;
     private Map<String, String> stateAfterTheFirstSetup;
@@ -61,20 +62,12 @@ class SetupSystemTest {
         instance = InstalledInstance.on(work);
         etc = instance.etc();
         runs = Files.createDirectories(work.resolve("runs"));
-        database = TestDatabaseSettings.fromSystemProperties();
-        owner = new OwnerDatabase(database);
-        cliJar = Path.of(System.getProperty("ledger.cli.jar"));
         assertThat(cliJar).as("the jar of ledger-cli").isRegularFile();
-        // only the name: the schema is made by the product, and the leftover sweep of TestDatabase cleans a name that a killed
-        // run leaves
-        schema = TestDatabase.shared().reserveSchemaName();
     }
 
     @AfterAll
     void cleanUp() {
-        if (owner != null && schema != null) {
-            owner.dropSchemaIfExists(schema);
-        }
+        owner.dropSchemaIfExists(schema);
     }
 
     @Test
