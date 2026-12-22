@@ -166,11 +166,11 @@ public class AttachmentLocations {
                 return Change.UNAVAILABLE;
             }
             Path realRoot = realDirectory.resolve(AttachmentProperties.LOCATIONS_FOLDER);
-            if (Files.exists(root, LinkOption.NOFOLLOW_LINKS)
+            if (PrivateFiles.isPresent(root, LinkOption.NOFOLLOW_LINKS)
                     && (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS) || !Objects.equals(root.toRealPath(), realRoot))) {
                 return Change.UNAVAILABLE;
             }
-            if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+            if (PrivateFiles.isPresent(target, LinkOption.NOFOLLOW_LINKS)) {
                 if (!Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)
                         || !Objects.equals(target.toRealPath(), realRoot.resolve(name))) {
                     return Change.UNAVAILABLE;

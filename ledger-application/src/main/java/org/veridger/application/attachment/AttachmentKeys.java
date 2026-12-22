@@ -71,12 +71,13 @@ public class AttachmentKeys {
      *
      * @throws InfrastructureException ARTIFACT_KEY_MISSING when there is no usable key: the file is not there, is empty or has not
      *         the length of a key; ARTIFACT_STORAGE_UNSAFE when the path is not a regular file (a link is followed) or the key
-     *         folder is not a directory. Who else may reach the file or its folder is not looked at.
+     *         folder is not a directory; ARTIFACT_STORAGE_IO_ERROR when the file cannot be looked at or read, which says nothing of
+     *         whether it is there. Who else may reach the file or its folder is not looked at.
      */
     public Key byId(@Nullable String keyId) {
         Path file = fileOf(keyId);
         String validKeyId = Objects.requireNonNull(keyId);
-        if (!Files.exists(file)) {
+        if (!isPresent(file)) {
             throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING, List.of(validKeyId));
         }
         files.requireDirectory(properties.keyDirectory());
@@ -94,8 +95,7 @@ public class AttachmentKeys {
             }
             return new Key(validKeyId, new SecretKeySpec(bytes, "AES"));
         } catch (IOException failure) {
-            throw new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
-                    List.of(failure.getClass().getSimpleName()), failure);
+            throw storageFailure(failure);
         } finally {
             Arrays.fill(bytes, (byte) 0);
         }
@@ -122,11 +122,24 @@ public class AttachmentKeys {
             }
             return keyId;
         } catch (IOException failure) {
-            throw new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
-                    List.of(failure.getClass().getSimpleName()), failure);
+            throw storageFailure(failure);
         } finally {
             Arrays.fill(bytes, (byte) 0);
         }
+    }
+
+    /** Whether something stands at {@code path}; a path that cannot be looked at is a failure of the storage, not a missing one. */
+    private static boolean isPresent(Path path) {
+        try {
+            return PrivateFiles.isPresent(path);
+        } catch (IOException failure) {
+            throw storageFailure(failure);
+        }
+    }
+
+    private static InfrastructureException storageFailure(IOException failure) {
+        return new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
+                List.of(failure.getClass().getSimpleName()), failure);
     }
 
     private static void write(Path file, byte[] bytes) throws IOException {
@@ -153,7 +166,7 @@ public class AttachmentKeys {
      * usable key" (ARTIFACT_KEY_MISSING naming the key id only), the answer of a missing key file, and a start that stops.
      */
     public void requirePresent(Collection<String> keyIds) {
-        if (Files.exists(properties.keyDirectory())) {
+        if (isPresent(properties.keyDirectory())) {
             files.requireDirectory(properties.keyDirectory());
         }
         byId(properties.activeKeyId());

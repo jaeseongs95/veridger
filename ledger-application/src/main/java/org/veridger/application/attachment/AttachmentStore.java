@@ -178,7 +178,11 @@ public class AttachmentStore {
      * to yet: it holds nothing and there is nothing to prepare.
      */
     private boolean pending() {
-        return (managed() || productFolder) && !Files.exists(directory);
+        try {
+            return (managed() || productFolder) && !PrivateFiles.isPresent(directory);
+        } catch (IOException failure) {
+            throw failed(failure);
+        }
     }
 
     // ------------------------------------------------------------------------------------------------ start
@@ -248,7 +252,7 @@ public class AttachmentStore {
             // permission bit: the finish made it read only, so opening it for writing would fail with an I/O error where the design
             // says "conflict" (4.4 step 3: no overwrite). The end segment is checked, so a file that is merely read only is not taken
             // for a closed one.
-            if (Files.exists(file, LinkOption.NOFOLLOW_LINKS) && endSegmentFollows(file, key, aes, storedBytes, sequence)) {
+            if (PrivateFiles.isPresent(file, LinkOption.NOFOLLOW_LINKS) && endSegmentFollows(file, key, aes, storedBytes, sequence)) {
                 throw conflict();
             }
             try (FileChannel channel = openForWriting(file, sequence == 0);
@@ -351,7 +355,7 @@ public class AttachmentStore {
             prepareFolder(key);
             // Whether the file is closed is decided from its data (is its last segment the valid end segment?), never from its
             // permission bit: a process that runs as root can write a read-only file, and the bit is only a second guard.
-            boolean exists = Files.exists(file, LinkOption.NOFOLLOW_LINKS);
+            boolean exists = PrivateFiles.isPresent(file, LinkOption.NOFOLLOW_LINKS);
             boolean sealed = exists && endSegmentPresent(file, key, aes, storedBytes, nextSequence);
             if (exists && !sealed) {
                 // the file is open for more bytes whatever its bit says: this class owns it and makes it writable
@@ -484,9 +488,7 @@ public class AttachmentStore {
     public long stream(StorageKey key, String keyId, OutputStream out) throws IOException {
         AttachmentKeys.Key aes = keys.byId(keyId);
         Path file = pathOf(key);
-        if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
-            throw new InfrastructureException(InfrastructureCode.ARTIFACT_CORRUPTED, List.of());
-        }
+        requireStored(file);
         byte[] prefix = SegmentCipher.aadPrefix(key);
         long plainBytes = 0;
         FileChannel channel;
@@ -549,9 +551,7 @@ public class AttachmentStore {
         }
         AttachmentKeys.Key aes = keys.byId(keyId);
         Path file = pathOf(key);
-        if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
-            throw new InfrastructureException(InfrastructureCode.ARTIFACT_CORRUPTED, List.of());
-        }
+        requireStored(file);
         byte[] prefix = SegmentCipher.aadPrefix(key);
         try (FileChannel channel = files.openRead(file)) {
             long size = channel.size();
@@ -614,9 +614,7 @@ public class AttachmentStore {
     public Content verify(StorageKey key, String keyId) {
         AttachmentKeys.Key aes = keys.byId(keyId);
         Path file = pathOf(key);
-        if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
-            throw new InfrastructureException(InfrastructureCode.ARTIFACT_CORRUPTED, List.of());
-        }
+        requireStored(file);
         byte[] prefix = SegmentCipher.aadPrefix(key);
         try (FileChannel channel = files.openRead(file)) {
             long size = channel.size();
@@ -669,9 +667,7 @@ public class AttachmentStore {
         AttachmentKeys.Key newKey = keys.byId(toKeyId);
         Path source = pathOf(from);
         Path target = pathOf(to);
-        if (!Files.exists(source, LinkOption.NOFOLLOW_LINKS)) {
-            throw new InfrastructureException(InfrastructureCode.ARTIFACT_CORRUPTED, List.of());
-        }
+        requireStored(source);
         try {
             prepareFolder(to);
             files.createFile(target);
@@ -719,7 +715,23 @@ public class AttachmentStore {
 
     /** True when the file of the key is in its place (not in the quarantine). */
     public boolean exists(StorageKey key) {
-        return Files.isRegularFile(pathOf(key), LinkOption.NOFOLLOW_LINKS);
+        try {
+            return PrivateFiles.attributesIfPresent(pathOf(key), LinkOption.NOFOLLOW_LINKS)
+                    .filter(BasicFileAttributes::isRegularFile).isPresent();
+        } catch (IOException failure) {
+            throw failed(failure);
+        }
+    }
+
+    /** Requires the file of a row to be there: a missing one is ARTIFACT_CORRUPTED, one that cannot be looked at is not. */
+    private static void requireStored(Path file) {
+        try {
+            if (!PrivateFiles.isPresent(file, LinkOption.NOFOLLOW_LINKS)) {
+                throw new InfrastructureException(InfrastructureCode.ARTIFACT_CORRUPTED, List.of());
+            }
+        } catch (IOException failure) {
+            throw failed(failure);
+        }
     }
 
     /** Every file of the attachment folders (the quarantine is not listed) with its time of last write. */
@@ -729,11 +741,10 @@ public class AttachmentStore {
             return found;
         }
         try (Stream<Path> folders = Files.list(directory)) {
-            for (Path folder : folders.filter(AttachmentStore::isOwnFolder).toList()) {
-                if (QUARANTINE.equals(folder.getFileName().toString())) {
-                    continue;
+            for (Path folder : folders.toList()) {
+                if (!QUARANTINE.equals(folder.getFileName().toString()) && isOwnFolder(folder)) {
+                    found.addAll(filesOf(folder));
                 }
-                found.addAll(filesOf(folder));
             }
         } catch (IOException failure) {
             throw failed(failure);
@@ -748,11 +759,11 @@ public class AttachmentStore {
         }
         try {
             // a missing storage folder is a failure, as for list(); only a quarantine not made yet is empty
-            if (!Files.exists(directory, LinkOption.NOFOLLOW_LINKS)) {
+            if (!PrivateFiles.isPresent(directory, LinkOption.NOFOLLOW_LINKS)) {
                 throw new NoSuchFileException(directory.toString());
             }
             Path quarantine = directory.resolve(QUARANTINE);
-            if (!Files.exists(quarantine, LinkOption.NOFOLLOW_LINKS)) {
+            if (!PrivateFiles.isPresent(quarantine, LinkOption.NOFOLLOW_LINKS)) {
                 return List.of();
             }
             PrivateFiles.requireOwnDirectory(quarantine);
@@ -764,25 +775,22 @@ public class AttachmentStore {
 
     /**
      * Whether {@code path} is a real folder of the storage: never a symbolic link and never a junction, which a check that
-     * asks only whether it is a folder (also without following links) takes for one on Windows.
+     * asks only whether it is a folder (also without following links) takes for one on Windows. One that is gone since it was listed
+     * is none; one that cannot be read is a failure, because its files would be missing from the list without a word.
      */
-    private static boolean isOwnFolder(Path path) {
-        try {
-            BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-            return attributes.isDirectory() && !attributes.isOther() && !attributes.isSymbolicLink();
-        } catch (IOException unreadable) {
-            return false;
-        }
+    private static boolean isOwnFolder(Path path) throws IOException {
+        return PrivateFiles.attributesIfPresent(path, LinkOption.NOFOLLOW_LINKS).filter(PrivateFiles::isOwnDirectory).isPresent();
     }
 
     private List<StoredFile> filesOf(Path folder) throws IOException {
         List<StoredFile> found = new ArrayList<>();
         try (Stream<Path> entries = Files.list(folder)) {
-            for (Path entry : entries.filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)).toList()) {
+            for (Path entry : entries.toList()) {
                 String name = entry.getFileName().toString();
                 if (StorageKey.isFormat(name)) {
-                    found.add(new StoredFile(StorageKey.of(name),
-                            Files.getLastModifiedTime(entry, LinkOption.NOFOLLOW_LINKS).toInstant()));
+                    PrivateFiles.attributesIfPresent(entry, LinkOption.NOFOLLOW_LINKS).filter(BasicFileAttributes::isRegularFile)
+                            .ifPresent(file -> found.add(
+                                    new StoredFile(StorageKey.of(name), file.lastModifiedTime().toInstant())));
                 }
             }
         }
@@ -832,11 +840,11 @@ public class AttachmentStore {
     public boolean remove(StorageKey key) {
         Path file = pathOf(key);
         try {
-            if (!Files.exists(file.getParent(), LinkOption.NOFOLLOW_LINKS)) {
+            if (!PrivateFiles.isPresent(file.getParent(), LinkOption.NOFOLLOW_LINKS)) {
                 return false;
             }
             PrivateFiles.requireOwnFolder(file);
-            if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
+            if (!PrivateFiles.isPresent(file, LinkOption.NOFOLLOW_LINKS)) {
                 return false;
             }
             makeWritable(file);
@@ -858,10 +866,11 @@ public class AttachmentStore {
      */
     private void move(Path from, Path to) {
         try {
-            if (Files.exists(from, LinkOption.NOFOLLOW_LINKS)) {
+            if (PrivateFiles.isPresent(from, LinkOption.NOFOLLOW_LINKS)) {
                 PrivateFiles.requireOwnFolder(from);
                 PrivateFiles.requireOwnFolder(to);
-                if (Files.exists(to, LinkOption.NOFOLLOW_LINKS)) {
+                // a name that cannot be looked at is not taken for a free one: the move would replace what stands there
+                if (PrivateFiles.isPresent(to, LinkOption.NOFOLLOW_LINKS)) {
                     throw new FileAlreadyExistsException(to.toString());
                 }
                 Files.move(from, to, StandardCopyOption.ATOMIC_MOVE);

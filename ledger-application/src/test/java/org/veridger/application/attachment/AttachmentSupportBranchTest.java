@@ -330,11 +330,11 @@ class AttachmentSupportBranchTest {
         AttachmentProperties noActive = props(temp, null);
         AttachmentRekey unconfigured = new AttachmentRekey(maintenance, store, STORAGE_KEYS, noActive);
         assertThatThrownBy(() -> unconfigured.rekey(owner, "key-old"))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(IllegalStateException.class).hasMessage("ledger.attachments.active-key-id is not set");
 
         AttachmentProperties blankActive = props(temp, "   ");
         assertThatThrownBy(() -> new AttachmentRekey(maintenance, store, STORAGE_KEYS, blankActive).rekey(owner, "key-old"))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(IllegalStateException.class).hasMessage("ledger.attachments.active-key-id is not set");
 
         AttachmentProperties active = props(temp, "key-new");
         AttachmentRekey rekey = new AttachmentRekey(maintenance, store, STORAGE_KEYS, active);
