@@ -188,7 +188,8 @@ public final class VeridgerNdjsonMerger {
         if (++state.records > ManifestFormat.MAX_TESTS) {
             throw new IllegalArgumentException("more than " + ManifestFormat.MAX_TESTS + " records at line " + lineNo);
         }
-        if (merge.manifest != "test".equals(kind)) {
+        boolean testLine = "test".equals(kind);
+        if (merge.manifest != testLine) {
             throw new IllegalArgumentException(kind + " line found in a merge of " + (merge.manifest ? "manifests" : "results")
                     + " at line " + lineNo);
         }

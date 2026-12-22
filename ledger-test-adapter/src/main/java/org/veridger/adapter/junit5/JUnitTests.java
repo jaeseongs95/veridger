@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Deque;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -55,6 +56,10 @@ final class JUnitTests {
 
     /** What stands between the parts of a name that come from several places. */
     private static final String SEPARATOR = " > ";
+
+    /** The element type of a primitive array as the name of its class has it, and the name of that type. */
+    private static final Map<String, String> PRIMITIVES = Map.of("Z", "boolean", "B", "byte", "C", "char", "D", "double",
+            "F", "float", "I", "int", "J", "long", "S", "short");
 
     private final Path projectRoot;
     private final List<String> sourceRoots;
@@ -420,7 +425,8 @@ final class JUnitTests {
         }
         String base = token.substring(dimensions);
         if (dimensions > 0) {
-            base = base.startsWith("L") && base.endsWith(";") ? base.substring(1, base.length() - 1) : primitive(base);
+            base = base.startsWith("L") && base.endsWith(";") ? base.substring(1, base.length() - 1)
+                    : PRIMITIVES.getOrDefault(base, base);
         }
         while (base.endsWith("[]")) {
             dimensions++;
@@ -428,21 +434,6 @@ final class JUnitTests {
         }
         int separator = Math.max(base.lastIndexOf('.'), base.lastIndexOf('$'));
         return base.substring(separator + 1) + "[]".repeat(dimensions);
-    }
-
-    /** The name of the element type of a primitive array as the name of its class has it. */
-    private static String primitive(String descriptor) {
-        return switch (descriptor) {
-            case "Z" -> "boolean";
-            case "B" -> "byte";
-            case "C" -> "char";
-            case "D" -> "double";
-            case "F" -> "float";
-            case "I" -> "int";
-            case "J" -> "long";
-            case "S" -> "short";
-            default -> descriptor;
-        };
     }
 
     /** The source folders of a comma-separated list; the usual ones when it is blank. */
