@@ -14,13 +14,16 @@ Veridger는 Java(JUnit 5, Maven, Gradle), JavaScript/TypeScript(Jest, Vitest, `n
 
 - 모든 줄은 `"format_version":2`와 `"kind"`(`header`, `case`, `result`)를 담은 UTF-8 JSON 객체 하나입니다.
 - 어느 어댑터도 `project`, `project_id`, `projectId`, `projectID` 필드를 쓰지 않습니다. 대상 프로젝트는 `ledger_test_sync`나 `ledger_test_results`를 호출할 때 지정합니다.
-- `case` 줄은 `case_kind`(활성 대문자 `TEST_CASE_KIND` 코드, [테스트 케이스 종류](#테스트-케이스-종류) 참고), `test_ref`, `title`(1..300자), `purpose`(1..2000자)가 필수이며, 선택 필드로 `preconditions`, `steps`, `expected_result`, `priority`(`P1`/`P2`/`P3`), `framework`, `path`, `tags`, `disabled`를 가집니다. 재동기화 시 선택 필드를 생략하면 기존 저장 값이 유지됩니다(명시적으로 비우려면 `ledger_test_case_save`에 `""` 또는 `[]` 전달).
+- `case` 줄은 `case_kind`(활성 대문자 `TEST_CASE_KIND` 코드, [테스트 케이스 종류](#테스트-케이스-종류) 참고), `test_ref`, `title`(1..300자), `purpose`(1..2000자)가 필수이며, 선택 필드로 `preconditions`, `steps`, `expected_result`, `priority`(`P1`/`P2`/`P3`), `framework`, `path`, `tags`, `disabled`를 가집니다. 재동기화 시 선택 필드를 생략하면 기존 저장 값이 유지됩니다. 빈 `tags` 배열(`"tags":[]`)은 저장된 태그를 비웁니다. 다른 선택 필드를 비우려면 `ledger_test_case_save`에 `""`를 전달합니다.
 - `test_ref`는 앞뒤 공백을 제거하고 Unicode NFC로 정규화하며 UTF-8 512바이트를 넘길 수 없고, 제어·서식 문자나 장부 기록 ID를 포함하면 거부합니다. `result` 줄은 `test_ref`(수동·직접 케이스는 `case_id`)로 대상을 식별합니다.
+- JS·Python 어댑터는 이 규칙을 어긴 선언 `test_ref`는 거부하지만, 테스트 이름에서 만든 `test_ref`는 고쳐 씁니다. 그래서 이름 하나 때문에 출력 전체를 잃지 않습니다. 줄바꿈과 탭은 공백으로 바꾸고, 다른 제어·서식 문자는 빼고, 장부 기록 ID는 경고와 함께 `[id]`로 가리며, 512바이트보다 긴 이름은 앞부분만 남기고 `~`와 SHA-256의 앞 16자리 16진수로 끝냅니다.
 - 자유 텍스트 필드(`path`, `message`, `tool`, `tool_version`)의 장부 기록 ID는 `[id]`로 가립니다. 실패·건너뜀 메시지는 비어 있지 않은 첫 줄만 최대 2,000 코드 포인트까지 남기며 스택 트레이스와 테스트 표준 출력은 기록하지 않습니다.
-- 소스에서 끈 테스트(`@Disabled`, `@Ignore`, `skip`, `xit`, `xtest`, `todo`, `@pytest.mark.skip`, `@pytest.mark.skipif(True, ...)`)는 `case` 줄에 `"disabled":true`를 표기합니다. 실행 중 중단이나 동적 건너뜀은 매니페스트에서 활성 상태를 유지하고 결과에 `"outcome":"SKIP"`으로 기록합니다.
+- 소스에서 끈 테스트(`@Disabled`, `@Ignore`, `skip`, `xit`, `xtest`, `todo`, `@pytest.mark.skip`, `@unittest.skip`, 그리고 건너뛰게 하는 리터럴 조건을 준 `@pytest.mark.skipif`·`@unittest.skipIf`·`@unittest.skipUnless`)는 `case` 줄에 `"disabled":true`를 표기합니다. 실행 중 중단이나 동적 건너뜀은 매니페스트에서 활성 상태를 유지하고 결과에 `"outcome":"SKIP"`으로 기록합니다.
+- `node:test` 테스트의 옵션에서는 `skip`이나 `todo`의 리터럴 값이 `false`, `undefined`, 빈 문자열이 아니면 `node:test`와 똑같이 테스트를 끕니다(`skip: 0`도 해당).
 - `test_ref`는 테스트 한 번의 실행이 아니라 테스트를 가리킵니다. 테스트의 매개변수화·반복·동적 회차는 케이스 하나와 `result` 줄 하나로 합치며, 제목은 표시 이름입니다. 실패한 회차가 있으면 결과는 `FAIL`이나 `ERROR`이고, flaky `PASS`가 되지 않습니다. 소스가 클래스나 파일인 테스트는 클래스 이름이나 파일 경로로 부릅니다.
 - 실패 뒤 재시도에서 통과한 테스트는 `"outcome":"PASS"`, `"flaky":true`, `"attempts"`(`2`~`100`)를 담은 `result` 줄 하나로 합칩니다.
 - 모든 출력 파일은 같은 폴더의 임시 파일에 쓴 뒤 원자적으로 교체하며, UNC 경로, Windows 예약 장치명, 심볼릭 링크·정션을 거부합니다.
+- JS·Python 어댑터는 공백으로 시작하거나 끝나는 경로, 글자 방향 제어 문자가 있는 경로, 링크나 파일을 `..`로 되짚는 경로, 링크인 프로젝트 루트도 거부합니다.
 
 ## 테스트 케이스 종류
 
@@ -48,6 +51,12 @@ Veridger는 Java(JUnit 5, Maven, Gradle), JavaScript/TypeScript(Jest, Vitest, `n
 JUnit 5 어댑터는 `ledger-test-adapter` 모듈(`ledger-test-adapter.jar`, Java 25용 빌드, 런타임 의존성 없음)에 있습니다.
 `META-INF/services/org.junit.platform.launcher.TestExecutionListener`로 `org.veridger.adapter.junit5.VeridgerTestExecutionListener`를 자동 등록하며, 출력 경로를 지정하지 않으면 아무 동작도 하지 않습니다.
 
+JUnit 테스트는 다음 규칙에 따라 케이스와 결과가 됩니다.
+
+- 동적 테스트는 URI로 자기 소스를 따로 밝혀도 `@TestFactory` 메서드의 `test_ref`로 합칩니다.
+- 테스트 본문 밖의 실패는 관련 테스트가 통과했더라도 그 테스트의 `ERROR`입니다. `@AfterAll` 메서드가 실패하거나, 동적 테스트의 공급원이 일부를 실행한 뒤 실패하는 경우입니다.
+- 여러 테스트가 같은 `test_ref`를 선언하고 그중 하나가 소스에서 꺼져 있으면, 순서와 관계없이 그 케이스는 `disabled`입니다.
+
 ### 설정 속성과 환경 변수
 
 | 시스템 속성 | 환경 변수 | 용도 |
@@ -74,7 +83,7 @@ java -cp "build/classes/java/test:path/to/test-runtime/*:path/to/ledger-test-ada
   --exclude-tag=slow
 ```
 
-반복 지정 가능한 `--include-tag=<tag>` 및 `--exclude-tag=<tag>` 옵션을 전달하면 매니페스트를 쓰기 전에 JUnit Platform 태그 필터로 수집 대상을 걸러냅니다.
+반복 지정 가능한 `--include-tag=<tag>` 및 `--exclude-tag=<tag>` 옵션을 전달하면 매니페스트를 쓰기 전에 JUnit Platform 태그 필터로 수집 대상을 걸러냅니다. `--include-tags=<list>`와 `--exclude-tags=<list>`는 쉼표로 구분한 목록을 받으며, 빈 값은 아무것도 거르지 않습니다.
 
 ### 다중 포크 출력 병합
 
@@ -148,16 +157,16 @@ init 스크립트로 테스트를 실행해 두 파일을 모두 생성합니다
 
 두 스크립트는 모든 프로젝트의 평가가 끝난 뒤 시험 태스크를 읽습니다. 그 뒤에 만든 시험 태스크는 어댑터 없이 실행되거나 목록 수집에서 빠지는 대신 빌드를 실패시킵니다.
 
-두 스크립트 모두 모든 시험 태스크의 클래스패스에 어댑터를 넣습니다. 실행한 태스크는 각자의 파일에 씁니다. `test`는 지정한 파일에 쓰고, 다른 태스크는 그 옆에 자기 이름이 붙은 파일에 씁니다(init 스크립트는 `<project>-<task>-<name>`, `veridger-tests.gradle`은 `<task>-<name>`). 다중 프로젝트 빌드에서는 init 스크립트가 `test`의 파일도 같은 방식으로 이름 짓고, `veridgerDiscoverTests`는 `<project>-<name>`에 씁니다. `<project>`는 루트 프로젝트이면 `root`, 하위 프로젝트이면 그 경로의 `:`를 `_`로 적은 이름입니다(`:app:core`는 `_app_core`). 프로젝트나 태스크 이름에서 ASCII 영문자·숫자·`.` 이외의 문자는 `~`와 네 자리 16진수로 적으므로(`a_b`는 `a~005Fb`) 두 프로젝트나 태스크가 같은 파일을 쓰는 일이 없습니다.
+두 스크립트 모두 모든 시험 태스크의 클래스패스에 어댑터를 넣습니다. 실행한 태스크는 각자의 파일에 씁니다. `test`는 지정한 파일에 쓰고, 다른 태스크는 그 옆에 자기 이름이 붙은 파일에 씁니다(init 스크립트는 `<project>-<task>-<name>`, `veridger-tests.gradle`은 `<task>-<name>`). 다중 프로젝트 빌드에서는 init 스크립트가 `test`의 파일도 같은 방식으로 이름 짓고, `veridgerDiscoverTests`는 `<project>-<name>`에 씁니다. `<project>`는 루트 프로젝트이면 `root`, 하위 프로젝트이면 그 경로의 `:`를 `_`로 적은 이름입니다(`:app:core`는 `_app_core`). 두 스크립트 모두 프로젝트나 태스크 이름에서 ASCII 영문자·숫자·`.` 이외의 문자를 `~`와 네 자리 16진수로 적고(`a_b`는 `a~005Fb`), 대소문자만 다른 두 이름 가운데 뒤의 것은 `~2`로 끝냅니다. 그래서 두 프로젝트나 태스크가 같은 파일을 쓰는 일이 없습니다.
 
 ## Maven 래퍼
 
 Maven 연동 파일은 `adapters/maven/`에 있습니다.
 
-- `adapters/maven/veridger-profile.xml`: `maven-surefire-plugin`(`rerunFailingTestsCount` 재시도가 `flaky` 결과로 합쳐지도록 단일 JVM 포크 재사용 설정 포함)과 `exec-maven-plugin`(`veridger-discover`)을 구성하는 `veridger-tests` 프로파일입니다.
+- `adapters/maven/veridger-profile.xml`: 그대로 넣는 프로파일 두 개입니다. `veridger-tests`는 `maven-surefire-plugin`을 구성하고(`rerunFailingTestsCount` 재시도가 `flaky` 결과로 합쳐지도록 단일 JVM 포크 재사용 설정 포함), `veridger-discover`는 목록 수집용 `exec-maven-plugin`을 구성합니다.
 - `adapters/maven/veridger-maven.sh`와 `adapters/maven/veridger-maven.ps1`: Veridger 속성을 안전하게 `mvn test`에 전달하는 파일 전용 CLI 래퍼입니다. 래퍼는 어댑터를 클래스패스에 넣지 않으므로 Maven에 `-Pveridger-tests`를 넘깁니다. 래퍼는 Maven 실행 전에 지정한 파일을 지우고, Maven이 그 파일을 쓰지 않고 끝나면 실패하므로 이전 실행의 파일이 이번 실행의 파일로 통과하는 일이 없습니다.
 
-프로파일은 `junit-platform-launcher`를 버전 없이 추가해 프로젝트의 JUnit과 같은 버전을 쓰게 하므로, `dependencyManagement`에서 JUnit BOM(`org.junit:junit-bom`)을 가져옵니다. `ledger-test-adapter.jar`를 로컬에 설치한 뒤 테스트나 목록 수집을 실행합니다.
+두 프로파일을 모두 프로젝트에 복사합니다. `veridger-tests`에는 launcher를 따로 지정할 필요가 없습니다. Surefire가 프로젝트의 JUnit 버전에 맞는 launcher를 가져옵니다. `veridger-discover`는 `junit-platform-launcher`를 버전 없이 추가하므로 `dependencyManagement`가 버전을 정해야 합니다. JUnit BOM(`org.junit:junit-bom`)을 가져오거나 그 아티팩트를 직접 관리합니다. `ledger-test-adapter.jar`를 로컬에 설치한 뒤 테스트나 목록 수집을 실행합니다(목록 수집에는 두 프로파일이 모두 필요합니다).
 
 ```sh
 mvn install:install-file -Dfile=path/to/ledger-test-adapter.jar \
@@ -165,10 +174,10 @@ mvn install:install-file -Dfile=path/to/ledger-test-adapter.jar \
   -Dversion=18.0.0 -Dpackaging=jar
 
 mvn test -Pveridger-tests
-mvn test-compile exec:java@veridger-discover -Pveridger-tests
+mvn test-compile exec:java@veridger-discover -Pveridger-tests,veridger-discover
 ```
 
-태그 필터는 Maven 속성 `groups`와 `excludedGroups`로 지정합니다(예: `-Dgroups=smoke -DexcludedGroups=slow`). 프로파일이 두 속성을 Surefire와 목록 수집에 똑같이 넘기므로, 수집한 케이스가 실행하는 케이스와 같습니다. 프로파일을 켜면 이 속성이 직접 설정한 Surefire의 `groups`·`excludedGroups` 요소를 대신합니다.
+태그 필터는 Maven 속성 `groups`와 `excludedGroups`로 지정합니다(예: `-Dgroups=smoke -DexcludedGroups=slow`). 프로파일이 두 속성을 Surefire와 목록 수집에 똑같이 넘기므로, 수집한 케이스가 실행하는 케이스와 같습니다. `veridger-tests`를 켜면 이 속성이 직접 설정한 Surefire의 `groups`·`excludedGroups` 요소를 대신하며, `default-test` 실행의 설정도 마찬가지입니다. 자기 값을 정한 다른 id의 `<execution>`은 그 값을 유지하므로, 그런 실행마다 같은 값으로 목록 수집을 한 번씩 실행합니다.
 
 또는 셸 래퍼를 직접 실행합니다.
 
@@ -186,7 +195,7 @@ sh adapters/maven/veridger-maven.sh \
 - `adapters/js/veridger-manifest.js`: 공통 NDJSON 직렬화기, 키 정규화, 재시도 병합, 원자적 파일 쓰기 모듈입니다.
 - `adapters/js/veridger-sdk.js` 및 `adapters/js/veridger-sdk.d.ts`: 네트워크 호출 없는 경량 `veridgerCase({ kind, testRef, title, purpose, priority, tags }, fn)` 래퍼입니다. `veridger-js-discover.js`, 세 JS 런타임 리포터(`veridger-jest-reporter.js`, `veridger-vitest-reporter.js`, `veridger-node-reporter.js`), `ledger-cli tests-scan`은 메타데이터를 테스트 소스에서 읽으므로, 호출 안에 객체 리터럴로 쓰고 값은 문자열 리터럴로 씁니다(`tags`는 문자열 하나 또는 문자열 배열). 변수에 담은 메타데이터, 펼침(`...`), 계산된 키, 실행할 때 정해지는 값은 조용히 버리지 않고 오류로 거부합니다. 예전 필드 `key`·`name`(지금은 `testRef`·`title`)과 알 수 없는 필드는 Vitest `meta.veridger` 객체에서도 그 필드를 밝힌 오류로 거부합니다.
 - `adapters/js/veridger-jest-reporter.js`: Jest 사용자 지정 리포터(`VeridgerJestReporter`)입니다.
-- `adapters/js/veridger-vitest-reporter.js`: Vitest 리포터(`VeridgerVitestReporter`, `onFinished`와 `onTestRunEnd` 모두 지원)입니다.
+- `adapters/js/veridger-vitest-reporter.js`: Vitest 리포터(`VeridgerVitestReporter`, `onFinished`와 `onTestRunEnd` 모두 지원)입니다. 테스트 밖의 실패는 그 파일이나 스위트 이름의 `ERROR` 결과로, 어느 파일에도 속하지 않는 실행 오류는 `test_ref`가 `vitest-run-error`인 `ERROR` 결과로 기록합니다.
 - `adapters/js/veridger-node-reporter.js`: `VERIDGER_MANIFEST_OUT` / `VERIDGER_RESULTS_OUT`으로 매니페스트와 결과 NDJSON을 기록하는 내장 `node:test` 리포터입니다. 중첩 `t.test()` 하위 테스트 키를 `veridger-js-discover.js` 및 `ledger-cli tests-scan`과 일치시키고, 훅(`before`/`after`) 실패와 원인 미상 스위트·파일 실패를 `ERROR`/`FAIL` 결과로 기록합니다.
 - `adapters/js/veridger-jest-discover.js`와 `adapters/js/veridger-vitest-discover.js`: 사용자 코드를 실행하지 않고 정적으로 테스트 목록(`skip`, `xit`, `xtest`, `todo`, `describe.skip`, `xdescribe`, `node:test` `{ skip: true }` / `{ todo: true }`, `veridgerCase` 포함)을 수집하는 스크립트입니다.
 
@@ -238,6 +247,25 @@ module.exports = {
 };
 ```
 
+ES 모듈 설정(`vitest.config.mjs`)에서는 리포터를 import하지 말고 경로로 지정합니다. Vitest 3은 설정이 경로로 import한 파일을 함께 묶으며, 그렇게 묶인 리포터는 로드되지 않습니다.
+
+```js
+export default {
+  test: {
+    reporters: [
+      'default',
+      [
+        './adapters/js/veridger-vitest-reporter.js',
+        {
+          manifestOut: 'veridger/vitest-manifest.ndjson',
+          resultsOut: 'veridger/vitest-results.ndjson'
+        }
+      ]
+    ]
+  }
+};
+```
+
 테스트를 실행하지 않고 Vitest 매니페스트를 수집합니다.
 
 ```sh
@@ -264,6 +292,8 @@ test('adds item', veridgerCase({
   // test body
 }));
 ```
+
+`veridgerCase(...)`는 테스트 호출의 인자 하나 전체여야 합니다(괄호로 감싸는 것은 괜찮습니다). 다른 호출이나 조건식 안에 있으면 오류로 거부합니다.
 
 ```sh
 VERIDGER_MANIFEST_OUT=veridger/node-manifest.ndjson \
@@ -345,6 +375,8 @@ java -jar ledger-cli.jar tests-scan src/test adapters/pytest/tests \
 Java 소스는 스캐너가 직접 읽습니다. JS/TS와 Python 소스는 각 언어의 파서가 읽습니다. 스캐너는 `adapters/js/veridger-js-discover.js`와 `adapters/pytest/veridger_discover.py`(Python `ast` 모듈로 파싱하며 읽는 소스를 import하지 않음)를 담고 있으며, 셸 없이 `NODE_*`·`PYTHON*` 변수를 뺀 채 `node`(18 이상)와 `python3` 또는 `python`(3.9 이상)으로 실행합니다. 이들이 쓰는 케이스는 런타임 어댑터가 쓰는 케이스와 같습니다. 스캔할 파일이 있는데 런타임이 없는 언어는 시도한 명령을 밝히며 거부합니다. 그 언어의 파일은 `--lang`으로 뺄 수 있습니다. 그 언어가 파싱하지 못하는 소스는 파일과 줄을 밝히며 거부합니다.
 
 각 케이스의 종류는 `--root`(지정하지 않으면 현재 폴더)의 `veridger-test-kinds.txt`로 [테스트 케이스 종류](#테스트-케이스-종류)에 따라 정합니다. `--out`을 생략하면 파일을 쓰지 않고 파일 수, 언어별 건수, 앞쪽 추출 키를 미리 출력합니다. `--ci --project=<id> --operation-key=<key> [--milestone=<name>|--milestone-id=<id>]`를 추가하면 CI 자격 증명(`VERIDGER_CI_TOKEN` 또는 `--oidc`)으로 추출된 매니페스트를 서버에 바로 동기화합니다. 작업 키는 실행마다 하나씩 직접 정합니다(예: CI 작업 ID, 최대 128자). CLI는 키를 만들어 내지 않으므로, 실패 뒤 같은 키로 같은 명령을 다시 실행하면 두 번 동기화하지 않고 서버가 처음 한 일을 재생합니다. 스캐너는 `.git`, `node_modules`, `build`, `target`, `dist`, `out`, `coverage`, `.venv`, `venv`, `__pycache__`, `.tox`, `.pytest_cache`, `.gradle`, `.idea`, `.next`, `.nuxt`, `.mypy_cache` 및 `2 MiB`를 초과하는 소스 파일을 건너뛰고, 최대 디렉터리 탐색 깊이 `64`와 중복 키 병합 시 태그 수 상한을 강제하며, 입력·출력·`--root`·`--oidc-token-file` 및 모든 상위 디렉터리의 심볼릭 링크·정션과 UNC 경로·드라이브 상대 경로·Windows 예약 장치명을 거부하고, 위 언어별 어댑터와 일치하는 키를 생성합니다.
+
+스캐너는 모듈이나 클래스 본문 바로 아래에서 `=`, `+=`, `del`로 정한 `pytestmark`를 읽습니다. 값은 마크, 마크의 리스트, `pytestmark` 자신, 모듈 최상위에서 마크에 한 번만 붙인 이름일 수 있고, 리스트와 튜플은 `+`로 잇거나 `*`로 펼칠 수 있습니다. 조건 안의 대입이나 호출로 얻은 값 같은 그 밖의 사용은 짐작하지 않고 파일과 줄을 밝히며 거부합니다. 최종 값이 튜플인 경우처럼 pytest가 거부하는 값도 마찬가지입니다.
 
 ## 검증
 
