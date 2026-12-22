@@ -5,9 +5,9 @@ package org.veridger.cli.attachment;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.file.FileSystemException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
@@ -15,8 +15,8 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.cli.ErrorCode;
+import org.veridger.cli.PlainFile;
 import org.veridger.cli.UsageException;
-import org.veridger.files.PathGuards;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -32,8 +32,11 @@ public record PreparedFile(String fileName, long size, String sha256, String med
     private static final String UNKNOWN_MEDIA_TYPE = "application/octet-stream";
     private static final int BUFFER_BYTES = AttachmentProperties.CHUNK_BYTES;
 
-    /** Size in bytes and 64-hex SHA-256 captured from a stable regular file snapshot. */
-    public record Measure(long size, String sha256) {
+    /**
+     * Size in bytes and 64-hex SHA-256 of a regular file that did not change while it was read, and the file it was: the bytes
+     * that are sent later are read through {@link PlainFile#open} of {@code file}.
+     */
+    public record Measure(long size, String sha256, PlainFile file) {
     }
 
     /** Measures {@code file} and builds the declaration record with {@code name} or the file's own filename. */
@@ -50,7 +53,7 @@ public record PreparedFile(String fileName, long size, String sha256, String med
      * for a link between the check and the read never gives the bytes of another file.
      */
     public static Measure measure(Path file) {
-        BasicFileAttributes before = attributes(file);
+        PlainFile before = inspect(file);
         MessageDigest digest = newSha256();
         long count = 0L;
         try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
@@ -62,32 +65,25 @@ public record PreparedFile(String fileName, long size, String sha256, String med
         } catch (IOException cause) {
             throw unreadable(file, cause);
         }
-        BasicFileAttributes after = attributes(file);
-        if (count != before.size() || before.size() != after.size()
-                || !Objects.equals(before.lastModifiedTime(), after.lastModifiedTime())) {
+        if (count != before.size() || !Objects.equals(before, inspect(file))) {
             throw new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, String.valueOf(file),
                     "changed while being read");
         }
-        return new Measure(count, HexFormat.of().formatHex(digest.digest()));
+        return new Measure(count, HexFormat.of().formatHex(digest.digest()), before);
     }
 
-    private static BasicFileAttributes attributes(Path file) {
+    private static PlainFile inspect(Path file) {
         try {
-            PathGuards.requireNoLinkAncestors(file);
-            BasicFileAttributes attributes = PathGuards.requireNotLink(file);
-            if (!attributes.isRegularFile()) {
-                throw new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, String.valueOf(file),
-                        "not a regular file");
-            }
-            return attributes;
+            return PlainFile.inspect(file);
         } catch (IOException cause) {
             throw unreadable(file, cause);
         }
     }
 
     private static UsageException unreadable(Path file, IOException cause) {
+        String reason = cause instanceof FileSystemException refused ? refused.getReason() : null;
         return new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, cause, String.valueOf(file),
-                cause.getClass().getSimpleName());
+                reason == null ? cause.getClass().getSimpleName() : reason);
     }
 
     private static MessageDigest newSha256() {

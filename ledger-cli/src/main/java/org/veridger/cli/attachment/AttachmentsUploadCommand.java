@@ -4,7 +4,7 @@ package org.veridger.cli.attachment;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.io.IOException;
-import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.ArrayList;
@@ -15,9 +15,11 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliOptions;
 import org.veridger.cli.CliOutput;
+import org.veridger.cli.CliPaths;
 import org.veridger.cli.Command;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
+import org.veridger.files.PathGuards;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
@@ -33,6 +35,9 @@ public class AttachmentsUploadCommand implements Command {
     private static final String URL = "url";
 
     private static final Pattern ID = Pattern.compile("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}");
+    /** The most a file list may hold, and the data of {@code artifact_begin} with one ticket for each file. */
+    private static final int MAX_LIST_BYTES = 4 * 1024 * 1024;
+    private static final int MAX_STAGING_BYTES = 4 * 1024 * 1024;
 
     private final UploadClient uploads;
     private final JsonMapper json;
@@ -74,10 +79,7 @@ public class AttachmentsUploadCommand implements Command {
 
     private void plan(ApplicationArguments args) {
         rejectOptions(args, STAGING, URL);
-        String operationKey = CliOptions.required(args, OPERATION_KEY);
-        if (operationKey.length() > 128) {
-            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
-        }
+        String operationKey = CiUploadClient.operationKey(CliOptions.required(args, OPERATION_KEY));
         List<PreparedFile> files = filePaths(args).stream().map(file -> PreparedFile.of(file, null)).toList();
         output.info(json.writeValueAsString(new Plan(operationKey, files)));
     }
@@ -94,16 +96,12 @@ public class AttachmentsUploadCommand implements Command {
         Path list = AttachmentsPrepareCommand.parsePath(CliOptions.required(args, FILE_LIST)).toAbsolutePath();
         String raw;
         try {
-            raw = Files.readString(list);
+            raw = CliPaths.readText(list, MAX_LIST_BYTES);
         } catch (IOException failure) {
             throw unreadableFileList(list, failure);
         }
-        if (raw.startsWith("\uFEFF")) {
-            raw = raw.substring(1);
-        }
         List<Path> paths = raw.lines().filter(line -> !line.isBlank())
-                .map(AttachmentsPrepareCommand::parsePath)
-                .map(list.getParent()::resolve)
+                .map(line -> listed(list, line))
                 .toList();
         if (paths.isEmpty()) {
             throw invalid(list, "no files listed");
@@ -111,13 +109,22 @@ public class AttachmentsUploadCommand implements Command {
         return paths;
     }
 
+    /** The file that one line of {@code list} names, relative to the folder of the list. */
+    private static Path listed(Path list, String line) {
+        try {
+            return PathGuards.userPath(list.resolveSibling(PathGuards.requireSafeText(line)).toString());
+        } catch (InvalidPathException refused) {
+            throw new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, refused, line, refused.getReason());
+        }
+    }
+
     private Staging readStaging(Path file, int expected) {
         RawStaging staging;
         try {
-            String body = Files.readString(file);
-            staging = json.readValue(body.startsWith("\uFEFF") ? body.substring(1) : body, RawStaging.class);
+            staging = json.readValue(CliPaths.readText(file, MAX_STAGING_BYTES), RawStaging.class);
         } catch (IOException | JacksonException failure) {
-            throw invalid(file, "expected the artifact_begin data object");
+            throw new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, failure, file.toString(),
+                    "expected the artifact_begin data object");
         }
         if (staging == null || invalidId(staging.attachmentId()) || staging.files() == null
                 || staging.files().size() != expected) {

@@ -5,8 +5,10 @@ package org.veridger.cli.tests;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -16,8 +18,13 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.TestKindMap;
+import org.veridger.application.tests.ingest.IngestFormatException;
+import org.veridger.application.tests.ingest.IngestProblem;
+import org.veridger.application.tests.ingest.TestNdjsonReader;
 import org.veridger.application.tests.ingest.TestRecord.CaseLine;
+import org.veridger.cli.tests.ScannedTestCase.SourceScanLanguage;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.value.TestCaseText;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -91,12 +98,14 @@ class ManifestContractVectorsTest {
         assertThat(limits.get("maxTitleChars").asInt()).isEqualTo(TestCaseText.MAX_TITLE);
         assertThat(limits.get("maxPurposeChars").asInt()).isEqualTo(TestCaseText.MAX_PURPOSE);
         assertThat(limits.get("maxPathChars").asInt()).isEqualTo(ScannedTestCase.MAX_PATH_CHARS);
-        assertThat(limits.get("maxTagCount").asInt()).isEqualTo(ScannedTestCase.MAX_TAG_COUNT);
-        assertThat(limits.get("maxTagsJoinedChars").asInt()).isEqualTo(ScannedTestCase.MAX_TAGS_JOINED_CHARS);
+        assertThat(limits.get("maxTagCount").asInt()).isEqualTo(TestCaseText.MAX_TAG_COUNT);
+        assertThat(limits.get("maxTagsJoinedChars").asInt()).isEqualTo(TestCaseText.MAX_TAGS);
         Map<String, Function<@Nullable String, @Nullable String>> cleaners = Map.of(
-                "title", input -> ScannedTestCase.sanitizeSingleLineProse(input, TestCaseText.MAX_TITLE),
-                "purpose", input -> ScannedTestCase.sanitizeMultiLineProse(input, TestCaseText.MAX_PURPOSE),
-                "path", ScannedTestCase::sanitizePath);
+                "title", input -> scanned(input, "a purpose", "A.java", null, null).title(),
+                "purpose", input -> scanned("a title", input, "A.java", null, null).purpose(),
+                "path", input -> scanned(null, null, Objects.requireNonNull(input), null, null).path());
+        // a title without a visible character falls back to the test_ref, a purpose to the title
+        Map<String, String> fallbacks = Map.of("title", SCANNED_REF, "purpose", "a title");
         int checked = 0;
         for (JsonNode vector : vectors.get("caseText").get("fields")) {
             String field = vector.get("field").asString();
@@ -105,7 +114,8 @@ class ManifestContractVectorsTest {
                 throw new IllegalArgumentException("a field the vectors should not name: " + field);
             }
             String cleaned = cleaner.apply(text(vector.get("input")));
-            assertThat(cleaned).as(vector.get("name").asString()).isEqualTo(text(vector.get("expect")));
+            String expected = text(vector.get("expect"));
+            assertThat(cleaned).as(vector.get("name").asString()).isEqualTo(expected == null ? fallbacks.get(field) : expected);
             checked++;
         }
         assertThat(checked).isGreaterThanOrEqualTo(9);
@@ -116,15 +126,66 @@ class ManifestContractVectorsTest {
     void theTagsOfACaseFollowTheVectors() throws IOException {
         JsonNode caseText = vectors().get("caseText");
         for (JsonNode vector : caseText.get("tags")) {
-            assertThat(ScannedTestCase.normalizeTags(texts(vector.get("tags")))).as(vector.get("name").asString())
-                    .containsExactlyElementsOf(nonNullTexts(vector.get("expect")));
+            // a source that declares no tag gives none, which leaves the tags of the case as they are
+            List<String> expected = nonNullTexts(vector.get("expect"));
+            assertThat(scanned(null, null, "A.java", null, texts(vector.get("tags"))).tags()).as(vector.get("name").asString())
+                    .isEqualTo(expected.isEmpty() ? null : expected);
         }
         for (JsonNode vector : caseText.get("invalidTags")) {
             List<@Nullable String> tags = texts(vector.get("tags"));
-            assertThatThrownBy(() -> ScannedTestCase.normalizeTags(tags)).as(vector.get("why").asString())
-                    .isInstanceOfAny(IllegalArgumentException.class, ValidationException.class);
+            assertThatThrownBy(() -> scanned(null, null, "A.java", null, tags)).as(vector.get("why").asString())
+                    .isInstanceOf(ValidationException.class).hasMessageContaining("tags");
         }
-        assertThat(caseText.get("invalidTags")).hasSizeGreaterThanOrEqualTo(2);
+        assertThat(caseText.get("tags")).hasSizeGreaterThanOrEqualTo(6);
+        assertThat(caseText.get("invalidTags")).hasSizeGreaterThanOrEqualTo(14);
+    }
+
+    @Test
+    @DisplayName("tags that are no list are refused in the lines of a discoverer, never read as one tag or as none")
+    void tagsThatAreNoListAreRefused() throws IOException {
+        JsonNode values = vectors().get("caseText").get("invalidTagValues");
+        for (JsonNode vector : values) {
+            String manifest = "{\"format_version\":2,\"kind\":\"header\"}\n"
+                    + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"a.B.c()\",\"title\":\"t\","
+                    + "\"purpose\":\"p\",\"tags\":" + vector.get("tags") + "}\n";
+            assertThatThrownBy(() -> TestNdjsonReader.read(
+                    new ByteArrayInputStream(manifest.getBytes(StandardCharsets.UTF_8)), _ -> { }))
+                    .as(vector.get("why").asString())
+                    .isInstanceOfSatisfying(IngestFormatException.class, refused -> {
+                        assertThat(refused.problem()).isEqualTo(IngestProblem.BAD_FIELD);
+                        assertThat(refused.line()).isEqualTo(2);
+                        assertThat(refused.field()).contains("tags");
+                    });
+        }
+        assertThat(values).hasSizeGreaterThanOrEqualTo(4);
+    }
+
+    @Test
+    @DisplayName("the priority of a case is the token the vectors name, none when it is blank, and refused otherwise")
+    void thePriorityOfACaseFollowsTheVectors() throws IOException {
+        JsonNode caseText = vectors().get("caseText");
+        for (JsonNode vector : caseText.get("priorities")) {
+            String expected = text(vector.get("expect"));
+            assertThat(scanned(null, null, "A.java", text(vector.get("input")), null).priority())
+                    .as(vector.get("name").asString())
+                    .isEqualTo(expected == null ? null : TestCasePriority.valueOf(expected));
+        }
+        for (JsonNode vector : caseText.get("invalidPriorities")) {
+            String input = text(vector.get("input"));
+            assertThatThrownBy(() -> scanned(null, null, "A.java", input, null)).as(vector.get("why").asString())
+                    .isInstanceOf(ValidationException.class).hasMessageContaining("priority");
+        }
+        assertThat(caseText.get("priorities")).hasSizeGreaterThanOrEqualTo(5);
+        assertThat(caseText.get("invalidPriorities")).hasSizeGreaterThanOrEqualTo(5);
+    }
+
+    private static final String SCANNED_REF = "demo.CartTest.addsItem()";
+
+    /** The line that the scan writes for a case with these values. */
+    private static CaseLine scanned(@Nullable String title, @Nullable String purpose, String path, @Nullable String priority,
+            @Nullable List<@Nullable String> tags) {
+        return new ScannedTestCase(SourceScanLanguage.JAVA, null, SCANNED_REF, "junit", title, purpose, null, null, null,
+                priority, path, tags, false).toCaseLine(null, TestKindMap.parse(""), 2L);
     }
 
     private static List<String> nonNullTexts(JsonNode array) {

@@ -5,10 +5,8 @@ package org.veridger.cli.tests;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.io.BufferedWriter;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.EnumMap;
 import java.util.List;
@@ -21,7 +19,6 @@ import org.springframework.stereotype.Component;
 import org.veridger.application.tests.ingest.IngestFormatException;
 import org.veridger.application.tests.ingest.IngestProblem;
 import org.veridger.application.tests.ingest.JUnitXmlReader;
-import org.veridger.application.tests.ingest.TestFileInput;
 import org.veridger.application.tests.ingest.TestFileSyntax;
 import org.veridger.application.tests.ingest.TestNdjsonWriter;
 import org.veridger.application.tests.ingest.TestRecord;
@@ -100,13 +97,14 @@ public class TestsConvertCommand implements Command {
 
     /** Reads one JUnit XML file into {@code merger}; a file that is refused stops the command with its problem and line. */
     static void read(Path file, XmlCaseMerger merger, CliMessages messages) {
-        try (InputStream raw = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS);
-                TestFileInput.Opened opened = TestFileInput.open(raw, Files.size(file))) {
-            if (opened.syntax() != TestFileSyntax.JUNIT_XML) {
-                throw new FailureException(ErrorCode.TESTS_FILE_INVALID, file.toString(),
-                        messages.get("tests.problem.NOT_XML"), "1");
-            }
-            JUnitXmlReader.read(opened.content(), merger::add);
+        try {
+            TestFileSet.readPlain(file, opened -> {
+                if (opened.syntax() != TestFileSyntax.JUNIT_XML) {
+                    throw new FailureException(ErrorCode.TESTS_FILE_INVALID, file.toString(),
+                            messages.get("tests.problem.NOT_XML"), "1");
+                }
+                JUnitXmlReader.read(opened.content(), merger::add);
+            });
         } catch (IngestFormatException refused) {
             throw new FailureException(ErrorCode.TESTS_FILE_INVALID, refused, file.toString(),
                     messages.get(problemKey(refused.problem())), Long.toString(refused.line()));

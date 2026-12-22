@@ -2,12 +2,10 @@
 
 package org.veridger.cli.tests;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
-import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 import org.veridger.adapter.junit5.TestKindMap;
 import org.veridger.application.tests.ingest.TestRecord.CaseLine;
@@ -35,9 +33,6 @@ record ScannedTestCase(
         boolean disabled) {
 
     static final int MAX_PATH_CHARS = TestCaseText.MAX_PATH;
-    static final int MAX_TAG_COUNT = TestCaseText.MAX_TAG_COUNT;
-    /** The most code points of the tags of a case joined with commas, counted as the server counts them. */
-    static final int MAX_TAGS_JOINED_CHARS = TestCaseText.MAX_TAGS;
 
     enum SourceScanLanguage {
         JAVA("java"),
@@ -75,27 +70,27 @@ record ScannedTestCase(
         }
     }
 
-    /** Converts this statically scanned case into a validated Veridger test manifest v2 {@link CaseLine}. */
+    /**
+     * Converts this statically scanned case into a validated Veridger test manifest v2 {@link CaseLine}. The texts are made to
+     * fit their fields ({@link VisibleText#clipped}), as every producer of a manifest does (the contract vectors of
+     * adapters/contract/manifest-vectors.json); ledger IDs in them stay for requirement traceability. The tags and the priority
+     * are refused instead ({@link TestCaseText}). A source without a tag says nothing about tags, so the line has none and the
+     * case keeps the tags it has.
+     */
     CaseLine toCaseLine(@Nullable String frameworkOverride, TestKindMap kinds, long lineNumber) {
         TestCaseKey ref = TestCaseKey.of(rawTestRef, "test_ref");
         String effectiveFramework = frameworkOverride != null ? frameworkOverride : framework;
         String safePath = sanitizePath(relativePath);
-        List<String> safeTags = normalizeTags(tags);
+        List<String> safeTags = tags == null || tags.isEmpty() ? null : TestCaseText.tags("tags", tags);
 
-        String rawTitle = title == null || title.isBlank() ? ref.value() : title;
-        String safeTitle = sanitizeSingleLineProse(rawTitle, TestCaseText.MAX_TITLE);
+        String safeTitle = VisibleText.clipped(title, false, TestCaseText.MAX_TITLE);
         if (safeTitle == null) {
-            String refTitle = sanitizeSingleLineProse(ref.value(), TestCaseText.MAX_TITLE);
-            safeTitle = refTitle != null ? refTitle : ref.value();
+            safeTitle = Objects.requireNonNullElse(VisibleText.clipped(ref.value(), false, TestCaseText.MAX_TITLE), ref.value());
         }
-        String rawPurpose = purpose != null && !purpose.isBlank() ? purpose : safeTitle;
-        String safePurpose = sanitizeMultiLineProse(rawPurpose, TestCaseText.MAX_PURPOSE);
-        if (safePurpose == null) {
-            safePurpose = safeTitle;
-        }
-        String safePre = sanitizeMultiLineProse(preconditions, TestCaseText.MAX_PRECONDITIONS);
-        String safeSteps = sanitizeMultiLineProse(steps, TestCaseText.MAX_STEPS);
-        String safeExpected = sanitizeMultiLineProse(expectedResult, TestCaseText.MAX_EXPECTED_RESULT);
+        String safePurpose = Objects.requireNonNullElse(VisibleText.clipped(purpose, true, TestCaseText.MAX_PURPOSE), safeTitle);
+        String safePre = VisibleText.clipped(preconditions, true, TestCaseText.MAX_PRECONDITIONS);
+        String safeSteps = VisibleText.clipped(steps, true, TestCaseText.MAX_STEPS);
+        String safeExpected = VisibleText.clipped(expectedResult, true, TestCaseText.MAX_EXPECTED_RESULT);
         TestCasePriority parsedPriority = TestCaseText.optionalPriority(priority, "priority");
 
         String kind = TestCaseText.requiredKindCode(kinds.resolve(explicitKind, safePath), "kind");
@@ -103,36 +98,7 @@ record ScannedTestCase(
                 effectiveFramework, safePath, safeTags, disabled, lineNumber);
     }
 
-    /**
-     * Sanitizes single-line QA prose the way every producer of a manifest does (the contract vectors of
-     * adapters/contract/manifest-vectors.json): line breaks and tabs become spaces, the text is put in Unicode NFC, the
-     * characters a field may not hold are dropped, the invisible edges are trimmed, the text is clipped to
-     * {@code maxCodePoints} code points and trimmed again. Ledger IDs stay for requirement traceability.
-     *
-     * @return the text, or null when no visible character is left
-     */
-    static @Nullable String sanitizeSingleLineProse(@Nullable String raw, int maxCodePoints) {
-        if (raw == null) {
-            return null;
-        }
-        return clean(raw.replace('\r', ' ').replace('\n', ' ').replace('\t', ' '), false, maxCodePoints);
-    }
-
-    /** As {@link #sanitizeSingleLineProse}, keeping LF (CR LF and CR become LF) and TAB. */
-    static @Nullable String sanitizeMultiLineProse(@Nullable String raw, int maxCodePoints) {
-        if (raw == null) {
-            return null;
-        }
-        return clean(raw, true, maxCodePoints);
-    }
-
-    /** NFC, the disallowed characters dropped, trimmed, clipped to {@code maxCodePoints} and trimmed again; null when blank. */
-    private static @Nullable String clean(String raw, boolean multiLine, int maxCodePoints) {
-        String trimmed = VisibleText.stripEdges(stripControlling(VisibleText.normalize(raw, multiLine), multiLine));
-        String clipped = VisibleText.stripEdges(clipCodePoints(trimmed, maxCodePoints));
-        return VisibleText.hasVisibleGlyph(clipped) ? clipped : null;
-    }
-
+    /** The path with {@code /} and without a leading {@code ./}; null when nothing visible is left or it is too long to keep. */
     static @Nullable String sanitizePath(@Nullable String raw) {
         if (raw == null) {
             return null;
@@ -141,55 +107,10 @@ record ScannedTestCase(
         while (normalized.startsWith("./")) {
             normalized = normalized.substring(2);
         }
-        String cleaned = VisibleText.stripEdges(stripControlling(
-                VisibleText.normalize(Objects.requireNonNull(TestCaseKey.withoutLedgerIds(normalized)), false), false));
-        if (!VisibleText.hasVisibleGlyph(cleaned) || cleaned.codePointCount(0, cleaned.length()) > MAX_PATH_CHARS) {
+        String cleaned = VisibleText.clipped(TestCaseKey.withoutLedgerIds(normalized), false, Integer.MAX_VALUE);
+        if (cleaned == null || cleaned.codePointCount(0, cleaned.length()) > MAX_PATH_CHARS) {
             return null;
         }
         return cleaned;
-    }
-
-    static List<String> normalizeTags(@Nullable List<@Nullable String> rawTags) {
-        if (rawTags == null || rawTags.isEmpty()) {
-            return List.of();
-        }
-        Set<String> unique = new TreeSet<>();
-        for (int i = 0; i < rawTags.size(); i++) {
-            String checked = TestCaseKey.check(rawTags.get(i), "tags[" + i + "]");
-            if (checked.indexOf(',') >= 0) {
-                throw new IllegalArgumentException("tag must not contain a comma: " + checked);
-            }
-            unique.add(checked);
-        }
-        List<String> ordered = new ArrayList<>(unique);
-        if (ordered.size() > MAX_TAG_COUNT) {
-            throw new IllegalArgumentException("more than " + MAX_TAG_COUNT + " tags on one case");
-        }
-        String joined = String.join(",", ordered);
-        if (joined.codePointCount(0, joined.length()) > MAX_TAGS_JOINED_CHARS) {
-            throw new IllegalArgumentException("joined tags exceed " + MAX_TAGS_JOINED_CHARS + " characters");
-        }
-        return List.copyOf(ordered);
-    }
-
-    /** The text without the characters a field may not hold (the rule of the server, {@link VisibleText}). */
-    private static String stripControlling(String text, boolean multiLine) {
-        StringBuilder out = new StringBuilder(text.length());
-        for (int i = 0; i < text.length(); ) {
-            int cp = text.codePointAt(i);
-            if (!(multiLine ? VisibleText.isDisallowedMultiLine(cp) : VisibleText.isDisallowedSingleLine(cp))) {
-                out.appendCodePoint(cp);
-            }
-            i += Character.charCount(cp);
-        }
-        return out.toString();
-    }
-
-    private static String clipCodePoints(String text, int maxCodePoints) {
-        if (text.length() <= maxCodePoints || text.codePointCount(0, text.length()) <= maxCodePoints) {
-            return text;
-        }
-        int end = text.offsetByCodePoints(0, maxCodePoints);
-        return text.substring(0, end);
     }
 }

@@ -7,10 +7,17 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.FieldSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.DefaultApplicationArguments;
+import org.veridger.cli.ErrorCode;
+import org.veridger.cli.UsageException;
+import org.veridger.cli.support.RecordingOutput;
+import org.veridger.release.ReleaseOptionVectors;
 
 class HostUpdateApplyOptionsTest {
 
@@ -51,16 +58,23 @@ class HostUpdateApplyOptionsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "noslash", "a/b/c", "owner/repo name", "https://github.com/a/b"})
+    @FieldSource("org.veridger.release.ReleaseOptionVectors#INVALID_REPOSITORIES")
     @DisplayName("malformed repositories are rejected")
     void rejectsInvalidRepositories(String repo) {
         assertThatThrownBy(() -> new HostUpdateApplyOptions(
                 "veridger", LIB, ETC, 8765, 8865, repo, Duration.ofSeconds(60), null))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("invalid repository");
     }
 
     @Test
-    @DisplayName("zero and negative health ceilings are rejected")
+    @DisplayName("every repository form that a release can come from is accepted")
+    void acceptsValidRepositories() {
+        assertThat(ReleaseOptionVectors.VALID_REPOSITORIES).allSatisfy(repo -> assertThat(new HostUpdateApplyOptions(
+                "veridger", LIB, ETC, 8765, 8865, repo, Duration.ofSeconds(60), null).repository()).isEqualTo(repo));
+    }
+
+    @Test
+    @DisplayName("health ceilings that are not positive or longer than an int of seconds are rejected")
     void rejectsNonPositiveHealthCeiling() {
         assertThatThrownBy(() -> new HostUpdateApplyOptions(
                 "veridger", LIB, ETC, 8765, 8865, "owner/repo", Duration.ZERO, null))
@@ -68,5 +82,20 @@ class HostUpdateApplyOptionsTest {
         assertThatThrownBy(() -> new HostUpdateApplyOptions(
                 "veridger", LIB, ETC, 8765, 8865, "owner/repo", Duration.ofSeconds(-5), null))
                 .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new HostUpdateApplyOptions(
+                "veridger", LIB, ETC, 8765, 8865, "owner/repo", Duration.ofSeconds(1L << 31), null))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("between 1 and 2147483647");
+    }
+
+    @ParameterizedTest
+    @FieldSource("org.veridger.release.ReleaseOptionVectors#INVALID_HEALTH_CEILINGS")
+    @DisplayName("the command refuses a health ceiling that is no whole number of seconds in range as a wrong command line")
+    void theCommandRefusesInvalidHealthCeilings(String ceiling) {
+        HostUpdateCommand command = new HostUpdateCommand(new RecordingOutput());
+        DefaultApplicationArguments arguments = new DefaultApplicationArguments("--name=veridger", "--lib=lib", "--etc=etc",
+                "--mcp-port=8765", "--admin-port=8865", "--repo=owner/repo", "--health-ceiling=" + ceiling);
+
+        assertThatThrownBy(() -> command.run(List.of("apply"), arguments)).isInstanceOfSatisfying(UsageException.class,
+                refused -> assertThat(refused.code()).isEqualTo(ErrorCode.INVALID_OPTION_VALUE));
     }
 }

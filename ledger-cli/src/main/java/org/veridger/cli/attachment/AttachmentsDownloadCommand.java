@@ -8,10 +8,7 @@ import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
-import java.nio.charset.CodingErrorAction;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -25,6 +22,7 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliOptions;
 import org.veridger.cli.CliOutput;
+import org.veridger.cli.CliPaths;
 import org.veridger.cli.Command;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.TemporaryFile;
@@ -51,6 +49,8 @@ public class AttachmentsDownloadCommand implements Command {
     private static final String URL = "url";
     /** How long the body of the answer may deliver nothing before the transfer is given up. */
     private static final Duration IDLE = Duration.ofSeconds(30);
+    /** The slowest download that is waited for, in bytes a second: the whole body has the time of its size at this speed. */
+    private static final long SLOWEST_BYTES_PER_SECOND = 16_384;
     private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
     private static final int BUFFER_BYTES = 65_536;
     /** The most a plan (the data of {@code artifact_read}) may hold: a few short fields. */
@@ -107,12 +107,7 @@ public class AttachmentsDownloadCommand implements Command {
     private DownloadPlan readPlan(Path path) {
         RawDownloadPlan plan;
         try {
-            String body = StandardCharsets.UTF_8.newDecoder()
-                    .onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(PathGuards.readPlainFile(path, MAX_PLAN_BYTES)))
-                    .toString();
-            plan = json.readValue(body.startsWith("\uFEFF") ? body.substring(1) : body, RawDownloadPlan.class);
+            plan = json.readValue(CliPaths.readText(path, MAX_PLAN_BYTES), RawDownloadPlan.class);
         } catch (CharacterCodingException badEncoding) {
             throw invalid(path, "file is not valid UTF-8", badEncoding);
         } catch (IOException | JacksonException invalid) {
@@ -154,14 +149,20 @@ public class AttachmentsDownloadCommand implements Command {
         }
     }
 
-    /** Streams the answer into {@code temporary}, never more bytes than the plan declares. */
+    /** How long the whole download of {@code size} bytes may take: a body that trickles never holds the command for ever. */
+    static Duration wholeDownload(long size) {
+        return TransferHttp.CALL_TIMEOUT.plusSeconds(size / SLOWEST_BYTES_PER_SECOND);
+    }
+
+    /** Streams the answer into {@code temporary}, never more bytes than the plan declares and never longer than they may take. */
     private void receive(DownloadPlan plan, URI base, Path target, Path temporary) throws IOException {
         HttpRequest request = TransferHttp.request(TransferHttp.at(base, TransferHttp.DOWNLOAD_PATH))
                 .timeout(TransferHttp.CALL_TIMEOUT).header(TransferHttp.DOWNLOAD_HEADER, plan.downloadTicket()).GET().build();
         try (HttpClient client = TransferHttp.client();
-                InputStream body = transfer.send(client, request, base).body();
+                InputStream body = transfer.send(client, request, base, wholeDownload(plan.size()));
                 IdleInput input = new IdleInput(body, idleTimeout);
-                var sink = Files.newOutputStream(temporary, StandardOpenOption.TRUNCATE_EXISTING)) {
+                var sink = Files.newOutputStream(temporary, StandardOpenOption.WRITE,
+                        StandardOpenOption.TRUNCATE_EXISTING, LinkOption.NOFOLLOW_LINKS)) {
             byte[] buffer = new byte[BUFFER_BYTES];
             long total = 0L;
             for (int read = read(input, buffer, base); read >= 0; read = read(input, buffer, base)) {

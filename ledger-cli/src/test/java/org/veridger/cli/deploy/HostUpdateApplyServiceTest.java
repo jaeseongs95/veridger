@@ -11,12 +11,16 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
+import com.sun.management.ThreadMXBean;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.lang.management.ManagementFactory;
 import java.net.URI;
+import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -32,6 +36,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.jar.JarFile;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.jspecify.annotations.Nullable;
@@ -66,6 +71,52 @@ class HostUpdateApplyServiceTest {
         assertThat(result.succeeded()).isTrue();
         assertThat(Files.exists(fixture.updDir.resolve("status.properties"))).isFalse();
         assertThat(fixture.events).isEmpty();
+    }
+
+    @Test
+    @DisplayName("a staged JAR that is missing, or larger than a JAR may be, stops the update before a service is stopped, with its "
+            + "name and the reason")
+    void refusesAMissingOrOversizedStagedJar(@TempDir Path root) throws Exception {
+        Fixture missing = new Fixture(root.resolve("missing"), "17.0.2", true);
+        missing.stageRelease("17.0.3");
+        Files.delete(missing.stagedDir.resolve(DeployLayout.MCP_JAR));
+
+        Fixture oversized = new Fixture(root.resolve("oversized"), "17.0.2", true);
+        oversized.stageRelease("17.0.3");
+        Path jar = oversized.stagedDir.resolve(DeployLayout.MCP_JAR);
+        Files.delete(jar);
+        try (FileChannel sparse = FileChannel.open(jar, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE,
+                StandardOpenOption.SPARSE)) {
+            assertThat(sparse.write(ByteBuffer.wrap(new byte[1]), HostUpdateApplyOptions.MAX_JAR_BYTES)).isOne();
+        }
+
+        for (Fixture fixture : List.of(missing, oversized)) {
+            assertThat(fixture.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.FAILED);
+            assertThat(fixture.readStatus().detail())
+                    .contains("Missing, oversized, or unsafe staged jar: " + DeployLayout.MCP_JAR);
+            assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.MCP_JAR))).isEqualTo(OLD_MCP);
+            assertThat(fixture.events).isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("an update takes much less memory than one JAR has bytes: the staged and the installed JAR are copied in pieces")
+    void largeJarsAreNotHeldInMemory(@TempDir Path root) throws Exception {
+        int jarBytes = 32 * 1024 * 1024;
+        Fixture fixture = new Fixture(root, "17.0.2", true);
+        fixture.newCli = new byte[jarBytes];
+        fixture.stageRelease("17.0.3");
+        Files.write(fixture.lib.resolve(DeployLayout.CLI_JAR), new byte[jarBytes]);
+        ThreadMXBean threads = ManagementFactory.getPlatformMXBean(ThreadMXBean.class);
+
+        long before = threads.getCurrentThreadAllocatedBytes();
+        HostUpdateApplyResult result = fixture.run();
+        long allocated = threads.getCurrentThreadAllocatedBytes() - before;
+
+        assertThat(result.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.SUCCEEDED);
+        assertThat(fixture.lib.resolve(DeployLayout.CLI_JAR)).hasSize(jarBytes);
+        assertThat(before).as("this JVM counts what a thread allocates").isPositive();
+        assertThat(allocated).isLessThan(jarBytes / 2);
     }
 
     @Test
@@ -185,7 +236,7 @@ class HostUpdateApplyServiceTest {
         duplicate.stageRelease("17.0.3", "# veridger-release v17.0.3\n", true);
         HostUpdateApplyResult dupResult = duplicate.run();
         assertThat(dupResult.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.FAILED);
-        assertThat(dupResult.detail()).contains("Duplicate");
+        assertThat(dupResult.detail()).startsWith("duplicate entry in SHA256SUMS manifest: ");
         assertThat(duplicate.events).isEmpty();
 
         Fixture badHash = new Fixture(root.resolve("hash"), "17.0.2", true);
@@ -209,6 +260,88 @@ class HostUpdateApplyServiceTest {
         assertThat(result.detail()).startsWith("Schema preflight failed: ");
         assertThat(fixture.events).isEmpty();
         assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.CLI_JAR))).isEqualTo(OLD_CLI);
+    }
+
+    /** What another program does in the installation folder during an update. */
+    @FunctionalInterface
+    private interface FolderChange {
+        void apply(Path lib) throws IOException;
+    }
+
+    private static Path onlyFolder(Path lib, String pattern) throws IOException {
+        try (DirectoryStream<Path> folders = Files.newDirectoryStream(lib, pattern)) {
+            return folders.iterator().next();
+        }
+    }
+
+    @Test
+    @DisplayName("a JAR that changes between its check and the swap is not installed, and the update is rolled back")
+    void aCheckedJarThatChangesIsNotInstalled(@TempDir Path root) throws Exception {
+        Fixture fixture = new Fixture(root, "17.0.2", true);
+        fixture.stageRelease("17.0.3");
+        fixture.healthyAfterRollback = true;
+        fixture.atFirstStop = lib -> Files.writeString(
+                onlyFolder(lib, ".veridger-upd-*").resolve(DeployLayout.MCP_JAR), "changed after the check");
+
+        HostUpdateApplyResult result = fixture.run();
+
+        assertThat(result.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.ROLLED_BACK);
+        assertThat(result.detail()).isEqualTo("SHA-256 checksum mismatch for " + DeployLayout.MCP_JAR);
+        assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.CLI_JAR))).isEqualTo(OLD_CLI);
+        assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.MCP_JAR))).isEqualTo(OLD_MCP);
+        assertThat(fixture.lib).isDirectoryNotContaining("glob:**.tmp");
+    }
+
+    @Test
+    @DisplayName("a backup that is not what was backed up is not restored, and the result asks for a recovery by hand")
+    void aChangedBackupIsNotRestored(@TempDir Path root) throws Exception {
+        Fixture fixture = new Fixture(root, "17.0.2", true);
+        fixture.stageRelease("17.0.3");
+        fixture.healthyAfterRollback = true;
+        fixture.probeFailure = new IllegalStateException("probe failure");
+        fixture.atFirstStop = lib -> Files.writeString(
+                onlyFolder(lib, "backup-*").resolve(DeployLayout.MCP_JAR), "changed after the backup");
+
+        HostUpdateApplyResult result = fixture.run();
+
+        assertThat(result.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.RECOVERY_REQUIRED);
+        assertThat(result.detail()).contains("rollback failed (" + DeployLayout.MCP_JAR + ": SHA-256 checksum mismatch");
+        assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.CLI_JAR))).isEqualTo(OLD_CLI);
+        assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.MCP_JAR))).isEqualTo(NEW_MCP);
+    }
+
+    @Test
+    @DisplayName("an updater that runs from a copy of ledger-cli.jar replaces the installed one while the copy stays open")
+    void replacesTheInstalledJarWhileTheUpdaterRunsFromACopy(@TempDir Path root) throws Exception {
+        Fixture fixture = new Fixture(root.resolve("host"), "17.0.2", true);
+        fixture.stageRelease("17.0.3");
+        Path copy = Files.createDirectory(root.resolve("stage")).resolve(DeployLayout.CLI_JAR);
+        writeJarWithManifestVersion(copy);
+
+        // as a JVM holds the JAR it runs from
+        try (JarFile running = new JarFile(copy.toFile())) {
+            HostUpdateApplyResult result = fixture.run();
+
+            assertThat(result.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.SUCCEEDED);
+            assertThat(running.getManifest()).isNotNull();
+        }
+        assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.CLI_JAR))).isEqualTo(NEW_CLI);
+    }
+
+    @Test
+    @DisplayName("an unexpected failure during the health wait rolls the jars back instead of leaving the new ones in place")
+    void anUncheckedFailureRollsBack(@TempDir Path root) throws Exception {
+        Fixture fixture = new Fixture(root, "17.0.2", true);
+        fixture.stageRelease("17.0.3");
+        fixture.healthyAfterRollback = true;
+        fixture.probeFailure = new IllegalStateException("probe failure");
+
+        HostUpdateApplyResult result = fixture.run();
+
+        assertThat(result.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.ROLLED_BACK);
+        assertThat(result.detail()).isEqualTo("probe failure");
+        assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.CLI_JAR))).isEqualTo(OLD_CLI);
+        assertThat(fixture.events).containsExactly("stop", "start", "stop", "start");
     }
 
     @Test
@@ -393,10 +526,13 @@ class HostUpdateApplyServiceTest {
         final AtomicInteger mcpProbes = new AtomicInteger();
 
         Duration healthCeiling = Duration.ofSeconds(600);
+        byte[] newCli = NEW_CLI;
+        @Nullable FolderChange atFirstStop;
         HostUpdateDatabaseOperations.Plan plan = HostUpdateDatabaseOperations.Plan.JARS_ONLY;
         @Nullable IOException planFailure;
         @Nullable IOException backupFailure;
         @Nullable IOException migrateFailure;
+        @Nullable RuntimeException probeFailure;
         int mcpUpAtAttempt = 1;
         int mcpFailStateAtAttempt;
         int mcpAutoRestartAtAttempt;
@@ -470,8 +606,13 @@ class HostUpdateApplyServiceTest {
 
             HostUpdateServiceControl control = new HostUpdateServiceControl() {
                 @Override
-                public void stopServices(String mcp, String admin) {
+                public void stopServices(String mcp, String admin) throws IOException {
                     events.add("stop");
+                    FolderChange change = atFirstStop;
+                    if (change != null) {
+                        atFirstStop = null;
+                        change.apply(lib);
+                    }
                     if (events.contains("start")) {
                         inRollback = true;
                         mcpProbes.set(0);
@@ -514,6 +655,9 @@ class HostUpdateApplyServiceTest {
                             ? HostUpdateHealthProbe.ProbeResult.healthy()
                             : HostUpdateHealthProbe.ProbeResult.unhealthy("down");
                 }
+                if (probeFailure != null) {
+                    throw probeFailure;
+                }
                 if (port == 8765) {
                     int attempt = mcpProbes.incrementAndGet();
                     return attempt >= mcpUpAtAttempt
@@ -541,7 +685,7 @@ class HostUpdateApplyServiceTest {
                 boolean duplicateCli) throws Exception {
             Files.createDirectories(stagedDir);
             Map<String, byte[]> jars = new LinkedHashMap<>();
-            jars.put(DeployLayout.CLI_JAR, NEW_CLI);
+            jars.put(DeployLayout.CLI_JAR, newCli);
             jars.put(DeployLayout.MCP_JAR, NEW_MCP);
             jars.put(DeployLayout.ADMIN_JAR, NEW_ADMIN);
 

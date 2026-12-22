@@ -6,18 +6,15 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
-import java.nio.file.FileSystemException;
 import java.nio.file.FileSystems;
 import java.nio.file.FileVisitOption;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
-import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
 import java.nio.file.SimpleFileVisitor;
-import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -26,6 +23,7 @@ import java.util.List;
 import java.util.TreeSet;
 import org.veridger.application.tests.ingest.TestFileInput;
 import org.veridger.cli.ErrorCode;
+import org.veridger.cli.PlainFile;
 import org.veridger.cli.UsageException;
 import org.veridger.files.PathGuards;
 
@@ -53,16 +51,12 @@ public final class TestFileSet {
     }
 
     /**
-     * Opens {@code file} without following links, verifies its leaf entry is a plain regular file (neither a symbolic
-     * link nor a reparse point / special file), and passes the size read directly from the opened channel to
-     * {@link TestFileInput#open} so size measurement never races with a second path lookup.
+     * Opens {@code file} without following links, verifies that it is the plain regular file it was before it was opened and
+     * that every folder above it is a plain folder ({@link PlainFile}), and passes the size read directly from the opened
+     * channel to {@link TestFileInput#open} so size measurement never races with a second path lookup.
      */
     static void readPlain(Path file, OpenedConsumer consumer) throws IOException {
-        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
-            BasicFileAttributes attrs = PathGuards.requireNotLink(file);
-            if (!attrs.isRegularFile()) {
-                throw new FileSystemException(file.toString(), null, "not a regular file");
-            }
+        try (FileChannel channel = PlainFile.inspect(file).open(file)) {
             long size = channel.size();
             try (InputStream raw = Channels.newInputStream(channel);
                     TestFileInput.Opened opened = TestFileInput.open(raw, size)) {
@@ -92,7 +86,7 @@ public final class TestFileSet {
     }
 
     private static Path single(String operand) {
-        Path path = parse(operand).toAbsolutePath();
+        Path path = parse(operand, operand).toAbsolutePath();
         try {
             Path parent = path.getParent();
             if (parent != null) {
@@ -108,16 +102,22 @@ public final class TestFileSet {
     }
 
     private static List<Path> glob(String operand) {
+        try {
+            // the part with the wildcards is no path of the host, so its text is held to the rules of a path here
+            PathGuards.requireSafeText(operand);
+        } catch (InvalidPathException refused) {
+            throw new UsageException(ErrorCode.TESTS_NO_FILES, refused, operand);
+        }
         String normalized = operand.replace('\\', '/');
         String[] parts = normalized.split("/", -1);
         int fixed = 0;
         while (fixed < parts.length - 1 && !isGlob(parts[fixed])) {
             fixed++;
         }
-        String base = String.join("/", Arrays.copyOfRange(parts, 0, fixed));
+        // the separator stays at the end: without it "/" would be no path and "C:/" the current folder of the drive
+        String base = fixed == 0 ? "." : String.join("/", Arrays.copyOfRange(parts, 0, fixed)) + "/";
         String pattern = String.join("/", Arrays.copyOfRange(parts, fixed, parts.length));
-        Path root = (base.isEmpty() && normalized.startsWith("/") ? parse("/") : parse(base.isEmpty() ? "." : base))
-                .toAbsolutePath().normalize();
+        Path root = parse(base, operand).toAbsolutePath().normalize();
         try {
             PathGuards.requirePlainDirectories(root, true);
         } catch (NoSuchFileException missing) {
@@ -155,11 +155,12 @@ public final class TestFileSet {
         return found;
     }
 
-    private static Path parse(String raw) {
+    /** The path of {@code raw}, all or the first part of {@code operand}, which a refusal names as it was given. */
+    private static Path parse(String raw, String operand) {
         try {
             return PathGuards.userPath(raw);
         } catch (InvalidPathException invalid) {
-            throw new UsageException(ErrorCode.TESTS_NO_FILES, invalid, raw);
+            throw new UsageException(ErrorCode.TESTS_NO_FILES, invalid, operand);
         }
     }
 }

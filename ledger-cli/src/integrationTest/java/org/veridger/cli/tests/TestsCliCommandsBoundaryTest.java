@@ -100,7 +100,10 @@ class TestsCliCommandsBoundaryTest {
         Path badNestedUpload = Files.writeString(tmp.resolve("bad-nested.json"),
                 "{\"data\":{\"upload\":\"nope\"}}", StandardCharsets.UTF_8);
         assertThatThrownBy(() -> TestStagingFile.read(badNestedUpload.toString(), json))
-                .isInstanceOf(UsageException.class);
+                .isInstanceOfSatisfying(UsageException.class, e -> {
+                    assertThat(e.code()).isEqualTo(ErrorCode.TESTS_STAGING_INVALID);
+                    assertThat(e.arguments()).containsExactly(badNestedUpload.toString());
+                });
 
         // Field-level rejections: non-string ingest_id, bad UUID, null/bad sha256, oversized/malformed ticket, bad sizes.
         List<String> invalidPayloads = List.of(
@@ -162,7 +165,11 @@ class TestsCliCommandsBoundaryTest {
         XmlCaseMerger merger = new XmlCaseMerger();
         assertThatThrownBy(() -> TestsConvertCommand.read(tmp.resolve("missing.xml"), merger, messages))
                 .isInstanceOfSatisfying(FailureException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_FILE_INVALID));
+                        e -> {
+                            assertThat(e.code()).isEqualTo(ErrorCode.TESTS_FILE_INVALID);
+                            assertThat(e.arguments()).containsExactly(tmp.resolve("missing.xml").toString(),
+                                    "tests.problem.UNREADABLE", "0");
+                        });
 
         assertThatThrownBy(() -> TestsConvertCommand.target("bad\0out.ndjson"))
                 .isInstanceOfSatisfying(UsageException.class,
@@ -177,7 +184,10 @@ class TestsCliCommandsBoundaryTest {
         // Write into a non-existent directory raises TESTS_OUT_FAILED.
         assertThatThrownBy(() -> TestsConvertCommand.write(tmp.resolve("no-such-dir/out.ndjson"), List.of()))
                 .isInstanceOfSatisfying(FailureException.class,
-                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_FAILED));
+                        e -> {
+                            assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_FAILED);
+                            assertThat(e.arguments()).startsWith(tmp.resolve("no-such-dir/out.ndjson").toString());
+                        });
     }
 
     @Test
@@ -206,9 +216,12 @@ class TestsCliCommandsBoundaryTest {
         assertThat(cli.run(tmp.resolve("s4"), null, new RecordingOutput(), "tests-upload", "plan",
                 xml.toString(), "--out=" + mergedSingle).exitCode()).isZero();
         assertThat(mergedSingle).exists();
-        assertThat(cli.run(tmp.resolve("s5"), null, new RecordingOutput(), "tests-upload", "plan",
-                emptyXml.toString(), "--out=" + tmp.resolve("empty-out.ndjson")).code())
-                .contains(ErrorCode.TESTS_FILE_INVALID);
+        Outcome emptyMerge = cli.run(tmp.resolve("s5"), null, new RecordingOutput(), "tests-upload", "plan",
+                emptyXml.toString(), "--out=" + tmp.resolve("empty-out.ndjson"));
+        assertThat(emptyMerge.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+        assertThat(emptyMerge.refusal().orElseThrow().arguments())
+                .containsExactly(emptyXml.toString(), "the file holds no result", "0");
+        assertThat(tmp.resolve("empty-out.ndjson")).doesNotExist();
 
         // tests-upload --ci validation errors: --sync + (--run-key | --environment | --out),
         // --sync with XML (WRONG_FORMAT), --sync with result line (NOT_MANIFEST), --sync with empty header (NO_CASES),
@@ -258,9 +271,11 @@ class TestsCliCommandsBoundaryTest {
         assertThat(cli.run(tmp.resolve("sy4"), null, new RecordingOutput(), "tests-sync", "plan",
                 xml.toString(), "--url=http://127.0.0.1:8080").code())
                 .contains(ErrorCode.INVALID_OPTION_VALUE);
-        assertThat(cli.run(tmp.resolve("sy5"), null, new RecordingOutput(), "tests-sync", "plan",
-                tmp.resolve("missing.ndjson").toString()).code())
-                .contains(ErrorCode.TESTS_FILE_INVALID);
+        Outcome missingManifest = cli.run(tmp.resolve("sy5"), null, new RecordingOutput(), "tests-sync", "plan",
+                tmp.resolve("missing.ndjson").toString());
+        assertThat(missingManifest.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+        assertThat(missingManifest.refusal().orElseThrow().arguments())
+                .containsExactly(tmp.resolve("missing.ndjson").toString(), "the file cannot be read", "0");
 
         // tests-status rejects extra positional operands.
         assertThat(cli.run(tmp.resolve("st1"), null, new RecordingOutput(), "tests-status", "unexpected").code())

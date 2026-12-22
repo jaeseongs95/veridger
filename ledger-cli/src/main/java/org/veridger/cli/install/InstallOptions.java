@@ -21,6 +21,8 @@ import org.veridger.cli.deploy.DeployOptions;
 import org.veridger.cli.secret.SecretFolder;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaProperties;
+import org.veridger.files.PathGuards;
+import org.veridger.release.RepositorySlug;
 import org.veridger.release.SemVer;
 import org.veridger.seed.SeedBundle;
 import org.veridger.seed.SeedUnavailableException;
@@ -87,12 +89,14 @@ public record InstallOptions(
     public static final String DEFAULT_APP_ACCOUNT = "ledger_app";
     public static final String DEFAULT_REPO = "jaeseongs95/veridger";
 
+    /** The value of {@code --version} for the newest release, exactly in this form, as a tag is exactly {@code vX.Y.Z}. */
+    static final String LATEST = "latest";
+
     static final int MIN_PORT = 1024;
     static final int MAX_PORT = 65535;
 
     private static final Pattern DRIVER_FILE_NAME = Pattern.compile("^[\\p{L}\\p{M}\\p{N}._+-]+\\.jar$");
     private static final Pattern DRIVER_CLASS_NAME = Pattern.compile("^[A-Za-z_][A-Za-z0-9_$.]*$");
-    private static final Pattern REPO_PATTERN = Pattern.compile("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$");
     private static final Pattern LINUX_PATH_SEGMENT = Pattern.compile("^[\\p{L}\\p{M}\\p{N}._+()-]+$");
     private static final Pattern WINDOWS_PATH_SEGMENT = Pattern.compile("^[ \\p{L}\\p{M}\\p{N}._+()-]+$");
     private static final Pattern FORBIDDEN_JAVA_CHARS = Pattern.compile("[\"'%&|^!;<>`=*?{}\\[\\]\\r\\n\\x00]");
@@ -268,7 +272,7 @@ public record InstallOptions(
         }
 
         String repo = valueOrDefault(CliOptions.valueOrNull(arguments, OPTION_REPO), DEFAULT_REPO);
-        if (!REPO_PATTERN.matcher(repo).matches()) {
+        if (!RepositorySlug.isValid(repo)) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
 
@@ -279,7 +283,7 @@ public record InstallOptions(
         Path updater = rawUpdater == null ? null : CliPaths.given(rawUpdater, ErrorCode.INVALID_OPTION_VALUE);
 
         String version = CliOptions.valueOrNull(arguments, OPTION_VERSION);
-        if (version != null && !"latest".equals(version)) {
+        if (version != null && !LATEST.equals(version)) {
             var matcher = VERSION_TAG.matcher(version);
             if (!matcher.matches() || SemVer.parse(matcher.group(1)).isEmpty()) {
                 throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
@@ -318,8 +322,13 @@ public record InstallOptions(
         Path updaterSource = options.updater();
         if (updaterSource == null) {
             Path candidate = options.jars().resolve(options.platformKind().updaterFileName());
-            if (InstallFiles.isPlainEntryPresent(candidate)) {
-                updaterSource = candidate;
+            try {
+                if (PathGuards.readPlainIfPresent(candidate).isPresent()) {
+                    updaterSource = candidate;
+                }
+            } catch (IOException refused) {
+                throw new FailureException(ErrorCode.HOST_UPDATE_FAILED, refused,
+                        "the host updater script beside the JARs is a link or cannot be looked at: " + candidate);
             }
         }
         String driverFileName = requireDriverFileName(options.driverJar());

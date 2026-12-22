@@ -199,11 +199,15 @@ class TestsUploadCommandTest {
         Outcome dirRefused = run(cli, new RecordingOutput(), "tests-upload", "--ci", "--sync", "--project=P1",
                 "--operation-key=sync-dir-1", dir.toString());
         assertThat(dirRefused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+        assertThat(dirRefused.refusal().orElseThrow().arguments())
+                .containsExactly(dir.toString(), "the file cannot be read", "0");
         assertThat(dirRefused.refusal().orElseThrow().getCause()).isInstanceOf(IOException.class);
 
         Outcome linkRefused = run(cli, new RecordingOutput(), "tests-upload", "--ci", "--sync", "--project=P1",
                 "--operation-key=sync-link-1", link.toString());
         assertThat(linkRefused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+        assertThat(linkRefused.refusal().orElseThrow().arguments())
+                .containsExactly(link.toString(), "the file cannot be read", "0");
         assertThat(linkRefused.refusal().orElseThrow().getCause()).isInstanceOf(IOException.class);
     }
 

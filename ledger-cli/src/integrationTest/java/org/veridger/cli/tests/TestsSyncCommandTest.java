@@ -144,13 +144,13 @@ class TestsSyncCommandTest {
         assertThatThrownBy(() -> TestFileSet.readPlain(link, _ -> { }))
                 .isInstanceOf(IOException.class);
 
-        Outcome dirPlan = run(cli, new RecordingOutput(), "tests-sync", "plan", dir.toString());
-        assertThat(dirPlan.code()).contains(ErrorCode.TESTS_FILE_INVALID);
-        assertThat(dirPlan.refusal().orElseThrow().getCause()).isInstanceOf(IOException.class);
-
-        Outcome linkPlan = run(cli, new RecordingOutput(), "tests-sync", "plan", link.toString());
-        assertThat(linkPlan.code()).contains(ErrorCode.TESTS_FILE_INVALID);
-        assertThat(linkPlan.refusal().orElseThrow().getCause()).isInstanceOf(IOException.class);
+        for (Path leaf : List.of(dir, link)) {
+            Outcome plan = run(cli, new RecordingOutput(), "tests-sync", "plan", leaf.toString());
+            assertThat(plan.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+            assertThat(plan.refusal().orElseThrow().arguments())
+                    .containsExactly(leaf.toString(), "the file cannot be read", "0");
+            assertThat(plan.refusal().orElseThrow().getCause()).isInstanceOf(IOException.class);
+        }
 
         byte[] payload = (HEADER + testCase("acme::channel")).getBytes(StandardCharsets.UTF_8);
         Path regular = Files.write(tmp.resolve("channel.ndjson"), payload);

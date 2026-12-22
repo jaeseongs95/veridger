@@ -11,6 +11,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -57,9 +58,6 @@ public interface HostCommands {
         public static final Set<String> JAVA_OPTION_PREFIXES = Set.of(
                 "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS");
 
-        /** Environment variable prefix stripped before running PostgreSQL client tools. */
-        public static final Set<String> DATABASE_STRIPPED_PREFIXES = Set.of("PG");
-
         /** Environment variable prefixes stripped before running database migration subprocesses. */
         public static final Set<String> MIGRATION_STRIPPED_PREFIXES = Set.of(
                 "LEDGER_", "SPRING_", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS");
@@ -91,6 +89,13 @@ public interface HostCommands {
                 }
             });
             environmentOverrides = Map.copyOf(environmentOverrides);
+            // Windows takes two names that differ in case only for one variable: which value won would be left to chance
+            Set<String> overriddenNames = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+            for (String key : environmentOverrides.keySet()) {
+                if (!overriddenNames.add(key)) {
+                    throw new IllegalArgumentException("environment variable is given twice in different case: " + key);
+                }
+            }
 
             Objects.requireNonNull(strippedEnvPrefixes, "strippedEnvPrefixes");
             Set<String> normalized = new LinkedHashSet<>();
@@ -116,14 +121,6 @@ public interface HostCommands {
                 long maxOutputBytes) {
             return new CommandSpec(arguments, workingDirectory, Map.of(), JAVA_OPTION_PREFIXES,
                     timeout, maxOutputBytes, null, null);
-        }
-
-        /** Builds a spec for a PostgreSQL command with inherited {@code PG*} variables stripped. */
-        public static CommandSpec forDatabase(List<String> arguments, Path workingDirectory,
-                Map<String, String> environmentOverrides, Duration timeout, long maxOutputBytes,
-                @Nullable Path logFile) {
-            return new CommandSpec(arguments, workingDirectory, environmentOverrides, DATABASE_STRIPPED_PREFIXES,
-                    timeout, maxOutputBytes, logFile, null);
         }
 
         /** Builds a spec for a migration command with application, Spring, and JVM option variables stripped. */

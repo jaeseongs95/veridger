@@ -65,6 +65,7 @@ import org.veridger.cli.CliOutput;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.net.WebAddress;
+import org.veridger.release.ResponseDeadline;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -84,8 +85,9 @@ public class OAuthAccessTokenProvider {
     static final int MAX_REDIRECTS = 3;
 
     /** Never follows a redirect by itself: the metadata redirects are followed by {@link #getJson}, address by address. */
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(HTTP_TIMEOUT)
-            .followRedirects(HttpClient.Redirect.NEVER).build();
+    private final HttpClient http;
+    /** How long one request may take, the whole body of its answer included. */
+    private final Duration requestTime;
     private final JsonMapper json;
     private final CliOutput output;
     private final CliMessages messages;
@@ -98,11 +100,18 @@ public class OAuthAccessTokenProvider {
     @Autowired
     public OAuthAccessTokenProvider(JsonMapper json, CliOutput output, CliMessages messages,
             OAuthTokenCache tokenCache) {
-        this(json, output, messages, tokenCache, OAuthAccessTokenProvider::openBrowser, Clock.systemUTC());
+        this(json, output, messages, tokenCache, OAuthAccessTokenProvider::openBrowser, Clock.systemUTC(), HTTP_TIMEOUT);
     }
 
     OAuthAccessTokenProvider(JsonMapper json, CliOutput output, CliMessages messages, OAuthTokenCache tokenCache,
             AuthorizationBrowser browser, Clock clock) {
+        this(json, output, messages, tokenCache, browser, clock, HTTP_TIMEOUT);
+    }
+
+    OAuthAccessTokenProvider(JsonMapper json, CliOutput output, CliMessages messages, OAuthTokenCache tokenCache,
+            AuthorizationBrowser browser, Clock clock, Duration requestTime) {
+        this.http = HttpClient.newBuilder().connectTimeout(requestTime).followRedirects(HttpClient.Redirect.NEVER).build();
+        this.requestTime = requestTime;
         this.json = json;
         this.output = output;
         this.messages = messages;
@@ -110,7 +119,7 @@ public class OAuthAccessTokenProvider {
         this.browser = browser;
         this.clock = clock;
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(http);
-        requestFactory.setReadTimeout(HTTP_TIMEOUT);
+        requestFactory.setReadTimeout(requestTime);
         this.tokenRestClient = RestClient.builder().requestFactory(requestFactory)
                 .configureMessageConverters(converters -> converters.disableDefaults()
                         .addCustomConverter(new FormHttpMessageConverter())
@@ -466,12 +475,13 @@ public class OAuthAccessTokenProvider {
         body.put("grant_types", List.of("authorization_code", "refresh_token"));
         body.put("response_types", List.of("code"));
         body.put("token_endpoint_auth_method", "none");
-        HttpRequest request = HttpRequest.newBuilder(URI.create(endpoint)).timeout(HTTP_TIMEOUT)
+        HttpRequest request = HttpRequest.newBuilder(URI.create(endpoint)).timeout(requestTime)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build();
+        ResponseDeadline deadline = ResponseDeadline.after(requestTime);
         HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
         Registration registration;
-        try (InputStream answer = response.body()) {
+        try (InputStream answer = deadline.guard(response.body())) {
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 throw failed();
             }
@@ -557,9 +567,10 @@ public class OAuthAccessTokenProvider {
         for (int followed = 0; followed <= MAX_REDIRECTS; followed++) {
             HttpRequest request = HttpRequest
                     .newBuilder(URI.create(normalizeUri(current.toASCIIString(), requireHttps)))
-                    .timeout(HTTP_TIMEOUT).header("Accept", "application/json").GET().build();
+                    .timeout(requestTime).header("Accept", "application/json").GET().build();
+            ResponseDeadline deadline = ResponseDeadline.after(requestTime);
             HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            try (InputStream body = response.body()) {
+            try (InputStream body = deadline.guard(response.body())) {
                 int status = response.statusCode();
                 if (!isRedirect(status)) {
                     if (status < 200 || status >= 300) {

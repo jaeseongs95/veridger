@@ -11,6 +11,7 @@ import java.nio.CharBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -46,6 +47,7 @@ import org.veridger.files.PathGuards;
 import org.veridger.files.PrivateFolder;
 import org.veridger.files.PrivateTemp;
 import org.veridger.files.WellKnownAccount;
+import org.veridger.release.ChecksumVerifier;
 import org.yaml.snakeyaml.error.YAMLException;
 
 /**
@@ -156,16 +158,13 @@ public final class HostDatabaseUpdate {
             properties.setProperty("schema", database.schema());
             properties.setProperty("owner", owner);
             properties.setProperty("pgDump", pgDump.toString());
-            properties.setProperty("driverHash", HexFormat.of().formatHex(
-                    java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(pinnedDriver))));
+            properties.setProperty("driverHash", new ChecksumVerifier().sha256(pinnedDriver));
             replacePrivateFile(directory.resolve("settings.properties"), out -> properties.store(out, null));
             replacePrivateFile(directory.resolve(SECRET), out -> {
                 var writer = new java.io.OutputStreamWriter(out, java.nio.charset.StandardCharsets.UTF_8);
                 writer.append(CharBuffer.wrap(secret)).append('\n');
                 writer.flush();
             });
-        } catch (java.security.NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException(impossible);
         } finally {
             Arrays.fill(secret, '\0');
         }
@@ -310,11 +309,12 @@ public final class HostDatabaseUpdate {
         if (directoryValue == null || directoryValue.isBlank() || keyDirValue == null || keyDirValue.isBlank()) {
             return null;
         }
-        Path keyDirGiven = Path.of(keyDirValue);
-        requirePlainDirectory(keyDirGiven, "attachment key");
-        Path attachmentDir = Path.of(directoryValue).toAbsolutePath().normalize();
-        Path keyDir = keyDirGiven.toAbsolutePath().normalize();
-        if (keyDir.startsWith(attachmentDir)) {
+        Path keyDir = settingsPath(keyDirValue, "attachment key");
+        requirePlainDirectory(keyDir, "attachment key");
+        Path attachmentDir = settingsPath(directoryValue, "attachment");
+        // the attachments may lie behind a link (another disk), so the folders themselves are compared and not the names alone
+        boolean behindALink = Files.exists(attachmentDir) && keyDir.toRealPath().startsWith(attachmentDir.toRealPath());
+        if (keyDir.startsWith(attachmentDir) || behindALink) {
             throw new IOException("Attachment key directory must not be inside the attachment directory");
         }
 
@@ -336,6 +336,18 @@ public final class HostDatabaseUpdate {
         byte[] idBytes = new byte[ATTACHMENT_KEY_ID_BYTES];
         KEY_RANDOM.nextBytes(idBytes);
         return "key-" + HexFormat.of().formatHex(idBytes);
+    }
+
+    /**
+     * The absolute path of a folder that the settings name, checked as it is written there and normalized only then
+     * ({@link PathGuards#userPath}); the refusal says why without the path.
+     */
+    private static Path settingsPath(String value, String label) throws IOException {
+        try {
+            return PathGuards.userPath(value).toAbsolutePath().normalize();
+        } catch (InvalidPathException refused) {
+            throw new IOException("Refused " + label + " path: " + refused.getReason(), refused);
+        }
     }
 
     private static void requirePlainDirectory(Path directory, String label) throws IOException {

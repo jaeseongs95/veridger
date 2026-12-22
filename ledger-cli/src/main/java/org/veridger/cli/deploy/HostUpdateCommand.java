@@ -47,8 +47,8 @@ import org.veridger.files.PosixAccess;
 @Component
 public final class HostUpdateCommand implements Command {
 
-    static final String LIB = "lib";
-    static final String ETC = "etc";
+    static final String LIB = HostUpdateApplyOptions.OPTION_LIB;
+    static final String ETC = HostUpdateApplyOptions.OPTION_ETC;
     static final String CANDIDATE = "candidate";
     static final String BACKUP_DIRECTORY = "backup";
     static final String DRIVER_JAR = "driver-jar";
@@ -181,11 +181,11 @@ public final class HostUpdateCommand implements Command {
                     String name = CliOptions.required(arguments, NAME);
                     Path lib = CliPaths.given(CliOptions.required(arguments, LIB), ErrorCode.INVALID_OPTION_VALUE);
                     Path etc = CliPaths.given(CliOptions.required(arguments, ETC), ErrorCode.INVALID_OPTION_VALUE);
-                    int mcpPort = positiveInt(arguments, MCP_PORT);
-                    int adminPort = positiveInt(arguments, ADMIN_PORT);
+                    int mcpPort = positiveInt(CliOptions.required(arguments, MCP_PORT));
+                    int adminPort = positiveInt(CliOptions.required(arguments, ADMIN_PORT));
                     String repo = CliOptions.required(arguments, REPO);
                     Duration healthCeiling = CliOptions.value(arguments, HEALTH_CEILING)
-                            .map(raw -> Duration.ofSeconds(parsePositiveLong(raw)))
+                            .map(raw -> Duration.ofSeconds(positiveInt(raw)))
                             .orElse(HostUpdateApplyOptions.DEFAULT_HEALTH_CEILING);
                     String rawJava = CliOptions.valueOrNull(arguments, JAVA);
                     Path javaExe = rawJava == null ? null : CliPaths.given(rawJava, ErrorCode.INVALID_OPTION_VALUE);
@@ -208,17 +208,9 @@ public final class HostUpdateCommand implements Command {
         }
     }
 
-    private static int positiveInt(ApplicationArguments arguments, String name) {
-        long value = parsePositiveLong(CliOptions.required(arguments, name));
-        if (value > Integer.MAX_VALUE) {
-            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
-        }
-        return (int) value;
-    }
-
-    private static long parsePositiveLong(String raw) {
+    private static int positiveInt(String raw) {
         try {
-            long value = Long.parseLong(raw);
+            int value = Integer.parseInt(raw);
             if (value <= 0) {
                 throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
             }

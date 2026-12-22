@@ -4,10 +4,11 @@ package org.veridger.cli.install;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.BindException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -29,10 +30,12 @@ import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
+import org.veridger.cli.deploy.DeployOptions;
 import org.veridger.cli.deploy.HostCommands;
 import org.veridger.cli.deploy.HostCommands.CommandResult;
 import org.veridger.cli.deploy.HostCommands.CommandSpec;
 import org.veridger.cli.deploy.JvmPreset;
+import org.veridger.cli.deploy.SystemHostUpdateHealthProbe;
 import org.veridger.cli.secret.ConsoleSecretInput;
 import org.veridger.cli.secret.SecretInput;
 import org.veridger.cli.secret.StdinSecretInput;
@@ -50,10 +53,8 @@ final class SystemInstallStepRunner implements InstallStepRunner {
 
     private static final Duration COMMAND_TIMEOUT = Duration.ofMinutes(15);
     private static final Duration DEFAULT_HEALTH_TIMEOUT = Duration.ofSeconds(60);
-    private static final Duration HEALTH_REQUEST_TIMEOUT = Duration.ofSeconds(2);
     private static final Duration HEALTH_POLL_INTERVAL = Duration.ofSeconds(1);
     private static final long MAX_OUTPUT_BYTES = 256 * 1024;
-    private static final String HEALTH_UP_MARKER = "\"status\":\"UP\"";
 
     @FunctionalInterface
     private interface StdinAction {
@@ -236,6 +237,21 @@ final class SystemInstallStepRunner implements InstallStepRunner {
         waitUntilUp(URI.create("http://127.0.0.1:" + plan.adminPort() + "/healthz"), "Admin", deadline);
     }
 
+    @Override
+    public void requireFreePorts(InstallPlan plan) throws IOException {
+        requireFreePort(plan.mcpPort(), DeployOptions.MCP_PORT);
+        requireFreePort(plan.adminPort(), DeployOptions.ADMIN_PORT);
+    }
+
+    private static void requireFreePort(int port, String option) throws IOException {
+        try (ServerSocket probe = new ServerSocket()) {
+            probe.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), port));
+        } catch (BindException held) {
+            throw new IOException("port " + port + " (--" + option + ") is in use by another program or reserved by the system",
+                    held);
+        }
+    }
+
     private void waitUntilUp(URI endpoint, String label, Instant deadline)
             throws IOException, InterruptedException {
         Semaphore sleeper = new Semaphore(0);
@@ -346,16 +362,8 @@ final class SystemInstallStepRunner implements InstallStepRunner {
 
     private static HealthProbe defaultHealthProbe() {
         return uri -> {
-            try (HttpClient client = HttpClient.newBuilder()
-                    .connectTimeout(HEALTH_REQUEST_TIMEOUT)
-                    .followRedirects(HttpClient.Redirect.NEVER)
-                    .build()) {
-                HttpRequest request = HttpRequest.newBuilder(uri)
-                        .timeout(HEALTH_REQUEST_TIMEOUT)
-                        .GET()
-                        .build();
-                HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
-                return response.statusCode() == 200 && response.body().contains(HEALTH_UP_MARKER);
+            try (SystemHostUpdateHealthProbe probe = SystemHostUpdateHealthProbe.defaultProbe()) {
+                return probe.probe(uri.getPort()).up();
             }
         };
     }

@@ -9,8 +9,8 @@ import java.nio.file.Path;
 
 /**
  * The secret store as a test fills it: a secret is a file named by its setting in the folder of its use below the secret directory,
- * which the command line tool imports as a configuration tree (the folders are {@code common}, {@code admin}, {@code mcp} and
- * {@code tool} of {@code SecretFolder}). A test never gives a secret as an option of the command line: the runner refuses it.
+ * which the command line tool imports as a configuration tree (the folders are {@code common}, {@code admin} and {@code mcp} of
+ * {@code SecretFolder}). A test never gives a secret as an option of the command line: the runner refuses it.
  */
 public final class StoredSecrets {
 

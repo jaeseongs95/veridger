@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
+import org.veridger.release.RepositorySlug;
 
 /**
  * Validated options for {@code host-update apply}.
@@ -52,6 +53,8 @@ public record HostUpdateApplyOptions(
 
     /** Default health wait safety ceiling matching the Linux updater unit budget. */
     public static final Duration DEFAULT_HEALTH_CEILING = Duration.ofSeconds(600);
+    /** Longest accepted health wait: the whole seconds of an int, as the settings of the admin console take them. */
+    public static final Duration MAX_HEALTH_CEILING = Duration.ofSeconds(Integer.MAX_VALUE);
     /** Maximum accepted size for {@code request.properties}. */
     public static final long MAX_REQUEST_BYTES = 64L * 1024L;
     /** Maximum accepted size for authoritative {@code SHA256SUMS}. */
@@ -66,7 +69,6 @@ public record HostUpdateApplyOptions(
             DeployLayout.CLI_JAR, DeployLayout.MCP_JAR, DeployLayout.ADMIN_JAR);
 
     private static final Pattern INSTANCE_PATTERN = Pattern.compile(DeployForms.NAME);
-    private static final Pattern REPOSITORY_PATTERN = Pattern.compile("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$");
     private static final int MIN_PORT = 1;
     private static final int MAX_PORT = 65_535;
 
@@ -80,12 +82,13 @@ public record HostUpdateApplyOptions(
         requirePort(mcpPort, "mcpPort");
         requirePort(adminPort, "adminPort");
         Objects.requireNonNull(repository, "repository");
-        if (!REPOSITORY_PATTERN.matcher(repository).matches()) {
+        if (!RepositorySlug.isValid(repository)) {
             throw new IllegalArgumentException("invalid repository");
         }
         Objects.requireNonNull(healthCeiling, "healthCeiling");
-        if (healthCeiling.isZero() || healthCeiling.isNegative()) {
-            throw new IllegalArgumentException("healthCeiling must be positive");
+        if (!healthCeiling.isPositive() || healthCeiling.compareTo(MAX_HEALTH_CEILING) > 0) {
+            throw new IllegalArgumentException("healthCeiling must be between 1 and " + MAX_HEALTH_CEILING.toSeconds()
+                    + " seconds");
         }
     }
 

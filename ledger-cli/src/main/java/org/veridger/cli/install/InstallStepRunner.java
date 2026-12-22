@@ -11,6 +11,13 @@ interface InstallStepRunner {
 
     void renderDeployCheck(InstallPlan plan) throws IOException, InterruptedException;
 
+    /**
+     * Checks that nothing listens on the two ports of the installation. Call it once its own services are stopped.
+     *
+     * @throws IOException naming the port that another program holds
+     */
+    void requireFreePorts(InstallPlan plan) throws IOException;
+
     void prepareHost(InstallPlan plan) throws IOException, InterruptedException;
 
     void secretSetJdbcPassword(InstallPlan plan) throws IOException, InterruptedException;

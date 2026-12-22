@@ -11,6 +11,8 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
+import org.springframework.core.env.PropertyResolver;
+import org.springframework.core.env.StandardEnvironment;
 import org.springframework.stereotype.Component;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliOutput;
@@ -39,15 +41,16 @@ public final class InstallCommand implements Command {
 
     @Autowired
     public InstallCommand(CliOutput output) {
-        this(output, StandardInput::ofProcess, new SystemHostCommands(), InstallOptions.DefaultsSource.packaged());
+        this(output, StandardInput::ofProcess, new SystemHostCommands(), InstallOptions.DefaultsSource.packaged(),
+                new StandardEnvironment());
     }
 
     InstallCommand(CliOutput output, Supplier<InputStream> standardInput, HostCommands commands,
-            InstallOptions.DefaultsSource defaults) {
+            InstallOptions.DefaultsSource defaults, PropertyResolver environment) {
         this(defaults,
                 InstallPrompts.interactive(output, standardInput),
                 kind -> {
-                    SystemInstallPlatform platform = new SystemInstallPlatform(kind, commands);
+                    SystemInstallPlatform platform = SystemInstallPlatform.ofHost(kind, commands, environment);
                     SystemInstallStepRunner steps = new SystemInstallStepRunner(commands, platform, standardInput);
                     return new InstallWorkflow(platform, steps, output);
                 });

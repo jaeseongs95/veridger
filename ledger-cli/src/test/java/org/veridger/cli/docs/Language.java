@@ -129,7 +129,7 @@ enum Language {
                 "docs/installation" + suffix, "docs/administration" + suffix, "docs/client-hooks" + suffix,
                 "docs/development" + suffix, "docs/user-guide" + suffix,
                 "docs/workflows" + suffix, "docs/operations" + suffix, "docs/remote-mcp-clients" + suffix,
-                "docs/test-adapters" + suffix);
+                "docs/test-adapters" + suffix, "docs/docker" + suffix, "docs/compatibility" + suffix);
     }
 
     Markdown guide() {

@@ -8,8 +8,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,7 +19,6 @@ import org.veridger.cli.CliOutput;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.tests.ScannedTestCase.SourceScanLanguage;
-import org.veridger.domain.error.ValidationException;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.context.support.StaticMessageSource;
 import tools.jackson.databind.json.JsonMapper;
@@ -229,15 +226,7 @@ class SourceTestScannersBoundaryTest {
         assertThat(SourceScanLanguage.parse("   ")).isNull();
         assertThat(SourceScanLanguage.parse("rust")).isNull();
 
-        // Prose, doc comment, and path sanitization boundaries
-        assertThat(ScannedTestCase.sanitizeSingleLineProse(null, 10)).isNull();
-        assertThat(ScannedTestCase.sanitizeSingleLineProse("   ", 10)).isNull();
-        assertThat(ScannedTestCase.sanitizeSingleLineProse("\u0000\u0007\u200B", 10)).isNull();
-        assertThat(ScannedTestCase.sanitizeSingleLineProse("abcdef", 4)).isEqualTo("abcd");
-        assertThat(ScannedTestCase.sanitizeMultiLineProse(null, 10)).isNull();
-        assertThat(ScannedTestCase.sanitizeMultiLineProse("   \r\n  ", 10)).isNull();
-        assertThat(ScannedTestCase.sanitizeMultiLineProse("\u0000\u200B", 10)).isNull();
-        assertThat(ScannedTestCase.sanitizeMultiLineProse("a\r\nb\tc\u200B", 20)).isEqualTo("a\nb\tc");
+        // Doc comment and path boundaries (the texts, tags and priority of a case: ManifestContractVectorsTest)
         assertThat(SourceScanLex.cleanDocComment(null)).isNull();
         assertThat(SourceScanLex.cleanDocComment("   \n *  ")).isNull();
         assertThat(SourceScanLex.cleanDocComment(" * @param x only tag")).isNull();
@@ -263,28 +252,8 @@ class SourceTestScannersBoundaryTest {
                 "Title", "Purpose", null, null, null, "P1", "a.java", List.of(), false);
         assertThat(explicitKindCase.toCaseLine(null, e2e, 2L).caseKind()).isEqualTo("SEC");
 
-        // normalizeTags boundaries
-        assertThat(ScannedTestCase.normalizeTags(null)).isEmpty();
-        assertThat(ScannedTestCase.normalizeTags(List.of())).isEmpty();
-        assertThatThrownBy(() -> ScannedTestCase.normalizeTags(Arrays.asList("smoke", null)))
-                .isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> ScannedTestCase.normalizeTags(List.of("")))
-                .isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> ScannedTestCase.normalizeTags(List.of("   ")))
-                .isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> ScannedTestCase.normalizeTags(List.of("\u00A0")))
-                .isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> ScannedTestCase.normalizeTags(List.of("a,b")))
-                .isInstanceOf(IllegalArgumentException.class);
-        List<String> tooMany = new ArrayList<>();
-        for (int i = 0; i <= ScannedTestCase.MAX_TAG_COUNT; i++) {
-            tooMany.add("t" + i);
-        }
-        assertThatThrownBy(() -> ScannedTestCase.normalizeTags(tooMany))
-                .isInstanceOf(IllegalArgumentException.class);
-        List<String> tooLong = List.of("a".repeat(550), "b".repeat(550));
-        assertThatThrownBy(() -> ScannedTestCase.normalizeTags(tooLong))
-                .isInstanceOf(IllegalArgumentException.class);
+        // A source without a tag gives no tags, so a sync leaves the tags of the case as they are
+        assertThat(explicitKindCase.toCaseLine(null, e2e, 2L).tags()).isNull();
 
         // Walked file naming patterns (_test.py, _test.ts, -test.js, test_.mjs, test-.cjs) and duplicate key no-op/upgrade
         Path tree = tmp.resolve("tree");

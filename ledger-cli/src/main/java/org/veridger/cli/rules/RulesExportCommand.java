@@ -28,6 +28,7 @@ import org.veridger.cli.OperatorStepException;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.database.CliLedger;
 import org.veridger.cli.database.DatabaseBeans;
+import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.workrule.WorkRuleMarkdown;
 import org.veridger.files.PathGuards;
 
@@ -146,11 +147,11 @@ public class RulesExportCommand implements Command {
         if (raw == null) {
             return WorkRuleMarkdown.LANG_EN;
         }
-        String trimmed = raw.strip();
-        if (WorkRuleMarkdown.LANG_EN.equals(trimmed) || WorkRuleMarkdown.LANG_KO.equals(trimmed)) {
-            return trimmed;
+        try {
+            return WorkRuleMarkdown.parseLang(raw);
+        } catch (ValidationException unknown) {
+            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE, unknown);
         }
-        throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
     }
 
     private static void checkAncestorsAndParent(Path absolute, Path parent) {

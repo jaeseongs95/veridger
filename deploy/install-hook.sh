@@ -27,7 +27,27 @@ cleanup() {
   [ -z "$SIG_DIR" ] || rm -rf -- "$SIG_DIR"
   [ -z "$TMP_STAGE" ] || rm -rf -- "$TMP_STAGE"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# The whole value has to match: a line-by-line tool would accept a value with a good line and any other line.
+is_repo() {
+  case $1 in
+    *[!A-Za-z0-9_./-]*|*..*|/*|*/|./*|*/.|*/*/*) return 1 ;;
+    */*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+is_release_tag() {
+  numbers=${1#v}
+  [ "v$numbers" = "$1" ] || return 1
+  case $numbers in
+    *[!0123456789.]*|.*|*.|*..*|*.*.*.*|0[0123456789]*|*.0[0123456789]*|*[0123456789][0123456789][0123456789][0123456789][0123456789][0123456789][0123456789][0123456789][0123456789][0123456789]*) return 1 ;;
+    *.*.*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
 
 usage() {
   echo "Usage: sh install-hook.sh [--version=latest|vX.Y.Z] [--release-tag=vX.Y.Z] [--repo=<owner/name>] [--jars=<dir>] [--hosts=codex,claude,antigravity] [--java=<path>] [--data-dir=<dir>] [--home-dir=<dir>] [--config-dir=<dir>] [--cli-bin=<dir>] [--no-autostart] [--no-cli] [--no-smoke]"
@@ -98,7 +118,7 @@ verify_release_version() {
   expected=$2
   first_line=$(sed -n '1p' "$sums_file" | tr -d '\r')
   tag=${first_line#'# veridger-release '}
-  if [ "$tag" = "$first_line" ] || ! printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+  if [ "$tag" = "$first_line" ] || ! is_release_tag "$tag"; then
     die "signed SHA256SUMS first line is not '# veridger-release vX.Y.Z'"
   fi
   if [ "$expected" != latest ] && [ "$tag" != "$expected" ]; then
@@ -204,6 +224,7 @@ PENDING_OPT=
 for arg in "$@"; do
   shift
   if [ -n "$PENDING_OPT" ]; then
+    case $arg in ''|--*) die "missing value for option: --$PENDING_OPT" ;; esac
     case $PENDING_OPT in
       version) VERSION=$arg; VERSION_GIVEN=1; set -- "$@" "--version=$arg" ;;
       release-tag) RESOLVED_TAG=$arg ;;
@@ -220,6 +241,7 @@ for arg in "$@"; do
   esac
   case $arg in
     -h|--help) usage; exit 0 ;;
+    --*=) die "missing value for option: ${arg%=}" ;;
     --version) PENDING_OPT=version ;;
     --version=*) VERSION=${arg#*=}; VERSION_GIVEN=1; set -- "$@" "$arg" ;;
     --release-tag) PENDING_OPT=release-tag ;;
@@ -247,10 +269,11 @@ for arg in "$@"; do
 done
 [ -z "$PENDING_OPT" ] || die "missing value for option: --$PENDING_OPT"
 
-printf '%s\n' "$REPO" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || die "invalid --repo value"
-if [ "$VERSION" != "latest" ] && ! printf '%s\n' "$VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+is_repo "$REPO" || die "invalid --repo value"
+if [ "$VERSION" != "latest" ] && ! is_release_tag "$VERSION"; then
   die "invalid --version tag (expected latest or vX.Y.Z)"
 fi
+[ -z "$RESOLVED_TAG" ] || is_release_tag "$RESOLVED_TAG" || die "invalid --release-tag value (expected vX.Y.Z)"
 [ -n "$JAVA" ] || JAVA=$(command -v java) || die "Java 25 is required (pass --java=<path>)"
 [ -f "$JAVA" ] && [ -x "$JAVA" ] || die "Java executable is not executable: $JAVA"
 

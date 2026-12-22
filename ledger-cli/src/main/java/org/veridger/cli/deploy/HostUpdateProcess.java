@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 
 /**
  * Runs the two child processes required by the privileged host updater, each within a time limit: a backup or a migration that
@@ -22,20 +21,13 @@ final class HostUpdateProcess {
     private HostUpdateProcess() {
     }
 
-    /** Waits for a running child up to {@code limit}; returns {@code false} when the limit expires. */
-    @FunctionalInterface
-    interface Waiter {
-        boolean await(Process running, Duration limit) throws IOException, InterruptedException;
-    }
-
     static void backup(List<String> arguments, Map<String, String> environment, Path log, Duration limit)
             throws IOException, InterruptedException {
-        backup(arguments, environment, log, limit,
-                (running, time) -> running.waitFor(time.toMillis(), TimeUnit.MILLISECONDS));
+        backup(arguments, environment, log, limit, Process::waitFor);
     }
 
-    static void backup(List<String> arguments, Map<String, String> environment, Path log, Duration limit, Waiter waiter)
-            throws IOException, InterruptedException {
+    static void backup(List<String> arguments, Map<String, String> environment, Path log, Duration limit,
+            SystemHostCommands.Waiter waiter) throws IOException, InterruptedException {
         var process = new ProcessBuilder(arguments);
         process.environment().keySet().removeIf(key -> key.toUpperCase(Locale.ROOT).startsWith("PG"));
         process.environment().putAll(environment);
@@ -51,25 +43,17 @@ final class HostUpdateProcess {
             return name.startsWith("LEDGER_") || name.startsWith("SPRING_") || JAVA_OPTIONS.contains(name);
         });
         process.redirectInput(secret.toFile());
-        execute(process, log, limit, "Database migration failed",
-                (running, time) -> running.waitFor(time.toMillis(), TimeUnit.MILLISECONDS));
+        execute(process, log, limit, "Database migration failed", Process::waitFor);
     }
 
-    private static void execute(ProcessBuilder process, Path log, Duration limit, String error, Waiter waiter)
-            throws IOException, InterruptedException {
+    private static void execute(ProcessBuilder process, Path log, Duration limit, String error,
+            SystemHostCommands.Waiter waiter) throws IOException, InterruptedException {
         Process running = process.redirectErrorStream(true).redirectOutput(log.toFile()).start();
-        try {
-            if (!waiter.await(running, limit)) {
-                // the finally below ends it, with what it started
-                throw new IOException(error + ": it did not finish within " + describe(limit) + " and was ended (see " + log + ")");
-            }
-            if (running.exitValue() != 0) {
-                throw new IOException(error + " (see " + log + ")");
-            }
-        } finally {
-            if (running.isAlive()) {
-                SystemHostCommands.endProcessTree(running);
-            }
+        if (!SystemHostCommands.awaitExit(running, limit, false, waiter)) {
+            throw new IOException(error + ": it did not finish within " + describe(limit) + " and was ended (see " + log + ")");
+        }
+        if (running.exitValue() != 0) {
+            throw new IOException(error + " (see " + log + ")");
         }
     }
 

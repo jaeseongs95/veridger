@@ -21,7 +21,7 @@ import org.springframework.stereotype.Component;
  * A Linux server: the services are systemd units ({@link SystemdUnits}), the jars are below {@code /opt/<name>} and the
  * settings below {@code /etc/<name>}, owned by the system user of the instance. Run as root, {@code prepare-host} makes the
  * directories {@code <lib>} (root, 0755), {@code <etc>} (the service user, 0750), {@code <etc>/drivers} (root, 0755) and
- * {@code <etc>/secrets} with one folder per use ({@link SecretFolder}: {@code common}, {@code admin}, {@code mcp}, {@code tool}; the
+ * {@code <etc>/secrets} with one folder per use ({@link SecretFolder}: {@code common}, {@code admin}, {@code mcp}; the
  * service user, 0700), the folders of the attachments ({@code <etc>/attachment-keys}, beside the secrets and not inside a
  * configuration tree; the data folder {@code /var/lib/<name>} and {@code <data>/attachments}: the service user, 0700) and copies the three jars and the JDBC
  * driver jar with mode 0644 ({@code install -d} and {@code install -m} did this). The secrets are the service user's from the

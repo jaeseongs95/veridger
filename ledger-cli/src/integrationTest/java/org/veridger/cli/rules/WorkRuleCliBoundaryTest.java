@@ -78,6 +78,11 @@ class WorkRuleCliBoundaryTest {
         Outcome badLang = run(cli, "rules-export", "--project=p1", "--out=" + out, "--lang=ja");
         assertThat(badLang.exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(badLang.code()).contains(ErrorCode.INVALID_OPTION_VALUE);
+        // A control character is refused, not trimmed away
+        Outcome controlLang = run(cli, "rules-export", "--project=p1", "--out=" + out, "--lang=\ten");
+        assertThat(controlLang.exitCode()).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(controlLang.code()).contains(ErrorCode.INVALID_OPTION_VALUE);
+        assertThat(out).doesNotExist();
 
         // Explicit --lang=en succeeds
         assertThat(run(cli, "rules-export", "--project=p1", "--out=" + out, "--lang=en").exitCode()).isZero();

@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
@@ -25,6 +26,7 @@ import org.veridger.cli.UsageException;
 import org.veridger.cli.seed.InstallDefaults;
 import org.veridger.cli.support.TransferTestServer;
 import org.veridger.cli.support.TransferTestServer.Reply;
+import org.veridger.testing.DirectoryLinks;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -116,6 +118,41 @@ class CiUploadClientBoundaryTest {
                 null, null, false, true, blank, "http://127.0.0.1:8765", OPERATION_KEY)))
                 .isInstanceOf(FailureException.class)
                 .extracting(e -> ((FailureException) e).code()).isEqualTo(ErrorCode.CI_TOKEN_MISSING);
+    }
+
+    @Test
+    @DisplayName("an OIDC token file behind a link, or reached by a step back over one, is refused and never sent")
+    void refusesATokenFileBehindALink() throws Exception {
+        Path payload = Files.writeString(tmp.resolve("results.ndjson"), "{}\n");
+        Path outside = Files.createDirectories(tmp.resolve("outside").resolve("deep"));
+        Files.writeString(outside.resolve("token.jwt"), "jwt.behind.link");
+        Files.writeString(tmp.resolve("token.jwt"), "jwt.beside.link");
+        Path link = tmp.resolve("link");
+        DirectoryLinks.createDirectoryLink(link, outside);
+        CiUploadClient uploader = client(new MockEnvironment(), mock(TestUploadClient.class));
+
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.json(200, "{\"access_token\":\"vdc_ok\"}"))) {
+            for (Path token : List.of(link.resolve("token.jwt"), link.resolve("..").resolve("token.jwt"))) {
+                assertThatThrownBy(() -> uploader.upload(new CiUploadClient.Request(payload, "TEST_NDJSON", "DEMO", null,
+                        null, null, null, false, true, token, server.url(), OPERATION_KEY))).as("%s", token)
+                        .isInstanceOfSatisfying(UsageException.class, refused -> {
+                            assertThat(refused.code()).isEqualTo(ErrorCode.UNEXPECTED_FILE_TYPE);
+                            assertThat(refused.getCause()).isInstanceOf(IOException.class);
+                        });
+            }
+            assertThat(server.requests()).isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("an operation key that the server would refuse is refused before anything is sent, and the longest one is kept")
+    void refusesAnOperationKeyThatTheServerWouldRefuse() {
+        for (String key : List.of("k".repeat(129), "run\u0007one", "run\u202eeno")) {
+            assertThatThrownBy(() -> CiUploadClient.operationKey(key))
+                    .isInstanceOfSatisfying(UsageException.class,
+                            refused -> assertThat(refused.code()).isEqualTo(ErrorCode.INVALID_OPTION_VALUE));
+        }
+        assertThat(CiUploadClient.operationKey("k".repeat(128))).isEqualTo("k".repeat(128));
     }
 
     @Test

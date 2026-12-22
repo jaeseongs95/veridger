@@ -22,7 +22,7 @@ JAVA=
 JAVA_GIVEN=
 HEALTH_CEILING=600
 
-# Pinned Ed25519 release signing public key (fingerprint SHA256:90aUgyIDSjyLTOGzmcjGSPbJy+mh0GEVw5nc4eY3Vkk).
+# The release key for a reader and for the release workflow, which compares it in every script; ledger-cli.jar checks the signature.
 RELEASE_SIGNING_KEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr veridger-release-signing'
 
 die() { echo "veridger-updater.sh: $*" >&2; exit 1; }
@@ -44,6 +44,22 @@ check_no_symlink_ancestors() {
   done
 }
 
+# The whole value has to match: a line-by-line tool would accept a value with a good line and any other line.
+is_repo() {
+  case $1 in
+    *[!A-Za-z0-9_./-]*|*..*|/*|*/|./*|*/.|*/*/*) return 1 ;;
+    */*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+# At most nine digits, which every number of the shell and of the Java command can hold.
+is_positive() {
+  case $1 in
+    ''|0*|*[!0123456789]*|??????????*) return 1 ;;
+  esac
+}
+is_port() { is_positive "$1" && [ "$1" -le 65535 ]; }
+
 if [ "$#" -eq 0 ]; then
   usage
   exit 2
@@ -52,6 +68,7 @@ fi
 for arg in "$@"; do
   if [ "$arg" = "-h" ] || [ "$arg" = "--help" ]; then usage; exit 0; fi
   case $arg in
+    --*=) die "missing value for ${arg%=}" ;;
     --name=*) NAME=${arg#*=} ;;
     --lib=*) LIB=${arg#*=} ;;
     --etc=*) ETC=${arg#*=} ;;
@@ -70,10 +87,10 @@ esac
 case $NAME in
   *-admin) die "invalid instance name" ;;
 esac
-printf '%s\n' "$MCP_PORT" | grep -Eq '^[0-9]{1,5}$' && [ "$MCP_PORT" -ge 1 ] && [ "$MCP_PORT" -le 65535 ] || die "invalid mcp-port"
-printf '%s\n' "$ADMIN_PORT" | grep -Eq '^[0-9]{1,5}$' && [ "$ADMIN_PORT" -ge 1 ] && [ "$ADMIN_PORT" -le 65535 ] || die "invalid admin-port"
-printf '%s\n' "$HEALTH_CEILING" | grep -Eq '^[0-9]+$' && [ "$HEALTH_CEILING" -ge 1 ] || die "invalid health-ceiling"
-printf '%s\n' "$REPO" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || die "invalid repo"
+is_port "$MCP_PORT" || die "invalid mcp-port"
+is_port "$ADMIN_PORT" || die "invalid admin-port"
+is_positive "$HEALTH_CEILING" || die "invalid health-ceiling"
+is_repo "$REPO" || die "invalid repo"
 
 [ -n "$LIB" ] || LIB=/opt/$NAME
 [ -n "$ETC" ] || ETC=/etc/$NAME

@@ -31,8 +31,9 @@ import org.veridger.cli.deploy.DeployLayout;
  *   <li>Register and start services, then verify loopback {@code /healthz} endpoints.</li>
  * </ol>
  *
- * <p>On any failure or interruption after stopping services, previously running services, backed-up files, and prior
- * updater state are restored while preserving the original root failure (rollback errors are attached as suppressed).
+ * <p>On any failure or interruption from the stop of the services on, the services that ran before, backed-up files, and
+ * prior updater state are restored while preserving the original root failure (rollback errors are attached as suppressed).
+ * A stop that fails stops the installation: no file is replaced below a service that still runs.
  */
 final class InstallWorkflow {
 
@@ -72,7 +73,6 @@ final class InstallWorkflow {
             platform.verifyToolsAvailable(plan);
             steps.renderDeployCheck(plan);
             previouslyRunning = platform.queryRunningServices(plan);
-            platform.stopServices(plan);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new FailureException(ErrorCode.HOST_UPDATE_INTERRUPTED, interrupted);
@@ -81,8 +81,11 @@ final class InstallWorkflow {
         }
 
         boolean updaterRegistered = false;
+        boolean servicesStarted = false;
         InstallBackup backup = null;
         try {
+            platform.stopServices(plan);
+            steps.requireFreePorts(plan);
             backup = backupFactory.capture(plan);
             verifyStagedInputs(plan);
             platform.ensureServiceUser(plan);
@@ -110,22 +113,22 @@ final class InstallWorkflow {
                     platform.writeSchemaUpdatesMarker(plan);
                 }
             } else if (plan.platformKind() == InstallPlatform.Kind.WINDOWS) {
-                String installedVersion = readOptionalVersion(plan.installedCliJar());
-                platform.writeUpdaterMetadata(plan, installedVersion);
+                platform.writeUpdaterMetadata(plan, versionReader.read(plan.installedCliJar()));
             }
 
+            servicesStarted = true;
             platform.registerAndStartServices(plan);
             steps.verifyHealth(plan);
             output.info("install: done. Check the MCP server with: " + platform.mcpCheckHint(plan));
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            rollback(plan, backup, updaterRegistered, previouslyRunning, interrupted);
+            rollback(plan, backup, updaterRegistered, servicesStarted, previouslyRunning, interrupted);
             throw new FailureException(ErrorCode.HOST_UPDATE_INTERRUPTED, interrupted);
         } catch (CliException failure) {
-            rollback(plan, backup, updaterRegistered, previouslyRunning, failure);
+            rollback(plan, backup, updaterRegistered, servicesStarted, previouslyRunning, failure);
             throw failure;
-        } catch (IOException | IllegalArgumentException failure) {
-            rollback(plan, backup, updaterRegistered, previouslyRunning, failure);
+        } catch (IOException | RuntimeException failure) {
+            rollback(plan, backup, updaterRegistered, servicesStarted, previouslyRunning, failure);
             throw new FailureException(ErrorCode.HOST_UPDATE_FAILED, failure, describe(failure));
         } finally {
             if (backup != null) {
@@ -158,18 +161,28 @@ final class InstallWorkflow {
         if (plan.automaticSchemaUpdates() && plan.updaterSource() == null) {
             throw new IOException("host updater script is required for automatic schema updates");
         }
-    }
-
-    private String readOptionalVersion(Path cliJar) {
-        try {
-            return versionReader.read(cliJar);
-        } catch (IOException absentOrInvalid) {
-            return "";
+        String requested = plan.options().version();
+        if (requested != null && !InstallOptions.LATEST.equals(requested)) {
+            String staged = "v" + versionReader.read(plan.stagedCliJar());
+            if (!Objects.equals(staged, requested)) {
+                throw new IOException("the release JARs are of " + staged + ", not of the requested version " + requested);
+            }
         }
     }
 
     private void rollback(InstallPlan plan, @Nullable InstallBackup backup, boolean updaterRegistered,
-            Set<String> previouslyRunning, Throwable primaryFailure) {
+            boolean servicesStarted, Set<String> previouslyRunning, Throwable primaryFailure) {
+        if (servicesStarted) {
+            // the new services may run from the files that are put back next, and Windows locks the jars they run from
+            try {
+                platform.stopServices(plan);
+            } catch (IOException | InterruptedException stopFailure) {
+                if (stopFailure instanceof InterruptedException) {
+                    Thread.currentThread().interrupt();
+                }
+                primaryFailure.addSuppressed(stopFailure);
+            }
+        }
         if (updaterRegistered && (backup == null || !backup.updaterExistedBefore())) {
             try {
                 platform.removeUpdaterRegistration(plan);

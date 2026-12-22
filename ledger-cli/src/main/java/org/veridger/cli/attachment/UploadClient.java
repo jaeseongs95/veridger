@@ -9,7 +9,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.channels.FileChannel;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -103,10 +102,10 @@ public class UploadClient {
             }
             List<FileSent> sent = new ArrayList<>(pending.size());
             for (PendingFile item : pending) {
-                sendChunks(item.path(), item.result().size(), item.received(), item.sequence(),
+                sendChunks(item.path(), item.local(), item.received(), item.sequence(),
                         (sequence, received, data) -> sendChunk(client, base, item.ticket(), item.uploadId(),
                                 sequence, data, received));
-                requireUnchanged(item.path(), new PreparedFile.Measure(item.result().size(), item.result().sha256()));
+                requireUnchanged(item.path(), item.local());
                 sent.add(item.result());
             }
             return new BundleSent(staging.attachmentId(), List.copyOf(sent));
@@ -127,19 +126,19 @@ public class UploadClient {
             throw new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, file.toString(),
                     "server returned an invalid upload position");
         }
-        return new PendingFile(file, entry.uploadId(), entry.uploadTicket(), status.received(), status.sequence(),
+        return new PendingFile(file, local, entry.uploadId(), entry.uploadTicket(), status.received(), status.sequence(),
                 new FileSent(index, fileName, local.size(), local.sha256()));
     }
 
-    private record PendingFile(Path path, String uploadId, String ticket, long received, long sequence,
-            FileSent result) {
+    private record PendingFile(Path path, PreparedFile.Measure local, String uploadId, String ticket, long received,
+            long sequence, FileSent result) {
     }
 
     private Outcome sendAndVerify(HttpClient client, URI base, String ticket, Path file, String uploadId,
             String attachmentId, int seq, PreparedFile.Measure local, long offset, long sequence) {
         Position acknowledged = new Position(offset, sequence);
         try {
-            sendChunks(file, local.size(), offset, sequence, (seqNo, received, data) -> {
+            sendChunks(file, local, offset, sequence, (seqNo, received, data) -> {
                 sendChunk(client, base, ticket, uploadId, seqNo, data, received);
                 acknowledged.advance(received, seqNo + 1);
             });
@@ -181,12 +180,14 @@ public class UploadClient {
         void send(long sequence, long received, byte[] data);
     }
 
-    private static void sendChunks(Path file, long size, long startOffset, long firstSequence,
+    /** Sends the bytes of the file that was measured, never of another one that took its place since. */
+    private static void sendChunks(Path file, PreparedFile.Measure local, long startOffset, long firstSequence,
             ChunkSender sender) {
+        long size = local.size();
         long offset = startOffset;
         long sequence = firstSequence;
         boolean more = offset < size;
-        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ)) {
+        try (FileChannel channel = local.file().open(file)) {
             while (more) {
                 int length = (int) Math.min(AttachmentProperties.CHUNK_BYTES, size - offset);
                 byte[] data = TransferHttp.readChunk(channel, offset, length);

@@ -271,6 +271,30 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @Test
+    @DisplayName("a line of the file list that steps back over a link, lies behind one or carries a control character is refused "
+            + "with that line, and nothing is planned")
+    void refusesLinkPathsInTheFileList(Cli cli) throws Exception {
+        Path outside = Files.createDirectories(tmp.resolve("outside").resolve("deep"));
+        Files.writeString(outside.resolve("secret.txt"), "secret");
+        Files.writeString(tmp.resolve("plain.txt"), "evidence");
+        DirectoryLinks.createDirectoryLink(tmp.resolve("link"), outside);
+        Path list = tmp.resolve("files.txt");
+        for (String line : List.of("link/../plain.txt", "link/secret.txt", "pl\u202eain.txt")) {
+            Files.writeString(list, "plain.txt\n" + line + "\n");
+            RecordingOutput output = new RecordingOutput();
+            Outcome refused = run(cli, output, "attachments-upload", "plan", "--file-list=" + list, "--operation-key=links");
+            assertThat(refused.code()).as(line).contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
+            assertThat(refused.refusal().orElseThrow().getCause()).as(line).isNotNull();
+            assertThat(output.info()).as(line).isEmpty();
+        }
+        Files.writeString(list, "plain.txt\n");
+        assertThat(run(cli, new RecordingOutput(), "attachments-upload", "plan", "--file-list=" + list,
+                "--operation-key=links").exitCode()).isZero();
+        assertThat(run(cli, new RecordingOutput(), "attachments-upload", "plan", "--file-list=" + list,
+                "--operation-key=a\u0007b").code()).contains(ErrorCode.INVALID_OPTION_VALUE);
+    }
+
     private String staging(String attachment, Map<String, ?> first, Map<String, ?> second) {
         return mapper.writeValueAsString(Map.of("attachmentId", attachment, "files", List.of(first, second)));
     }

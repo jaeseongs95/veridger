@@ -37,8 +37,7 @@ public final class SystemHostCommands implements HostCommands {
 
     private static final Logger LOG = LoggerFactory.getLogger(SystemHostCommands.class);
     private static final Duration DEFAULT_GRACE = Duration.ofSeconds(10);
-    private static final Waiter DEFAULT_WAITER =
-            (running, limit) -> running.waitFor(limit.toMillis(), TimeUnit.MILLISECONDS);
+    private static final Waiter DEFAULT_WAITER = Process::waitFor;
     private static final int DRAIN_CHUNK_BYTES = 8192;
     private static final int MAX_ARRAY_BYTES = Integer.MAX_VALUE - 8;
 
@@ -81,20 +80,37 @@ public final class SystemHostCommands implements HostCommands {
     private static CommandResult runWithLogFile(ProcessBuilder builder, Path logFile, Duration timeout,
             boolean closeStdin, Waiter waiter) throws IOException, InterruptedException {
         Process running = builder.redirectErrorStream(true).redirectOutput(logFile.toFile()).start();
-        if (closeStdin) {
-            running.getOutputStream().close();
-        }
+        return awaitExit(running, timeout, closeStdin, waiter)
+                ? new CommandResult(running.exitValue(), "", "", false)
+                : new CommandResult(-1, "", "", true);
+    }
+
+    /**
+     * Closes the standard input of {@code running} when it reads none and waits for its end up to {@code timeout}. Whatever
+     * happens, the process tree is over when this returns or throws: a failure on the way (the standard input that cannot be
+     * closed, an interruption) ends the tree and stays the failure that is thrown, one of the ending added to it as suppressed.
+     *
+     * @return whether the child ended by itself in time
+     */
+    static boolean awaitExit(Process running, Duration timeout, boolean closeStdin, Waiter waiter)
+            throws IOException, InterruptedException {
         try {
-            if (!waiter.await(running, timeout)) {
-                endProcessTree(running);
-                return new CommandResult(-1, "", "", true);
+            if (closeStdin) {
+                running.getOutputStream().close();
             }
-            return new CommandResult(running.exitValue(), "", "", false);
-        } finally {
-            if (running.isAlive()) {
-                endProcessTree(running);
+            if (waiter.await(running, timeout)) {
+                return true;
             }
+        } catch (IOException | InterruptedException | RuntimeException failure) {
+            try {
+                endProcessTree(running);
+            } catch (RuntimeException endFailure) {
+                failure.addSuppressed(endFailure);
+            }
+            throw failure;
         }
+        endProcessTree(running);
+        return false;
     }
 
     private static CommandResult runCaptured(ProcessBuilder builder, Duration timeout, long maxOutputBytes,
@@ -102,34 +118,32 @@ public final class SystemHostCommands implements HostCommands {
         Process running = builder.start();
         DrainTask stdout = startDrainer("host-cmd-stdout", running.getInputStream(), maxOutputBytes);
         DrainTask stderr = startDrainer("host-cmd-stderr", running.getErrorStream(), maxOutputBytes);
-        boolean timedOut = false;
-        Throwable primary = null;
+        boolean finished;
         try {
-            if (closeStdin) {
-                running.getOutputStream().close();
-            }
-            if (!waiter.await(running, timeout)) {
-                timedOut = true;
-                endProcessTree(running);
-            }
-        } catch (IOException | InterruptedException failure) {
-            primary = failure;
-            throw failure;
-        } finally {
-            if (running.isAlive()) {
-                endProcessTree(running);
-            }
-            finishDrainers(stdout, stderr, DEFAULT_GRACE, primary);
-        }
-        IOException failure = ioFailure(stdout.output());
-        if (failure == null) {
-            failure = ioFailure(stderr.output());
-        }
-        if (!timedOut && failure != null) {
+            finished = awaitExit(running, timeout, closeStdin, waiter);
+        } catch (IOException | InterruptedException | RuntimeException failure) {
+            finishDrainers(stdout, stderr, DEFAULT_GRACE, failure);
             throw failure;
         }
-        int exitCode = timedOut ? -1 : running.exitValue();
-        return new CommandResult(exitCode, decodeDone(stdout.output()), decodeDone(stderr.output()), timedOut);
+        finishDrainers(stdout, stderr, DEFAULT_GRACE, null);
+        if (finished) {
+            throwDrainFailure(ioFailure(stdout.output()), ioFailure(stderr.output()));
+        }
+        int exitCode = finished ? running.exitValue() : -1;
+        return new CommandResult(exitCode, decodeDone(stdout.output()), decodeDone(stderr.output()), !finished);
+    }
+
+    /** Throws the failure of reading a stream of the child, the one of the other stream added to it when both failed. */
+    static void throwDrainFailure(@Nullable IOException stdout, @Nullable IOException stderr) throws IOException {
+        if (stdout != null) {
+            if (stderr != null) {
+                stdout.addSuppressed(stderr);
+            }
+            throw stdout;
+        }
+        if (stderr != null) {
+            throw stderr;
+        }
     }
 
     static DrainTask startDrainer(String name, InputStream source, long maxOutputBytes) {
@@ -155,7 +169,7 @@ public final class SystemHostCommands implements HostCommands {
                     }
                 }
                 output.complete(captured.toByteArray());
-            } catch (IOException readError) {
+            } catch (IOException | RuntimeException readError) {
                 output.completeExceptionally(readError);
             }
         });
@@ -222,7 +236,7 @@ public final class SystemHostCommands implements HostCommands {
         running.destroy();
         boolean interrupted = false;
         try {
-            if (!running.waitFor(DEFAULT_GRACE.toMillis(), TimeUnit.MILLISECONDS)) {
+            if (!running.waitFor(DEFAULT_GRACE)) {
                 trackDescendants(running, exits);
                 running.destroyForcibly();
             }
@@ -236,7 +250,7 @@ public final class SystemHostCommands implements HostCommands {
         exits.keySet().stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
         if (!interrupted) {
             try {
-                running.waitFor(DEFAULT_GRACE.toMillis(), TimeUnit.MILLISECONDS);
+                running.waitFor(DEFAULT_GRACE);
                 long deadlineNanos = System.nanoTime() + DEFAULT_GRACE.toNanos();
                 for (Map.Entry<ProcessHandle, CompletableFuture<ProcessHandle>> entry : exits.entrySet()) {
                     long remainingNanos = deadlineNanos - System.nanoTime();

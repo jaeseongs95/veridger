@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -16,8 +17,9 @@ import org.junit.jupiter.api.Test;
  */
 class RemovedFeaturesTest {
 
-    private static final List<String> MODULES = List.of("ledger-domain", "ledger-attestation", "ledger-application", "ledger-database",
-            "ledger-seed", "ledger-cli", "ledger-mcp-server", "ledger-admin-web", "ledger-hook-client", "ledger-client-hook");
+    /** The modules of the build, read from the settings, so that a new module is scanned too. */
+    private static final List<String> MODULES = Pattern.compile("\"(ledger-[a-z0-9-]+)\"")
+            .matcher(Repository.read("settings.gradle.kts")).results().map(module -> module.group(1)).toList();
 
     /** The name of the removed 1.x tool, as a module, a jar and a package. */
     private static final List<String> ONE_X_TOOL = List.of("migrate-1x", "migrate1x");
@@ -25,6 +27,9 @@ class RemovedFeaturesTest {
     @Test
     @DisplayName("PCS-003 no main source or resource of any module, no catalog entry and no build file names nginx or ACME, acme4j is in no build file, and the package of the TLS commands is gone")
     void pcs003_noProxyNoCertificateNoAcme() {
+        assertThat(MODULES).as("every module folder of the repository").containsExactlyInAnyOrderElementsOf(
+                Repository.subdirectories("").stream().filter(name -> Repository.exists(name + "/build.gradle.kts"))
+                        .filter(name -> name.startsWith("ledger-")).toList());
         for (String module : MODULES) {
             for (String suffix : List.of(".java", ".properties", ".yml", ".yaml", ".html", ".xml", ".sql", ".kts")) {
                 String directory = module + "/src/main";

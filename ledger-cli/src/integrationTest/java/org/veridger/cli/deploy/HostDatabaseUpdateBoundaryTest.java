@@ -368,6 +368,42 @@ class HostDatabaseUpdateBoundaryTest {
     }
 
     @Test
+    @DisplayName("init-attachment-key checks both folders as the settings write them: a step back over a link, or a key folder "
+            + "inside the attachment folder that a link leads to, makes no key")
+    void initAttachmentKeyChecksTheFoldersAsWritten() throws IOException {
+        Path attachments = Files.createDirectory(temp.resolve("attachments"));
+        Path keys = Files.createDirectory(settings.resolve("attachment-keys"));
+        Path keysInside = Files.createDirectory(attachments.resolve("keys"));
+        Path elsewhere = Files.createDirectories(temp.resolve("elsewhere").resolve("deep"));
+        Path link = temp.resolve("link");
+        createDirectoryLink(link, elsewhere);
+        Path linkedAttachments = temp.resolve("linked-attachments");
+        createDirectoryLink(linkedAttachments, attachments);
+
+        record Refused(String directory, String keyDirectory, String reason) {
+        }
+        String backOverLink = "steps back over a link";
+        for (Refused refused : List.of(
+                new Refused(link + "/../attachments", keys.toString(), backOverLink),
+                new Refused(linkedAttachments.toString(), keysInside.toString(),
+                        "must not be inside the attachment directory"),
+                new Refused(attachments.toString(), link + "/../settings/attachment-keys", backOverLink))) {
+            Files.writeString(settings.resolve("application.yaml"), """
+                    ledger:
+                      attachments:
+                        directory: '%s'
+                        key-directory: '%s'
+                    """.formatted(refused.directory().replace('\\', '/'), refused.keyDirectory().replace('\\', '/')));
+            assertThatThrownBy(() -> HostDatabaseUpdate.initAttachmentKey(
+                    settings, SERVICE_ACCOUNT, false, null, null, () -> "key-fixed")).as("%s", refused)
+                    .isInstanceOf(IOException.class).hasMessageContaining(refused.reason());
+            assertThat(keys).isEmptyDirectory();
+            assertThat(keysInside).isEmptyDirectory();
+            assertThat(settings.resolve("local.yaml")).doesNotExist();
+        }
+    }
+
+    @Test
     @DisplayName("init-attachment-key refuses a symbolic link or NTFS junction at the settings or attachment key directory")
     void initAttachmentKeyRefusesJunctionOrSymlinkAtSettingsOrKeyDirectory(CapturedOutput output) throws IOException {
         Path attDir = Files.createDirectory(temp.resolve("att-junction-data"));

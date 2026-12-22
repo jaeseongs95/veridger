@@ -3,9 +3,6 @@
 package org.veridger.cli.tests;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.charset.CodingErrorAction;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -13,7 +10,6 @@ import org.veridger.cli.CliPaths;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.attachment.TestUploadClient;
-import org.veridger.files.PathGuards;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -39,10 +35,7 @@ final class TestStagingFile {
         Path path = CliPaths.input(raw, ErrorCode.TESTS_STAGING_INVALID);
         JsonNode root;
         try {
-            String body = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(PathGuards.readPlainFile(path, MAX_BYTES))).toString();
-            root = json.readTree(body.startsWith("﻿") ? body.substring(1) : body);
+            root = json.readTree(CliPaths.readText(path, MAX_BYTES));
         } catch (IOException | JacksonException unreadable) {
             throw new UsageException(ErrorCode.TESTS_STAGING_INVALID, unreadable, path.toString());
         }

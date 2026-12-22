@@ -71,7 +71,12 @@ public interface InstallPlatform {
     /** Returns the subset of {@code [mcpService, adminService]} currently running before installation mutates files. */
     java.util.Set<String> queryRunningServices(InstallPlan plan) throws IOException, InterruptedException;
 
-    /** Stops existing service instances before backing up and replacing binaries or configurations. */
+    /**
+     * Stops existing service instances before backing up and replacing binaries or configurations. A service that is not
+     * installed or does not run needs no stop.
+     *
+     * @throws IOException when a service cannot be stopped, or its state cannot be read
+     */
     void stopServices(InstallPlan plan) throws IOException, InterruptedException;
 
     /** Ensures the dedicated OS service account exists and can execute the configured Java runtime (when required). */

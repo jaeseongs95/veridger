@@ -3,11 +3,14 @@
 package org.veridger.cli.install;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -32,7 +35,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.springframework.mock.env.MockEnvironment;
 import org.veridger.cli.ErrorCode;
+import org.veridger.cli.FailureException;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.deploy.HostCommands;
 import org.veridger.cli.deploy.HostCommands.CommandResult;
@@ -40,6 +45,7 @@ import org.veridger.cli.deploy.HostCommands.CommandSpec;
 import org.veridger.cli.secret.SecretInput;
 import org.veridger.cli.support.RecordingOutput;
 import org.veridger.files.FileModes;
+import org.veridger.testing.DirectoryLinks;
 
 class InstallPlatformAndMetadataTest {
 
@@ -62,11 +68,17 @@ class InstallPlatformAndMetadataTest {
         String pathUnit = SystemInstallPlatform.formatSystemdPathUnit(plan);
 
         assertThat(service).contains("TimeoutStartSec=7h")
-                .contains("--name=acme --mcp-port=9765 --admin-port=9865 --repo=jaeseongs95/veridger")
+                .contains("--name=acme " + SystemInstallPlatform.systemdQuote("--lib=" + plan.lib())
+                        + " " + SystemInstallPlatform.systemdQuote("--etc=" + plan.etc())
+                        + " --mcp-port=9765 --admin-port=9865 --repo=jaeseongs95/veridger")
                 .contains("\"--java=/opt/jdk%%25/bin/java\"");
         assertThat(pathUnit).contains("PathExists=/etc/acme/update/request.properties")
                 .contains("Unit=acme-updater.service");
         assertThat(SystemInstallPlatform.systemdQuote("a\\b\"c%d$e")).isEqualTo("\"a\\\\b\\\"c%%d$$e\"");
+        for (String control : List.of("a\nExecStart=/bin/x", "a\rb", "a\u0000b", "a\u0085b")) {
+            assertThatThrownBy(() -> SystemInstallPlatform.systemdQuote(control))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("control character");
+        }
     }
 
     @Test
@@ -159,9 +171,16 @@ class InstallPlatformAndMetadataTest {
         assertThat(elementText(doc, "StopIfGoingOnBatteries")).isEqualTo("false");
         assertThat(elementText(doc, "Command"))
                 .isEqualTo(plan.lib().resolve("veridger-updater.cmd").toString().replace('/', '\\'));
-        assertThat(elementText(doc, "Arguments")).isEqualTo("acme 9123 9223 jaeseongs95/veridger");
-        assertThat(elementText(doc, "WorkingDirectory")).isEqualTo(plan.lib().toString().replace('/', '\\'));
+        assertThat(elementText(doc, "Arguments")).isEqualTo("--name=acme"
+                + " \"--lib=" + windowsForm(plan.lib()) + "\""
+                + " \"--etc=" + windowsForm(plan.etc()) + "\""
+                + " --mcp-port=9123 --admin-port=9223 --repo=jaeseongs95/veridger");
+        assertThat(elementText(doc, "WorkingDirectory")).isEqualTo(windowsForm(plan.lib()));
         assertThat(Files.exists(plan.lib().resolve("veridger-updater.cmd"))).isTrue();
+    }
+
+    private static String windowsForm(Path path) {
+        return path.toString().replace('/', '\\');
     }
 
     @Test
@@ -244,7 +263,7 @@ class InstallPlatformAndMetadataTest {
         Set<String> running = winPlatform.queryRunningServices(winPlan);
         assertThat(running).containsExactly("acme");
         assertThat(winPlatform.mcpCheckHint(winPlan))
-                .contains("--ledger.secrets.home=C:/ProgramData/acme/etc")
+                .contains(" \"--ledger.secrets.home=C:/ProgramData/acme/etc\" ")
                 .contains("mcp-check --url=http://127.0.0.1:9123/mcp");
 
         InstallPlan linuxPlan = InstallOptions.buildPlan(new InstallOptions(
@@ -257,6 +276,188 @@ class InstallPlatformAndMetadataTest {
         assertThat(linuxPlatform.mcpCheckHint(linuxPlan))
                 .contains("runuser -u acme -- /opt/jdk-25/bin/java")
                 .contains("--ledger.secrets.instance=acme mcp-check --url=http://127.0.0.1:9123/mcp");
+    }
+
+    @Test
+    @DisplayName("the state of a Windows service is read in any language of the system, an absent service is not running, and an unreadable state is a failure")
+    void readsTheStateOfAWindowsServiceInAnyLanguage() throws IOException, InterruptedException {
+        InstallPlan plan = windowsPlan();
+        String korean = """
+                SERVICE_NAME: acme
+                        종류               : 10  WIN32_OWN_PROCESS
+                        상태               : 4  RUNNING
+                                                (STOPPABLE, NOT_PAUSABLE)
+                        WIN32_EXIT_CODE    : 0  (0x0)
+                """.replace("\n", "\r\n");
+
+        assertThat(windowsPlatform(spec -> isFor(spec, "acme") ? ok(korean) : failed(1060)).queryRunningServices(plan))
+                .containsExactly("acme");
+        assertThat(windowsPlatform(_ -> failed(1060)).queryRunningServices(plan)).isEmpty();
+
+        assertThatThrownBy(() -> windowsPlatform(_ -> failed(5)).queryRunningServices(plan))
+                .isInstanceOf(IOException.class).hasMessage("sc.exe query acme failed (exit 5)");
+        assertThatThrownBy(() -> windowsPlatform(_ -> new CommandResult(-1, "", "", true)).queryRunningServices(plan))
+                .isInstanceOf(IOException.class).hasMessage("sc.exe query acme timed out");
+        assertThatThrownBy(() -> windowsPlatform(_ -> ok("SERVICE_NAME: acme\r\n")).queryRunningServices(plan))
+                .isInstanceOf(IOException.class).hasMessage("sc.exe query acme names no state of the service");
+    }
+
+    @Test
+    @DisplayName("Windows services that run or are between states are stopped, a failure of the stop is reported, and one without its wrapper is not passed over")
+    void stopsWindowsServicesAndReportsFailures() throws IOException, InterruptedException {
+        InstallPlan plan = windowsPlan();
+        Path wrapper = createFile(plan.lib().resolve("acme.exe"), "wrapper");
+        List<List<String>> stops = new ArrayList<>();
+        windowsPlatform(spec -> {
+            if (!spec.arguments().contains("query")) {
+                stops.add(spec.arguments());
+                return ok("");
+            }
+            return ok(isFor(spec, "acme") ? "        STATE : 2  START_PENDING\r\n" : "        STATE : 1  STOPPED\r\n");
+        }).stopServices(plan);
+        assertThat(stops).containsExactly(List.of(wrapper.toString(), "stop", "/stopwait"));
+
+        assertThatThrownBy(() -> windowsPlatform(spec -> spec.arguments().contains("query")
+                ? ok("        STATE : 4  RUNNING\r\n") : failed(3)).stopServices(plan))
+                .isInstanceOf(IOException.class).hasMessage("acme.exe stop failed (exit 3)");
+        assertThatThrownBy(() -> windowsPlatform(spec -> isFor(spec, "acme-admin")
+                ? ok("        STATE : 4  RUNNING\r\n") : failed(1060)).stopServices(plan))
+                .isInstanceOf(IOException.class).hasMessageStartingWith("the service acme-admin runs, but its wrapper is missing: ");
+    }
+
+    @Test
+    @DisplayName("a service in a pending or paused state does not count as running and is stopped, and a word that is no state is a failure")
+    void takesPendingAndPausedServicesForNeitherRunningNorStopped() throws IOException, InterruptedException {
+        InstallPlan plan = windowsPlan();
+        createFile(plan.lib().resolve("acme.exe"), "wrapper");
+        for (String word : List.of("START_PENDING", "STOP_PENDING", "CONTINUE_PENDING", "PAUSE_PENDING", "PAUSED")) {
+            List<String> stopped = new ArrayList<>();
+            SystemInstallPlatform platform = windowsPlatform(spec -> {
+                if (!spec.arguments().contains("query")) {
+                    stopped.add(spec.arguments().get(1));
+                    return ok("");
+                }
+                return isFor(spec, "acme") ? ok("        STATE : 7  " + word + "\r\n") : failed(1060);
+            });
+
+            assertThat(platform.queryRunningServices(plan)).as(word).isEmpty();
+            platform.stopServices(plan);
+            assertThat(stopped).as(word).containsExactly("stop");
+        }
+        for (String word : List.of("ABSENT", "BETWEEN", "HALTED", "running")) {
+            assertThatThrownBy(() -> windowsPlatform(_ -> ok("        STATE : 4  " + word + "\r\n")).queryRunningServices(plan))
+                    .as(word).isInstanceOf(IOException.class).hasMessage("sc.exe query acme names no state of the service");
+        }
+    }
+
+    @Test
+    @DisplayName("each Linux service is stopped on its own: one that is not installed is passed over, any other failure is reported")
+    void stopsLinuxServicesAndReportsFailures() throws IOException, InterruptedException {
+        InstallPlan plan = linuxPlan();
+        List<String> stopped = new ArrayList<>();
+        linuxPlatform(spec -> {
+            stopped.add(spec.arguments().getLast());
+            return failed(isFor(spec, "acme") ? 5 : 0);
+        }).stopServices(plan);
+        assertThat(stopped).containsExactly("acme", "acme-admin");
+
+        assertThatThrownBy(() -> linuxPlatform(spec -> failed(isFor(spec, "acme") ? 0 : 1)).stopServices(plan))
+                .isInstanceOf(IOException.class).hasMessage("systemctl stop acme-admin failed (exit 1)");
+        assertThatThrownBy(() -> linuxPlatform(_ -> new CommandResult(-1, "", "", true)).stopServices(plan))
+                .isInstanceOf(IOException.class).hasMessage("systemctl stop acme timed out");
+        assertThatThrownBy(() -> linuxPlatform(_ -> new CommandResult(-1, "", "", true)).queryRunningServices(plan))
+                .isInstanceOf(IOException.class).hasMessage("systemctl is-active acme timed out");
+    }
+
+    @Test
+    @DisplayName("the Windows tools are those below SystemRoot, which must be an absolute path; Linux reads no such setting")
+    void takesTheWindowsToolsFromSystemRoot() throws IOException {
+        Path windows = Files.createDirectory(tempDir.resolve("Win dows"));
+        Path sc = createFile(windows.resolve("System32").resolve("sc.exe"), "sc");
+        MockEnvironment environment = new MockEnvironment().withProperty("SystemRoot", windows.toString());
+        assertThat(SystemInstallPlatform.ofHost(InstallPlatform.Kind.WINDOWS, _ -> ok(""), environment)
+                .requireWindowsTool("sc.exe")).isEqualTo(sc);
+
+        MockEnvironment missing = new MockEnvironment();
+        assertThat(SystemInstallPlatform.ofHost(InstallPlatform.Kind.LINUX, _ -> ok(""), missing).kind())
+                .isEqualTo(InstallPlatform.Kind.LINUX);
+        for (String refused : List.of("", " ", "Windows", "..\\Windows")) {
+            assertSystemRootRefused(new MockEnvironment().withProperty("SystemRoot", refused));
+        }
+        assertSystemRootRefused(missing);
+    }
+
+    private static void assertSystemRootRefused(MockEnvironment environment) {
+        assertThatThrownBy(() -> SystemInstallPlatform.ofHost(InstallPlatform.Kind.WINDOWS, _ -> ok(""), environment))
+                .isInstanceOfSatisfying(FailureException.class,
+                        refused -> assertThat(refused.arguments().getFirst()).contains("SystemRoot"));
+    }
+
+    @Test
+    @DisplayName("a value of the Linux check command is quoted for the shell only when a character of it needs it")
+    void quotesTheLinuxCheckCommand() {
+        assertThat(SystemInstallPlatform.shellWord("/opt/jdk-25/bin/java")).isEqualTo("/opt/jdk-25/bin/java");
+        assertThat(SystemInstallPlatform.shellWord("/opt/my jdk (25)/java")).isEqualTo("'/opt/my jdk (25)/java'");
+        assertThat(SystemInstallPlatform.shellWord("a'b")).isEqualTo("'a'\\''b'");
+        assertThat(SystemInstallPlatform.shellWord("")).isEqualTo("''");
+    }
+
+    @Test
+    @DisplayName("a file is never written below a linked folder, and no folder is made behind the link")
+    void createsNoFolderBehindALink() throws IOException {
+        Path outside = Files.createDirectory(tempDir.resolve("outside"));
+        Path link = tempDir.resolve("link");
+        DirectoryLinks.createDirectoryLink(link, outside);
+
+        assertThatThrownBy(() -> createFile(link.resolve("new").resolve("file"), "x")).isInstanceOf(IOException.class);
+
+        assertThat(outside).isEmptyDirectory();
+    }
+
+    private InstallPlan windowsPlan() throws IOException {
+        Path winsw = createFile(tempDir.resolve("winsw.exe"), "w");
+        return InstallOptions.buildPlan(new InstallOptions(
+                "acme", InstallPlatform.Kind.WINDOWS, "C:/ProgramData/acme",
+                "C:/Java/bin/java.exe", Files.createDirectories(tempDir.resolve("jars")), winsw,
+                createFile(tempDir.resolve("pg.jar"), "drv"), "org.postgresql.Driver",
+                "ledger_owner", "ledger_app", "jdbc:postgresql://127.0.0.1:5432/acme", null,
+                9123, 9223, null, null, null, "jaeseongs95/veridger", null, null, null,
+                Files.createDirectories(tempDir.resolve("root")), false, true));
+    }
+
+    private InstallPlan linuxPlan() throws IOException {
+        return InstallOptions.buildPlan(new InstallOptions(
+                "acme", InstallPlatform.Kind.LINUX, null, "/opt/jdk-25/bin/java",
+                Files.createDirectories(tempDir.resolve("jars")), null, createFile(tempDir.resolve("pg.jar"), "drv"),
+                "org.postgresql.Driver", "ledger_owner", "ledger_app",
+                "jdbc:postgresql://127.0.0.1:5432/acme", null, 9123, 9223, null, null,
+                null, "jaeseongs95/veridger", null, null, null,
+                Files.createDirectories(tempDir.resolve("root")), false, true));
+    }
+
+    private SystemInstallPlatform windowsPlatform(HostCommands commands) throws IOException {
+        Path system = Files.createDirectories(tempDir.resolve("sys32"));
+        createFile(system.resolve("sc.exe"), "sc");
+        return new SystemInstallPlatform(InstallPlatform.Kind.WINDOWS, commands, system, List.of());
+    }
+
+    private SystemInstallPlatform linuxPlatform(HostCommands commands) throws IOException {
+        Path bin = Files.createDirectories(tempDir.resolve("bin"));
+        Path systemctl = createFile(bin.resolve("systemctl"), "systemctl");
+        FileModes.apply(systemctl, "rwxr-xr-x");
+        return new SystemInstallPlatform(InstallPlatform.Kind.LINUX, commands, null, List.of(bin));
+    }
+
+    private static boolean isFor(CommandSpec spec, String service) {
+        return service.equals(spec.arguments().getLast());
+    }
+
+    private static CommandResult ok(String stdout) {
+        return new CommandResult(0, stdout, "", false);
+    }
+
+    private static CommandResult failed(int exitCode) {
+        return new CommandResult(exitCode, "", "", false);
     }
 
     @Test
@@ -455,5 +656,33 @@ class InstallPlatformAndMetadataTest {
 
     private static String elementText(Document doc, String localName) {
         return doc.getElementsByTagNameNS("*", localName).item(0).getTextContent();
+    }
+
+    @Test
+    @DisplayName("a port of the installation that another program listens on is refused by name, and free ports pass")
+    void refusesAPortThatIsInUse() throws IOException {
+        InetAddress loopback = InetAddress.getLoopbackAddress();
+        HostCommands commands = _ -> ok("");
+        SystemInstallStepRunner runner = new SystemInstallStepRunner(commands, linuxPlatform(commands),
+                () -> new ByteArrayInputStream(new byte[0]));
+        InstallPlan plan;
+        try (ServerSocket holder = new ServerSocket(0, 1, loopback)) {
+            int held = holder.getLocalPort();
+            int free;
+            try (ServerSocket released = new ServerSocket(0, 1, loopback)) {
+                free = released.getLocalPort();
+            }
+            plan = InstallOptions.buildPlan(new InstallOptions(
+                    "acme", InstallPlatform.Kind.LINUX, null, "/opt/jdk-25/bin/java",
+                    Files.createDirectories(tempDir.resolve("jars")), null, createFile(tempDir.resolve("pg.jar"), "drv"),
+                    "org.postgresql.Driver", "ledger_owner", "ledger_app",
+                    "jdbc:postgresql://127.0.0.1:5432/acme", null, free, held, null, null,
+                    null, "jaeseongs95/veridger", null, null, null,
+                    Files.createDirectories(tempDir.resolve("root")), false, true));
+
+            assertThatThrownBy(() -> runner.requireFreePorts(plan)).isInstanceOf(IOException.class)
+                    .hasMessage("port " + held + " (--admin-port) is in use by another program or reserved by the system");
+        }
+        assertThatCode(() -> runner.requireFreePorts(plan)).doesNotThrowAnyException();
     }
 }

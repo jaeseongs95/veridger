@@ -13,10 +13,11 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Objects;
+import org.veridger.release.ResponseDeadline;
 
 /**
  * Production {@link HostUpdateHealthProbe} backed by {@link HttpClient}, querying loopback {@code 127.0.0.1:<port>/healthz}
- * directly with redirects and proxies disabled and a strict response byte cap.
+ * directly with redirects and proxies disabled, a strict response byte cap and one time limit for the whole answer.
  */
 public final class SystemHostUpdateHealthProbe implements HostUpdateHealthProbe, AutoCloseable {
 
@@ -68,13 +69,14 @@ public final class SystemHostUpdateHealthProbe implements HostUpdateHealthProbe,
                 .GET()
                 .timeout(requestTimeout)
                 .build();
+        ResponseDeadline deadline = ResponseDeadline.after(requestTimeout);
         HttpResponse<InputStream> response;
         try {
             response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
         } catch (IOException unreachable) {
             return ProbeResult.unhealthy("no answer");
         }
-        try (InputStream body = response.body()) {
+        try (InputStream body = deadline.guard(response.body())) {
             int status = response.statusCode();
             if (status != HTTP_OK) {
                 return ProbeResult.unhealthy("HTTP " + status);

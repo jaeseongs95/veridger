@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -29,12 +30,12 @@ class DeployScriptGuardTest {
             "deploy/install-hook.cmd");
 
     private static final Map<String, Integer> MAX_LINES = Map.of(
-            "deploy/install.sh", 320,
-            "deploy/install.cmd", 320,
+            "deploy/install.sh", 330,
+            "deploy/install.cmd", 330,
             "deploy/veridger-updater.sh", 120,
             "deploy/veridger-updater.cmd", 200,
-            "deploy/install-hook.sh", 285,
-            "deploy/install-hook.cmd", 270);
+            "deploy/install-hook.sh", 295,
+            "deploy/install-hook.cmd", 280);
 
     private static final List<Pattern> FORBIDDEN_ENGINES = List.of(
             Pattern.compile("powershell", Pattern.CASE_INSENSITIVE),
@@ -116,26 +117,32 @@ class DeployScriptGuardTest {
     @Test
     @DisplayName("each thin deploy script invokes its target Java command and keeps trust-boundary checks")
     void scriptsInvokeTargetCommandsAndKeepTrustBoundaryChecks() {
-        assertThat(Repository.read("deploy/install.sh"))
-                .contains("ledger-cli.jar", " install ", "ssh-keygen", "veridger-release",
-                        "sha256sum", "umask 077", "RELEASE_SIGNING_KEY");
-        assertThat(Repository.read("deploy/install.cmd"))
-                .contains("ledger-cli.jar", "install ", "ssh-keygen.exe", "veridger-release",
-                        "certutil.exe", "icacls.exe", "RELEASE_SIGNING_KEY");
+        assertThat(commandLines("deploy/install.sh"))
+                .contains("/ledger-cli.jar\" install ", "-Y verify ", "\"$RELEASE_SIGNING_KEY\" >",
+                        "sha256sum <", "umask 077", "[ ! -L ");
+        assertThat(commandLines("deploy/install.cmd"))
+                .contains("\\ledger-cli.jar\" %VI_CMD_ARGS%", "-Y verify ", "%RELEASE_SIGNING_KEY%>",
+                        "\"%VI_CERTUTIL%\" -hashfile ", "\"%VI_ICACLS%\" ", "%%~aI");
 
-        assertThat(Repository.read("deploy/veridger-updater.sh"))
-                .contains("ledger-cli.jar", "host-update apply", "RELEASE_SIGNING_KEY",
-                        "SHA256SUMS.sig", "umask 077", "-L");
-        assertThat(Repository.read("deploy/veridger-updater.cmd"))
-                .contains("ledger-cli.jar", "host-update apply", "RELEASE_SIGNING_KEY",
-                        "SHA256SUMS.sig", "%%~aI");
+        // The updaters leave the signature to ledger-cli.jar: what they check themselves are the options and the paths.
+        assertThat(commandLines("deploy/veridger-updater.sh"))
+                .contains("/ledger-cli.jar\" host-update apply ", "umask 077", "[ ! -L ");
+        assertThat(commandLines("deploy/veridger-updater.cmd"))
+                .contains("\\ledger-cli.jar\" host-update apply ", "\"%VU_ICACLS%\" ", "%%~aI");
 
-        assertThat(Repository.read("deploy/install-hook.sh"))
-                .contains("ledger-hook-resident.jar", "install-hook", "ssh-keygen", "veridger-release",
-                        "sha256sum", "umask 077", "RELEASE_SIGNING_KEY");
-        assertThat(Repository.read("deploy/install-hook.cmd"))
-                .contains("ledger-hook-resident.jar", "install-hook", "ssh-keygen.exe", "veridger-release",
-                        "certutil.exe", "icacls.exe", "RELEASE_SIGNING_KEY");
+        assertThat(commandLines("deploy/install-hook.sh"))
+                .contains("/ledger-hook-resident.jar\" ", "set -- install-hook ", "-Y verify ", "\"$RELEASE_SIGNING_KEY\" >",
+                        "sha256sum <", "umask 077", "[ ! -L ");
+        assertThat(commandLines("deploy/install-hook.cmd"))
+                .contains("\\ledger-hook-resident.jar\" %VH_CMD_ARGS%", "-Y verify ", "%RELEASE_SIGNING_KEY%>",
+                        "\"%VH_CERTUTIL%\" -hashfile ", "\"%VH_ICACLS%\" ", "%%~aI");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"deploy/install.cmd", "deploy/veridger-updater.cmd", "deploy/install-hook.cmd"})
+    @DisplayName("no Windows script compares an exit code with \"errorlevel\", which takes a negative code for a success")
+    void windowsScriptsTakeEveryOtherCodeForAFailure(String script) {
+        assertThat(commandLines(script)).doesNotContainPattern("(?i)\\bif\\s+(?:not\\s+)?errorlevel\\b");
     }
 
     @Test
@@ -177,5 +184,12 @@ class DeployScriptGuardTest {
         assertThat(hookShVer.group(1)).isEqualTo(tag);
         assertThat(installCmdVer.group(1)).isEqualTo(tag);
         assertThat(hookCmdVer.group(1)).isEqualTo(tag);
+    }
+
+    /** The text of a script without its comments: a check that only a comment names is not made. */
+    private static String commandLines(String script) {
+        return Repository.read(script).lines()
+                .filter(line -> !line.startsWith("rem ") && !line.stripLeading().startsWith("#"))
+                .collect(Collectors.joining("\n"));
     }
 }

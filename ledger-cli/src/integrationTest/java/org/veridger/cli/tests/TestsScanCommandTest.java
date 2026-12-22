@@ -3,7 +3,6 @@
 package org.veridger.cli.tests;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -12,7 +11,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -38,7 +36,6 @@ import org.veridger.cli.support.RecordingOutput;
 import org.veridger.cli.support.TransferTestServer.Reply;
 import org.veridger.cli.support.TransferTestServer.Request;
 import org.veridger.cli.support.TransferTestServer;
-import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.testing.DirectoryLinks;
 import tools.jackson.databind.json.JsonMapper;
@@ -831,14 +828,6 @@ class TestsScanCommandTest {
         assertThat(ScannedTestCase.SourceScanLanguage.parse("python")).isEqualTo(ScannedTestCase.SourceScanLanguage.PYTHON);
         assertThat(ScannedTestCase.SourceScanLanguage.parse("rust")).isNull();
 
-        assertThat(ScannedTestCase.sanitizeSingleLineProse(null, 50)).isNull();
-        assertThat(ScannedTestCase.sanitizeSingleLineProse("   ", 50)).isNull();
-        assertThat(ScannedTestCase.sanitizeSingleLineProse("\u0000\u200B", 50)).isNull();
-        assertThat(ScannedTestCase.sanitizeSingleLineProse("a".repeat(60), 10)).hasSize(10);
-        assertThat(ScannedTestCase.sanitizeSingleLineProse("Covers ACME-S-0010\nnext", 50))
-                .isEqualTo("Covers ACME-S-0010 next");
-        assertThat(ScannedTestCase.sanitizeMultiLineProse("Line 1\r\nLine 2\u200B", 50))
-                .isEqualTo("Line 1\nLine 2");
         assertThat(ScannedTestCase.sanitizePath(null)).isNull();
         assertThat(ScannedTestCase.sanitizePath("././tests\\sample.java")).isEqualTo("tests/sample.java");
         assertThat(ScannedTestCase.sanitizePath("a".repeat(1005))).isNull();
@@ -853,20 +842,13 @@ class TestsScanCommandTest {
         assertThat(line.path()).isEqualTo("src/A.java");
         assertThat(line.tags()).containsExactly("smoke");
 
-        assertThatThrownBy(() -> ScannedTestCase.normalizeTags(Arrays.asList("smoke", null)))
-                .isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> ScannedTestCase.normalizeTags(List.of("")))
-                .isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> ScannedTestCase.normalizeTags(List.of("   ")))
-                .isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> ScannedTestCase.normalizeTags(List.of("bad,tag")))
-                .isInstanceOf(IllegalArgumentException.class);
-        List<String> tooManyTags = IntStream.range(0, 101).mapToObj(i -> "t" + i).toList();
-        assertThatThrownBy(() -> ScannedTestCase.normalizeTags(tooManyTags))
-                .isInstanceOf(IllegalArgumentException.class);
-        List<String> tooLongJoined = IntStream.range(0, 25).mapToObj(i -> "tag_" + i + "_" + "x".repeat(40)).toList();
-        assertThatThrownBy(() -> ScannedTestCase.normalizeTags(tooLongJoined))
-                .isInstanceOf(IllegalArgumentException.class);
+        // A ledger id in a title stays, so the case can be traced back to its requirement
+        CaseLine traced = new ScannedTestCase(ScannedTestCase.SourceScanLanguage.JAVA, null, "k::traced", "junit",
+                "Covers ACME-S-0010\nnext", "Line 1\r\nLine 2\u200B", null, null, null, null, "A.java", null, false)
+                .toCaseLine(null, TestKindMap.parse(""), 2L);
+        assertThat(traced.title()).isEqualTo("Covers ACME-S-0010 next");
+        assertThat(traced.purpose()).isEqualTo("Line 1\nLine 2");
+        assertThat(traced.tags()).isNull();
     }
 
     @Test

@@ -7,12 +7,19 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -21,8 +28,13 @@ import org.veridger.cli.FailureException;
 import org.veridger.cli.deploy.DeployLayout;
 import org.veridger.cli.support.RecordingOutput;
 import org.veridger.files.FileModes;
+import org.veridger.testing.files.FaultFileSystem;
+import org.veridger.testing.files.FaultFileSystem.Operation;
 
 class InstallWorkflowTest {
+
+    private static final List<String> INSTALLED_JARS =
+            List.of(DeployLayout.CLI_JAR, DeployLayout.MCP_JAR, DeployLayout.ADMIN_JAR);
 
     @TempDir
     Path tempDir;
@@ -54,6 +66,7 @@ class InstallWorkflowTest {
                 "renderDeployCheck",
                 "queryRunningServices",
                 "stopServices",
+                "requireFreePorts",
                 "ensureServiceUser",
                 "prepareHost",
                 "secretSetJdbcPassword",
@@ -101,6 +114,7 @@ class InstallWorkflowTest {
                 "renderDeployCheck",
                 "queryRunningServices",
                 "stopServices",
+                "requireFreePorts",
                 "ensureServiceUser",
                 "prepareHost",
                 "secretSetJdbcPassword",
@@ -271,7 +285,108 @@ class InstallWorkflowTest {
 
             assertThat(Files.readString(plan.installedCliJar())).isEqualTo("previous-cli");
             assertThat(events).contains("restoreServices:[veridger]");
+            // services that were started run from the new files: they are stopped before the old files are put back
+            assertThat(events.stream().filter("stopServices"::equals).count())
+                    .isEqualTo("prepareHost".equals(stage) ? 1 : 2);
+            if (!"prepareHost".equals(stage)) {
+                assertThat(events.lastIndexOf("stopServices")).isGreaterThan(events.indexOf("registerAndStartServices"));
+            }
         }
+    }
+
+    @Test
+    @DisplayName("a failure of the stop replaces no file, restores the services that ran, and keeps the failure when the restore fails too")
+    void aFailedStopReplacesNothing() throws IOException {
+        InstallPlan plan = linuxPlan(null);
+        createFile(plan.installedCliJar(), "previous-cli");
+        List<String> events = new ArrayList<>();
+        IOException stopFailure = new IOException("systemctl stop veridger failed (exit 1)");
+        IOException restoreFailure = new IOException("restore boom");
+        RecordingPlatform platform = new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events) {
+            @Override
+            public void stopServices(InstallPlan p) throws IOException {
+                throw stopFailure;
+            }
+
+            @Override
+            public void restoreServices(InstallPlan p, Set<String> previouslyRunning) throws IOException {
+                super.restoreServices(p, previouslyRunning);
+                throw restoreFailure;
+            }
+        };
+        InstallWorkflow workflow = new InstallWorkflow(
+                platform, new RecordingSteps(events), new RecordingOutput(), InstallBackup::capture, _ -> "17.0.2");
+
+        assertThatThrownBy(() -> workflow.execute(plan))
+                .isInstanceOf(FailureException.class).hasCause(stopFailure);
+
+        assertThat(stopFailure.getSuppressed()).containsExactly(restoreFailure);
+        assertThat(events).containsExactly("verifyToolsAvailable", "renderDeployCheck", "queryRunningServices",
+                "restoreServices:[veridger]");
+        assertThat(Files.readString(plan.installedCliJar())).isEqualTo("previous-cli");
+    }
+
+    @Test
+    @DisplayName("release JARs of another version than --version are refused before a file is replaced")
+    void refusesJarsOfAnotherVersion() throws IOException {
+        InstallPlan plan = linuxPlan("v17.0.3");
+        List<String> events = new ArrayList<>();
+        InstallWorkflow workflow = new InstallWorkflow(
+                new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events), new RecordingSteps(events),
+                new RecordingOutput(), InstallBackup::capture, _ -> "17.0.2");
+
+        assertThatThrownBy(() -> workflow.execute(plan)).isInstanceOfSatisfying(FailureException.class, refused ->
+                assertThat(refused.arguments()).containsExactly(
+                        "the release JARs are of v17.0.2, not of the requested version v17.0.3"));
+        assertThat(events).doesNotContain("prepareHost");
+    }
+
+    @Test
+    @DisplayName("a port that another program holds stops the installation before a file is replaced and restores the services that ran")
+    void aHeldPortStopsBeforeFilesAreReplaced() throws IOException {
+        InstallPlan plan = linuxPlan(null);
+        List<String> events = new ArrayList<>();
+        IOException held = new IOException("port 8765 (--mcp-port) is in use");
+        RecordingSteps steps = new RecordingSteps(events) {
+            @Override
+            public void requireFreePorts(InstallPlan p) throws IOException {
+                throw held;
+            }
+        };
+        InstallWorkflow workflow = new InstallWorkflow(
+                new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events), steps,
+                new RecordingOutput(), InstallBackup::capture, _ -> "17.0.2");
+
+        assertThatThrownBy(() -> workflow.execute(plan)).isInstanceOf(FailureException.class).hasCause(held);
+
+        assertThat(events).containsExactly("verifyToolsAvailable", "renderDeployCheck", "queryRunningServices", "stopServices",
+                "restoreServices:[veridger]");
+    }
+
+    @Test
+    @DisplayName("on Windows an installed JAR whose version cannot be read fails the installation instead of recording no version")
+    void anUnreadableInstalledVersionFailsOnWindowsWithoutUpdater() throws IOException {
+        Path root = Files.createDirectory(tempDir.resolve("root"));
+        Path jars = createStagedJars(tempDir.resolve("jars"), InstallPlatform.Kind.WINDOWS);
+        Files.delete(jars.resolve(InstallPlatform.Kind.WINDOWS.updaterFileName()));
+        Path winsw = createFile(tempDir.resolve("winsw.exe"), "winsw");
+        Path driver = createFile(tempDir.resolve("postgresql.jar"), "drv");
+        InstallPlan plan = InstallOptions.buildPlan(new InstallOptions(
+                "veridger", InstallPlatform.Kind.WINDOWS, "C:/ProgramData/veridger",
+                "C:/Program Files/jdk-25/bin/java.exe", jars, winsw, driver, "org.postgresql.Driver",
+                "ledger_owner", "ledger_app", "jdbc:postgresql://127.0.0.1:5432/veridger", null,
+                8765, 8865, null, null, null, "jaeseongs95/veridger", null, null, null, root, false, true));
+        List<String> events = new ArrayList<>();
+        IOException unreadable = new IOException("no Implementation-Version");
+        InstallWorkflow workflow = new InstallWorkflow(
+                new RecordingPlatform(InstallPlatform.Kind.WINDOWS, Set.of("veridger"), events), new RecordingSteps(events),
+                new RecordingOutput(), InstallBackup::capture, _ -> {
+                    throw unreadable;
+                });
+
+        assertThatThrownBy(() -> workflow.execute(plan)).isInstanceOf(FailureException.class).hasCause(unreadable);
+        assertThat(events).contains("restoreServices:[veridger]").doesNotContain("registerAndStartServices")
+                .noneMatch(event -> event.startsWith("writeUpdaterMetadata"));
     }
 
     @Test
@@ -338,6 +453,110 @@ class InstallWorkflowTest {
                         .contains("host updater script is required"));
     }
 
+    /** A copy that the installer makes beside the installed JARs, before it is moved into its place; none of the backup. */
+    private static boolean isNewJar(Path path) {
+        return path.getFileName().toString().startsWith(".install-copy-")
+                && !path.getParent().getFileName().toString().startsWith("veridger-install-backup-");
+    }
+
+    /** Steps whose {@code prepareHost} replaces the three installed JARs by the staged ones. */
+    private static RecordingSteps replacingJars(List<String> events) {
+        return new RecordingSteps(events) {
+            @Override
+            public void prepareHost(InstallPlan p) throws IOException {
+                super.prepareHost(p);
+                for (String jar : INSTALLED_JARS) {
+                    InstallFiles.copyAtomic(p.jars().resolve(jar), p.lib().resolve(jar), FileModes.WORLD_READABLE);
+                }
+            }
+        };
+    }
+
+    private static List<Path> leftBehind(Path root) throws IOException {
+        try (Stream<Path> files = Files.walk(root)) {
+            return files.filter(file -> file.getFileName().toString().startsWith(".install-")
+                    || file.getFileName().toString().startsWith("veridger-install-backup-")).toList();
+        }
+    }
+
+    @Test
+    @DisplayName("a disk that is full, or a file that may not be replaced, at the second JAR puts the first one back, restores the "
+            + "services and leaves no part of a file behind")
+    void aFullDiskOrARefusedReplacementRestoresEveryJar() throws IOException {
+        Path root = Files.createDirectory(tempDir.resolve("root"));
+        FaultFileSystem fullDisk = new FaultFileSystem(FileSystems.getDefault())
+                .full(1, FaultFileSystem.nth(2, InstallWorkflowTest::isNewJar));
+        FaultFileSystem readOnly = new FaultFileSystem(FileSystems.getDefault())
+                .denying(Operation.MOVE, FaultFileSystem.nth(2, InstallWorkflowTest::isNewJar));
+        Map<FaultFileSystem, Consumer<Throwable>> faults = Map.of(
+                fullDisk, cause -> assertThat(cause).isExactlyInstanceOf(IOException.class).hasMessage("simulated full disk"),
+                readOnly, cause -> assertThat(cause).isInstanceOf(AccessDeniedException.class));
+        for (Map.Entry<FaultFileSystem, Consumer<Throwable>> fault : faults.entrySet()) {
+            InstallPlan plan = linuxPlan(null, fault.getKey().wrap(root));
+            for (String jar : INSTALLED_JARS) {
+                createFile(plan.lib().resolve(jar), "previous " + jar);
+            }
+            List<String> events = new ArrayList<>();
+            InstallWorkflow workflow = new InstallWorkflow(
+                    new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events), replacingJars(events),
+                    new RecordingOutput(), InstallBackup::capture, _ -> "17.0.2");
+
+            assertThatThrownBy(() -> workflow.execute(plan)).isInstanceOfSatisfying(FailureException.class, failure -> {
+                assertThat(failure.code()).isEqualTo(ErrorCode.HOST_UPDATE_FAILED);
+                assertThat(failure.getCause()).satisfies(fault.getValue());
+                assertThat(failure.getCause().getSuppressed()).isEmpty();
+            });
+
+            for (String jar : INSTALLED_JARS) {
+                assertThat(plan.lib().resolve(jar)).hasContent("previous " + jar);
+            }
+            assertThat(events).contains("prepareHost").endsWith("restoreServices:[veridger]");
+            assertThat(leftBehind(root)).isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("a disk that stays full while the files are put back keeps the first failure and tells each file that was not restored")
+    void aDiskThatStaysFullKeepsTheFirstFailure() throws IOException {
+        Path root = Files.createDirectory(tempDir.resolve("root"));
+        AtomicInteger copies = new AtomicInteger();
+        FaultFileSystem faults = new FaultFileSystem(FileSystems.getDefault())
+                .full(1, path -> isNewJar(path) && copies.incrementAndGet() >= 2);
+        InstallPlan plan = linuxPlan(null, faults.wrap(root));
+        for (String jar : INSTALLED_JARS) {
+            createFile(plan.lib().resolve(jar), "previous " + jar);
+        }
+        List<String> events = new ArrayList<>();
+        InstallWorkflow workflow = new InstallWorkflow(
+                new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events), replacingJars(events),
+                new RecordingOutput(), InstallBackup::capture, _ -> "17.0.2");
+
+        assertThatThrownBy(() -> workflow.execute(plan)).isInstanceOfSatisfying(FailureException.class, failure -> {
+            assertThat(failure.getCause()).hasMessage("simulated full disk");
+            assertThat(failure.getCause().getSuppressed()).hasSize(INSTALLED_JARS.size())
+                    .allSatisfy(notRestored -> assertThat(notRestored).hasMessage("simulated full disk"));
+        });
+
+        assertThat(plan.installedCliJar()).as("replaced before the disk was full, and not restorable").hasContent("cli");
+        assertThat(plan.lib().resolve(DeployLayout.MCP_JAR)).hasContent("previous " + DeployLayout.MCP_JAR);
+        assertThat(events).endsWith("restoreServices:[veridger]");
+        assertThat(leftBehind(root)).isEmpty();
+    }
+
+    private InstallPlan linuxPlan(@Nullable String version) throws IOException {
+        return linuxPlan(version, Files.createDirectory(tempDir.resolve("root")));
+    }
+
+    private InstallPlan linuxPlan(@Nullable String version, Path root) throws IOException {
+        Path jars = createStagedJars(tempDir.resolve("jars"), InstallPlatform.Kind.LINUX);
+        Path driver = createFile(tempDir.resolve("postgresql.jar"), "drv");
+        return InstallOptions.buildPlan(new InstallOptions(
+                "veridger", InstallPlatform.Kind.LINUX, null, "/opt/jdk-25/bin/java",
+                jars, null, driver, "org.postgresql.Driver", "ledger_owner", "ledger_app",
+                "jdbc:postgresql://127.0.0.1:5432/veridger", null, 8765, 8865, null, null,
+                null, "jaeseongs95/veridger", null, null, version, root, false, true));
+    }
+
     private static Path createStagedJars(Path dir, InstallPlatform.Kind kind) throws IOException {
         Files.createDirectories(dir);
         createFile(dir.resolve(DeployLayout.CLI_JAR), "cli");
@@ -386,7 +605,7 @@ class InstallWorkflowTest {
         }
 
         @Override
-        public void stopServices(InstallPlan plan) {
+        public void stopServices(InstallPlan plan) throws IOException {
             events.add("stopServices");
         }
 
@@ -416,7 +635,7 @@ class InstallWorkflowTest {
         }
 
         @Override
-        public void restoreServices(InstallPlan plan, Set<String> previouslyRunning) {
+        public void restoreServices(InstallPlan plan, Set<String> previouslyRunning) throws IOException {
             events.add("restoreServices:" + previouslyRunning);
         }
 
@@ -452,6 +671,11 @@ class InstallWorkflowTest {
         @Override
         public void prepareHost(InstallPlan plan) throws IOException {
             events.add("prepareHost");
+        }
+
+        @Override
+        public void requireFreePorts(InstallPlan plan) throws IOException {
+            events.add("requireFreePorts");
         }
 
         @Override

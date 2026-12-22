@@ -6,9 +6,11 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
@@ -171,6 +173,7 @@ final class LanguageDiscovery {
             try {
                 run = run(probe, work, PROBE_TIME);
             } catch (IOException notThere) {
+                LOG.debug("The runtime command {} could not be run.", candidate, notThere);
                 continue;
             }
             if (!run.timedOut() && run.exit() == 0 && version(run.output()) >= tool.minimumVersion) {
@@ -233,7 +236,7 @@ final class LanguageDiscovery {
         Process process = builder.start();
         try {
             process.getOutputStream().close();
-            boolean finished = process.waitFor(time.toMillis(), TimeUnit.MILLISECONDS);
+            boolean finished = process.waitFor(time);
             if (!finished) {
                 endTree(process);
                 return new Run(-1, true, "", "");
@@ -279,7 +282,7 @@ final class LanguageDiscovery {
 
     /** The first {@value #MAX_STREAM_BYTES} bytes of {@code file} as UTF-8 text; the rest of the file is never read. */
     private static String head(Path file) throws IOException {
-        try (InputStream in = Files.newInputStream(file)) {
+        try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
             return StandardCharsets.UTF_8.decode(ByteBuffer.wrap(in.readNBytes(MAX_STREAM_BYTES))).toString();
         }
     }
@@ -292,7 +295,7 @@ final class LanguageDiscovery {
 
     private static List<CaseLine> read(Tool tool, Path out) throws IOException {
         List<CaseLine> cases = new ArrayList<>();
-        try (InputStream in = Files.newInputStream(out)) {
+        try (InputStream in = Files.newInputStream(out, LinkOption.NOFOLLOW_LINKS)) {
             TestNdjsonReader.read(in, found -> {
                 if (found instanceof CaseLine line) {
                     cases.add(line);
@@ -312,14 +315,21 @@ final class LanguageDiscovery {
                 : new FailureException(ErrorCode.TESTS_DISCOVERY_FAILED, cause, tool.language.token(), reason);
     }
 
-    /** Deletes the private work folder; what cannot be deleted stays behind, and the log says which and why. */
+    /** Deletes the private work folder; what cannot be deleted stays behind alone, and the log says which and why. */
     static void deleteQuietly(Path work) {
+        List<Path> entries;
         try (Stream<Path> walk = Files.walk(work)) {
-            for (Path p : walk.sorted(Comparator.reverseOrder()).toList()) {
-                Files.deleteIfExists(p);
+            entries = walk.sorted(Comparator.reverseOrder()).toList();
+        } catch (IOException | UncheckedIOException unreadable) {
+            LOG.warn("The private work folder {} of the discoverer could not be listed to delete it.", work, unreadable);
+            return;
+        }
+        for (Path entry : entries) {
+            try {
+                Files.deleteIfExists(entry);
+            } catch (IOException stillHeld) {
+                LOG.warn("The private work file {} of the discoverer could not be deleted.", entry, stillHeld);
             }
-        } catch (IOException stillHeld) {
-            LOG.warn("The private work folder {} of the discoverer could not be deleted.", work, stillHeld);
         }
     }
 }

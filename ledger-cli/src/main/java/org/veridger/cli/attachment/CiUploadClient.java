@@ -10,9 +10,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.nio.ByteBuffer;
+import java.nio.channels.Channels;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -21,6 +20,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
+import org.veridger.cli.PlainFile;
 import org.veridger.cli.UsageException;
 import org.veridger.domain.value.OperationKey;
 import tools.jackson.databind.json.JsonMapper;
@@ -99,10 +99,11 @@ public class CiUploadClient {
 
     /**
      * The value of {@code --operation-key}: the key the caller chose for one logical run (for example the id of the CI job),
-     * 1 to 128 characters as every operation key. The tool never makes one up, so running the same command again with the
-     * same key after a failure replays the steps the server has done instead of staging the file a second time.
+     * 1 to 128 characters without a control character, as every operation key. The tool never makes one up, so running the same
+     * command again with the same key after a failure replays the steps the server has done instead of staging the file a second
+     * time.
      *
-     * @throws UsageException INVALID_OPTION_VALUE for a key of more than 128 characters
+     * @throws UsageException INVALID_OPTION_VALUE for a key of more than 128 characters or with a control character
      */
     public static String operationKey(String text) {
         return OperationKey.find(text).map(OperationKey::value)
@@ -166,7 +167,7 @@ public class CiUploadClient {
                 .header("Accept", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8))
                 .build();
-        ExchangeAnswer answer = transfer.answer(base, transfer.send(client, httpReq, base).body(), ExchangeAnswer.class);
+        ExchangeAnswer answer = transfer.answer(base, transfer.send(client, httpReq, base), ExchangeAnswer.class);
         if (answer.accessToken() == null || answer.accessToken().isBlank()) {
             throw TransferHttp.failed(base, "MissingAccessToken");
         }
@@ -193,7 +194,7 @@ public class CiUploadClient {
                 .header("Accept", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body), StandardCharsets.UTF_8))
                 .build();
-        IngestAnswer staged = transfer.answer(base, transfer.send(client, httpReq, base).body(), IngestAnswer.class);
+        IngestAnswer staged = transfer.answer(base, transfer.send(client, httpReq, base), IngestAnswer.class);
         String ingestId = staged.ingestId();
         if (ingestId == null || ingestId.isBlank()) {
             throw TransferHttp.failed(base, "MissingIngestId");
@@ -222,15 +223,17 @@ public class CiUploadClient {
                 .header("Accept", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body), StandardCharsets.UTF_8))
                 .build();
-        return transfer.text(base, transfer.send(client, httpReq, base).body());
+        return transfer.text(base, transfer.send(client, httpReq, base));
     }
 
     private @Nullable String readTokenFile(Path file) {
-        Path normalized = file.toAbsolutePath().normalize();
-        if (!Files.isRegularFile(normalized, LinkOption.NOFOLLOW_LINKS)) {
-            throw new UsageException(ErrorCode.UNEXPECTED_FILE_TYPE, normalized.toString());
+        PlainFile checked;
+        try {
+            checked = PlainFile.inspect(file);
+        } catch (IOException refused) {
+            throw new UsageException(ErrorCode.UNEXPECTED_FILE_TYPE, refused, file.toString());
         }
-        try (InputStream in = Files.newInputStream(normalized, LinkOption.NOFOLLOW_LINKS)) {
+        try (InputStream in = Channels.newInputStream(checked.open(file))) {
             byte[] raw = in.readNBytes(MAX_OIDC_TOKEN_BYTES + 1);
             if (raw.length > MAX_OIDC_TOKEN_BYTES) {
                 throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
@@ -238,7 +241,7 @@ public class CiUploadClient {
             String text = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(raw)).toString().strip();
             return text.isEmpty() ? null : text;
         } catch (IOException unreadable) {
-            throw new FailureException(ErrorCode.IO_FAILED, unreadable, normalized.toString(),
+            throw new FailureException(ErrorCode.IO_FAILED, unreadable, file.toString(),
                     unreadable.getClass().getSimpleName());
         }
     }

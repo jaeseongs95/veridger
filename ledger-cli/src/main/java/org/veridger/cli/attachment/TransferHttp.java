@@ -31,6 +31,7 @@ import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.value.Sha256;
+import org.veridger.release.ResponseDeadline;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -80,7 +81,7 @@ final class TransferHttp {
      */
     static final int MAX_ANSWER_BYTES = 65_536;
 
-    /** How long one call may take, the upload of a chunk included. */
+    /** How long one call may take, from the request to the last byte of the answer, the upload of a chunk included. */
     static final Duration CALL_TIMEOUT = Duration.ofSeconds(120);
 
     /**
@@ -132,8 +133,8 @@ final class TransferHttp {
     private sealed interface Exchange {
     }
 
-    /** A {@code 2xx} answer, whose body is still to be read. */
-    private record Answered(HttpResponse<InputStream> response) implements Exchange {
+    /** A {@code 2xx} answer, whose body is still to be read within the time of the exchange. */
+    private record Answered(InputStream body) implements Exchange {
     }
 
     /** A {@code 5xx} answer: the server failed, the one answer worth sending a chunk again for besides a busy refusal. */
@@ -204,40 +205,55 @@ final class TransferHttp {
     }
 
     /**
-     * Sends the request and hands the answer on only when its status is 2xx; any other status is a refusal, with the code the
-     * server named (when it did), and a transport failure is a failed transfer. The refusal of a server of another major
-     * version is {@link ErrorCode#CLIENT_VERSION_UNSUPPORTED}. Nothing of the ticket is put in a message.
+     * Sends the request and hands the body of the answer on only when its status is 2xx; any other status is a refusal, with the
+     * code the server named (when it did), and a transport failure is a failed transfer. The refusal of a server of another major
+     * version is {@link ErrorCode#CLIENT_VERSION_UNSUPPORTED}. Nothing of the ticket is put in a message. The timeout of the
+     * request limits the whole exchange: a read of the body fails once it is over.
      */
-    HttpResponse<InputStream> send(HttpClient client, HttpRequest request, URI base) {
-        return switch (exchange(client, request, base)) {
-            case Answered answered -> answered.response();
+    InputStream send(HttpClient client, HttpRequest request, URI base) {
+        return send(client, request, base, limit(request));
+    }
+
+    /** As {@link #send(HttpClient, HttpRequest, URI)}, for an answer whose body may take longer than the timeout of the request. */
+    InputStream send(HttpClient client, HttpRequest request, URI base, Duration wholeExchange) {
+        return switch (exchange(client, request, base, wholeExchange)) {
+            case Answered answered -> answered.body();
             case ServerFailed failed -> throw failure(base, failed);
             case Refused refused -> throw failure(base, refused);
         };
     }
 
+    private static Duration limit(HttpRequest request) {
+        return request.timeout().orElse(CALL_TIMEOUT);
+    }
+
     /** Sends the request and sorts the answer; only a transport failure is thrown here. */
-    private Exchange exchange(HttpClient client, HttpRequest request, URI base) {
+    private Exchange exchange(HttpClient client, HttpRequest request, URI base, Duration wholeExchange) {
+        ResponseDeadline deadline = ResponseDeadline.after(wholeExchange);
         HttpResponse<InputStream> response;
         try {
             response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
         } catch (IOException failure) {
             throw failed(base, failure.getClass().getSimpleName(), failure);
+        } catch (IllegalArgumentException malformed) {
+            // the client throws this for an answer whose Content-Length is no number
+            throw failed(base, "InvalidAnswer", malformed);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw failed(base, "interrupted", interrupted);
         }
         int status = response.statusCode();
+        InputStream body = deadline.guard(response.body());
         if (status / 100 == 2) {
-            return new Answered(response);
+            return new Answered(body);
         }
-        Optional<JsonNode> refusal = refusal(response.body());
+        Optional<JsonNode> refusal = refusal(body);
         if (status >= 500) {
             return new ServerFailed(status);
         }
-        String code = refusal.map(body -> body.get("code")).filter(JsonNode::isString).map(JsonNode::asString)
+        String code = refusal.map(answer -> answer.get("code")).filter(JsonNode::isString).map(JsonNode::asString)
                 .filter(text -> CODE.matcher(text).matches()).orElse(UNKNOWN);
-        String serverMajor = refusal.map(body -> body.get("serverMajor")).filter(JsonNode::canConvertToInt)
+        String serverMajor = refusal.map(answer -> answer.get("serverMajor")).filter(JsonNode::canConvertToInt)
                 .filter(JsonNode::isIntegralNumber).map(node -> Integer.toString(node.asInt())).orElse(UNKNOWN);
         return new Refused(status, code, serverMajor);
     }
@@ -261,7 +277,7 @@ final class TransferHttp {
     <T> T progress(HttpClient client, URI base, String path, String idField, String id, String ticket, Class<T> type) {
         URI uri = at(base, path + "?" + idField + "=" + URLEncoder.encode(id, StandardCharsets.UTF_8));
         HttpRequest request = request(uri).timeout(CALL_TIMEOUT).header(UPLOAD_HEADER, ticket).GET().build();
-        return answer(base, send(client, request, base).body(), type);
+        return answer(base, send(client, request, base), type);
     }
 
     /**
@@ -275,9 +291,10 @@ final class TransferHttp {
     <T> T sendChunk(HttpClient client, URI base, String path, String ticket, Chunk chunk, Class<T> type) {
         for (int retry = 0;; retry++) {
             boolean lastTry = retry == BUSY_WAITS.size();
-            switch (exchange(client, chunkRequest(base, path, ticket, chunk), base)) {
+            HttpRequest request = chunkRequest(base, path, ticket, chunk);
+            switch (exchange(client, request, base, limit(request))) {
                 case Answered answered -> {
-                    return answer(base, answered.response().body(), type);
+                    return answer(base, answered.body(), type);
                 }
                 case ServerFailed failed when lastTry -> throw failure(base, failed);
                 case ServerFailed ignored -> pause(BUSY_WAITS.get(retry), base);

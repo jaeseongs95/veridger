@@ -55,6 +55,7 @@ import org.veridger.cli.attachment.CiUploadClient;
 import org.veridger.cli.tests.ScannedTestCase.SourceScanLanguage;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.rule.TestIngestFormat;
+import org.veridger.domain.value.TestCaseText;
 import org.veridger.files.PathGuards;
 import org.veridger.files.PrivateTemp;
 import tools.jackson.databind.json.JsonMapper;
@@ -323,16 +324,17 @@ public class TestsScanCommand implements Command {
             byLanguage.merge(language, 1, Integer::sum);
             return;
         }
-        Set<String> mergedTags = new TreeSet<>(existing.tags());
-        mergedTags.addAll(line.tags());
+        List<String> known = Objects.requireNonNullElse(existing.tags(), List.of());
+        Set<String> mergedTags = new TreeSet<>(known);
+        mergedTags.addAll(Objects.requireNonNullElse(line.tags(), List.of()));
         boolean disabled = existing.disabled() || line.disabled();
-        if (disabled == existing.disabled() && mergedTags.size() == existing.tags().size()) {
+        if (disabled == existing.disabled() && mergedTags.size() == known.size()) {
             return;
         }
         List<String> validatedTags;
         try {
-            validatedTags = ScannedTestCase.normalizeTags(new ArrayList<>(mergedTags));
-        } catch (ValidationException | IllegalArgumentException invalid) {
+            validatedTags = mergedTags.isEmpty() ? existing.tags() : TestCaseText.tags("tags", new ArrayList<>(mergedTags));
+        } catch (ValidationException invalid) {
             throw new FailureException(ErrorCode.TESTS_FILE_INVALID, invalid, source.toString(),
                     messages.get(TestsConvertCommand.problemKey(IngestProblem.BAD_FIELD)), "0");
         }

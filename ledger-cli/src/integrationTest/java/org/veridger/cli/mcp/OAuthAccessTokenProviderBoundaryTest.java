@@ -4,6 +4,7 @@ package org.veridger.cli.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -36,6 +37,8 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -330,6 +333,36 @@ class OAuthAccessTokenProviderBoundaryTest {
     }
 
     @Test
+    @DisplayName("an answer whose body never ends fails the sign in when the time of a request is over, at every step of it")
+    void anAnswerThatNeverEndsFailsTheSignIn() throws IOException {
+        try (StubServer metadata = new StubServer(); StubServer registration = new StubServer();
+                StubServer token = new StubServer()) {
+            metadata.stall("/.well-known/oauth-protected-resource/mcp", 200);
+            registration.stall("/register", 201);
+            token.stall("/token", 200);
+
+            OAuthAccessTokenProvider first = impatientProvider("slow-metadata");
+            OAuthAccessTokenProvider second = impatientProvider("slow-registration");
+            OAuthAccessTokenProvider third = impatientProvider("slow-token");
+            assertTimeoutPreemptively(Duration.ofSeconds(60), () -> {
+                assertMetadataFailure(first, metadata.endpoint("/mcp"));
+                assertOAuthFailure(second, registration.endpoint("/mcp"));
+                assertOAuthFailure(third, token.endpoint("/mcp"));
+            });
+            assertThat(metadata.registrations()).isEmpty();
+            assertThat(registration.requestedPaths()).endsWith("/register");
+            assertThat(token.requestedPaths()).endsWith("/token");
+        }
+    }
+
+    /** A provider that gives every request two seconds. */
+    private OAuthAccessTokenProvider impatientProvider(String name) throws IOException {
+        return new OAuthAccessTokenProvider(JsonMapper.builder().build(), new RecordingOutput(), messages(),
+                plainCache(name), OAuthAccessTokenProviderBoundaryTest::completeCallback, Clock.systemUTC(),
+                Duration.ofSeconds(2));
+    }
+
+    @Test
     @DisplayName("interrupting the thread while waiting for browser callback preserves interrupt status and fails")
     void interruptedBrowserWaitRestoresInterruptFlag() throws IOException {
         try (StubServer server = new StubServer()) {
@@ -558,6 +591,8 @@ class OAuthAccessTokenProviderBoundaryTest {
         private final List<String> registrations = new CopyOnWriteArrayList<>();
         private final List<Map<String, String>> tokenRequests = new CopyOnWriteArrayList<>();
         private final AtomicInteger clientSequence = new AtomicInteger();
+        private final Map<String, Integer> stalled = new ConcurrentHashMap<>();
+        private final CountDownLatch closed = new CountDownLatch(1);
 
         StubServer() throws IOException {
             this(null);
@@ -567,6 +602,7 @@ class OAuthAccessTokenProviderBoundaryTest {
             this.scopesSupported = scopesSupported;
             this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             this.server.createContext("/", this::handle);
+            this.server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
             this.server.start();
         }
 
@@ -584,6 +620,11 @@ class OAuthAccessTokenProviderBoundaryTest {
 
         void tokenResponse(int status, String body) {
             tokenResponses.add(new Reply(status, body));
+        }
+
+        /** The answer at {@code path} starts with this status and a first byte, and the rest of its body never comes. */
+        void stall(String path, int status) {
+            stalled.put(path, status);
         }
 
         List<String> requestedPaths() {
@@ -609,6 +650,20 @@ class OAuthAccessTokenProviderBoundaryTest {
         private void handle(HttpExchange exchange) throws IOException {
             String path = exchange.getRequestURI().getPath();
             requestedPaths.add(path);
+            Integer endless = stalled.get(path);
+            if (endless != null) {
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(endless, 100);
+                exchange.getResponseBody().write('{');
+                exchange.getResponseBody().flush();
+                try {
+                    closed.await();
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+                exchange.close();
+                return;
+            }
             Reply forced = overrides.get(path);
             if (forced != null) {
                 respond(exchange, forced.status(), forced.body());
@@ -657,6 +712,7 @@ class OAuthAccessTokenProviderBoundaryTest {
 
         @Override
         public void close() {
+            closed.countDown();
             server.stop(0);
         }
     }

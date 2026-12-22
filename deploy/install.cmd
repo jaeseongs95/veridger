@@ -1,298 +1,319 @@
 @echo off
 rem deploy\install.cmd: thin pre-jar bootstrap for Veridger server installation on Windows.
-rem Uses native system tools only: validates Java path, optionally downloads release JARs over HTTPS,
-rem verifies Ed25519 SSHSIG on SHA256SUMS with the pinned key and line 1 ("# veridger-release vX.Y.Z"),
-rem stages files in an icacls-protected directory without following reparse points, verifies SHA-256
-rem of JARs, updater, and WinSW 2.12.0 inside that directory, then hands off to ledger-cli.jar install.
+rem Uses native system tools only: makes a private staging directory, refuses arguments that the command interpreter
+rem would treat as more than text, validates the Java path, optionally downloads release JARs over HTTPS, verifies Ed25519
+rem SSHSIG on SHA256SUMS with the pinned key and line 1 ("# veridger-release vX.Y.Z"), stages files without following
+rem reparse points, verifies SHA-256 of JARs, updater, and WinSW 2.12.0 inside that directory, then hands off to
+rem ledger-cli.jar install.
 rem Secret folders (common, admin, mcp) belong to the installing user with read for LocalService; nothing is handed over. Run it again as the same user.
 setlocal EnableExtensions DisableDelayedExpansion
-set "__APPDIR__="
+set "__APPDIR__=" & set "ERRORLEVEL=" & set "RANDOM="
 set "VI_SYSDIR=%__APPDIR__:~0,-1%"
 for %%I in ("%VI_SYSDIR%\..") do set "SystemRoot=%%~fI"
 set "windir=%SystemRoot%" & set "VI_SYS32=%SystemRoot%\System32"
+set "ComSpec=%VI_SYS32%\cmd.exe" & set "VI_FINDSTR=%VI_SYS32%\findstr.exe"
 set "VI_CURL=%VI_SYS32%\curl.exe" & set "VI_CERTUTIL=%VI_SYS32%\certutil.exe"
 set "VI_ICACLS=%VI_SYS32%\icacls.exe" & set "VI_WHOAMI=%VI_SYS32%\whoami.exe"
-set "VI_NET=%VI_SYS32%\net.exe" & set "VI_SSHKEYGEN=%VI_SYS32%\OpenSSH\ssh-keygen.exe"
+set "VI_SSHKEYGEN=%VI_SYS32%\OpenSSH\ssh-keygen.exe"
 set "JVMOPTS=-Duser.timezone=UTC"
 rem Pinned Ed25519 release signing public key (fingerprint SHA256:90aUgyIDSjyLTOGzmcjGSPbJy+mh0GEVw5nc4eY3Vkk).
 set "RELEASE_SIGNING_KEY=ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr veridger-release-signing"
 set "SCRIPT_DIR=%~dp0" & set "VI_REPO=jaeseongs95/veridger"
-set "VI_JAVA=" & set "VI_JARS=" & set "VI_WINSW=" & set "VI_DRIVER=" & set "VI_UPDATER=" & set "VI_VER=" & set "VI_VER_GIVEN=" & set "VI_RESOLVED_TAG=" & set "VI_STDIN=" & set "VI_STAGE=" & set "VI_FORWARD=" & set "VI_DOWNLOAD=" & set "VI_ELEVATED="
-"%VI_NET%" session >nul 2>&1
-if not errorlevel 1 set "VI_ELEVATED=1"
-if "%~1"=="" goto :download_mode
-if /i "%~1"=="-h" goto :usage
-if /i "%~1"=="--help" goto :usage
-if /i "%~1"=="--java" goto :lead_java_pair
-if /i "%~1"=="--download" goto :download_mode
-set "VI_FIRST_ARG=%~1"
-if "%VI_FIRST_ARG:~0,2%"=="--" goto :parse_named
-goto :legacy_args
+set "VI_JAVA=" & set "VI_JARS=" & set "VI_WINSW=" & set "VI_DRIVER-JAR=" & set "VI_UPDATER=" & set "VI_VERSION=" & set "VI_VER=" & set "VI_RESOLVED_TAG="
+set "VI_UNATTENDED=" & set "VI_FORWARD=" & set "VI_DOWNLOAD=" & set "VI_KEY=" & set "VI_CHK=" & set "VI_RC=1"
+call :make_stage || exit /b 1
+
+rem The interpreter takes everything after "rem *" as text, so this writes the arguments without acting on any of them.
+set "PROMPT=A"
+> "%VI_STAGE%\arguments" (
+  @echo on
+  for %%b in (1) do rem * #%*#
+  @echo off
+)
+"%VI_FINDSTR%" /l /c:"rem * #" "%VI_STAGE%\arguments" >nul
+if not "%ERRORLEVEL%"=="0" goto :refused
+"%VI_FINDSTR%" /r "[&|<>^%%!]" "%VI_STAGE%\arguments" >nul
+if not "%ERRORLEVEL%"=="1" goto :refused
+rem A line of the interpreter holds 8191 characters, and a line below holds the arguments up to three times.
+for %%I in ("%VI_STAGE%\arguments") do if %%~zI GTR 2600 goto :refused
+
+:parse
+set "VI_RAW="
+set VI_RAW=%1
+if not defined VI_RAW goto :parsed
+set "VI_ARG=%~1" & set "VI_VALUE="
+if not defined VI_ARG goto :refused
+if not "%VI_ARG:"=%"=="%VI_ARG:"=_%" goto :refused
+if "%VI_ARG%"=="-h" goto :usage
+if "%VI_ARG%"=="--help" goto :usage
+if not "%VI_ARG:~0,1%"=="-" goto :positional
+if "%VI_ARG%"=="--download" goto :download
+for %%O in (--stdin --non-interactive) do if "%VI_ARG%"=="%%O" goto :flag
+for /f "tokens=1* delims==" %%A in ("%VI_ARG%") do (set "VI_KEY=%%A" & set "VI_VALUE=%%B")
+for %%O in (--java --jars --winsw --driver-jar --updater --version --repo --name --platform --home --mcp-port --admin-port --mcp-host --admin-host --driver-class --owner-account --app-account --jdbc-url --schema --pg-dump --service-account --root) do if "%VI_KEY%"=="%%O" goto :option
+echo install.cmd: unknown option "%VI_ARG%"
+goto :done
+:flag
+set "VI_UNATTENDED=1" & set "VI_FORWARD=%VI_FORWARD% %VI_ARG%"
+shift
+goto :parse
+:option
+if defined VI_VALUE goto :have_value
+if "%VI_ARG:~-1%"=="=" goto :missing
+set "VI_VALUE=%~2"
+shift
+if not defined VI_VALUE goto :missing
+:have_value
+shift
+if not "%VI_VALUE:"=%"=="%VI_VALUE:"=_%" goto :refused
+if "%VI_VALUE:~0,2%"=="--" goto :missing
+if "%VI_VALUE:~-2%"=="\\" goto :refused
+for %%O in (--java --jars --winsw --driver-jar --updater --version --repo) do if "%VI_KEY%"=="%%O" goto :own
+call :forward
+goto :parse
+:own
+set "VI_%VI_KEY:~2%=%VI_VALUE%"
+goto :parse
+:download
+set "VI_DOWNLOAD=1"
+shift
+set "VI_VALUE=%~1"
+if not defined VI_VALUE goto :parse
+if not "%VI_VALUE:"=%"=="%VI_VALUE:"=_%" goto :refused
+if "%VI_VALUE:~0,1%"=="-" goto :parse
+set "VI_VERSION=%VI_VALUE%"
+shift
+goto :parse
+:positional
+set "VI_VALUE=%~1%~2%~3%~4%~5%~6%~7%~8%~9"
+if not "%VI_VALUE:"=%"=="%VI_VALUE:"=_%" goto :refused
+if "%~7"=="" (echo install.cmd: missing arguments for positional usage& goto :done)
+set "VI_JARS=%~1" & set "VI_WINSW=%~2" & set "VI_DRIVER-JAR=%~3"
+set "VI_KEY=--driver-class" & set "VI_VALUE=%~4" & call :forward
+set "VI_KEY=--owner-account" & set "VI_VALUE=%~5" & call :forward
+set "VI_KEY=--app-account" & set "VI_VALUE=%~6" & call :forward
+set "VI_KEY=--jdbc-url" & set "VI_VALUE=%~7" & call :forward
+set "VI_KEY=--name" & set "VI_VALUE=%~8"
+if defined VI_VALUE call :forward
+set "VI_FORWARD=%VI_FORWARD% %~9"
+goto :parsed
+:forward
+rem A backslash before the closing quote would join this argument with the next one, so it is doubled.
+if "%VI_VALUE:~-1%"=="\" set "VI_VALUE=%VI_VALUE%\"
+set "VI_FORWARD=%VI_FORWARD% "%VI_KEY%=%VI_VALUE%""
+exit /b 0
+
 :usage
 echo Usage: deploy\install.cmd --java ^<path-to-java.exe^> [--stdin] [--jars=^<dir^>] [--winsw=^<exe^>] [--driver-jar=^<jar^>] [--driver-class=^<class^>] [--owner-account=^<acct^>] [--app-account=^<acct^>] [--jdbc-url=^<url^>] [--name=^<name^>] [--version=latest^|vX.Y.Z] [--repo=^<owner/name^>] [--non-interactive]
-exit /b 0
-:lead_java_pair
-if "%~2"=="" (echo install.cmd: --java needs the path of java.exe& exit /b 1)
-set "VI_JAVA=%~2" & shift & shift
-if "%~1"=="" goto :download_mode
-if /i "%~1"=="-h" goto :usage
-if /i "%~1"=="--help" goto :usage
-if /i "%~1"=="--download" goto :download_mode
-if /i "%~1"=="--stdin" (set "VI_STDIN=--stdin" & shift)
-if "%~1"=="" goto :download_mode
-set "VI_FIRST_ARG=%~1"
-if "%VI_FIRST_ARG:~0,2%"=="--" goto :parse_named
-goto :legacy_args
-:download_mode
-if /i "%~1"=="--download" shift
-set "VI_VER=%~1" & set "VI_DOWNLOAD=1"
-goto :bootstrap
-:legacy_args
-if "%~7"=="" (echo install.cmd: missing arguments for positional usage& exit /b 1)
-set "VI_JARS=%~1" & set "VI_WINSW=%~2" & set "VI_DRIVER=%~3"
-set "VI_FORWARD=--driver-class="%~4" --owner-account="%~5" --app-account="%~6" --jdbc-url="%~7""
-if not "%~8"=="" set "VI_FORWARD=%VI_FORWARD% --name="%~8""
-if not "%~9"=="" set "VI_FORWARD=%VI_FORWARD% %~9"
-goto :bootstrap
-:parse_named
-if "%~1"=="" goto :bootstrap
-set "VI_ARG=%~1"
-if /i "%VI_ARG%"=="-h" goto :usage
-if /i "%VI_ARG%"=="--help" goto :usage
-if /i "%VI_ARG%"=="--stdin" (set "VI_STDIN=--stdin" & shift & goto :parse_named)
-if /i "%VI_ARG%"=="--java" (set "VI_K=VI_JAVA" & goto :take_val)
-if /i "%VI_ARG%"=="--jars" (set "VI_K=VI_JARS" & goto :take_val)
-if /i "%VI_ARG%"=="--winsw" (set "VI_K=VI_WINSW" & goto :take_val)
-if /i "%VI_ARG%"=="--driver-jar" (set "VI_K=VI_DRIVER" & goto :take_val)
-if /i "%VI_ARG%"=="--updater" (set "VI_K=VI_UPDATER" & goto :take_val)
-if /i "%VI_ARG%"=="--version" (set "VI_K=VI_VER" & set "VI_VER_GIVEN=1" & goto :take_val)
-if /i "%VI_ARG%"=="--repo" (set "VI_K=VI_REPO" & goto :take_val)
-if /i "%VI_ARG:~0,7%"=="--java=" (set "VI_JAVA=%VI_ARG:~7%" & shift & goto :parse_named)
-if /i "%VI_ARG:~0,7%"=="--jars=" (set "VI_JARS=%VI_ARG:~7%" & shift & goto :parse_named)
-if /i "%VI_ARG:~0,8%"=="--winsw=" (set "VI_WINSW=%VI_ARG:~8%" & shift & goto :parse_named)
-if /i "%VI_ARG:~0,13%"=="--driver-jar=" (set "VI_DRIVER=%VI_ARG:~13%" & shift & goto :parse_named)
-if /i "%VI_ARG:~0,10%"=="--updater=" (set "VI_UPDATER=%VI_ARG:~10%" & shift & goto :parse_named)
-if /i "%VI_ARG:~0,7%"=="--repo=" (set "VI_REPO=%VI_ARG:~7%" & shift & goto :parse_named)
-if /i "%VI_ARG:~0,10%"=="--version=" (set "VI_VER=%VI_ARG:~10%" & set "VI_VER_GIVEN=1" & shift & goto :parse_named)
-for %%O in (--name --platform --home --mcp-port --admin-port --mcp-host --admin-host --driver-class --owner-account --app-account --jdbc-url --schema --pg-dump --service-account --root) do if /i "%VI_ARG%"=="%%O" goto :fwd_pair
-set "VI_FORWARD=%VI_FORWARD% "%VI_ARG%"" & shift & goto :parse_named
-:take_val
-if "%~2"=="" (echo install.cmd: missing value for %VI_ARG%& exit /b 1)
-set "%VI_K%=%~2" & shift & shift & goto :parse_named
-:fwd_pair
-if "%~2"=="" (echo install.cmd: missing value for %VI_ARG%& exit /b 1)
-set "VI_FORWARD=%VI_FORWARD% "%VI_ARG%=%~2"" & shift & shift & goto :parse_named
-:bootstrap
+set "VI_RC=0" & goto :done
+:missing
+echo install.cmd: missing value for %VI_KEY%
+goto :done
+:refused
+echo install.cmd: refused argument: it is empty or too long, or it has one of ^& ^| ^< ^> ^^ %% ^!, a quote inside, or a backslash at its end
+echo install.cmd: leave out a --jdbc-url that needs such a character and answer the question for it
+goto :done
+
+:parsed
+set "VI_VER=%VI_VERSION%"
 if "%VI_VER%"=="" set "VI_VER=v18.0.0"
-if not defined VI_JAVA (echo install.cmd: pass --java ^<path-to-java.exe^>; PATH is not searched& exit /b 1)
-call :check_java_path || exit /b 1
-call :check_repo || (echo install.cmd: invalid --repo value& exit /b 1)
-if /i not "%VI_VER%"=="latest" call :check_tag_syntax "%VI_VER%" || (echo install.cmd: invalid --version tag& exit /b 1)
-if not exist "%VI_ICACLS%" (echo install.cmd: missing %VI_ICACLS%& exit /b 1)
-if not exist "%VI_CERTUTIL%" (echo install.cmd: missing %VI_CERTUTIL%& exit /b 1)
-call :make_stage || exit /b 1
-set "VI_RC=1"
+if not defined VI_JAVA (echo install.cmd: pass --java ^<path-to-java.exe^>; PATH is not searched& goto :done)
+call :check_java || goto :done
+set "VI_CHK=%VI_REPO%"
+call :check_repo || (echo install.cmd: invalid --repo value& goto :done)
+set "VI_CHK=%VI_VER%"
+if not "%VI_VER%"=="latest" call :check_tag || (echo install.cmd: invalid --version tag& goto :done)
+if not exist "%VI_CERTUTIL%" (echo install.cmd: missing "%VI_CERTUTIL%"& goto :done)
+if not defined VI_JARS set "VI_DOWNLOAD=1"
 if defined VI_DOWNLOAD (call :do_download || goto :done) else (call :do_local || goto :done)
-if not defined VI_WINSW if defined VI_DOWNLOAD set /p "VI_WINSW=Path to winsw.exe: "
+if not defined VI_WINSW if defined VI_DOWNLOAD if not defined VI_UNATTENDED set /p "VI_WINSW=Path to winsw.exe: "
 if defined VI_WINSW call :stage_winsw || goto :done
-if defined VI_DRIVER call :stage_driver || goto :done
+if defined VI_DRIVER-JAR call :stage_driver || goto :done
 set "VI_CMD_ARGS=install --jars="%VI_STAGE%" --java="%VI_JAVA%" --repo="%VI_REPO%""
 if defined VI_WINSW set "VI_CMD_ARGS=%VI_CMD_ARGS% --winsw="%VI_STAGE%\winsw.exe""
-if defined VI_DRIVER set "VI_CMD_ARGS=%VI_CMD_ARGS% --driver-jar="%VI_STAGE_DRIVER%""
+if defined VI_DRIVER-JAR set "VI_CMD_ARGS=%VI_CMD_ARGS% --driver-jar="%VI_STAGE%\%VI_DRIVER_NAME%""
 if exist "%VI_STAGE%\veridger-updater.cmd" set "VI_CMD_ARGS=%VI_CMD_ARGS% --updater="%VI_STAGE%\veridger-updater.cmd""
+if not defined VI_RESOLVED_TAG if defined VI_VERSION set "VI_RESOLVED_TAG=%VI_VERSION%"
 if defined VI_RESOLVED_TAG set "VI_CMD_ARGS=%VI_CMD_ARGS% --version="%VI_RESOLVED_TAG%""
-if defined VI_STDIN set "VI_CMD_ARGS=%VI_CMD_ARGS% --stdin"
-if defined VI_FORWARD set "VI_CMD_ARGS=%VI_CMD_ARGS% %VI_FORWARD%"
-"%VI_JAVA%" %JVMOPTS% -jar "%VI_STAGE%\ledger-cli.jar" %VI_CMD_ARGS%
+"%VI_JAVA%" %JVMOPTS% -jar "%VI_STAGE%\ledger-cli.jar" %VI_CMD_ARGS%%VI_FORWARD%
 set "VI_RC=%ERRORLEVEL%"
 :done
-if defined VI_STAGE if exist "%VI_STAGE%" rmdir /s /q "%VI_STAGE%" >nul 2>&1
+if exist "%VI_STAGE%" rmdir /s /q "%VI_STAGE%" >nul 2>&1
 exit /b %VI_RC%
-:pick_base
-if defined VI_ELEVATED (set "VI_BASE=%ProgramData%") else (set "VI_BASE=%LOCALAPPDATA%")
-if not defined VI_BASE (if defined VI_ELEVATED (set "VI_BASE=%LOCALAPPDATA%") else (set "VI_BASE=%ProgramData%"))
-if not defined VI_BASE (echo install.cmd: cannot determine staging root directory& exit /b 1)
-exit /b 0
+
 :make_stage
-call :pick_base || exit /b 1
-call :check_no_reparse "%VI_BASE%" "staging root" || exit /b 1
-set "VI_USER_SID=" & set "VI_TRY=0"
-if not defined VI_ELEVATED call :read_user_sid || exit /b 1
-:make_stage_try
-set /a VI_TRY+=1
-if %VI_TRY% GTR 5 (echo install.cmd: could not create unique staging directory& exit /b 1)
-set "VI_STAGE=%VI_BASE%\veridger-install-%RANDOM%-%RANDOM%-%RANDOM%"
-mkdir "%VI_STAGE%" 2>nul
-if errorlevel 1 goto :make_stage_try
-if defined VI_ELEVATED ("%VI_ICACLS%" "%VI_STAGE%" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" >nul) else ("%VI_ICACLS%" "%VI_STAGE%" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*%VI_USER_SID%:(OI)(CI)F" >nul)
-if errorlevel 1 (rmdir /s /q "%VI_STAGE%" >nul 2>&1 & echo install.cmd: failed to protect staging directory& exit /b 1)
-call :check_no_reparse "%VI_STAGE%" "staging directory" || (rmdir /s /q "%VI_STAGE%" >nul 2>&1 & exit /b 1)
+rem Nobody else can write in either parent (the Windows folder with administrator rights, the local data of the user
+rem without them), so nobody can replace the directory between its creation and its access list.
+set "VI_NAME=veridger-install-%RANDOM%-%RANDOM%-%RANDOM%" & set "VI_ACCESS="
+set "VI_STAGE=%SystemRoot%\%VI_NAME%"
+mkdir "%VI_STAGE%" >nul 2>&1 && goto :protect_stage
+if not defined LOCALAPPDATA (echo install.cmd: LOCALAPPDATA is not set& exit /b 1)
+set "VI_STAGE=%LOCALAPPDATA%\%VI_NAME%"
+mkdir "%VI_STAGE%" >nul 2>&1 || (echo install.cmd: could not create a staging directory& exit /b 1)
+for /f "tokens=2 delims=," %%S in ('"%VI_WHOAMI%" /user /fo csv /nh') do set VI_ACCESS="*%%~S:(OI)(CI)F"
+if not defined VI_ACCESS (rmdir "%VI_STAGE%" & echo install.cmd: cannot read current user SID& exit /b 1)
+:protect_stage
+"%VI_ICACLS%" "%VI_STAGE%" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" %VI_ACCESS% >nul || (rmdir "%VI_STAGE%" & echo install.cmd: failed to protect staging directory& exit /b 1)
+set "VI_CHK=%VI_STAGE%"
+call :check_path "staging directory" || (rmdir /s /q "%VI_STAGE%" & exit /b 1)
 exit /b 0
-:read_user_sid
-set "VI_SID_FILE=%VI_BASE%\.vi-sid-%RANDOM%-%RANDOM%.tmp"
-"%VI_WHOAMI%" /user /fo csv /nh > "%VI_SID_FILE%" 2>nul
-if errorlevel 1 (del /f /q "%VI_SID_FILE%" >nul 2>&1 & echo install.cmd: whoami.exe failed& exit /b 1)
-for /f "usebackq tokens=2 delims=," %%S in ("%VI_SID_FILE%") do set "VI_USER_SID=%%~S"
-del /f /q "%VI_SID_FILE%" >nul 2>&1
-if not defined VI_USER_SID (echo install.cmd: cannot read current user SID& exit /b 1)
-exit /b 0
+
 :fetch
 "%VI_CURL%" -fsSL --proto =https --proto-redir =https --tlsv1.2 --max-redirs 5 "%VI_URL%/%~1" -o "%VI_STAGE%\%~1" || (echo install.cmd: failed to download %~1& exit /b 1)
 exit /b 0
+
 :do_download
-if not exist "%VI_CURL%" (echo install.cmd: missing %VI_CURL%& exit /b 1)
-if /i "%VI_VER%"=="latest" (set "VI_URL=https://github.com/%VI_REPO%/releases/latest/download") else (set "VI_URL=https://github.com/%VI_REPO%/releases/download/%VI_VER%")
+if not exist "%VI_CURL%" (echo install.cmd: missing "%VI_CURL%"& exit /b 1)
+if "%VI_VER%"=="latest" (set "VI_URL=https://github.com/%VI_REPO%/releases/latest/download") else (set "VI_URL=https://github.com/%VI_REPO%/releases/download/%VI_VER%")
 echo install.cmd: downloading Veridger release artifacts from %VI_URL% ...
 call :fetch SHA256SUMS || exit /b 1
 call :fetch SHA256SUMS.sig || exit /b 1
 call :verify_sig_and_tag "%VI_VER%" || exit /b 1
 for %%F in (ledger-cli.jar ledger-mcp-server.jar ledger-admin-web.jar) do (call :fetch "%%F" || exit /b 1 & call :verify_staged_hash "%%F" || exit /b 1)
-set "VI_SUMS=%VI_STAGE%\SHA256SUMS"
-call :lookup_hash_quiet veridger-updater.cmd
-if defined VI_EXPECTED (call :fetch veridger-updater.cmd || exit /b 1 & call :verify_staged_hash veridger-updater.cmd || exit /b 1)
-exit /b 0
+call :lookup_hash veridger-updater.cmd || exit /b 0
+call :fetch veridger-updater.cmd || exit /b 1
+call :verify_staged_hash veridger-updater.cmd
+exit /b %ERRORLEVEL%
+
 :do_local
-if not defined VI_JARS (echo install.cmd: missing --jars directory& exit /b 1)
-call :check_no_reparse "%VI_JARS%" "jars directory" || exit /b 1
+set "VI_CHK=%VI_JARS%"
+call :check_path "jars directory" || exit /b 1
+for %%F in (ledger-cli.jar ledger-mcp-server.jar ledger-admin-web.jar) do (set "VI_CHK=%VI_JARS%\%%F" & call :copy_plain "%%F" || exit /b 1)
+for %%F in (SHA256SUMS SHA256SUMS.sig) do if exist "%VI_JARS%\%%F" (set "VI_CHK=%VI_JARS%\%%F" & call :copy_plain "%%F" || exit /b 1)
+if not defined VI_UPDATER for %%U in ("%SCRIPT_DIR%veridger-updater.cmd" "%VI_JARS%\veridger-updater.cmd") do if exist "%%~U" set "VI_UPDATER=%%~U"
+set "VI_CHK=%VI_UPDATER%"
+if defined VI_UPDATER call :copy_plain veridger-updater.cmd || exit /b 1
 set "VI_SIGNED="
-if exist "%VI_JARS%\SHA256SUMS" set "VI_SIGNED=1"
-if exist "%VI_JARS%\SHA256SUMS.sig" set "VI_SIGNED=1"
-for %%F in (ledger-cli.jar ledger-mcp-server.jar ledger-admin-web.jar) do (call :copy_plain "%VI_JARS%\%%F" "%VI_STAGE%\%%F" "%%F" || exit /b 1)
-for %%F in (SHA256SUMS SHA256SUMS.sig) do (if exist "%VI_JARS%\%%F" call :copy_plain "%VI_JARS%\%%F" "%VI_STAGE%\%%F" "%%F" || exit /b 1)
-if defined VI_UPDATER (call :copy_plain "%VI_UPDATER%" "%VI_STAGE%\veridger-updater.cmd" "veridger-updater.cmd" || exit /b 1) else if exist "%VI_JARS%\veridger-updater.cmd" (call :copy_plain "%VI_JARS%\veridger-updater.cmd" "%VI_STAGE%\veridger-updater.cmd" "veridger-updater.cmd" || exit /b 1) else if exist "%SCRIPT_DIR%veridger-updater.cmd" call :copy_plain "%SCRIPT_DIR%veridger-updater.cmd" "%VI_STAGE%\veridger-updater.cmd" "veridger-updater.cmd" || exit /b 1
-if exist "%VI_STAGE%\SHA256SUMS" set "VI_SIGNED=1"
-if exist "%VI_STAGE%\SHA256SUMS.sig" set "VI_SIGNED=1"
+for %%D in ("%VI_JARS%" "%VI_STAGE%") do for %%F in (SHA256SUMS SHA256SUMS.sig) do if exist "%%~D\%%F" set "VI_SIGNED=1"
 if not defined VI_SIGNED exit /b 0
 set "VI_EXP_TAG=latest"
-if defined VI_VER_GIVEN set "VI_EXP_TAG=%VI_VER%"
+if defined VI_VERSION set "VI_EXP_TAG=%VI_VER%"
 call :verify_sig_and_tag "%VI_EXP_TAG%" || exit /b 1
 for %%F in (ledger-cli.jar ledger-mcp-server.jar ledger-admin-web.jar) do (call :verify_staged_hash "%%F" || exit /b 1)
 if exist "%VI_STAGE%\veridger-updater.cmd" call :verify_staged_hash veridger-updater.cmd || exit /b 1
 exit /b 0
+
 :verify_sig_and_tag
-if not exist "%VI_SSHKEYGEN%" (echo install.cmd: missing %VI_SSHKEYGEN%; add OpenSSH Client optional feature& exit /b 1)
+if not exist "%VI_SSHKEYGEN%" (echo install.cmd: missing "%VI_SSHKEYGEN%"; add OpenSSH Client optional feature& exit /b 1)
 if not exist "%VI_STAGE%\SHA256SUMS" (echo install.cmd: SHA256SUMS is missing& exit /b 1)
 if not exist "%VI_STAGE%\SHA256SUMS.sig" (echo install.cmd: SHA256SUMS.sig is missing; unsigned releases are refused& exit /b 1)
 set "VI_ALLOWED=%VI_STAGE%\allowed_signers" & set "VI_SIG_OUT=%VI_STAGE%\ssh-keygen.out"
 echo veridger-release namespaces="veridger-release" %RELEASE_SIGNING_KEY%>"%VI_ALLOWED%"
-"%VI_SSHKEYGEN%" -Y verify -f "%VI_ALLOWED%" -I veridger-release -n veridger-release -s "%VI_STAGE%\SHA256SUMS.sig" < "%VI_STAGE%\SHA256SUMS" > "%VI_SIG_OUT%" 2>&1
-if errorlevel 1 (type "%VI_SIG_OUT%" >&2 & echo install.cmd: invalid SHA256SUMS signature& exit /b 1)
-del /f /q "%VI_ALLOWED%" "%VI_SIG_OUT%" >nul 2>&1
-set "VI_FIRST=" & set /p "VI_FIRST=" < "%VI_STAGE%\SHA256SUMS"
+rem An exit code of ssh-keygen can be negative: every code but 0 is a failure.
+"%VI_SSHKEYGEN%" -Y verify -f "%VI_ALLOWED%" -I veridger-release -n veridger-release -s "%VI_STAGE%\SHA256SUMS.sig" < "%VI_STAGE%\SHA256SUMS" > "%VI_SIG_OUT%" 2>&1 || (type "%VI_SIG_OUT%" >&2 & echo install.cmd: invalid SHA256SUMS signature& exit /b 1)
+set "VI_FIRST=" & for /f "usebackq delims=" %%L in ("%VI_STAGE%\SHA256SUMS") do if not defined VI_FIRST set "VI_FIRST=%%L"
+if not defined VI_FIRST set "VI_FIRST=empty"
 if not "%VI_FIRST:~0,20%"=="# veridger-release v" (echo install.cmd: signed SHA256SUMS first line is not '# veridger-release vX.Y.Z'& exit /b 1)
 set "VI_RESOLVED_TAG=%VI_FIRST:~19%"
-call :check_tag_syntax "%VI_RESOLVED_TAG%" || (echo install.cmd: invalid release tag in SHA256SUMS& exit /b 1)
-if /i not "%~1"=="latest" if not "%VI_RESOLVED_TAG%"=="%~1" (echo install.cmd: signed SHA256SUMS belongs to %VI_RESOLVED_TAG%, not %~1& exit /b 1)
+set "VI_CHK=%VI_RESOLVED_TAG%"
+call :check_tag || (echo install.cmd: invalid release tag in SHA256SUMS& exit /b 1)
+if not "%~1"=="latest" if not "%VI_RESOLVED_TAG%"=="%~1" (echo install.cmd: signed SHA256SUMS belongs to %VI_RESOLVED_TAG%, not %~1& exit /b 1)
 exit /b 0
+
 :verify_staged_hash
-set "VI_SUMS=%VI_STAGE%\SHA256SUMS"
-call :lookup_hash_quiet "%~1"
-if not defined VI_EXPECTED (echo install.cmd: SHA256SUMS missing unique entry for %~1& exit /b 1)
-call :compute_sha256 "%VI_STAGE%\%~1" || exit /b 1
+call :lookup_hash "%~1" || (echo install.cmd: SHA256SUMS missing unique entry for %~1& exit /b 1)
+call :compute_sha256 "%~1" || exit /b 1
 if /i not "%VI_ACTUAL%"=="%VI_EXPECTED%" (echo install.cmd: SHA-256 verification failed for %~1& exit /b 1)
 exit /b 0
-:lookup_hash_quiet
+
+:lookup_hash
 set "VI_TARGET=%~1" & set "VI_EXPECTED=" & set "VI_COUNT=0"
-for /f "usebackq tokens=1,2,*" %%A in ("%VI_SUMS%") do (set "VI_CA=%%A" & set "VI_CB=%%B" & set "VI_CC=%%C" & call :match_hash_line)
-if not "%VI_COUNT%"=="1" set "VI_EXPECTED="
-exit /b 0
+for /f "usebackq tokens=1,2,*" %%A in ("%VI_STAGE%\SHA256SUMS") do (set "VI_CA=%%A" & set "VI_CB=%%B" & set "VI_CC=%%C" & call :match_hash_line)
+if "%VI_COUNT%"=="1" exit /b 0
+exit /b 1
+
 :match_hash_line
 if defined VI_CC exit /b 0
+if not defined VI_CB exit /b 0
 if "%VI_CB:~0,1%"=="*" set "VI_CB=%VI_CB:~1%"
 if not "%VI_CB%"=="%VI_TARGET%" exit /b 0
 call :is_sha256 "%VI_CA%" || exit /b 0
 set "VI_EXPECTED=%VI_CA%" & set /a VI_COUNT+=1
 exit /b 0
+
 :compute_sha256
-set "VI_ACTUAL=" & set "VI_HASH_OUT=%VI_STAGE%\hash.tmp"
-"%VI_CERTUTIL%" -hashfile "%~1" SHA256 > "%VI_HASH_OUT%" 2>nul
-if errorlevel 1 (del /f /q "%VI_HASH_OUT%" >nul 2>&1 & echo install.cmd: certutil failed for %~1& exit /b 1)
-for /f "usebackq skip=1 delims=" %%H in ("%VI_HASH_OUT%") do if not defined VI_ACTUAL set "VI_ACTUAL=%%H"
-del /f /q "%VI_HASH_OUT%" >nul 2>&1
-if not defined VI_ACTUAL (echo install.cmd: certutil produced no hash for %~1& exit /b 1)
-set "VI_ACTUAL=%VI_ACTUAL: =%"
-call :is_sha256 "%VI_ACTUAL%" || (echo install.cmd: invalid SHA-256 output for %~1& exit /b 1)
+set "VI_ACTUAL="
+"%VI_CERTUTIL%" -hashfile "%VI_STAGE%\%~1" SHA256 > "%VI_STAGE%\hash" 2>nul
+for /f "usebackq skip=1 delims=" %%H in ("%VI_STAGE%\hash") do if not defined VI_ACTUAL set "VI_ACTUAL=%%H"
+if defined VI_ACTUAL set "VI_ACTUAL=%VI_ACTUAL: =%"
+call :is_sha256 "%VI_ACTUAL%" || (echo install.cmd: certutil gave no SHA-256 for %~1& exit /b 1)
 exit /b 0
+
 :stage_winsw
-call :copy_plain "%VI_WINSW%" "%VI_STAGE%\winsw.exe" "winsw.exe" || exit /b 1
-call :compute_sha256 "%VI_STAGE%\winsw.exe" || exit /b 1
+set "VI_CHK=%VI_WINSW%"
+call :copy_plain winsw.exe || exit /b 1
+call :compute_sha256 winsw.exe || exit /b 1
 for %%H in (05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da 0c21327463a43a61f2efb227ec4afd2467fde91618cc725148c1099001ca91ae b5066b7bbdfba1293e5d15cda3caaea88fbeab35bd5b38c41c913d492aadfc4f 923111c7142b3dc783a3c722b19b8a21bcb78222d7a136ac33f0ca8a29f4cb66 136ee80eb6493f45310716ab764bf958716f2f1ace00d920d45f60e792a24812) do if /i "%VI_ACTUAL%"=="%%H" exit /b 0
 echo install.cmd: winsw.exe SHA-256 (%VI_ACTUAL%) does not match WinSW 2.12.0
 exit /b 1
+
 :stage_driver
-for %%D in ("%VI_DRIVER%") do set "VI_DRV_NAME=%%~nxD"
-if /i not "%VI_DRV_NAME:~-4%"==".jar" (echo install.cmd: JDBC driver must end in .jar& exit /b 1)
+set "VI_CHK=%VI_DRIVER-JAR%" & set "VI_DRIVER_NAME="
+for %%D in ("%VI_DRIVER-JAR%") do set "VI_DRIVER_NAME=driver\%%~nxD"
+if /i not "%VI_DRIVER_NAME:~-4%"==".jar" (echo install.cmd: JDBC driver must end in .jar& exit /b 1)
 mkdir "%VI_STAGE%\driver" || exit /b 1
-set "VI_STAGE_DRIVER=%VI_STAGE%\driver\%VI_DRV_NAME%"
-call :copy_plain "%VI_DRIVER%" "%VI_STAGE_DRIVER%" "JDBC driver" || exit /b 1
-call :compute_sha256 "%VI_STAGE_DRIVER%" || exit /b 1
-echo install.cmd: the JDBC driver %VI_DRV_NAME% that is installed has SHA-256 %VI_ACTUAL%. Check that it is the one its publisher gives.
+call :copy_plain "%VI_DRIVER_NAME%" || exit /b 1
+call :compute_sha256 "%VI_DRIVER_NAME%" || exit /b 1
+echo install.cmd: the JDBC driver %VI_DRIVER_NAME:~7% that is installed has SHA-256 %VI_ACTUAL%. Check that it is the one its publisher gives.
 exit /b 0
+
 :copy_plain
-call :check_no_reparse "%~1" "%~3" || exit /b 1
-set "VI_ATTR=" & for %%I in ("%~1") do set "VI_ATTR=%%~aI"
-if not defined VI_ATTR (echo install.cmd: %~3 is missing: %~1& exit /b 1)
-if /i "%VI_ATTR:~0,1%"=="d" (echo install.cmd: %~3 is not a regular file: %~1& exit /b 1)
-copy /b /y "%~1" "%~2" >nul || (echo install.cmd: failed to copy %~3& exit /b 1)
+rem Copies the file VI_CHK to the name in the argument, inside the staging directory.
+call :check_path "%~1" || exit /b 1
+if /i "%VI_KIND:~0,1%"=="d" (echo install.cmd: "%~1" is not a regular file& exit /b 1)
+copy /b /y "%VI_CHK%" "%VI_STAGE%\%~1" >nul || (echo install.cmd: failed to copy "%~1"& exit /b 1)
 exit /b 0
-:check_java_path
+
+:check_java
 set "VI_CHK=%VI_JAVA%"
-call :reject_unc_and_bad_chars || (echo install.cmd: --java contains a refused path or character& exit /b 1)
-set "VI_NORM=%VI_JAVA:\=/%"
-if not "%VI_NORM:~1,1%"==":" (echo install.cmd: --java must be an absolute drive path& exit /b 1)
+if not "%VI_JAVA:~1,1%"==":" (echo install.cmd: --java must be an absolute drive path& exit /b 1)
 if /i not "%VI_JAVA:~-8%"=="java.exe" (echo install.cmd: --java must point to java.exe& exit /b 1)
-call :check_no_reparse "%VI_JAVA%" "--java" || exit /b 1
-set "VI_ATTR=" & for %%I in ("%VI_JAVA%") do set "VI_ATTR=%%~aI"
-if not defined VI_ATTR (echo install.cmd: --java does not exist& exit /b 1)
-if /i "%VI_ATTR:~0,1%"=="d" (echo install.cmd: --java must be a file, not a directory& exit /b 1)
+call :check_path "--java" || exit /b 1
+if /i "%VI_KIND:~0,1%"=="d" (echo install.cmd: --java must be a file, not a directory& exit /b 1)
 exit /b 0
-:check_no_reparse
-set "VI_CHK=%~1"
-call :reject_unc_and_bad_chars || (echo install.cmd: %~2 uses a refused path or character& exit /b 1)
-set "VI_CUR=%~f1" & set "VI_CHK=%~f1"
-call :reject_unc_and_bad_chars || (echo install.cmd: %~2 resolved to a refused path& exit /b 1)
-set "VI_NORM=%VI_CUR:\=/%"
-if not "%VI_NORM:~1,1%"==":" (echo install.cmd: %~2 must resolve to a drive path& exit /b 1)
+
+:check_path
+rem Checks the path VI_CHK, which the argument names in a message, and every folder above it; VI_KIND gets its attributes.
+call :check_value || (echo install.cmd: "%~1" uses a refused path or character& exit /b 1)
+for %%I in ("%VI_CHK%") do set "VI_CUR=%%~fI"
+if not "%VI_CUR:~1,2%"==":\" (echo install.cmd: "%~1" must resolve to a drive path& exit /b 1)
+set "VI_KIND="
 :reparse_loop
 if not "%VI_CUR:~3,1%"=="" if "%VI_CUR:~-1%"=="\" set "VI_CUR=%VI_CUR:~0,-1%"
 set "VI_ATTR=" & for %%I in ("%VI_CUR%") do set "VI_ATTR=%%~aI"
-if not defined VI_ATTR (echo install.cmd: %~2 does not exist: %VI_CUR%& exit /b 1)
-if not "%VI_ATTR:l=%"=="%VI_ATTR%" (echo install.cmd: %~2 crosses a link or junction: %VI_CUR%& exit /b 1)
+if not defined VI_ATTR (echo install.cmd: "%~1" does not exist: "%VI_CUR%"& exit /b 1)
+if not "%VI_ATTR:l=%"=="%VI_ATTR%" (echo install.cmd: "%~1" crosses a link or junction: "%VI_CUR%"& exit /b 1)
+if not defined VI_KIND set "VI_KIND=%VI_ATTR%"
 for %%I in ("%VI_CUR%\..") do set "VI_NEXT=%%~fI"
 if /i "%VI_NEXT%"=="%VI_CUR%" exit /b 0
 set "VI_CUR=%VI_NEXT%" & goto :reparse_loop
-:reject_unc_and_bad_chars
+
+:check_value
+rem Refuses special characters, a UNC path, and a path that depends on the current folder of a drive.
 if not "%VI_CHK:"=%"=="%VI_CHK:"=_%" exit /b 1
+set VI_CHK> "%VI_STAGE%\value" || exit /b 1
+"%VI_FINDSTR%" /r "[&|<>^%%!*?;`']" "%VI_STAGE%\value" >nul
+if not "%ERRORLEVEL%"=="1" exit /b 1
 set "VI_NORM=%VI_CHK:\=/%"
 if "%VI_NORM:~0,2%"=="//" exit /b 1
-if not "%VI_CHK:&=%"=="%VI_CHK%" exit /b 1
-if not "%VI_CHK:|=%"=="%VI_CHK%" exit /b 1
-if not "%VI_CHK:^=%"=="%VI_CHK%" exit /b 1
-if not "%VI_CHK:<=%"=="%VI_CHK%" exit /b 1
-if not "%VI_CHK:>=%"=="%VI_CHK%" exit /b 1
-if not "%VI_CHK:;=%"=="%VI_CHK%" exit /b 1
-if not "%VI_CHK:'=%"=="%VI_CHK%" exit /b 1
-if not "%VI_CHK:`=%"=="%VI_CHK%" exit /b 1
-if not "%VI_CHK:!=%"=="%VI_CHK%" exit /b 1
-for /f "tokens=1,2 delims==" %%A in ("x%VI_CHK%x") do if not "%%B"=="" exit /b 1
-if defined VI_STAGE (set "VI_PCT_TMP=%VI_STAGE%\.chk-%RANDOM%.tmp") else (call :pick_base || exit /b 1 & set "VI_PCT_TMP=%VI_BASE%\.vi-chk-%RANDOM%.tmp")
-set VI_CHK > "%VI_PCT_TMP%"
-"%VI_SYS32%\findstr.exe" /l /c:"%%" "%VI_PCT_TMP%" >nul 2>&1
-if not errorlevel 1 (del /f /q "%VI_PCT_TMP%" >nul 2>&1 & exit /b 1)
-del /f /q "%VI_PCT_TMP%" >nul 2>&1 & exit /b 0
+if "%VI_NORM:~1,1%"==":" if not "%VI_NORM:~2,1%"=="/" exit /b 1
+exit /b 0
+
 :check_repo
-if "%VI_REPO:~0,1%"=="/" exit /b 1
-if "%VI_REPO:~-1%"=="/" exit /b 1
-if not "%VI_REPO: =%"=="%VI_REPO%" exit /b 1
-if not "%VI_REPO:..=%"=="%VI_REPO%" exit /b 1
-for /f "delims=abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-/" %%X in ("%VI_REPO%") do exit /b 1
-for /f "tokens=1-3 delims=/" %%A in ("%VI_REPO%") do (if "%%A"=="" exit /b 1) & (if "%%B"=="" exit /b 1) & (if not "%%C"=="" exit /b 1)
-exit /b 0
-:check_tag_syntax
-set "VI_TAG=%~1"
-if not "%VI_TAG:~0,1%"=="v" exit /b 1
-for /f "tokens=1-4 delims=." %%A in ("%VI_TAG:~1%") do (if "%%A"=="" exit /b 1) & (if "%%B"=="" exit /b 1) & (if "%%C"=="" exit /b 1) & (if not "%%D"=="" exit /b 1) & (for /f "delims=0123456789" %%X in ("%%A%%B%%C") do exit /b 1)
-exit /b 0
+set VI_CHK> "%VI_STAGE%\value" || exit /b 1
+"%VI_FINDSTR%" /r /c:"\.\." /c:"=/" /c:"=\./" /c:"/$" /c:"/\.$" "%VI_STAGE%\value" >nul
+if not "%ERRORLEVEL%"=="1" exit /b 1
+"%VI_FINDSTR%" /r /x /c:"VI_CHK=[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-]*/[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-]*" "%VI_STAGE%\value" >nul
+exit /b %ERRORLEVEL%
+
+:check_tag
+rem A number has no leading zero and at most nine digits: one version has one text, and it fits the Java commands.
+set VI_CHK> "%VI_STAGE%\value" || exit /b 1
+"%VI_FINDSTR%" /r /c:"[v.]0[0123456789]" /c:"[0123456789][0123456789][0123456789][0123456789][0123456789][0123456789][0123456789][0123456789][0123456789][0123456789]" "%VI_STAGE%\value" >nul
+if not "%ERRORLEVEL%"=="1" exit /b 1
+"%VI_FINDSTR%" /r /x /c:"VI_CHK=v[0123456789][0123456789]*\.[0123456789][0123456789]*\.[0123456789][0123456789]*" "%VI_STAGE%\value" >nul
+exit /b %ERRORLEVEL%
+
 :is_sha256
 set "VI_H=%~1"
 if "%VI_H:~63,1%"=="" exit /b 1

@@ -6,11 +6,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -19,6 +21,8 @@ import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.tests.LanguageDiscovery.Tool;
 import org.veridger.cli.tests.ScannedTestCase.SourceScanLanguage;
+import org.veridger.testing.files.FaultFileSystem;
+import org.veridger.testing.files.FaultFileSystem.Operation;
 
 class LanguageDiscoveryTest {
 
@@ -90,5 +94,37 @@ class LanguageDiscoveryTest {
         assertThat(List.of("NODE_OPTIONS", "node_path", "PYTHONPATH", "PythonStartup", "PYTHONHOME"))
                 .allMatch(LanguageDiscovery::changesTheRuntime);
         assertThat(List.of("PATH", "HOME", "SYSTEMROOT", "TEMP", "LANG")).noneMatch(LanguageDiscovery::changesTheRuntime);
+    }
+
+    @Test
+    @DisplayName("a file of the work folder that cannot be deleted stays behind alone: the others are deleted all the same")
+    void deletesTheRestOfTheWorkFolder() throws Exception {
+        Path work = Files.createDirectories(root.resolve("work"));
+        for (String name : List.of("a.txt", "held.txt", "z.txt")) {
+            Files.writeString(work.resolve(name), "x", StandardCharsets.UTF_8);
+        }
+        Files.writeString(Files.createDirectory(work.resolve("js")).resolve("tool.js"), "x", StandardCharsets.UTF_8);
+        FaultFileSystem held = new FaultFileSystem(FileSystems.getDefault())
+                .failing(Operation.DELETE, path -> path.endsWith("held.txt"));
+
+        LanguageDiscovery.deleteQuietly(held.wrap(work));
+
+        assertThat(held.calls()).containsExactly("DELETE held.txt");
+        try (Stream<Path> left = Files.walk(work)) {
+            assertThat(left).containsExactlyInAnyOrder(work, work.resolve("held.txt"));
+        }
+    }
+
+    @Test
+    @DisplayName("a work folder that cannot be listed is left as it is, without a failure")
+    void leavesAWorkFolderThatCannotBeListed() throws Exception {
+        Path work = Files.createDirectories(root.resolve("work"));
+        Path file = Files.writeString(work.resolve("a.txt"), "x", StandardCharsets.UTF_8);
+        FaultFileSystem unlisted = new FaultFileSystem(FileSystems.getDefault()).failing(Operation.LIST, _ -> true);
+
+        LanguageDiscovery.deleteQuietly(unlisted.wrap(work));
+
+        assertThat(unlisted.calls()).containsExactly("LIST work");
+        assertThat(file).exists();
     }
 }

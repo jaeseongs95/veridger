@@ -34,23 +34,31 @@ final class IdleInput implements AutoCloseable {
     int read(byte[] buffer) throws IOException {
         Future<Integer> pending = reader.submit(() -> source.read(buffer));
         try {
-            return pending.get(idle.toMillis(), TimeUnit.MILLISECONDS);
+            return pending.get(idle.toNanos(), TimeUnit.NANOSECONDS);
         } catch (TimeoutException stalled) {
             pending.cancel(true);
-            source.close();
-            SocketTimeoutException timeout = new SocketTimeoutException("no data for " + idle.toSeconds() + " s");
+            SocketTimeoutException timeout = new SocketTimeoutException("no data for " + idle);
             timeout.initCause(stalled);
-            throw timeout;
+            throw closedAfter(timeout);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            source.close();
-            throw new IOException("interrupted", interrupted);
+            throw closedAfter(new IOException("interrupted", interrupted));
         } catch (ExecutionException failed) {
             if (failed.getCause() instanceof IOException io) {
                 throw io;
             }
             throw new IOException(failed.getCause());
         }
+    }
+
+    /** Closes the stream, which ends the read that is waiting, and gives {@code failure} back with a failure to close it. */
+    private IOException closedAfter(IOException failure) {
+        try {
+            source.close();
+        } catch (IOException closeFailure) {
+            failure.addSuppressed(closeFailure);
+        }
+        return failure;
     }
 
     @Override

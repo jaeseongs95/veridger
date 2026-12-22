@@ -310,4 +310,27 @@ class TestUploadClientBoundaryTest {
             assertThat(server.requests().stream().filter(req -> "POST".equals(req.method()))).hasSize(1);
         }
     }
+
+    @Test
+    @DisplayName("another file with the same bytes that takes the place of the measured one during the first call is refused before a byte is sent")
+    void refusesAFileReplacedDuringTheRoundTrip() throws Exception {
+        byte[] content = "same-bytes".getBytes(StandardCharsets.UTF_8);
+        Path file = Files.write(tmp.resolve("replaced.ndjson"), content);
+        String id = UUID.randomUUID().toString();
+        String sha = Sha256.ofBytes(content).hex();
+
+        try (TransferTestServer server = TransferTestServer.start(request -> {
+            if ("GET".equals(request.method())) {
+                ReplacedFile.replaceWithCopy(file, content);
+            }
+            return Reply.json(200, progressJson(id, "STAGED", content.length, sha, 0, 0));
+        })) {
+            assertThatThrownBy(() -> client().send(file, stagingFor(id, content, sha), server.url()))
+                    .isInstanceOfSatisfying(UsageException.class, refused -> {
+                        assertThat(refused.code()).isEqualTo(ErrorCode.TESTS_UPLOAD_MISMATCH);
+                        assertThat(refused.getCause()).hasMessageContaining("changed since it was checked");
+                    });
+            assertThat(server.requests()).noneMatch(request -> "POST".equals(request.method()));
+        }
+    }
 }

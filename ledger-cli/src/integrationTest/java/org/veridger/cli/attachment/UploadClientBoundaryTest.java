@@ -20,6 +20,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -52,7 +53,12 @@ class UploadClientBoundaryTest {
 
     private static String statusJson(String attachmentId, String fileName, long size,
             String sha256, long received, long sequence) {
-        return "{\"attachmentId\":\"" + attachmentId + "\",\"seq\":0,\"fileName\":\"" + fileName
+        return statusJson(attachmentId, 0, fileName, size, sha256, received, sequence);
+    }
+
+    private static String statusJson(String attachmentId, int seq, String fileName, long size,
+            String sha256, long received, long sequence) {
+        return "{\"attachmentId\":\"" + attachmentId + "\",\"seq\":" + seq + ",\"fileName\":\"" + fileName
                 + "\",\"state\":\"STAGING\",\"size\":" + size + ",\"sha256\":\"" + sha256
                 + "\",\"received\":" + received + ",\"sequence\":" + sequence + "}";
     }
@@ -285,6 +291,50 @@ class UploadClientBoundaryTest {
             assertThat(interrupted.get()).isTrue();
             assertThat(server.requests().stream().filter(req -> "POST".equals(req.method()))).hasSize(1);
         }
+    }
+
+    @Test
+    @DisplayName("a file that is replaced after it was measured is refused although its bytes are the same, and no byte is sent")
+    void refusesAFileReplacedDuringTheRoundTrip() throws Exception {
+        byte[] content = "replaced-on-the-way".getBytes(StandardCharsets.UTF_8);
+        Path file = Files.write(tmp.resolve("replaced.bin"), content);
+        Path second = Files.write(tmp.resolve("second.bin"), content);
+        String attachmentId = UUID.randomUUID().toString();
+        String firstUpload = UUID.randomUUID().toString();
+        String secondUpload = UUID.randomUUID().toString();
+        String sha = Sha256.ofBytes(content).hex();
+        AtomicReference<String> replacedAt = new AtomicReference<>(firstUpload);
+
+        try (TransferTestServer server = TransferTestServer.start(request -> {
+            if (!"GET".equals(request.method())) {
+                return Reply.json(500, "{}");
+            }
+            boolean ofSecond = request.query().contains(secondUpload);
+            if (request.query().contains(replacedAt.get())) {
+                ReplacedFile.replaceWithCopy(file, content);
+            }
+            return Reply.json(200, statusJson(attachmentId, ofSecond ? 1 : 0, ofSecond ? "second.bin" : "replaced.bin",
+                    content.length, sha, 0, 0));
+        })) {
+            UploadClient client = new UploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
+                    new TransferHttp(JsonMapper.builder().build(), _ -> { }));
+            assertRefusedAsChanged(() -> client.send(file, firstUpload, TICKET, server.url()));
+
+            // the first file of a bundle is measured, and is replaced while the server is asked for the second one
+            replacedAt.set(secondUpload);
+            Files.write(file, content);
+            Staging staging = new Staging(attachmentId, List.of(new StagedFile(0, firstUpload, TICKET),
+                    new StagedFile(1, secondUpload, TICKET)), null);
+            assertRefusedAsChanged(() -> client.sendBundle(List.of(file, second), staging, server.url()));
+            assertThat(server.requests()).isNotEmpty().noneMatch(request -> "POST".equals(request.method()));
+        }
+    }
+
+    private static void assertRefusedAsChanged(ThrowingCallable sending) {
+        assertThatThrownBy(sending).isInstanceOfSatisfying(UsageException.class, refused -> {
+            assertThat(refused.code()).isEqualTo(ErrorCode.ATTACHMENTS_FILE_INVALID);
+            assertThat(refused.getCause()).hasMessageContaining("changed since it was checked");
+        });
     }
 
     @Test

@@ -174,14 +174,17 @@ class WorkRulesCommandsTest {
         assertThat(run(cli, "rules-export", "--project=p1", "--out=" + exportedKo, "--lang=ko").exitCode()).isZero();
         assertThat(run(cli, "rules-export", "--project=p1", "--out=" + exportedKo, "--check").exitCode()).isZero();
 
-        // AC1: 1-character body edit with intact header fails --check with exit 3 (OPERATOR_STEP)
         String originalEn = Files.readString(exportedEn, StandardCharsets.UTF_8);
-        String edited = originalEn.replace("never log secrets", "never log secretz");
-        assertThat(edited).isNotEqualTo(originalEn);
-        Files.writeString(exportedEn, edited, StandardCharsets.UTF_8);
-        Outcome driftEdit = run(cli, "rules-export", "--project=p1", "--out=" + exportedEn, "--check");
-        assertThat(driftEdit.exitCode()).isEqualTo(ExitStatus.OPERATOR_STEP.code());
-        assertThat(driftEdit.code()).contains(ErrorCode.RULES_EXPORT_DRIFT);
+        // With an intact header, --check fails with exit 3 (OPERATOR_STEP) for one changed character of a body, and for bodies
+        // that are no block quotes: that is not the current form of the export, though the texts are the same
+        for (String changed : List.of(originalEn.replace("never log secrets", "never log secretz"),
+                originalEn.replace("\n> ", "\n"))) {
+            assertThat(changed).isNotEqualTo(originalEn);
+            Files.writeString(exportedEn, changed, StandardCharsets.UTF_8);
+            Outcome drift = run(cli, "rules-export", "--project=p1", "--out=" + exportedEn, "--check");
+            assertThat(drift.exitCode()).isEqualTo(ExitStatus.OPERATOR_STEP.code());
+            assertThat(drift.code()).contains(ErrorCode.RULES_EXPORT_DRIFT);
+        }
 
         // Missing file fails --check with exit 3
         Outcome driftMissing = run(cli, "rules-export", "--project=p1",

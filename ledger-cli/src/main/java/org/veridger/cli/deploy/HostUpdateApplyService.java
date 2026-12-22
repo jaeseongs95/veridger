@@ -7,6 +7,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
@@ -16,10 +17,10 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Clock;
@@ -27,7 +28,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -41,13 +42,13 @@ import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import org.jspecify.annotations.Nullable;
+import org.veridger.attestation.Sha256Hex;
 import org.veridger.cli.CliOutput;
-import org.veridger.cli.TemporaryFile;
 import org.veridger.cli.secret.SystemProcessUser;
-import org.veridger.files.FileKind;
 import org.veridger.files.FileModes;
 import org.veridger.files.PathGuards;
 import org.veridger.files.PinnedDirectory;
+import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.PrivateFolder;
 import org.veridger.files.PrivateTemp;
 import org.veridger.files.WellKnownAccount;
@@ -83,11 +84,9 @@ public final class HostUpdateApplyService {
     private static final long MAX_VERSION_FILE_BYTES = 4096L;
     private static final int MAX_JAR_MANIFEST_BYTES = 1024 * 1024;
     private static final int MAX_PREFLIGHT_DETAIL_CHARS = 200;
-    private static final int COPY_BUFFER_BYTES = 64 * 1024;
     private static final Pattern STRICT_VERSION = Pattern.compile("^[0-9]+\\.[0-9]+\\.[0-9]+$");
     private static final Pattern IMPLEMENTATION_VERSION = Pattern.compile(
             "^Implementation-Version:\\s*([0-9]+\\.[0-9]+\\.[0-9]+)");
-    private static final Pattern MANIFEST_LINE = Pattern.compile("^([0-9a-fA-F]{64})\\s+\\*?([A-Za-z0-9._-]+)$");
     private static final DateTimeFormatter BACKUP_STAMP = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")
             .withZone(ZoneOffset.UTC);
 
@@ -309,7 +308,7 @@ public final class HostUpdateApplyService {
         }
         try {
             try {
-                stageAndVerifyJars(stagedPin, workDir, request, manifestDigests);
+                stageAndVerifyJars(stagedPin, libPin, workDir, request, manifestDigests);
             } catch (IOException | IllegalArgumentException failure) {
                 return failAndCleanup(updPin, targetVersion, describe(failure));
             }
@@ -325,14 +324,16 @@ public final class HostUpdateApplyService {
             }
 
             Path backupDir = lib.resolve("backup-" + BACKUP_STAMP.format(clock.instant()) + "." + shortId());
+            CheckedJars previous;
             try {
                 privateDirectoryCreator.create(backupDir);
-                backupExistingJars(libPin, backupDir);
+                previous = backupExistingJars(libPin, backupDir);
             } catch (IOException failure) {
                 return failAndCleanup(updPin, targetVersion, "Failed to back up existing JARs: " + describe(failure));
             }
 
-            return executeSwapAndVerify(options, lib, libPin, updPin, stagedPin, workDir, backupDir, targetVersion, plan);
+            return executeSwapAndVerify(options, lib, libPin, updPin, stagedPin, new CheckedJars(workDir, manifestDigests),
+                    previous, targetVersion, plan);
         } finally {
             closeQuietly(stagedPin, STAGED_DIR_NAME);
         }
@@ -372,31 +373,46 @@ public final class HostUpdateApplyService {
         checksumVerifier.verifyManifestSignature(sumsBytes, sigBytes);
         String sumsText = decodeStrictUtf8(sumsBytes, SUMS_FILE_NAME);
         checksumVerifier.verifyManifestRelease(sumsText, expectedTag);
-        rejectDuplicateManifestEntries(sumsText);
         return checksumVerifier.parseManifest(sumsText);
     }
 
-    private void stageAndVerifyJars(PinnedDirectory stagedPin, Path workDir, HostUpdateRequest request,
-            Map<String, String> manifestDigests) throws IOException {
-        for (String jar : HostUpdateApplyOptions.SERVER_JARS) {
-            String manifestHash = manifestDigests.get(jar);
-            if (manifestHash == null) {
-                throw new IOException("SHA256SUMS missing entry for " + jar);
+    /** The JARs in a private folder directly below {@code lib}, and the digest of each when it was put there. */
+    private record CheckedJars(Path folder, Map<String, String> digests) {
+
+        PinnedDirectory open(PinnedDirectory libPin) throws IOException {
+            return openBelow(libPin, folder);
+        }
+    }
+
+    private static PinnedDirectory openBelow(PinnedDirectory libPin, Path folder) throws IOException {
+        return libPin.openDirectory(String.valueOf(folder.getFileName()));
+    }
+
+    private void stageAndVerifyJars(PinnedDirectory stagedPin, PinnedDirectory libPin, Path workDir,
+            HostUpdateRequest request, Map<String, String> manifestDigests) throws IOException {
+        try (PinnedDirectory workPin = openBelow(libPin, workDir)) {
+            for (String jar : HostUpdateApplyOptions.SERVER_JARS) {
+                String manifestHash = manifestDigests.get(jar);
+                if (manifestHash == null) {
+                    throw new IOException("SHA256SUMS missing entry for " + jar);
+                }
+                String requestHash = request.sha256ByJar().get(jar);
+                if (requestHash == null) {
+                    throw new IOException("request.properties missing sha256 entry for " + jar);
+                }
+                workPin.writeAtomic(jar, NewFileMode.PRIVATE, out -> {
+                    DigestedCopy copy = new DigestedCopy(out);
+                    try {
+                        copy.copy(stagedPin, jar);
+                    } catch (FileSystemException missingOrUnsafe) {
+                        copy.rethrowWriteFailure();
+                        throw new IOException("Missing, oversized, or unsafe staged jar: " + jar, missingOrUnsafe);
+                    }
+                    String digest = copy.digest();
+                    checksumVerifier.verifyDigest(jar, digest, manifestHash);
+                    checksumVerifier.verifyDigest(jar, digest, requestHash);
+                });
             }
-            String requestHash = request.sha256ByJar().get(jar);
-            if (requestHash == null) {
-                throw new IOException("request.properties missing sha256 entry for " + jar);
-            }
-            byte[] bytes;
-            try {
-                bytes = stagedPin.readAllBytes(jar, HostUpdateApplyOptions.MAX_JAR_BYTES);
-            } catch (IOException missingOrUnsafe) {
-                throw new IOException("Missing, oversized, or unsafe staged jar: " + jar, missingOrUnsafe);
-            }
-            Path destination = workDir.resolve(jar);
-            writePrivateFile(destination, bytes);
-            checksumVerifier.verify(destination, manifestHash);
-            checksumVerifier.verify(destination, requestHash);
         }
     }
 
@@ -406,10 +422,11 @@ public final class HostUpdateApplyService {
             PinnedDirectory libPin,
             PinnedDirectory updPin,
             PinnedDirectory stagedPin,
-            Path workDir,
-            Path backupDir,
+            CheckedJars candidates,
+            CheckedJars previous,
             String targetVersion,
             HostUpdateDatabaseOperations.Plan plan) {
+        Path backupDir = previous.folder();
         String mcpService = options.mcpServiceName();
         String adminService = options.adminServiceName();
         boolean servicesStopped = false;
@@ -433,8 +450,10 @@ public final class HostUpdateApplyService {
             }
 
             replacing = true;
-            for (String jar : HostUpdateApplyOptions.SERVER_JARS) {
-                replaceReadableInLib(libPin, workDir.resolve(jar), jar);
+            try (PinnedDirectory workPin = candidates.open(libPin)) {
+                for (String jar : HostUpdateApplyOptions.SERVER_JARS) {
+                    installChecked(workPin, libPin, jar, candidates.digests().get(jar));
+                }
             }
 
             if (plan == HostUpdateDatabaseOperations.Plan.MIGRATE) {
@@ -456,10 +475,10 @@ public final class HostUpdateApplyService {
             recoveryWritten = false;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            return handleFailure(options, libPin, updPin, backupDir, targetVersion, "Host update was interrupted",
+            return handleFailure(options, libPin, updPin, previous, targetVersion, "Host update was interrupted",
                     servicesStopped, replacing, schemaStarted, recoveryWritten);
-        } catch (IOException | IllegalArgumentException failure) {
-            return handleFailure(options, libPin, updPin, backupDir, targetVersion, describe(failure),
+        } catch (IOException | RuntimeException failure) {
+            return handleFailure(options, libPin, updPin, previous, targetVersion, describe(failure),
                     servicesStopped, replacing, schemaStarted, recoveryWritten);
         }
 
@@ -472,13 +491,14 @@ public final class HostUpdateApplyService {
             HostUpdateApplyOptions options,
             PinnedDirectory libPin,
             PinnedDirectory updPin,
-            Path backupDir,
+            CheckedJars previous,
             String targetVersion,
             String reason,
             boolean servicesStopped,
             boolean replacing,
             boolean schemaStarted,
             boolean recoveryWritten) {
+        Path backupDir = previous.folder();
         String mcpService = options.mcpServiceName();
         String adminService = options.adminServiceName();
 
@@ -492,7 +512,7 @@ public final class HostUpdateApplyService {
 
         if (replacing) {
             stopBestEffort(mcpService, adminService);
-            String restoreProblem = restoreBackedUpJars(libPin, backupDir);
+            String restoreProblem = restoreBackedUpJars(libPin, previous);
             if (restoreProblem != null) {
                 String detail = reason + "; rollback failed (" + restoreProblem + "); backup: " + backupDir;
                 writeStatusSafe(updPin, HostUpdateStatus.State.RECOVERY_REQUIRED, targetVersion, detail);
@@ -508,7 +528,7 @@ public final class HostUpdateApplyService {
                 writeStatusSafe(updPin, HostUpdateStatus.State.RECOVERY_REQUIRED, targetVersion, detail);
                 removeRequestSafe(updPin);
                 return HostUpdateApplyResult.recoveryRequired(targetVersion, detail);
-            } catch (IOException | IllegalArgumentException recoveryFailure) {
+            } catch (IOException | RuntimeException recoveryFailure) {
                 String detail = reason + "; rolled-back services failed to recover (" + describe(recoveryFailure)
                         + "); backup: " + backupDir;
                 writeStatusSafe(updPin, HostUpdateStatus.State.RECOVERY_REQUIRED, targetVersion, detail);
@@ -643,119 +663,99 @@ public final class HostUpdateApplyService {
         }
     }
 
-    private static void backupExistingJars(PinnedDirectory libPin, Path backupDir) throws IOException {
-        for (String jar : HostUpdateApplyOptions.SERVER_JARS) {
-            byte[] bytes = libPin.readAllBytes(jar, HostUpdateApplyOptions.MAX_JAR_BYTES);
-            writePrivateFile(backupDir.resolve(jar), bytes);
+    private static CheckedJars backupExistingJars(PinnedDirectory libPin, Path backupDir) throws IOException {
+        Map<String, String> digests = new HashMap<>();
+        try (PinnedDirectory backupPin = openBelow(libPin, backupDir)) {
+            for (String jar : HostUpdateApplyOptions.SERVER_JARS) {
+                backupPin.writeAtomic(jar, NewFileMode.PRIVATE, out -> {
+                    DigestedCopy copy = new DigestedCopy(out);
+                    copy.copy(libPin, jar);
+                    digests.put(jar, copy.digest());
+                });
+            }
         }
+        return new CheckedJars(backupDir, Map.copyOf(digests));
     }
 
-    private @Nullable String restoreBackedUpJars(PinnedDirectory libPin, Path backupDir) {
+    private @Nullable String restoreBackedUpJars(PinnedDirectory libPin, CheckedJars previous) {
         String firstProblem = null;
-        for (String jar : HostUpdateApplyOptions.SERVER_JARS) {
-            try {
-                replaceReadableInLib(libPin, backupDir.resolve(jar), jar);
-            } catch (IOException failure) {
-                if (firstProblem == null) {
-                    firstProblem = jar + ": " + describe(failure);
+        try (PinnedDirectory backupPin = previous.open(libPin)) {
+            for (String jar : HostUpdateApplyOptions.SERVER_JARS) {
+                try {
+                    installChecked(backupPin, libPin, jar, previous.digests().get(jar));
+                } catch (IOException failure) {
+                    if (firstProblem == null) {
+                        firstProblem = jar + ": " + describe(failure);
+                    }
+                    output.warn("Rollback failed to restore " + jar + ": " + describe(failure));
                 }
-                output.warn("Rollback failed to restore " + jar + ": " + describe(failure));
             }
+        } catch (IOException failure) {
+            output.warn("Rollback failed to use the backup folder: " + describe(failure));
+            return firstProblem == null ? describe(failure) : firstProblem;
         }
         return firstProblem;
     }
 
-    private static void writeInstalledVersion(PinnedDirectory libPin, String targetVersion) throws IOException {
-        String tempName = ".installed-version-" + UUID.randomUUID() + ".tmp";
-        Path tempPath = libPin.path().resolve(tempName);
-        byte[] content = (targetVersion + "\n").getBytes(StandardCharsets.UTF_8);
-        boolean moved = false;
-        IOException primary = null;
-        try {
-            writeNewReadableFile(tempPath, content, true);
-            libPin.verifyUnchanged();
-            libPin.moveWithin(tempName, INSTALLED_VERSION_FILE);
-            moved = true;
-        } catch (IOException failure) {
-            primary = failure;
-            throw failure;
-        } finally {
-            if (!moved) {
-                deleteTempInPin(libPin, tempName, primary);
-            }
-        }
-    }
-
-    private static void replaceReadableInLib(PinnedDirectory libPin, Path source, String targetName)
+    /**
+     * Replaces an installed JAR by the one in the private folder {@code from}, in pieces. The digest is computed of the bytes that
+     * are written into the new file, which takes the name of the installed one only if it is the digest of the check before.
+     */
+    private void installChecked(PinnedDirectory from, PinnedDirectory libPin, String jar, @Nullable String sha256)
             throws IOException {
-        String tempName = ".upd-" + UUID.randomUUID() + ".tmp";
-        Path tempPath = libPin.path().resolve(tempName);
-        boolean moved = false;
-        IOException primary = null;
-        try {
-            copyNewReadableFile(source, tempPath);
-            libPin.verifyUnchanged();
-            libPin.moveWithin(tempName, targetName);
-            moved = true;
-        } catch (IOException failure) {
-            primary = failure;
-            throw failure;
-        } finally {
-            if (!moved) {
-                deleteTempInPin(libPin, tempName, primary);
+        libPin.writeAtomic(jar, NewFileMode.WORLD_READABLE, out -> {
+            DigestedCopy copy = new DigestedCopy(out);
+            copy.copy(from, jar);
+            checksumVerifier.verifyDigest(jar, copy.digest(), sha256);
+        });
+    }
+
+    /** Copies a JAR to a stream and keeps the digest of what was written, and the failure when the stream refused it. */
+    private static final class DigestedCopy {
+
+        private final OutputStream out;
+        private String digest = "";
+        private @Nullable IOException writeFailure;
+
+        DigestedCopy(OutputStream out) {
+            this.out = out;
+        }
+
+        void copy(PinnedDirectory from, String jar) throws IOException {
+            digest = Sha256Hex.stream(sink -> from.copyTo(jar, HostUpdateApplyOptions.MAX_JAR_BYTES, new OutputStream() {
+                @Override
+                public void write(int value) throws IOException {
+                    write(new byte[] {(byte) value}, 0, 1);
+                }
+
+                @Override
+                public void write(byte[] bytes, int offset, int length) throws IOException {
+                    try {
+                        out.write(bytes, offset, length);
+                    } catch (IOException failure) {
+                        writeFailure = failure;
+                        throw failure;
+                    }
+                    sink.update(bytes, offset, length);
+                }
+            }));
+        }
+
+        String digest() {
+            return digest;
+        }
+
+        /** A copy that could not be written is no fault of the file that was read. */
+        void rethrowWriteFailure() throws IOException {
+            if (writeFailure != null) {
+                throw writeFailure;
             }
         }
     }
 
-    private static void copyNewReadableFile(Path source, Path destination) throws IOException {
-        try (InputStream in = Files.newInputStream(source, LinkOption.NOFOLLOW_LINKS);
-                FileChannel out = FileChannel.open(
-                        destination,
-                        Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS),
-                        FileModes.creation(destination.getParent(), FileModes.WORLD_READABLE))) {
-            byte[] buffer = new byte[COPY_BUFFER_BYTES];
-            while (true) {
-                int read = in.read(buffer);
-                if (read < 0) {
-                    break;
-                }
-                if (read == 0) {
-                    continue;
-                }
-                writeFully(out, ByteBuffer.wrap(buffer, 0, read));
-            }
-            out.force(true);
-        }
-        // POSIX creation modes are masked by process umask; lib is admin/root-owned so apply 0644 explicitly before swap.
-        FileModes.apply(destination, FileModes.WORLD_READABLE);
-    }
-
-    private static void writePrivateFile(Path target, byte[] content) throws IOException {
-        try (TemporaryFile temp = new TemporaryFile(PrivateTemp.file(target.getParent(), ".upd-", ".tmp"))) {
-            temp.writeDurably(content);
-            Files.move(temp.path(), target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            temp.moved();
-        }
-    }
-
-    private static void writeNewReadableFile(Path target, byte[] content, boolean applyExactMode) throws IOException {
-        try (FileChannel channel = FileChannel.open(
-                target,
-                Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS),
-                FileModes.creation(target.getParent(), FileModes.WORLD_READABLE))) {
-            writeFully(channel, ByteBuffer.wrap(content));
-            channel.force(true);
-        }
-        if (applyExactMode) {
-            FileModes.apply(target, FileModes.WORLD_READABLE);
-        }
-    }
-
-    private static void writeFully(FileChannel channel, ByteBuffer buffer) throws IOException {
-        long remaining = buffer.remaining();
-        while (remaining > 0) {
-            remaining -= channel.write(buffer);
-        }
+    private static void writeInstalledVersion(PinnedDirectory libPin, String targetVersion) throws IOException {
+        byte[] content = (targetVersion + "\n").getBytes(StandardCharsets.UTF_8);
+        libPin.writeAtomic(INSTALLED_VERSION_FILE, NewFileMode.WORLD_READABLE, out -> out.write(content));
     }
 
     private void finalizeQueueSuccess(PinnedDirectory updPin, PinnedDirectory stagedPin, String targetVersion,
@@ -782,28 +782,8 @@ public final class HostUpdateApplyService {
     private void writeStatus(PinnedDirectory updPin, HostUpdateStatus.State state, String targetVersion, String detail)
             throws IOException {
         byte[] content = HostUpdateStatus.of(state, targetVersion, clock.instant(), detail).toPropertiesBytes();
-        if (FileKind.of(updPin.path()) == FileKind.POSIX) {
-            // Avoid post-create chmod inside the service-writable update directory; rely on creation mode and umask.
-            String tempName = ".status-" + UUID.randomUUID() + ".tmp";
-            Path tempPath = updPin.path().resolve(tempName);
-            boolean moved = false;
-            IOException primary = null;
-            try {
-                writeNewReadableFile(tempPath, content, false);
-                updPin.verifyUnchanged();
-                updPin.moveWithin(tempName, STATUS_FILE_NAME);
-                moved = true;
-            } catch (IOException failure) {
-                primary = failure;
-                throw failure;
-            } finally {
-                if (!moved) {
-                    deleteTempInPin(updPin, tempName, primary);
-                }
-            }
-            return;
-        }
-        updPin.writeAtomic(STATUS_FILE_NAME, content);
+        // the service writes into this folder too: the file gets its mode when it is created and is not changed after that
+        updPin.writeAtomic(STATUS_FILE_NAME, NewFileMode.WORLD_READABLE_AS_MASKED, out -> out.write(content));
     }
 
     private void writeStatusSafe(PinnedDirectory updPin, HostUpdateStatus.State state, String targetVersion,
@@ -919,16 +899,6 @@ public final class HostUpdateApplyService {
         }
     }
 
-    private static void deleteTempInPin(PinnedDirectory pin, String tempName, @Nullable IOException primary) {
-        try {
-            pin.deleteIfExists(tempName);
-        } catch (IOException cleanupFailure) {
-            if (primary != null) {
-                primary.addSuppressed(cleanupFailure);
-            }
-        }
-    }
-
     private static @Nullable FileLock tryAcquireLock(FileChannel channel) throws IOException {
         try {
             return channel.tryLock();
@@ -942,20 +912,6 @@ public final class HostUpdateApplyService {
         BasicFileAttributes attrs = PathGuards.requireNotLink(javaPath);
         if (!attrs.isRegularFile()) {
             throw new IOException("Java executable is not a regular file");
-        }
-    }
-
-    private static void rejectDuplicateManifestEntries(String manifestText) throws IOException {
-        Set<String> seen = new HashSet<>();
-        for (String raw : manifestText.split("\\R")) {
-            String line = raw.strip();
-            if (line.isEmpty() || line.startsWith("#")) {
-                continue;
-            }
-            Matcher matcher = MANIFEST_LINE.matcher(line);
-            if (matcher.matches() && !seen.add(matcher.group(2))) {
-                throw new IOException("Duplicate SHA256SUMS entry: " + matcher.group(2));
-            }
         }
     }
 

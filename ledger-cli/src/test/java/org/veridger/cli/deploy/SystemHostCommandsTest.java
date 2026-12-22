@@ -5,9 +5,11 @@ package org.veridger.cli.deploy;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -214,6 +216,100 @@ class SystemHostCommandsTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> CommandSpec.forJava(List.of("java"), temp, Duration.ofSeconds(1), -1))
                 .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new CommandSpec(List.of("java"), temp, Map.of("Mode", "1", "MODE", "2"), Set.of(),
+                Duration.ofSeconds(1), 10, null, null)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("environment variable is given twice in different case: ");
+    }
+
+    @Test
+    @DisplayName("a standard input that cannot be closed fails the run with that failure, and the child is ended")
+    void aStandardInputThatCannotBeClosedEndsTheChild(@TempDir Path temp) throws IOException {
+        Process child = new ProcessBuilder(childCommand("hang")).directory(temp.toFile()).start();
+        IOException closeFailure = new IOException("close failure");
+        try {
+            assertThatThrownBy(() -> SystemHostCommands.awaitExit(new UnclosableInput(child, closeFailure),
+                    Duration.ofSeconds(30), true, Process::waitFor)).isSameAs(closeFailure);
+            assertThat(child.isAlive()).isFalse();
+        } finally {
+            child.destroyForcibly();
+        }
+    }
+
+    @Test
+    @DisplayName("a failure of the wait that is no I/O failure ends the child as well and stays the failure")
+    void anUncheckedFailureOfTheWaitEndsTheChild(@TempDir Path temp) throws IOException {
+        Process child = new ProcessBuilder(childCommand("hang")).directory(temp.toFile()).start();
+        IllegalStateException waitFailure = new IllegalStateException("wait failure");
+        try {
+            assertThatThrownBy(() -> SystemHostCommands.awaitExit(child, Duration.ofSeconds(30), true, (_, _) -> {
+                throw waitFailure;
+            })).isSameAs(waitFailure);
+            assertThat(child.isAlive()).isFalse();
+        } finally {
+            child.destroyForcibly();
+        }
+    }
+
+    @Test
+    @DisplayName("when both streams of a child cannot be read, the failure of the standard output carries the one of the error output")
+    void bothDrainFailuresAreReported() {
+        IOException stdout = new IOException("stdout failure");
+        IOException stderr = new IOException("stderr failure");
+        assertThatThrownBy(() -> SystemHostCommands.throwDrainFailure(stdout, stderr)).isSameAs(stdout);
+        assertThat(stdout.getSuppressed()).containsExactly(stderr);
+        assertThatThrownBy(() -> SystemHostCommands.throwDrainFailure(null, stderr)).isSameAs(stderr);
+    }
+
+    /** The child, except that its standard input fails to close. */
+    private static final class UnclosableInput extends Process {
+
+        private final Process child;
+        private final IOException closeFailure;
+
+        UnclosableInput(Process child, IOException closeFailure) {
+            this.child = child;
+            this.closeFailure = closeFailure;
+        }
+
+        @Override
+        public OutputStream getOutputStream() {
+            return new FilterOutputStream(child.getOutputStream()) {
+                @Override
+                public void close() throws IOException {
+                    throw closeFailure;
+                }
+            };
+        }
+
+        @Override
+        public InputStream getInputStream() {
+            return child.getInputStream();
+        }
+
+        @Override
+        public InputStream getErrorStream() {
+            return child.getErrorStream();
+        }
+
+        @Override
+        public int waitFor() throws InterruptedException {
+            return child.waitFor();
+        }
+
+        @Override
+        public int exitValue() {
+            return child.exitValue();
+        }
+
+        @Override
+        public void destroy() {
+            child.destroy();
+        }
+
+        @Override
+        public ProcessHandle toHandle() {
+            return child.toHandle();
+        }
     }
 
     public static final class SampleChild {

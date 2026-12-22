@@ -6,18 +6,25 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.FieldSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.veridger.cli.ErrorCode;
+import org.veridger.cli.FailureException;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.deploy.DeployLayout;
 import org.veridger.cli.support.RecordingOutput;
+import org.veridger.release.ReleaseOptionVectors;
+import org.veridger.testing.DirectoryLinks;
 
 class InstallOptionsTest {
 
@@ -408,6 +415,84 @@ class InstallOptionsTest {
                 .isInstanceOf(UsageException.class)
                 .extracting(ex -> ((UsageException) ex).code())
                 .isEqualTo(ErrorCode.INVALID_DEPLOY_VALUE);
+    }
+
+    @ParameterizedTest
+    @FieldSource("org.veridger.release.ReleaseOptionVectors#INVALID_REPOSITORIES")
+    @DisplayName("refuses a --repo that names no repository of GitHub")
+    void refusesInvalidRepositories(String repo) {
+        assertRefused("--repo=" + repo, ErrorCode.INVALID_OPTION_VALUE);
+    }
+
+    @ParameterizedTest
+    @FieldSource("org.veridger.release.ReleaseOptionVectors#INVALID_TAGS")
+    @DisplayName("refuses a --version that is neither latest nor a release tag")
+    void refusesInvalidVersions(String version) {
+        assertRefused("--version=" + version, ErrorCode.INVALID_OPTION_VALUE);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Latest", "LATEST", " latest", "latest ", "%latest%", "18.0.0"})
+    @DisplayName("takes the word latest only as it is written, and no version without its v")
+    void refusesOtherFormsOfLatest(String version) {
+        assertRefused("--version=" + version, ErrorCode.INVALID_OPTION_VALUE);
+    }
+
+    @Test
+    @DisplayName("accepts latest, every release tag and every repository form of the shared vectors")
+    void acceptsValidReleaseOptions() {
+        for (String version : Stream.concat(Stream.of("latest"), ReleaseOptionVectors.VALID_TAGS.stream()).toList()) {
+            assertThat(parse("--version=" + version).options().version()).isEqualTo(version);
+        }
+        for (String repo : ReleaseOptionVectors.VALID_REPOSITORIES) {
+            assertThat(parse("--repo=" + repo).repo()).isEqualTo(repo);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"--mcp-port=%PORT%", "--mcp-port=latest", "--mcp-port=0", "--mcp-port=-1",
+            "--mcp-port=1023", "--mcp-port=65536", "--mcp-port=99999999999", "--mcp-port=8865", "--admin-port=8765",
+            "--admin-port=80.5"})
+    @DisplayName("refuses a port that is no whole number, out of range or the port of the other service")
+    void refusesInvalidPorts(String option) {
+        assertRefused(option, ErrorCode.INVALID_DEPLOY_VALUE);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"--mcp-port= ", "--admin-port=", "--version= ", "--version=", "--repo= ", "--name="})
+    @DisplayName("refuses an option that is given without a value instead of taking the default")
+    void refusesBlankValues(String option) {
+        assertRefused(option, ErrorCode.MISSING_OPTION_VALUE);
+    }
+
+    @Test
+    @DisplayName("refuses an updater script beside the JARs that is a link instead of installing without an updater")
+    void refusesALinkedUpdaterBesideTheJars() throws IOException {
+        Path target = Files.createDirectory(tempDir.resolve("elsewhere"));
+        DirectoryLinks.createDirectoryLink(tempDir.resolve(InstallPlatform.Kind.LINUX.updaterFileName()), target);
+
+        assertThatThrownBy(() -> parse("--schema=ledger")).isInstanceOfSatisfying(FailureException.class, refused -> {
+            assertThat(refused.code()).isEqualTo(ErrorCode.HOST_UPDATE_FAILED);
+            assertThat(refused.arguments().getFirst()).contains("is a link or cannot be looked at");
+        });
+    }
+
+    private void assertRefused(String option, ErrorCode code) {
+        assertThatThrownBy(() -> parse(option)).isInstanceOfSatisfying(UsageException.class,
+                refused -> assertThat(refused.code()).isEqualTo(code));
+    }
+
+    /** The plan of a Linux installation with every required option and {@code option}. */
+    private InstallPlan parse(String option) {
+        return InstallOptions.parseAndResolve(
+                new DefaultApplicationArguments(
+                        "--platform=linux", option,
+                        "--jars=" + tempDir, "--java=/opt/jdk-25/bin/java",
+                        "--driver-jar=" + tempDir.resolve("pg.jar"),
+                        "--driver-class=org.postgresql.Driver",
+                        "--owner-account=ledger_owner", "--app-account=ledger_app",
+                        "--jdbc-url=jdbc:postgresql://127.0.0.1:5432/veridger", "--non-interactive"),
+                DEFAULTS, nonInteractivePrompts(), tempDir);
     }
 
     private static InstallPrompts nonInteractivePrompts() {

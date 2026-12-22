@@ -63,17 +63,6 @@ final class InstallFiles {
         return root.resolve(relative);
     }
 
-    /** Returns {@code true} when {@code path} exists as a plain regular file or directory without following links. */
-    static boolean isPlainEntryPresent(Path path) {
-        try {
-            BasicFileAttributes attrs = Files.readAttributes(path, BasicFileAttributes.class,
-                    LinkOption.NOFOLLOW_LINKS);
-            return !PathGuards.isLinkOrReparse(attrs);
-        } catch (IOException absentOrUnreadable) {
-            return false;
-        }
-    }
-
     /** Returns {@code true} when {@code path} exists as a plain regular file without following links. */
     static boolean isPlainRegularFile(Path path) throws IOException {
         Optional<BasicFileAttributes> attrs = PathGuards.readPlainIfPresent(path);
@@ -152,6 +141,7 @@ final class InstallFiles {
         }
     }
 
+    /** The place of {@code target}, its folder made when it is missing: never below a link, which is looked for first. */
     private static TargetLocation prepareTarget(Path target) throws IOException {
         Path absolute = target.toAbsolutePath();
         Path parent = absolute.getParent();
@@ -160,6 +150,7 @@ final class InstallFiles {
             throw new FileSystemException(target.toString(), null, "target has no parent directory or file name");
         }
         String fileName = PinnedDirectory.requireChildName(fileNamePath.toString());
+        PathGuards.requirePlainDirectories(parent, false);
         Files.createDirectories(parent);
         return new TargetLocation(absolute, parent, fileName);
     }
