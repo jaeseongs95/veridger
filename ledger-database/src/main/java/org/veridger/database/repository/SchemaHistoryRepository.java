@@ -146,6 +146,18 @@ public class SchemaHistoryRepository {
     }
 
     /**
+     * Reads no row of any of {@code tables}, as {@link #probeRead} does for one, in a single statement. A refusal does not say
+     * for which table it is.
+     *
+     * @param tables at least one table
+     * @throws IllegalArgumentException when no statement is kept for one of the tables
+     * @throws org.springframework.dao.DataAccessException when the database refuses the read of a table
+     */
+    public void probeReads(List<String> tables) {
+        TableReadProbes.executeTogether(jdbc, tables);
+    }
+
+    /**
      * Who the connections are and where they are: the account the database reports and the schema the connection is in
      * ({@code Connection.getSchema}), or {@code null} when the connection is in no schema. A connection is in the schema that
      * was chosen for it only when its account may use that schema; on PostgreSQL a schema in the search path that the account

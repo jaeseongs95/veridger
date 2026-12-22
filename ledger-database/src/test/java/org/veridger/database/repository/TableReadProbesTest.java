@@ -4,7 +4,11 @@ package org.veridger.database.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 import java.util.List;
 import javax.sql.DataSource;
@@ -36,5 +40,20 @@ class TableReadProbesTest {
                     .probeRead(unknown)).as(unknown)
                     .isInstanceOf(IllegalArgumentException.class);
         }
+    }
+
+    @Test
+    @DisplayName("several tables are read with one statement, their fixed read statements joined in the order asked; with a table that has no statement among them nothing is sent")
+    void severalTablesAreReadWithOneStatement() {
+        JdbcClient jdbc = mock(JdbcClient.class, RETURNS_DEEP_STUBS);
+        new SchemaHistoryRepository(jdbc, mock(DataSource.class)).probeReads(List.of("project", "adr", "history"));
+        verify(jdbc).sql(TableReadProbes.of("project") + " UNION ALL " + TableReadProbes.of("adr") + " UNION ALL "
+                + TableReadProbes.of("history"));
+
+        JdbcClient unasked = mock(JdbcClient.class);
+        SchemaHistoryRepository repository = new SchemaHistoryRepository(unasked, mock(DataSource.class));
+        assertThatThrownBy(() -> repository.probeReads(List.of("project", "no_such_table")))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("no read probe");
+        verify(unasked, never()).sql(anyString());
     }
 }

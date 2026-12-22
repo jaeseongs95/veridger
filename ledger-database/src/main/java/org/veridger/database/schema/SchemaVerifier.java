@@ -7,6 +7,8 @@ import java.util.Set;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.support.ResourcePatternResolver;
 import org.springframework.dao.DataAccessException;
@@ -32,6 +34,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class SchemaVerifier {
+
+    private static final Logger LOG = LoggerFactory.getLogger(SchemaVerifier.class);
 
     private final SchemaHistoryRepository repository;
     private final ResourcePatternResolver resolver;
@@ -100,14 +104,25 @@ public class SchemaVerifier {
                 List.of(session.account(), configured));
     }
 
-    /** Reads every other table of the grant template that the schema holds (the history was read already). */
+    /**
+     * Reads every other table of the grant template that the schema holds (the history was read already): all of them in one
+     * statement, as each one is a round trip to the database, and one by one only when that is refused, to name the table.
+     */
     private void requireGrantedTables() {
         Set<String> present = repository.tableNames();
-        for (String table : grantedTables) {
-            // a schema without the table (a test schema of other files) has nothing to read
-            if (present.contains(table) && !SchemaHistoryRepository.HISTORY_TABLE.equals(table)) {
-                requireReadable(table);
-            }
+        // a schema without the table (a test schema of other files) has nothing to read
+        List<String> tables = grantedTables.stream()
+                .filter(table -> present.contains(table) && !SchemaHistoryRepository.HISTORY_TABLE.equals(table)).toList();
+        if (tables.isEmpty()) {
+            return;
+        }
+        try {
+            repository.probeReads(tables);
+        } catch (CannotGetJdbcConnectionException unreachable) {
+            throw unreachable;
+        } catch (DataAccessException refused) {
+            LOG.debug("the tables cannot be read together, so each one is read alone", refused);
+            tables.forEach(this::requireReadable);
         }
     }
 

@@ -2,15 +2,17 @@
 
 package org.veridger.database.repository;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.Arrays;
 import java.util.stream.Collectors;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * The statement that reads no row of each table the grant template gives the application account, one fixed text per table:
- * the start check runs these statements as they are written here and never puts a table name into a statement. The tables are
+ * the start check runs these statements as they are written here, one alone or several joined with {@code UNION ALL}, and
+ * never puts a table name into a statement. The tables are
  * those of {@code db-templates/dml-grants.sql}; a test compares the two, so a table the template grants without a statement
  * here, or a statement here for a table the template does not grant, fails the build.
  */
@@ -149,6 +151,21 @@ final class TableReadProbes {
      */
     static void execute(JdbcClient jdbc, String table) {
         jdbc.sql(probeFor(table).sql).query(Long.class).single();
+    }
+
+    /**
+     * Runs the fixed read statements for {@code tables} as one statement, in one round trip to the database, which refuses it
+     * when it refuses the read of any of them.
+     *
+     * @param tables at least one table
+     * @throws IllegalArgumentException when no statement is kept for one of the tables
+     */
+    static void executeTogether(JdbcClient jdbc, List<String> tables) {
+        StringBuilder sql = new StringBuilder(probeFor(tables.getFirst()).sql);
+        for (String table : tables.subList(1, tables.size())) {
+            sql.append(" UNION ALL ").append(probeFor(table).sql);
+        }
+        jdbc.sql(sql.toString()).query(Long.class).list();
     }
 
     private static Probe probeFor(String table) {

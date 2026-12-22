@@ -43,6 +43,7 @@ class SchemaGrantProbeTest {
         private final @Nullable RuntimeException read;
         private final @Nullable String refusedTable;
         private final List<String> probed = new ArrayList<>();
+        private final List<List<String>> together = new ArrayList<>();
 
         /** Every table of the template is there; {@code read} refuses every read, null none. */
         History(@Nullable RuntimeException read) {
@@ -94,6 +95,14 @@ class SchemaGrantProbeTest {
                 throw read;
             }
         }
+
+        @Override
+        public void probeReads(List<String> tables) {
+            together.add(tables);
+            if (read != null && (refusedTable == null || tables.contains(refusedTable))) {
+                throw read;
+            }
+        }
     }
 
     private static SchemaVerifier verifier(Path directory, History history) {
@@ -111,9 +120,9 @@ class SchemaGrantProbeTest {
 
         History readable = new History(null);
         verifier(directory, readable).verify();
-        List<String> historyFirst = new ArrayList<>(List.of("schema_history"));
-        template.stream().filter(table -> !"schema_history".equals(table)).forEach(historyFirst::add);
-        assertThat(readable.probed).as("the history first, then every other table once").containsExactlyElementsOf(historyFirst);
+        List<String> others = template.stream().filter(table -> !"schema_history".equals(table)).toList();
+        assertThat(readable.probed).as("the history alone").containsExactly("schema_history");
+        assertThat(readable.together).as("every other table once, in one statement").containsExactly(others);
 
         PermissionDeniedDataAccessException denied = new PermissionDeniedDataAccessException("denied",
                 new SQLException("permission denied"));
@@ -134,11 +143,37 @@ class SchemaGrantProbeTest {
         History absent = new History(false, new DataAccessResourceFailureException("not read"), "milestone_criterion");
         verifier(directory, absent).verify();
         assertThat(absent.probed).containsExactly("schema_history");
+        assertThat(absent.together).as("no statement without a table").isEmpty();
 
         for (String unknown : List.of("Milestone Criterion", "no_such_table")) {
             assertThatThrownBy(() -> new SchemaHistoryRepository(mock(JdbcClient.class), mock(DataSource.class))
                     .probeRead(unknown)).as(unknown)
                     .isInstanceOf(IllegalArgumentException.class);
         }
+    }
+
+    @Test
+    @DisplayName("when the tables cannot be read together, they are read one by one up to the refused one, which is named; a connection lost while they are read together is SCHEMA_DATABASE_UNREACHABLE and no table is read after it")
+    void aRefusedReadOfAllTablesIsFollowedByOneReadPerTable(@TempDir Path directory) {
+        List<String> others = GrantTemplate.packaged().tables().stream()
+                .filter(table -> !"schema_history".equals(table)).toList();
+        String last = others.getLast();
+        History refused = new History(true,
+                new PermissionDeniedDataAccessException("denied", new SQLException("permission denied")), last);
+        InfrastructureException notGranted = catchThrowableOfType(InfrastructureException.class,
+                verifier(directory, refused)::verify);
+        assertThat(notGranted.args()).containsExactly(last);
+        List<String> historyFirst = new ArrayList<>(List.of("schema_history"));
+        historyFirst.addAll(others);
+        assertThat(refused.probed).as("the history, then every other table in the order of the template")
+                .containsExactlyElementsOf(historyFirst);
+
+        CannotGetJdbcConnectionException gone = new CannotGetJdbcConnectionException("lost", new SQLException("gone"));
+        History lost = new History(true, gone, last);
+        InfrastructureException unreachable = catchThrowableOfType(InfrastructureException.class,
+                verifier(directory, lost)::verify);
+        assertThat(unreachable.code()).isEqualTo(InfrastructureCode.SCHEMA_DATABASE_UNREACHABLE);
+        assertThat(unreachable.getCause()).isSameAs(gone);
+        assertThat(lost.probed).containsExactly("schema_history");
     }
 }
