@@ -16,7 +16,6 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
-import org.veridger.admin.web.AdminHttpExceptionAdvice;
 import org.veridger.application.admin.TestScreens;
 import org.veridger.application.admin.TestScreens.BulkLinkView;
 import org.veridger.application.admin.TestScreens.CaseDetailResult;
@@ -40,9 +39,9 @@ public class TestsController {
 
     /** Filter and cursor parameters for {@code GET /tests}. */
     public record CasesFilter(@Nullable String project, @Nullable String milestoneId, @Nullable String kind, @Nullable String state, @Nullable String priority,
-            @Nullable String framework, @Nullable String q, @Nullable Integer limit, @Nullable String cursor, @Nullable String back) {
+            @Nullable Boolean withoutTest, @Nullable String q, @Nullable Integer limit, @Nullable String cursor, @Nullable String back) {
         CaseListRequest request() {
-            return new CaseListRequest(project, milestoneId, kind, state, priority, framework, q,
+            return new CaseListRequest(project, milestoneId, kind, state, priority, Boolean.TRUE.equals(withoutTest), q,
                     Paging.limitOf(limit), cursor);
         }
     }
@@ -77,21 +76,21 @@ public class TestsController {
 
     /** Form binding for {@code POST /tests}. */
     public record NewCaseInput(String project, String kind, String title, String purpose, String preconditions,
-            String steps, String expectedResult, String priority, String testRef, String framework, String sourcePath,
-            String tags, List<String> milestoneIds, String operationKey) {
+            String inputs, String steps, String expectedResult, String postconditions, String environment,
+            String priority, String tags, List<String> milestoneIds, String operationKey) {
         NewCaseForm toForm() {
-            return new NewCaseForm(project, kind, title, purpose, preconditions, steps, expectedResult, priority,
-                    testRef, framework, sourcePath, tags, milestoneIds, operationKey);
+            return new NewCaseForm(project, kind, title, purpose, preconditions, inputs, steps, expectedResult,
+                    postconditions, environment, priority, tags, milestoneIds, operationKey);
         }
     }
 
     /** Form binding for {@code POST /tests/{id}/edit}. */
     public record EditCaseInput(String projectId, Long expectedVersion, String title, String purpose,
-            String preconditions, String steps, String expectedResult, String priority, String testRef,
-            String framework, String sourcePath, String tags, String state, String reason, String operationKey) {
+            String preconditions, String inputs, String steps, String expectedResult, String postconditions,
+            String environment, String priority, String tags, String state, String reason, String operationKey) {
         EditCaseForm toForm(String id) {
-            return new EditCaseForm(projectId, id, expectedVersion, title, purpose, preconditions, steps,
-                    expectedResult, priority, testRef, framework, sourcePath, tags, state, reason, operationKey);
+            return new EditCaseForm(projectId, id, expectedVersion, title, purpose, preconditions, inputs, steps,
+                    expectedResult, postconditions, environment, priority, tags, state, reason, operationKey);
         }
     }
 
@@ -101,17 +100,18 @@ public class TestsController {
             java.util.Map.entry("title", "title"),
             java.util.Map.entry("purpose", "purpose"),
             java.util.Map.entry("preconditions", "preconditions"),
+            java.util.Map.entry("inputs", "inputs"),
             java.util.Map.entry("steps", "steps"),
             java.util.Map.entry("expected_result", "expectedResult"),
+            java.util.Map.entry("postconditions", "postconditions"),
+            java.util.Map.entry("environment", "environment"),
             java.util.Map.entry("priority", "priority"),
-            java.util.Map.entry("test_ref", "testRef"),
-            java.util.Map.entry("framework", "framework"),
-            java.util.Map.entry("source_path", "sourcePath"),
             java.util.Map.entry("tags", "tags"),
             java.util.Map.entry("state", "state"),
             java.util.Map.entry("reason", "reason"),
-            java.util.Map.entry("milestone_ids", "milestoneIds"),
-            java.util.Map.entry(AdminHttpExceptionAdvice.TAKEN_VALUE, "testRef"));
+            java.util.Map.entry("milestone_ids", "milestoneIds"));
+
+    private static final java.util.Map<String, String> SPEC_INPUTS = java.util.Map.of("spec_id", "specId");
 
     private final TestScreens screens;
     private final TestPages testPages;
@@ -177,6 +177,17 @@ public class TestsController {
                         page -> testPages.caseDetail(id, page, null, null, null, null)));
         flash.addAttribute("id", caseId);
         return FlashKeys.redirect(flash, testPages.caseMilestoneFlashKey(remove), "/tests/{id}");
+    }
+
+    @PostMapping("/tests/{id:[A-Za-z0-9_]+-TC-[A-Za-z0-9_-]+}/specs")
+    String changeCaseSpec(@PathVariable("id") String id, @RequestParam(required = false) String specId,
+            @RequestParam(defaultValue = "false") boolean remove, @RequestParam(required = false) String operationKey,
+            OwnerIdentity owner, HttpServletRequest request, RedirectAttributes flash) {
+        String caseId = screens.changeCaseSpec(owner, id, specId, remove, operationKey,
+                pages.failureFrom(request, "tests-case", SPEC_INPUTS,
+                        page -> testPages.refusedCaseSpec(id, page, specId, remove)));
+        flash.addAttribute("id", caseId);
+        return FlashKeys.redirect(flash, testPages.caseSpecFlashKey(remove), "/tests/{id}");
     }
 
     @GetMapping("/tests/waivers")

@@ -3,8 +3,8 @@
 <!--/*@thymesVar id="aliases" type="java.util.List<org.veridger.application.admin.TestScreens.CaseAliasView>"*/-->
 <!--/*@thymesVar id="availableMilestones" type="java.util.List<org.veridger.application.admin.MilestoneService.Milestone>"*/-->
 <!--/*@thymesVar id="backHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="caseSpecs" type="java.util.List<org.veridger.application.admin.TestScreens.CaseSpecView>"*/-->
 <!--/*@thymesVar id="caseStates" type="java.util.List<org.veridger.domain.rule.TestCaseState>"*/-->
-<!--/*@thymesVar id="caseUnbackfilled" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="caseWaivers" type="java.util.List<org.veridger.application.admin.TestScreens.WaiverItemView>"*/-->
 <!--/*@thymesVar id="editForm" type="org.veridger.application.admin.TestScreens.EditCaseForm"*/-->
 <!--/*@thymesVar id="editFormFailed" type="java.lang.Boolean"*/-->
@@ -18,8 +18,11 @@
 <!--/*@thymesVar id="projectName" type="java.lang.String"*/-->
 <!--/*@thymesVar id="resultsPage" type="org.veridger.application.read.Page<org.veridger.application.admin.TestScreens.CaseResultView>"*/-->
 <!--/*@thymesVar id="scopeOwners" type="java.util.List<org.veridger.application.admin.TestScreens.CaseScopeOwnerView>"*/-->
+<!--/*@thymesVar id="specLinkOperationKey" type="java.lang.String"*/-->
+<!--/*@thymesVar id="specUnlinkOperationKeys" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="testCase" type="org.veridger.application.admin.TestScreens.CaseItemView"*/-->
 <!--/*@thymesVar id="testsNavProject" type="java.lang.String"*/-->
+<!--/*@thymesVar id="typedSpecId" type="java.lang.String"*/-->
 <head th:replace="~{fragments :: head(${testCase.id()})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('verifications')}"></th:block>
@@ -39,20 +42,14 @@
         <span th:class="${@testPages.badgeClass(testCase.state())}" th:text="${@labels.testCaseState(testCase.state())}">Active</span>
         <span th:if="${testCase.priority() != null}" class="badge" th:data-state="${testCase.priority()}"
               th:text="${@labels.testCasePriority(testCase.priority())}">P1</span>
-        <span th:if="${testCase.framework() != null}" class="badge" th:title="${testCase.framework()}"
-              th:text="${@labels.testFramework(testCase.framework())}">JUnit</span>
-        <span th:if="${testCase.manualCase()}" class="badge" th:text="#{tests.cases.manual}">Manual</span>
       </div>
     </div>
     <div class="page-header-actions">
-      <button th:unless="${caseUnbackfilled}" type="button" class="secondary btn-sm" data-modal-open="modal-test-case-edit"
+      <button type="button" class="secondary btn-sm" th:attr="data-copy=${testCase.id()}"
+              th:text="#{tests.cases.copyNumber}">Copy case number</button>
+      <button type="button" class="secondary btn-sm" data-modal-open="modal-test-case-edit"
               th:text="#{tests.cases.edit}">Edit case</button>
     </div>
-  </div>
-
-  <div th:if="${caseUnbackfilled}" id="case-unbackfilled-notice" class="alert alert-warning" role="alert">
-    <div class="alert-title" th:text="#{tests.cases.unbackfilledTitle}">Migration incomplete</div>
-    <p th:text="#{tests.cases.unbackfilledNotice}">This test case still uses a pre-v17 identifier and cannot be edited or linked yet. Run ledger-cli migrate to finish the backfill.</p>
   </div>
 
   <div class="detail-layout">
@@ -79,6 +76,40 @@
         </dl>
       </section>
 
+      <section class="card" aria-labelledby="case-specs-heading">
+        <h2 id="case-specs-heading" th:text="#{tests.cases.specs}">Specifications it checks</h2>
+        <p th:if="${#lists.isEmpty(caseSpecs)}" class="hint" th:text="#{tests.cases.noSpecs}">Not linked to any specification yet.</p>
+        <ul th:unless="${#lists.isEmpty(caseSpecs)}" class="version-links">
+          <li th:each="s : ${caseSpecs}" class="version-summary">
+            <!--/*@thymesVar id="s" type="org.veridger.application.admin.TestScreens.CaseSpecView"*/-->
+            <div>
+              <a th:href="@{/specs/detail(id=${s.id()})}" th:text="${s.id() + ' - ' + s.title()}">PRJ-S-0001 - Title</a>
+              <span class="badge" th:data-state="${s.status()}" th:text="${@labels.specStatus(s.status())}">Draft</span>
+            </div>
+            <form method="post" th:action="@{/tests/{id}/specs(id=${testCase.id()})}">
+              <input type="hidden" name="specId" th:value="${s.id()}">
+              <input type="hidden" name="remove" value="true">
+              <input type="hidden" name="operationKey" th:value="${specUnlinkOperationKeys[s.id()]}">
+              <button type="submit" class="secondary btn-sm" th:attr="aria-label=#{milestones.unlinkNamed(${s.id()})}"
+                      th:text="#{milestones.unlink}">Unlink</button>
+            </form>
+          </li>
+        </ul>
+        <form method="post" th:action="@{/tests/{id}/specs(id=${testCase.id()})}" class="form-wide">
+          <input type="hidden" name="operationKey" th:value="${specLinkOperationKey}">
+          <div class="form-field">
+            <label for="link-spec" th:text="#{tests.cases.specId}">Specification ID</label>
+            <input id="link-spec" name="specId" type="text" required autocomplete="off" th:value="${typedSpecId}"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('specId')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('specId')} ? 'link-spec-error'">
+            <p th:replace="~{fragments :: inputError('specId', 'link-spec-error')}">Not valid.</p>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="secondary btn-sm" th:text="#{tests.cases.linkSpec}">Link specification</button>
+          </div>
+        </form>
+      </section>
+
       <section class="card" aria-labelledby="case-milestones-heading">
         <h2 id="case-milestones-heading" th:text="#{tests.cases.milestones}">Linked milestones</h2>
         <p th:if="${#lists.isEmpty(testCase.milestones())}" class="hint" th:text="#{tests.cases.noMilestones}">Not linked to any milestone yet.</p>
@@ -89,7 +120,7 @@
                  th:text="${m.milestoneName()}">1.0.0</a>
               <span th:if="${m.disabled()}" class="badge badge-PENDING" th:text="#{tests.cases.disabled}">Disabled</span>
             </div>
-            <form th:unless="${caseUnbackfilled}" method="post" th:action="@{/tests/{id}/milestones(id=${testCase.id()})}">
+            <form method="post" th:action="@{/tests/{id}/milestones(id=${testCase.id()})}">
               <input type="hidden" name="milestoneId" th:value="${m.milestoneId()}">
               <input type="hidden" name="remove" value="true">
               <input type="hidden" name="operationKey" th:value="${milestoneUnlinkOperationKeys[m.milestoneId()]}">
@@ -98,7 +129,7 @@
             </form>
           </li>
         </ul>
-        <form th:if="${!caseUnbackfilled and !#lists.isEmpty(availableMilestones)}" method="post"
+        <form th:if="${!#lists.isEmpty(availableMilestones)}" method="post"
               th:action="@{/tests/{id}/milestones(id=${testCase.id()})}" class="form-wide">
           <input type="hidden" name="operationKey" th:value="${milestoneLinkOperationKey}">
           <div class="form-field">
@@ -143,23 +174,16 @@
           <dd><div class="md-prose" th:utext="${markdown.render(testCase.purpose())}">Purpose</div></dd>
           <dt th:if="${testCase.preconditions() != null}" th:text="#{tests.cases.preconditions}">Preconditions</dt>
           <dd th:if="${testCase.preconditions() != null}"><div class="md-prose" th:utext="${markdown.render(testCase.preconditions())}">Preconditions</div></dd>
+          <dt th:if="${testCase.inputs() != null}" th:text="#{tests.cases.inputs}">Inputs</dt>
+          <dd th:if="${testCase.inputs() != null}"><div class="md-prose" th:utext="${markdown.render(testCase.inputs())}">Inputs</div></dd>
           <dt th:if="${testCase.steps() != null}" th:text="#{tests.cases.steps}">Test steps</dt>
           <dd th:if="${testCase.steps() != null}"><div class="md-prose" th:utext="${markdown.render(testCase.steps())}">Steps</div></dd>
           <dt th:if="${testCase.expectedResult() != null}" th:text="#{tests.cases.expectedResult}">Expected result</dt>
           <dd th:if="${testCase.expectedResult() != null}"><div class="md-prose" th:utext="${markdown.render(testCase.expectedResult())}">Expected</div></dd>
-        </dl>
-      </section>
-
-      <section class="card" aria-labelledby="case-automation-heading">
-        <h2 id="case-automation-heading" th:text="#{tests.cases.automation}">Automation binding</h2>
-        <p th:if="${testCase.manualCase()}" class="hint" th:text="#{tests.cases.manualHint}">Manual test case (no automated runner reference).</p>
-        <dl th:unless="${testCase.manualCase()}" class="facts">
-          <dt th:text="#{tests.cases.testRef}">Runner reference (test_ref)</dt>
-          <dd><code th:text="${testCase.testRef()}">ref</code></dd>
-          <dt th:if="${testCase.framework() != null}" th:text="#{tests.cases.framework}">Framework</dt>
-          <dd th:if="${testCase.framework() != null}" th:text="${@labels.testFramework(testCase.framework())}">JUnit</dd>
-          <dt th:if="${testCase.sourcePath() != null}" th:text="#{tests.cases.sourcePath}">Source path</dt>
-          <dd th:if="${testCase.sourcePath() != null}"><code th:text="${testCase.sourcePath()}">src/test</code></dd>
+          <dt th:if="${testCase.postconditions() != null}" th:text="#{tests.cases.postconditions}">Postconditions</dt>
+          <dd th:if="${testCase.postconditions() != null}"><div class="md-prose" th:utext="${markdown.render(testCase.postconditions())}">Postconditions</div></dd>
+          <dt th:if="${testCase.environment() != null}" th:text="#{tests.cases.environment}">Environment</dt>
+          <dd th:if="${testCase.environment() != null}"><div class="md-prose" th:utext="${markdown.render(testCase.environment())}">Environment</div></dd>
           <dt th:if="${!#lists.isEmpty(testCase.tags())}" th:text="#{tests.cases.tags}">Tags</dt>
           <dd th:if="${!#lists.isEmpty(testCase.tags())}">
             <span class="version-tags">
@@ -167,13 +191,22 @@
             </span>
           </dd>
         </dl>
-        <dl th:if="${testCase.manualCase() and !#lists.isEmpty(testCase.tags())}" class="facts">
-          <dt th:text="#{tests.cases.tags}">Tags</dt>
+      </section>
+
+      <section id="case-test" class="card" aria-labelledby="case-test-heading">
+        <h2 id="case-test-heading" th:text="#{tests.cases.test}">Test that checks this case</h2>
+        <p th:if="${testCase.test() == null}" class="hint" th:text="#{tests.cases.noTest}">No test is linked to this case. Put its number on the test and sync the suite of the test.</p>
+        <dl th:if="${testCase.test() != null}" class="facts" th:with="test=${testCase.test()}">
+          <!--/*@thymesVar id="test" type="org.veridger.application.admin.TestScreens.CaseTestView"*/-->
+          <dt th:text="#{tests.cases.testName}">Name</dt>
           <dd>
-            <span class="version-tags">
-              <span th:each="tag : ${testCase.tags()}" class="version-tag" th:text="${tag}">tag</span>
-            </span>
+            <code th:text="${test.name()}">org.example.CartTest#adds</code>
+            <span th:if="${test.disabled()}" class="badge badge-PENDING" th:text="#{tests.cases.disabled}">Disabled</span>
           </dd>
+          <dt th:text="#{tests.cases.testSuite}">Suite</dt>
+          <dd th:text="${test.suite()}">backend</dd>
+          <dt th:if="${test.path() != null}" th:text="#{tests.cases.testPath}">Path</dt>
+          <dd th:if="${test.path() != null}"><code th:text="${test.path()}">src/test</code></dd>
         </dl>
       </section>
 
@@ -277,7 +310,7 @@
   </div>
 
   <!-- Edit Test Case Modal -->
-  <dialog th:unless="${caseUnbackfilled}" id="modal-test-case-edit" class="modal-dialog modal-dialog-wide" data-reset-on-close
+  <dialog id="modal-test-case-edit" class="modal-dialog modal-dialog-wide" data-reset-on-close
           th:attr="data-open-on-load=${editFormFailed}"
           aria-labelledby="modal-test-case-edit-title">
     <div class="modal-header">
@@ -329,6 +362,13 @@
                th:text="${fieldErrors.get('preconditions')}">Not valid.</p>
           </div>
           <div class="form-field form-field-full">
+            <label for="edit-tc-inputs" th:text="#{tests.cases.inputs}">Inputs</label>
+            <textarea id="edit-tc-inputs" name="inputs" maxlength="4000" rows="2" th:text="${editForm.inputs()}"
+                      th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('inputs')} ? 'true'"
+                      th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('inputs')} ? 'edit-tc-inputs-error'"></textarea>
+            <p th:replace="~{fragments :: inputError('inputs', 'edit-tc-inputs-error')}">Not valid.</p>
+          </div>
+          <div class="form-field form-field-full">
             <label for="edit-tc-steps" th:text="#{tests.cases.steps}">Test steps</label>
             <textarea id="edit-tc-steps" name="steps" maxlength="4000" rows="4" th:text="${editForm.steps()}"
                       th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('steps')} ? 'true'"
@@ -343,6 +383,20 @@
                       th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('expectedResult')} ? 'edit-tc-expected-error'"></textarea>
             <p th:if="${fieldErrors != null and fieldErrors.containsKey('expectedResult')}" id="edit-tc-expected-error" class="field-error"
                th:text="${fieldErrors.get('expectedResult')}">Not valid.</p>
+          </div>
+          <div class="form-field form-field-full">
+            <label for="edit-tc-postconditions" th:text="#{tests.cases.postconditions}">Postconditions</label>
+            <textarea id="edit-tc-postconditions" name="postconditions" maxlength="2000" rows="2" th:text="${editForm.postconditions()}"
+                      th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('postconditions')} ? 'true'"
+                      th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('postconditions')} ? 'edit-tc-postconditions-error'"></textarea>
+            <p th:replace="~{fragments :: inputError('postconditions', 'edit-tc-postconditions-error')}">Not valid.</p>
+          </div>
+          <div class="form-field form-field-full">
+            <label for="edit-tc-environment" th:text="#{tests.cases.environment}">Environment</label>
+            <textarea id="edit-tc-environment" name="environment" maxlength="1000" rows="2" th:text="${editForm.environment()}"
+                      th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('environment')} ? 'true'"
+                      th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('environment')} ? 'edit-tc-environment-error'"></textarea>
+            <p th:replace="~{fragments :: inputError('environment', 'edit-tc-environment-error')}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="edit-tc-priority" th:text="#{tests.cases.priority}">Priority</label>
@@ -366,33 +420,6 @@
             </select>
             <p th:if="${fieldErrors != null and fieldErrors.containsKey('state')}" id="edit-tc-state-error" class="field-error"
                th:text="${fieldErrors.get('state')}">Not valid.</p>
-          </div>
-          <div class="form-field form-field-full">
-            <label for="edit-tc-testRef" th:text="#{tests.cases.testRef}">Runner reference (test_ref)</label>
-            <input id="edit-tc-testRef" name="testRef" type="text" maxlength="512"
-                   th:attr="data-max-utf8-bytes='512',data-max-utf8-msg=#{tests.cases.testRefBytesError}"
-                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('testRef')} ? 'true'"
-                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('testRef')} ? 'edit-tc-testRef-hint edit-tc-testRef-error' : 'edit-tc-testRef-hint'"
-                   th:value="${editForm.testRef()}">
-            <p id="edit-tc-testRef-hint" class="hint" th:text="#{tests.cases.testRefHelp}">Stable automated test runner identifier unique in this project, up to 512 UTF-8 bytes (no ledger IDs or control characters).</p>
-            <p th:if="${fieldErrors != null and fieldErrors.containsKey('testRef')}" id="edit-tc-testRef-error" class="field-error"
-               th:text="${fieldErrors.get('testRef')}">Not valid.</p>
-          </div>
-          <div class="form-field">
-            <label for="edit-tc-framework" th:text="#{tests.cases.framework}">Framework</label>
-            <input id="edit-tc-framework" name="framework" type="text" maxlength="32" th:value="${editForm.framework()}"
-                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('framework')} ? 'true'"
-                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('framework')} ? 'edit-tc-framework-error'">
-            <p th:if="${fieldErrors != null and fieldErrors.containsKey('framework')}" id="edit-tc-framework-error" class="field-error"
-               th:text="${fieldErrors.get('framework')}">Not valid.</p>
-          </div>
-          <div class="form-field">
-            <label for="edit-tc-sourcePath" th:text="#{tests.cases.sourcePath}">Source path</label>
-            <input id="edit-tc-sourcePath" name="sourcePath" type="text" maxlength="1000" th:value="${editForm.sourcePath()}"
-                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('sourcePath')} ? 'true'"
-                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('sourcePath')} ? 'edit-tc-sourcePath-error'">
-            <p th:if="${fieldErrors != null and fieldErrors.containsKey('sourcePath')}" id="edit-tc-sourcePath-error" class="field-error"
-               th:text="${fieldErrors.get('sourcePath')}">Not valid.</p>
           </div>
           <div class="form-field form-field-full">
             <label for="edit-tc-tags" th:text="#{tests.cases.tags}">Tags</label>

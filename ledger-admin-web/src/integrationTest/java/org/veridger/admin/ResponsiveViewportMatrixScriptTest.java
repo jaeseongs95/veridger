@@ -72,13 +72,12 @@ import org.veridger.application.write.RecordVerificationService;
 import org.veridger.application.write.RuleProposeCommand;
 import org.veridger.application.write.RulesAckCommand;
 import org.veridger.application.write.TestResultsCommand;
+import org.veridger.application.write.TestResultsCommand.PartInput;
 import org.veridger.application.write.TestResultsCommand.ResultInput;
-import org.veridger.application.write.TestSyncCommand;
-import org.veridger.application.write.TestSyncCommand.CaseInput;
+import org.veridger.application.write.TestSyncCommand.TestInput;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.WorkRuleWriteService;
 import org.veridger.application.write.WriteResult.TestResultsResult;
-import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.domain.model.OidcClaimRule;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.OidcClaimMatch;
@@ -635,9 +634,6 @@ class ResponsiveViewportMatrixScriptTest {
     private TestSyncService testSync;
 
     @Autowired
-    private TestCaseRepository testCases;
-
-    @Autowired
     private CiTokenService ciTokens;
 
     @Autowired
@@ -894,7 +890,6 @@ class ResponsiveViewportMatrixScriptTest {
                 "org.example.ledger.application.write.ConcurrentTransitionServiceIntegrationTest#keepsTheFirstFailure",
                 "릴리스 노트 링크 오류", "Rename the export column");
         seeds.milestone(project, "2026.12");
-        List<CaseInput> cases = new ArrayList<>();
         for (int number = 1; number <= 120; number++) {
             String title = titles.get(number % titles.size()) + " " + number;
             seeds.issue(project, title);
@@ -903,11 +898,8 @@ class ResponsiveViewportMatrixScriptTest {
                 seeds.task(project, title);
                 seeds.criterion(project, "%04d".formatted(number), "2026.12", "GATE-%03d".formatted(number));
             }
-            cases.add(new CaseInput("UNIT", "org.example.SuiteOf" + number + "::case_" + number, title,
-                    "Verify: " + title, null, null, null, "P2", "junit", null, List.of("nightly"), false));
+            seeds.testCase(project, "UNIT", title, "2026.12");
         }
-        testSync.sync(Seeds.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), project.project(), null, null, null,
-                List.of("2026.12"), false, cases, List.of(), "rev-size", Seeds.REASON));
         return project;
     }
 
@@ -922,6 +914,90 @@ class ResponsiveViewportMatrixScriptTest {
                   return true;
                 })()""".formatted(quoted(AdminTestSettings.TOKEN)));
         assertThat(browser.evaluate("location.pathname").asString()).as("signed in").isNotEqualTo("/login");
+    }
+
+    @Test
+    @DisplayName("the owner writes a test case, copies its number, links and unlinks a specification, finds the case among those "
+            + "without a test until a test carries its number, and makes the numbers of a project required")
+    void aCaseGetsItsNumberItsSpecificationAndItsTest(@TempDir Path work) throws Exception {
+        Seeded project = seeds.project();
+        attributes.set(project.project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null,
+                TestOwners.OWNER);
+        grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(), List.of("test_sync"), null, null), TestOwners.OWNER);
+        String spec = seeds.spec(project, "Amounts are stored as they were typed");
+        String base = "http://127.0.0.1:" + port;
+        String withoutTest = base + "/tests?project=" + project.project() + "&withoutTest=true";
+
+        try (DevToolsBrowser browser = DevToolsBrowser.start(work, 1440, 900)) {
+            signInAsOwner(browser, base);
+            browser.open(base + "/tests/new?project=" + project.project());
+            waitForPage(browser, () -> browser.evaluate("""
+                    (() => {
+                      const form = document.getElementById("case-title").form;
+                      form.elements.kind.value = "UNIT";
+                      form.elements.title.value = "An amount is stored";
+                      form.elements.purpose.value = "A typed amount must not change.";
+                      form.elements.inputs.value = "amount = 10";
+                      form.requestSubmit();
+                    })()"""));
+            String number = browser.evaluate("document.querySelector('.breadcrumb .code').textContent.trim()").asString();
+            assertThat(number).startsWith(project.code() + "-TC-UNIT-");
+            assertThat(browser.evaluate("document.getElementById('main').textContent.includes('amount = 10')").asBoolean())
+                    .isTrue();
+
+            browser.evaluate("navigator.clipboard.writeText = (text) => { window.copiedText = text; return Promise.resolve(); }");
+            clickOn(browser, ".page-header-actions [data-copy]");
+            assertThat(browser.evaluate("window.copiedText").asString()).as("the copied number").isEqualTo(number);
+
+            String linked = "[...document.querySelectorAll('main .version-links a')].map((a) => a.textContent.trim()).join()";
+            browser.evaluate("document.getElementById('link-spec').value = " + quoted(spec));
+            waitForPage(browser, () -> clickOn(browser, "form:has(#link-spec) button[type=submit]"));
+            assertThat(browser.evaluate(linked).asString()).isEqualTo(spec + " - Amounts are stored as they were typed");
+            waitForPage(browser, () -> clickOn(browser, "form:has(input[name=specId][type=hidden]) button[type=submit]"));
+            assertThat(browser.evaluate(linked).asString()).as("the specification is unlinked").isEmpty();
+
+            browser.open(base + "/tests?project=" + project.project());
+            waitForPage(browser, () -> browser.evaluate("""
+                    (() => {
+                      const box = document.getElementById("withoutTest");
+                      box.checked = true;
+                      box.form.requestSubmit();
+                    })()"""));
+            String listed = "document.getElementById('main').textContent.includes(" + quoted(number) + ")";
+            assertThat(browser.evaluate(listed).asBoolean()).as("listed as a case without a test").isTrue();
+            seeds.syncSuite(project, "backend", new TestInput("org.example.AmountTest#isStored", "UNIT", List.of(number),
+                    "junit", "src/test/java/org/example/AmountTest.java", false));
+            browser.open(withoutTest);
+            assertThat(browser.evaluate(listed).asBoolean()).as("a test carries the number now").isFalse();
+            browser.open(base + "/tests/" + encode(number));
+            assertThat(browser.evaluate("document.getElementById('case-test').textContent").asString())
+                    .contains("org.example.AmountTest#isStored", "backend", "src/test/java/org/example/AmountTest.java");
+
+            browser.open(base + "/projects");
+            clickOn(browser, "[data-modal-open='modal-project-edit'][data-project='" + project.project() + "']");
+            JsonNode setting = browser.evaluate("""
+                    (() => {
+                      const dialog = document.getElementById("modal-project-edit");
+                      const required = dialog.querySelector("[data-attr-name='test_case_id_required']");
+                      const cases = dialog.querySelector("[data-attr-name='test_cases'] select");
+                      const choose = (value) => {
+                        cases.value = value;
+                        cases.dispatchEvent(new Event("change", { bubbles: true }));
+                        return required.checkVisibility();
+                      };
+                      return { withCases: required.checkVisibility(), withoutCases: choose("N"), again: choose("Y") };
+                    })()""");
+            assertThat(setting.path("withCases").asBoolean()).as("shown for a project with test cases").isTrue();
+            assertThat(setting.path("withoutCases").asBoolean()).as("hidden without test cases").isFalse();
+            assertThat(setting.path("again").asBoolean()).isTrue();
+            waitForPage(browser, () -> browser.evaluate("""
+                    (() => {
+                      const select = document.querySelector("#modal-project-edit [data-attr-name='test_case_id_required'] select");
+                      select.value = "Y";
+                      select.form.requestSubmit();
+                    })()"""));
+        }
+        assertThat(attributes.of(project.project()).testCaseIdRequired()).as("the setting is saved").isTrue();
     }
 
     @Test
@@ -2422,29 +2498,29 @@ class ResponsiveViewportMatrixScriptTest {
                 false, false, false, 1, null, null, 20, "ACTIVE", null), TestOwners.OWNER);
 
         // Seed 17.0.0 Test cases and test run
-        testSync.sync(Seeds.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), project.project(), null, null,
-                null, List.of("1.0.0"), false,
-                List.of(new CaseInput("UI", "suite::responsive_layout_case", "Responsive layout check",
-                                "Verify zero horizontal overflow across responsive viewports.",
-                                "Signed in as owner", "1. Open page\n2. Resize across viewports",
-                                "No overflow or clipped cells", "P1", "junit",
-                                "src/test/ResponsiveTest.java", List.of("ui", "mobile"), false),
-                        new CaseInput("UI", "suite::adaptive_table_case", "Adaptive table check",
-                                "Verify all desktop columns stay visible without collapse.",
-                                null, null, null, "P2", "junit",
-                                "src/test/TableTest.java", List.of("ui"), false)),
-                List.of(), "rev-initial", Seeds.REASON));
-        String testCaseId = testCases.casePage(project.project(), milestoneId, null, null, null, null,
-                "suite::responsive_layout_case", 0L, 1).getFirst().id();
+        String testCaseId = seeds.testCase(project, "UI", "Responsive layout check", "1.0.0");
+        String tableCaseId = seeds.testCase(project, "UI", "Adaptive table check", "1.0.0");
+        seeds.syncSuite(project, "browser",
+                new TestInput("org.example.console.ResponsiveLayoutTest#noScreenScrollsSideways", "UI", List.of(testCaseId),
+                        "junit", "src/test/java/org/example/console/ResponsiveLayoutTest.java", false),
+                new TestInput("org.example.console.AdaptiveTableTest#everyColumnStaysVisible", "UI", List.of(tableCaseId),
+                        "junit", "src/test/java/org/example/console/AdaptiveTableTest.java", false));
+        for (String linkedCase : List.of(testCaseId, tableCaseId)) {
+            links.link(Seeds.AUTHOR, new LinkCommand(UUID.randomUUID().toString(), "test_case_spec", linkedCase, specId,
+                    Seeds.REASON, false));
+        }
         TestResultsResult runResult = testSync.results(Seeds.AUTHOR, new TestResultsCommand(
                 UUID.randomUUID().toString(), project.project(), null, "1.0.0", "rk-vp-1", "ubuntu-24.04",
-                List.of(new ResultInput(null, "suite::responsive_layout_case", "PASS", false, 1, 24L, null),
-                        new ResultInput(null, "suite::adaptive_table_case", "FAIL", false, 1, 88L,
-                                "Simulated failure detail message for responsive table wrapping")),
+                List.of(new ResultInput(testCaseId, "PASS", false, 1, 24L, null, null),
+                        new ResultInput(tableCaseId, "FAIL", false, 1, 88L,
+                                "Simulated failure detail message for responsive table wrapping", List.of(
+                                        new PartInput("ubuntu-24.04", "[1] width=360", "PASS", false, 40L, null),
+                                        new PartInput("windows-2025", "[1] width=360", "FAIL", false, 48L,
+                                                "Simulated failure detail message for responsive table wrapping")))),
                 Seeds.REASON));
         batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(
-                new BatchOpInput.TestWaiver(project.project(), "request", null, "1.0.0", null,
-                        "suite::adaptive_table_case", "FLAKY", null, null,
+                new BatchOpInput.TestWaiver(project.project(), "request", null, "1.0.0", tableCaseId,
+                        "FLAKY", null, null,
                         "Waiver request seeded for responsive viewport matrix verification.")));
 
         // Seed 15.1.0 CI upload token + vendor-neutral OIDC trust policy (also populates /oauth?tab=ci and audit)

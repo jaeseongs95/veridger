@@ -50,8 +50,8 @@ class FormBindingTest {
                         new TasksController.TaskFilter("p", "s", "o", "at", "m", 25, "c", "b")),
                 new Sent("project=p&state=s&milestone=m&limit=25&cursor=c&back=b&archived=true",
                         new TasksController.CriterionFilter("p", "s", "m", 25, "c", "b", true)),
-                new Sent("project=p&milestoneId=m&kind=k&state=s&priority=pr&framework=f&q=text&limit=25&cursor=c&back=b",
-                        new TestsController.CasesFilter("p", "m", "k", "s", "pr", "f", "text", 25, "c", "b")),
+                new Sent("project=p&milestoneId=m&kind=k&state=s&priority=pr&withoutTest=true&q=text&limit=25&cursor=c&back=b",
+                        new TestsController.CasesFilter("p", "m", "k", "s", "pr", true, "text", 25, "c", "b")),
                 new Sent("project=p&milestoneId=m&state=s&source=so&limit=25&cursor=c&back=b",
                         new TestsController.RunsFilter("p", "m", "s", "so", 25, "c", "b")),
                 new Sent("project=p&show=sh&targetKind=tk&target=t&actor=a&period=pe&since=si&latest=true&limit=25"
@@ -110,13 +110,13 @@ class FormBindingTest {
                         + "&defaultValue=dv&showWhen=sw&sortOrder=7&state=s&version=2",
                         new ProjectAttributesController.DefinitionForm("n", "nk", "ne", "t", "cg", true, false, true, 4,
                                 "dv", "sw", 7, "s", 2L)),
-                new Sent("project=p&kind=k&title=t&purpose=pu&preconditions=pc&steps=st&expectedResult=er&priority=pr"
-                        + "&testRef=tr&framework=f&sourcePath=sp&tags=ta&milestoneIds=m1&milestoneIds=m2&operationKey=ok",
-                        new TestsController.NewCaseInput("p", "k", "t", "pu", "pc", "st", "er", "pr", "tr", "f", "sp",
+                new Sent("project=p&kind=k&title=t&purpose=pu&preconditions=pc&inputs=in&steps=st&expectedResult=er"
+                        + "&postconditions=po&environment=en&priority=pr&tags=ta&milestoneIds=m1&milestoneIds=m2&operationKey=ok",
+                        new TestsController.NewCaseInput("p", "k", "t", "pu", "pc", "in", "st", "er", "po", "en", "pr",
                                 "ta", List.of("m1", "m2"), "ok")),
-                new Sent("projectId=p&expectedVersion=2&title=t&purpose=pu&preconditions=pc&steps=st&expectedResult=er"
-                        + "&priority=pr&testRef=tr&framework=f&sourcePath=sp&tags=ta&state=s&reason=re&operationKey=ok",
-                        new TestsController.EditCaseInput("p", 2L, "t", "pu", "pc", "st", "er", "pr", "tr", "f", "sp",
+                new Sent("projectId=p&expectedVersion=2&title=t&purpose=pu&preconditions=pc&inputs=in&steps=st&expectedResult=er"
+                        + "&postconditions=po&environment=en&priority=pr&tags=ta&state=s&reason=re&operationKey=ok",
+                        new TestsController.EditCaseInput("p", 2L, "t", "pu", "pc", "in", "st", "er", "po", "en", "pr",
                                 "ta", "s", "re", "ok")),
                 new Sent("jar=j&className=cn", new DriverForm("j", "cn")));
     }

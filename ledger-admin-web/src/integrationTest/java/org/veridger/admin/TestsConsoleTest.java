@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -37,9 +38,9 @@ import org.veridger.application.write.BatchService;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.application.write.TestResultsCommand;
+import org.veridger.application.write.TestResultsCommand.PartInput;
 import org.veridger.application.write.TestResultsCommand.ResultInput;
-import org.veridger.application.write.TestSyncCommand;
-import org.veridger.application.write.TestSyncCommand.CaseInput;
+import org.veridger.application.write.TestSyncCommand.TestInput;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.WriteResult.TestWaiverResult;
 import org.veridger.database.repository.IdAllocator;
@@ -166,7 +167,7 @@ class TestsConsoleTest {
         String ms1 = addMilestone(project, MILESTONE);
         String ms2 = addMilestone(project, MILESTONE_NEXT);
         Browser owner = Browser.signedIn(mvc);
-        String xssRef = "xss::<script>alert(1)</script>";
+        String xssInputs = "amount = <script>alert(1)</script>";
         String xssTitle = "Display <img src=x onerror=alert(2)>";
         String mdPurpose = "Verify **purpose** line 1\nline 2 with <script>alert(3)</script>";
 
@@ -177,12 +178,12 @@ class TestsConsoleTest {
                 "title", xssTitle,
                 "purpose", mdPurpose,
                 "preconditions", "User signed in",
+                "inputs", xssInputs,
                 "steps", "1. Open page\n2. Submit form",
                 "expectedResult", "Saved **cleanly**",
+                "postconditions", "The draft is gone",
+                "environment", "Desktop browser",
                 "priority", "P1",
-                "testRef", xssRef,
-                "framework", "junit",
-                "sourcePath", "src/test/XssTest.java",
                 "tags", "smoke, security",
                 "milestoneIds", ms1,
                 "operationKey", UUID.randomUUID().toString()), formCsrf))
@@ -191,19 +192,7 @@ class TestsConsoleTest {
         assertThat(caseUrl).startsWith("/tests/" + project.code() + "-TC-UNIT-");
         String caseId = caseUrl.substring("/tests/".length());
 
-        // Duplicate testRef recovers with 409 HTML preserving input
-        String dupHtml = owner.perform(owner.form("/tests", Form.of(
-                "project", project.project(),
-                "kind", "UNIT",
-                "title", "kept title",
-                "purpose", "Duplicate test ref verification",
-                "testRef", xssRef,
-                "framework", "junit",
-                "operationKey", UUID.randomUUID().toString()), formCsrf))
-                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
-        assertThat(dupHtml).contains("Could not save the form", "kept title");
-
-        // Register a second manual catalog-only case (no testRef) with form operationKey and verify idempotent resubmit
+        // Register a second manual catalog-only case with form operationKey and verify idempotent resubmit
         String manualOpKey = "manual-submit-" + java.util.UUID.randomUUID();
         var manualForm = Form.of(
                 "project", project.project(),
@@ -228,11 +217,11 @@ class TestsConsoleTest {
         assertThat(detailHtml).contains("&lt;script&gt;alert(1)&lt;/script&gt;",
                 "&lt;img src=x onerror=alert(2)&gt;",
                 "<strong>purpose</strong>", "<br />", "&lt;script&gt;alert(3)&lt;/script&gt;",
-                "<strong>cleanly</strong>", MILESTONE)
+                "<strong>cleanly</strong>", "The draft is gone", "Desktop browser", MILESTONE)
                 .doesNotContain("<script>alert(1)</script>", "<script>alert(3)</script>", "<img src=x");
-        // the edit form, the unlink form of the linked milestone and the link form each carry an operation key
+        // the edit form, the unlink form of the linked milestone and the two link forms each carry an operation key
         assertThat(Pattern.compile("name=\"operationKey\" value=\"[0-9a-f-]{36}\"")
-                .matcher(detailHtml).results().count()).isEqualTo(3L);
+                .matcher(detailHtml).results().count()).isEqualTo(4L);
 
         // Edit case QA fields and link/unlink a second milestone from the detail page
         String detailCsrf = owner.csrfOf(caseUrl);
@@ -243,9 +232,7 @@ class TestsConsoleTest {
                 "purpose", "Updated purpose for QA audit",
                 "priority", "P2",
                 "state", "ACTIVE",
-                "testRef", xssRef,
-                "framework", "junit",
-                "sourcePath", "src/test/XssTest.java",
+                "inputs", "amount = 3",
                 "tags", "smoke",
                 "operationKey", UUID.randomUUID().toString()), detailCsrf))
                 .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl(caseUrl));
@@ -256,6 +243,11 @@ class TestsConsoleTest {
         String afterLink = owner.perform(owner.get(caseUrl)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(afterLink).contains("Updated title", "Updated purpose for QA audit", MILESTONE, MILESTONE_NEXT);
+        assertThat(cases.findCase(caseId).orElseThrow()).as("an emptied field is cleared").satisfies(edited -> {
+            assertThat(edited.inputs()).isEqualTo("amount = 3");
+            assertThat(edited.postconditions()).isNull();
+            assertThat(edited.environment()).isNull();
+        });
 
         owner.perform(owner.form(caseUrl + "/milestones", Form.of(
                 "milestoneId", ms2, "remove", "true", "operationKey", UUID.randomUUID().toString()), detailCsrf))
@@ -288,14 +280,9 @@ class TestsConsoleTest {
                 + "&milestoneId=" + emptyMsId)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(emptyWsHtml).contains("id=\"milestone-tests-empty\"", "No test cases linked");
 
-        // Sync two cases into MILESTONE
-        testSync.sync(Seeds.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), project.project(), null, null,
-                null, List.of(MILESTONE), false,
-                List.of(new CaseInput("UNIT", "mod::one", "Module one check", "Verify module one behavior.",
-                                null, null, null, "P1", "junit", null, null, false),
-                        new CaseInput("UNIT", "mod::two", "Module two check", "Verify module two behavior.",
-                                null, null, null, "P2", "junit", null, null, false)),
-                List.of(), "rev1", Seeds.REASON));
+        // Two cases of MILESTONE
+        String moduleOne = seeds.testCase(project, "UNIT", "Module one check", MILESTONE);
+        seeds.testCase(project, "UNIT", "Module two check", MILESTONE);
 
         // Milestone workspace shows unmet cases and links to /tests/waivers
         String wsHtml = owner.perform(owner.get("/milestones/workspace?project=" + project.project()
@@ -312,7 +299,7 @@ class TestsConsoleTest {
                 "toMilestoneId", targetMsId,
                 "operationKey", UUID.randomUUID().toString()), waiversCsrf))
                 .andExpect(status().is3xxRedirection());
-        assertThat(cases.casePage(project.project(), targetMsId, null, null, null, null, null, 0L, 10)).hasSize(2);
+        assertThat(cases.milestoneLinks(project.project(), targetMsId)).hasSize(2);
 
         // Bulk-link all active cases to emptyMsId via /tests/waivers/bulk-link
         owner.perform(owner.form("/tests/waivers/bulk-link", Form.of(
@@ -320,11 +307,11 @@ class TestsConsoleTest {
                 "milestoneId", emptyMsId,
                 "operationKey", UUID.randomUUID().toString()), waiversCsrf))
                 .andExpect(status().is3xxRedirection());
-        assertThat(cases.casePage(project.project(), emptyMsId, null, null, null, null, null, 0L, 10)).hasSize(2);
+        assertThat(cases.milestoneLinks(project.project(), emptyMsId)).hasSize(2);
 
         // Request case waiver and verify XSS escaping + auth/CSRF enforcement on decision POST
         TestWaiverResult w = (TestWaiverResult) batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(),
-                List.of(new BatchOpInput.TestWaiver(project.project(), "request", null, MILESTONE, null, "mod::one",
+                List.of(new BatchOpInput.TestWaiver(project.project(), "request", null, MILESTONE, moduleOne,
                         "NOT_RUN", null, null, "waive <script>w</script>")))
                 .results().getFirst();
         String waiversHtml = owner.perform(owner.get(waiversPath)).andExpect(status().isOk())
@@ -385,18 +372,13 @@ class TestsConsoleTest {
     void runsFailedImportCiMetadataAndResultFilters() throws Exception {
         Seeded project = testsProject(true);
         String msId = addMilestone(project, MILESTONE);
-        testSync.sync(Seeds.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(),
-                project.project(), null, null, null, List.of(MILESTONE), false,
-                List.of(new CaseInput("UNIT", "run::ok", "Run OK", "Verify passing result.",
-                                null, null, null, "P2", "junit", null, null, false),
-                        new CaseInput("UNIT", "run::bad", "Run Bad", "Verify failing result diagnostics.",
-                                null, null, null, "P1", "junit", null, null, false)),
-                List.of(), "c1", Seeds.REASON));
+        String passing = seeds.testCase(project, "UNIT", "Run OK", MILESTONE);
+        String failing = seeds.testCase(project, "UNIT", "Run Bad", MILESTONE);
 
         var pubRun = testSync.results(Seeds.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(),
                 project.project(), null, MILESTONE, "rk-1", "ubuntu-24.04",
-                List.of(new ResultInput(null, "run::ok", "PASS", false, 1, 15L, null),
-                        new ResultInput(null, "run::bad", "FAIL", false, 1, 42L, "expected <b>ok</b>")),
+                List.of(new ResultInput(passing, "PASS", false, 1, 15L, null, null),
+                        new ResultInput(failing, "FAIL", false, 1, 42L, "expected <b>ok</b>", null)),
                 Seeds.REASON));
 
         // Seed a FAILED_IMPORT CI run + failed ingest row directly
@@ -439,11 +421,7 @@ class TestsConsoleTest {
     void detailTestsCardAndTestGateWaiver() throws Exception {
         Seeded project = testsProject(true);
         String msId = addMilestone(project, MILESTONE);
-        testSync.sync(Seeds.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), project.project(), null, null,
-                null, List.of(MILESTONE), false,
-                List.of(new CaseInput("UNIT", "gate::c1", "Gate case 1", "Verify test gate blocks completion.",
-                        null, null, null, "P1", "junit", null, null, false)),
-                List.of(), "c1", Seeds.REASON));
+        String gateCase = seeds.testCase(project, "UNIT", "Gate case 1", MILESTONE);
 
         String issue = seeds.issue(project, "Issue with test gate");
         String task = seeds.task(project, "Task with test gate");
@@ -455,10 +433,10 @@ class TestsConsoleTest {
                 null, null, null, false, seeds.archivedAttachment()));
 
         batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(
-                new BatchOpInput.TestScope(project.project(), "issue", issue, "add", null, null, "INCLUDE", "PREFIX",
-                        "gate::", null, Seeds.REASON),
-                new BatchOpInput.TestScope(project.project(), "task", task, "add", null, null, "INCLUDE", "PREFIX",
-                        "gate::", null, Seeds.REASON)));
+                new BatchOpInput.TestScope(project.project(), "issue", issue, "add", null, null, "INCLUDE", "CASE",
+                        gateCase, null, Seeds.REASON),
+                new BatchOpInput.TestScope(project.project(), "task", task, "add", null, null, "INCLUDE", "CASE",
+                        gateCase, null, Seeds.REASON)));
 
         Browser owner = Browser.signedIn(mvc);
         // Spec renders tests-card with spec note
@@ -471,7 +449,8 @@ class TestsConsoleTest {
         String taskHtml = owner.perform(owner.get(taskPage)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(taskHtml).contains("id=\"tests-card\"", "Gate case 1", "id=\"status-tests-note\"",
-                "id=\"status-tests-waiver-field\"");
+                "id=\"status-tests-waiver-field\"")
+                .containsPattern("title=\"CASE\">Case number</span>\\s*<code>" + gateCase + "</code>");
 
         // Completing task without testsWaivedReason is refused (409) with #status-tests-refused
         String csrf = owner.csrfOf(taskPage);
@@ -574,6 +553,8 @@ class TestsConsoleTest {
                 .andExpect(header().string("Location", "/tests/" + canonicalId));
         owner.perform(owner.get("/tests/" + project.code() + "-TC-999999"))
                 .andExpect(status().isNotFound());
+        owner.perform(owner.get("/tests/" + project.code().toLowerCase(java.util.Locale.ROOT) + "-TC-000777"))
+                .andExpect(status().isBadRequest());
 
         // 2. Historical test_plan row in history renders as non-link span (never /tests/plans or /tests/revisions)
         String planId = project.code() + "-TP-0001";
@@ -663,6 +644,8 @@ class TestsConsoleTest {
                 "state", "ACTIVE"), null)).andExpect(status().isForbidden());
         owner.perform(owner.form(caseLocation + "/milestones", Form.of(
                 "milestoneId", msId), null)).andExpect(status().isForbidden());
+        owner.perform(owner.form(caseLocation + "/specs", Form.of(
+                "specId", project.code() + "-S-0001"), null)).andExpect(status().isForbidden());
         owner.perform(owner.form("/tests/waivers/bulk-link", Form.of(
                 "project", project.project(), "milestoneId", msId,
                 "operationKey", UUID.randomUUID().toString()), null)).andExpect(status().isForbidden());
@@ -673,62 +656,65 @@ class TestsConsoleTest {
     }
 
     @Test
-    @DisplayName("Unbackfilled pre-v17 test case renders notice without redirect loop, flags list row, refuses mutations, and keeps prior_id lookup case-sensitive")
-    void unbackfilledLegacyCaseRendersNoticeAndRefusesMutations() throws Exception {
+    @DisplayName("the page of a specification shows each case that checks it: whether a test is linked to it and where it stands in "
+            + "each milestone")
+    void aSpecificationShowsItsCasesAndWhereTheyStand() throws Exception {
         Seeded project = testsProject(false);
-        String msId = addMilestone(project, MILESTONE);
+        addMilestone(project, MILESTONE);
         Browser owner = Browser.signedIn(mvc);
+        String spec = seeds.spec(project, "Payment is stored once");
+        String specPage = "/specs/detail?id=" + spec;
+        assertThat(page(owner, specPage)).contains("No test case is linked to this specification.");
 
-        String newCsrf = owner.csrfOf("/tests/new?project=" + project.project());
-        MvcResult created = owner.perform(owner.form("/tests", Form.of(
-                "project", project.project(),
-                "kind", "UNIT",
-                "title", "Canonical case",
-                "purpose", "Verify mixed partial backfill catalog listing",
-                "operationKey", UUID.randomUUID().toString()), newCsrf))
-                .andExpect(status().is3xxRedirection()).andReturn();
-        String canonicalUrl = Objects.requireNonNull(created.getResponse().getRedirectedUrl());
-        String canonicalId = canonicalUrl.substring("/tests/".length());
+        String tested = seeds.testCase(project, "UNIT", "Stored once", MILESTONE);
+        String untested = seeds.testCase(project, "UNIT", "Stored after a retry", MILESTONE);
+        seeds.syncSuite(project, "backend", new TestInput("org.example.PayTest#once", "UNIT", List.of(tested), "junit",
+                "src/test/java/org/example/PayTest.java", false));
+        testSync.results(Seeds.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(), project.project(), null,
+                MILESTONE, "rk-spec", "linux", List.of(new ResultInput(tested, "PASS", false, 1, 5L, null, null)),
+                Seeds.REASON));
+        for (String id : List.of(tested, untested)) {
+            owner.perform(owner.form("/tests/" + id + "/specs", Form.of("specId", spec, "operationKey",
+                    UUID.randomUUID().toString()), owner.csrfOf("/tests/" + id)))
+                    .andExpect(redirectedUrl("/tests/" + id));
+        }
 
-        String unbackfilledId = project.code() + "-TC-000888";
-        Instant now = Instant.parse("2026-12-12T10:00:00Z");
-        cases.insertCases(List.of(new TestCaseRepository.Case(unbackfilledId, project.project(), "UNIT", 888L, 888L,
-                "Unbackfilled legacy row", "Verify unbackfilled detail view", null, null, null, null, null, null,
-                "manual:" + unbackfilledId, "junit", null, null, unbackfilledId,
-                org.veridger.domain.rule.TestCaseState.ACTIVE, 0L, Seeds.AUTHOR, now, Seeds.AUTHOR, now)));
+        String html = page(owner, specPage);
+        assertThat(rowOf(html, tested)).contains("Stored once", ">Linked<", ">" + MILESTONE + "<", ">Met<");
+        assertThat(rowOf(html, untested)).contains("Stored after a retry", ">None<", ">" + MILESTONE + "<", ">Not run<");
+    }
 
-        // Detail view returns 200 without self-redirect loop and hides edit/link/unlink forms
-        String detailHtml = owner.perform(owner.get("/tests/" + unbackfilledId))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(detailHtml).contains("id=\"case-unbackfilled-notice\"", "ledger-cli migrate")
-                .doesNotContain("data-modal-open=\"modal-test-case-edit\"", "id=\"modal-test-case-edit\"",
-                        "/tests/" + unbackfilledId + "/milestones");
+    @Test
+    @DisplayName("the page of a run shows what a test gave for each environment and set of values, and a test that gave one result "
+            + "has no such list")
+    void aRunShowsTheResultsOfEachEnvironmentAndValue() throws Exception {
+        Seeded project = testsProject(false);
+        addMilestone(project, MILESTONE);
+        String several = seeds.testCase(project, "UNIT", "Several results", MILESTONE);
+        String single = seeds.testCase(project, "UNIT", "One result", MILESTONE);
+        var run = testSync.results(Seeds.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(), project.project(), null,
+                MILESTONE, "rk-parts", "ci", List.of(
+                        new ResultInput(several, "FAIL", false, 1, 9L, null, List.of(
+                                new PartInput("linux", "[1] amount=0", "PASS", false, 4L, null),
+                                new PartInput("windows", "[1] amount=0", "FAIL", false, 5L, "expected <1>"))),
+                        new ResultInput(single, "PASS", false, 1, 3L, null, null)),
+                Seeds.REASON));
 
-        // List view shows both rows and marks the unbackfilled row
-        String listHtml = owner.perform(owner.get("/tests?project=" + project.project()))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(listHtml).contains(canonicalId, unbackfilledId, "Migration pending");
+        String html = page(Browser.signedIn(mvc), "/tests/runs/" + run.runId());
+        assertThat(rowOf(html, several)).contains("Results by environment and value (2)", ">linux<", ">windows<",
+                "[1] amount=0", "expected &lt;1&gt;");
+        assertThat(rowOf(html, single)).doesNotContain("Results by environment and value");
+    }
 
-        // Case-variant pre-v17 id does not match uppercase prior_id
-        owner.perform(owner.get("/tests/" + project.code().toLowerCase(java.util.Locale.ROOT) + "-TC-000888"))
-                .andExpect(status().isBadRequest());
+    /** The English page at {@code uri}. */
+    private static String page(Browser browser, String uri) throws Exception {
+        return browser.perform(browser.get(uri).header(HttpHeaders.ACCEPT_LANGUAGE, "en")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+    }
 
-        // Edit and milestone link attempts on unbackfilled row fail explicitly with SCHEMA_PENDING
-        String csrf = owner.csrfOf("/tests/" + unbackfilledId);
-        owner.perform(owner.form("/tests/" + unbackfilledId + "/edit", Form.of(
-                "projectId", project.project(),
-                "expectedVersion", "0",
-                "title", "Should refuse",
-                "purpose", "Should refuse",
-                "state", "ACTIVE",
-                "operationKey", UUID.randomUUID().toString()), csrf).accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isInternalServerError())
-                .andExpect(jsonPath("$.code").value("SCHEMA_PENDING"));
-        owner.perform(owner.form("/tests/" + unbackfilledId + "/milestones", Form.of(
-                "milestoneId", msId,
-                "remove", "false",
-                "operationKey", UUID.randomUUID().toString()), csrf).accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isInternalServerError())
-                .andExpect(jsonPath("$.code").value("SCHEMA_PENDING"));
+    /** The table row of the page that names the case. */
+    private static String rowOf(String html, String caseId) {
+        return Pattern.compile("<tr\\b.*?</tr>", Pattern.DOTALL).matcher(html).results().map(MatchResult::group)
+                .filter(row -> row.contains(">" + caseId + "</a>")).findFirst().orElseThrow();
     }
 }

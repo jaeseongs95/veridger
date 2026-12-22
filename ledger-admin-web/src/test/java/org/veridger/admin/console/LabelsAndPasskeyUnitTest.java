@@ -320,12 +320,6 @@ class LabelsAndPasskeyUnitTest {
         assertThat(labels.sessionHost("oauth")).isEqualTo("OAuth");
         assertThat(labels.sessionHost("Custom-Host")).as("an unknown host is shown as it is written").isEqualTo("Custom-Host");
 
-        assertThat(labels.testFramework("")).isEmpty();
-        assertThat(labels.testFramework("junit5")).isEqualTo("JUnit");
-        assertThat(labels.testFramework("node-test")).isEqualTo("Node.js Test");
-        assertThat(labels.testFramework("pytest")).isEqualTo("pytest");
-        assertThat(labels.testFramework("custom-runner")).isEqualTo("custom-runner");
-
         assertThat(labels.oauthScope("")).isEmpty();
         assertThat(labels.oauthScope("mcp:tools")).isEqualTo("MCP 도구 접근");
         assertThat(labels.oauthScope("offline_access")).isEqualTo("오프라인 갱신");

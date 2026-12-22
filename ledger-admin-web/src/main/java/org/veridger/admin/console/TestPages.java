@@ -142,8 +142,9 @@ public class TestPages {
         Map<String, @Nullable Object> model = listModel(filter, view);
         model.put("page", view.page());
         String selected = view.choice().selected();
-        model.put("hasFilters", ListPages.hasAny(filter.milestoneId(), filter.kind(), filter.state(), filter.priority(),
-                filter.framework(), filter.q()));
+        boolean withoutTest = Boolean.TRUE.equals(filter.withoutTest());
+        model.put("hasFilters", withoutTest || ListPages.hasAny(filter.milestoneId(), filter.kind(), filter.state(),
+                filter.priority(), filter.q()));
         model.put("resetHref", links.projectHref(CASES, selected));
         Map<String, @Nullable String> filters = new LinkedHashMap<>();
         filters.put("project", selected);
@@ -151,7 +152,7 @@ public class TestPages {
         filters.put("kind", filter.kind());
         filters.put("state", filter.state());
         filters.put("priority", filter.priority());
-        filters.put("framework", filter.framework());
+        filters.put("withoutTest", withoutTest ? "true" : null);
         filters.put("q", filter.q());
         Paging.putLinks(model, CASES, filters, filter.limit(), filter.cursor(), filter.back(), view.page().nextCursor());
         return new PageModel(model, view.sessions());
@@ -169,6 +170,14 @@ public class TestPages {
         String path = UriComponentsBuilder.fromPath("/tests/{id}").encode().buildAndExpand(id).toUriString();
         model.put("paging", Paging.of(path, filters, limit, cursor, back, nextCursor));
         return new PageModel(model, page.sessions());
+    }
+
+    /** The page of a case whose specification could not be linked or unlinked: a typed id stays in the input of the link form. */
+    PageModel refusedCaseSpec(String id, PageModel page, @Nullable String specId, boolean remove) {
+        PageModel detail = caseDetail(id, page, null, null, null, null);
+        Map<String, @Nullable Object> model = new LinkedHashMap<>(detail.attributes());
+        model.put("typedSpecId", remove ? null : specId);
+        return new PageModel(model, detail.sessions());
     }
 
     PageModel waivers(WaiversFilter filter, ListView<WaiverItemView> view) {
@@ -234,6 +243,10 @@ public class TestPages {
 
     String caseMilestoneFlashKey(boolean remove) {
         return remove ? "tests.cases.milestoneUnlinked" : "tests.cases.milestoneLinked";
+    }
+
+    String caseSpecFlashKey(boolean remove) {
+        return remove ? "tests.cases.specUnlinked" : "tests.cases.specLinked";
     }
 
     String waiverDecisionFlashKey(String decision) {

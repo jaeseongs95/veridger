@@ -38,7 +38,7 @@
           <li th:each="s : ${tc.selectors()}">
             <!--/*@thymesVar id="s" type="org.veridger.application.admin.DetailScreens.ScopeSelectorView"*/-->
             <span class="badge" th:title="${s.mode()}" th:text="${@labels.testSelectorMode(s.mode())}">Include</span>
-            <span class="badge" th:title="${s.kind()}" th:text="${@labels.testSelectorKind(s.kind())}">Test reference prefix</span>
+            <span class="badge" th:title="${s.kind()}" th:text="${@labels.testSelectorKind(s.kind())}">Case number</span>
             <code th:text="${s.pattern()}">pattern</code>
           </li>
         </ul>

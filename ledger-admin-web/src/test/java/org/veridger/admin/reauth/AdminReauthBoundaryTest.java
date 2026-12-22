@@ -4,6 +4,7 @@ package org.veridger.admin.reauth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -18,9 +19,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -30,6 +33,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.core.MethodParameter;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpSession;
@@ -51,6 +55,7 @@ import org.springframework.security.web.webauthn.api.PublicKeyCredentialType;
 import org.springframework.security.web.webauthn.api.UserVerificationRequirement;
 import org.springframework.security.web.webauthn.management.RelyingPartyAuthenticationRequest;
 import org.springframework.security.web.webauthn.management.WebAuthnRelyingPartyOperations;
+import org.springframework.util.SimpleIdGenerator;
 import org.springframework.util.unit.DataSize;
 import org.springframework.web.context.request.NativeWebRequest;
 import org.veridger.admin.app.LedgerAdminProperties;
@@ -62,6 +67,7 @@ import org.veridger.admin.security.AdminTokenProvider;
 import org.veridger.admin.security.LoginAttempts;
 import org.veridger.admin.security.LoginDelay;
 import org.veridger.admin.security.OwnerActorResolver;
+import org.veridger.admin.web.AdminProblems;
 import org.veridger.application.admin.StepUpState;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
@@ -386,6 +392,57 @@ class AdminReauthBoundaryTest {
         });
         Thread.ofVirtual().start(interrupted).join();
         assertThat(interrupted.get()).as("the interrupt is restored").isTrue();
+    }
+
+    @Test
+    @DisplayName("the sentence of a refused passkey assertion names the part that is missing or wrong, in both languages")
+    void aRefusedAssertionNamesThePartThatIsWrong() {
+        LoginAttempts attempts = freshAttempts();
+        WebAuthnRelyingPartyOperations ops = mock(WebAuthnRelyingPartyOperations.class);
+        doThrow(new BadCredentialsException("bad")).when(ops).authenticate(any());
+        ReauthService service = new ReauthService(tokenProvider(attempts), attempts, NO_DELAY, providerOf(ops),
+                providerOf(null), FIXED_CLOCK);
+        String b64 = Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[] {1, 2, 3, 4});
+        PasskeyAssertionBody whole = new PasskeyAssertionBody("cred-1", b64,
+                new PasskeyAssertionResponse(b64, b64, b64, b64), "public-key", "platform", Map.of());
+        PasskeyAssertionBody withoutResponse = new PasskeyAssertionBody("cred-1", b64, null, "public-key", null, null);
+        MockHttpServletRequest withoutChallenge = new MockHttpServletRequest();
+        withoutChallenge.setSession(new MockHttpSession());
+
+        assertThat(refusals(service, whole, new MockHttpServletRequest())).containsExactly(
+                "The passkey assertion is not valid (session).", "패스키 서명(assertion)이 올바르지 않습니다(session).");
+        assertThat(refusals(service, whole, withoutChallenge)).containsExactly(
+                "The passkey assertion is not valid (challenge).", "패스키 서명(assertion)이 올바르지 않습니다(challenge).");
+        assertThat(refusals(service, null, challenged())).containsExactly(
+                "The passkey assertion is not valid (response).", "패스키 서명(assertion)이 올바르지 않습니다(response).");
+        assertThat(refusals(service, withoutResponse, challenged())).containsExactly(
+                "The passkey assertion is not valid (response).", "패스키 서명(assertion)이 올바르지 않습니다(response).");
+        assertThat(refusals(service, whole, challenged())).containsExactly(
+                "The passkey assertion is not valid (signature).", "패스키 서명(assertion)이 올바르지 않습니다(signature).");
+    }
+
+    /** A request whose session holds a challenge that waits for its assertion. */
+    private static MockHttpServletRequest challenged() {
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR, PublicKeyCredentialRequestOptions.builder()
+                .challenge(new Bytes(new byte[] {9, 8, 7})).rpId("localhost").build());
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setSession(session);
+        return request;
+    }
+
+    /** The English and the Korean sentence of the refusal of {@code body}. */
+    private static List<@Nullable String> refusals(ReauthService service, @Nullable PasskeyAssertionBody body,
+            MockHttpServletRequest request) {
+        AdminException refused = catchThrowableOfType(AdminException.class,
+                () -> service.verifyPasskey(body, OwnerIdentity.of("passkey:cred-1"), request));
+        ResourceBundleMessageSource messages = new ResourceBundleMessageSource();
+        messages.setBasename("messages/ledger-errors");
+        messages.setDefaultEncoding("UTF-8");
+        messages.setFallbackToSystemLocale(false);
+        AdminProblems problems = new AdminProblems(messages, new SimpleIdGenerator());
+        return Arrays.asList(problems.problem(refused, Locale.ENGLISH).getDetail(),
+                problems.problem(refused, Locale.KOREAN).getDetail());
     }
 
     @Test

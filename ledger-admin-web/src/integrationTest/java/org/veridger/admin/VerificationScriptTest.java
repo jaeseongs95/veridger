@@ -30,9 +30,6 @@ import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.RecordVerificationCommand;
 import org.veridger.application.write.RecordVerificationService;
-import org.veridger.application.write.TestSyncCommand;
-import org.veridger.application.write.TestSyncCommand.CaseInput;
-import org.veridger.application.write.TestSyncService;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.testing.TestOwners;
@@ -92,8 +89,6 @@ class VerificationScriptTest {
     private ProjectAttributeService attributes;
     @Autowired
     private MilestoneService milestones;
-    @Autowired
-    private TestSyncService testSync;
     @Autowired
     private BatchService batch;
 
@@ -275,16 +270,12 @@ class VerificationScriptTest {
                 List.of("test_sync", "test_scope"), null, null), TestOwners.OWNER);
         milestones.add(project.project(), "15.1.0", null);
         String msId = milestones.list(project.project(), true).getFirst().id();
-        testSync.sync(Seeds.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), project.project(), null, null,
-                null, List.of("15.1.0"), false,
-                List.of(new CaseInput("UI", "ui::gate", "UI gate check", "Verify task test gate UI flow.",
-                        null, null, null, "P1", "junit", null, null, false)),
-                List.of(), "c1", Seeds.REASON));
+        String gateCase = seeds.testCase(project, "UI", "UI gate check", "15.1.0");
         String task = seeds.task(project, "Task blocked by test gate");
         milestones.changeItemLink(project.project(), msId, HistoryEntity.TASK, task, true);
         batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(
-                new BatchOpInput.TestScope(project.project(), "task", task, "add", null, null, "INCLUDE", "PREFIX",
-                        "ui::", null, Seeds.REASON)));
+                new BatchOpInput.TestScope(project.project(), "task", task, "add", null, null, "INCLUDE", "CASE",
+                        gateCase, null, Seeds.REASON)));
 
         JsonNode result = run("/tasks/detail?id=" + task, """
                 const awm = window.awm;

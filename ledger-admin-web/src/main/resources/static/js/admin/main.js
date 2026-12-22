@@ -11,7 +11,7 @@ import { connectLocalTimes } from "./local-time.js";
 import { connectPasskeys } from "./passkey.js";
 import { connectGrids } from "./grid.js";
 import { connectAutoOpen, connectModals } from "./modal.js";
-import { connectCodePreviews, connectCommon, connectUtf8Limits } from "./common.js";
+import { connectCodePreviews, connectCommon } from "./common.js";
 import { connectProjectAttributes } from "./project-attributes.js";
 import { connectScopes } from "./scopes.js";
 import { connectCodeEditor, connectCodeFilters, connectRefusedEdits } from "./codes.js";
@@ -57,7 +57,6 @@ onPage(connectStatusChange);
 onPage(connectCodePreviews);
 onPage(connectUpdates);
 onPage(connectAttention);
-onPage(connectUtf8Limits);
 onPage(connectConfirmAction);
 
 start();

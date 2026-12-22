@@ -53,22 +53,6 @@ export function connectCommon(signal) {
   connectCopy(signal);
 }
 
-/** Validates the UTF-8 length of the inputs that carry data-max-utf8-bytes (e.g. test_ref <= 512 bytes). */
-export function connectUtf8Limits(signal) {
-  if (typeof TextEncoder !== "function") { return; }
-  const utf8Encoder = new TextEncoder();
-  document.querySelectorAll("input[data-max-utf8-bytes], textarea[data-max-utf8-bytes]").forEach((input) => {
-    const limit = Number.parseInt(input.dataset.maxUtf8Bytes || "", 10);
-    if (!Number.isFinite(limit) || limit <= 0) { return; }
-    const validateBytes = () => {
-      const bytes = utf8Encoder.encode(input.value || "").length;
-      input.setCustomValidity(bytes > limit ? (input.dataset.maxUtf8Msg || ("Maximum " + limit + " UTF-8 bytes.")) : "");
-    };
-    input.addEventListener("input", validateBytes, { signal });
-    validateBytes();
-  });
-}
-
 /** Shows only the first 40 lines of a block of more than 400 lines, with a toggle; no nested vertical scroll. */
 export function connectCodePreviews() {
   document.querySelectorAll("#main pre").forEach((pre) => {

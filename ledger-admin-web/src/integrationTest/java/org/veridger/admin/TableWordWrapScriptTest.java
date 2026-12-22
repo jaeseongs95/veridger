@@ -38,8 +38,7 @@ import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestResultsCommand.ResultInput;
-import org.veridger.application.write.TestSyncCommand;
-import org.veridger.application.write.TestSyncCommand.CaseInput;
+import org.veridger.application.write.TestSyncCommand.TestInput;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.testing.TestOwners;
@@ -184,17 +183,13 @@ class TableWordWrapScriptTest {
         decisions.save(Seeds.AUTHOR, new AdrSaveCommand(UUID.randomUUID().toString(), null, null, project.project(),
                 "Acknowledge every communications handoff", "Context", "Decision", null, null, null, null, null, null,
                 null, List.of(new AdrSaveCommand.LinkInput("spec", spec, null)), Seeds.REASON));
-        testSync.sync(Seeds.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), project.project(), null, null,
-                null, List.of("Field drill"), false,
-                List.of(new CaseInput("UNIT", "comm::" + LONG_TOKEN,
-                        "Communications acknowledgment test", "Verify communications handoff acknowledgment.",
-                        null, null, null, "P2", "junit", null, null, false)),
-                List.of(), "commit-1", Seeds.REASON));
+        String testCase = seeds.testCase(project, "UNIT", "Communications acknowledgment test", "Field drill");
+        seeds.syncSuite(project, "drill", new TestInput("comm::" + LONG_TOKEN, "UNIT", List.of(testCase), "junit", null, false));
         testSync.results(Seeds.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(), project.project(), null,
-                "Field drill", "run-1", "linux", List.of(new ResultInput(null, "comm::" + LONG_TOKEN, "PASS", false, 1,
-                        12L, null)), Seeds.REASON));
+                "Field drill", "run-1", "linux", List.of(new ResultInput(testCase, "PASS", false, 1, 12L, null, null)),
+                Seeds.REASON));
         batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(new BatchOpInput.TestWaiver(project.project(),
-                "request", null, "Field drill", null, "comm::" + LONG_TOKEN, "FLAKY", null, null,
+                "request", null, "Field drill", testCase, "FLAKY", null, null,
                 "Communications acknowledgment waiver request for layout verification.")));
         return project;
     }

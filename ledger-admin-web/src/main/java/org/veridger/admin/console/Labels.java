@@ -51,21 +51,6 @@ import org.springframework.web.context.request.RequestContextHolder;
 public class Labels {
 
     private static final String CODE_MAP_ATTR = Labels.class.getName() + ".codeMap";
-    private static final Map<String, String> TEST_FRAMEWORKS = Map.ofEntries(
-            Map.entry("junit", "JUnit"),
-            Map.entry("junit4", "JUnit"),
-            Map.entry("junit5", "JUnit"),
-            Map.entry("testng", "TestNG"),
-            Map.entry("pytest", "pytest"),
-            Map.entry("unittest", "unittest"),
-            Map.entry("jest", "Jest"),
-            Map.entry("vitest", "Vitest"),
-            Map.entry("node-test", "Node.js Test"),
-            Map.entry("node:test", "Node.js Test"),
-            Map.entry("nodetest", "Node.js Test"),
-            Map.entry("mocha", "Mocha"),
-            Map.entry("playwright", "Playwright"),
-            Map.entry("cypress", "Cypress"));
 
     private static final Map<String, String> ADR_STATUS_KEYS = Map.of(
             "PROPOSED", "adr.status.PROPOSED",
@@ -352,11 +337,8 @@ public class Labels {
             "STALE_AFTER_RETURN", "status.verification.STALE_AFTER_RETURN");
 
     private static final Map<String, String> TEST_SELECTOR_KIND_KEYS = Map.of(
-            "KEY", "testsCard.selector.kind.KEY",
-            "PREFIX", "testsCard.selector.kind.PREFIX",
-            "GLOB", "testsCard.selector.kind.GLOB",
+            "CASE", "testsCard.selector.kind.CASE",
             "TAG", "testsCard.selector.kind.TAG",
-            "PATH", "testsCard.selector.kind.PATH",
             "KIND", "testsCard.selector.kind.KIND");
 
     private static final Map<String, String> TEST_SELECTOR_MODE_KEYS = Map.of(
@@ -954,14 +936,6 @@ public class Labels {
                 .filter(entry -> entry.length == 2 && Objects.equals(token, entry[0].strip()))
                 .map(entry -> entry[1].strip())
                 .findFirst().orElse(host);
-    }
-
-    /** Canonical display name for a test framework token ({@code junit}, {@code pytest}, {@code node-test}, etc.). */
-    public String testFramework(@Nullable String framework) {
-        if (!StringUtils.hasText(framework)) {
-            return "";
-        }
-        return Objects.requireNonNullElse(TEST_FRAMEWORKS.get(framework.strip().toLowerCase(Locale.ROOT)), framework);
     }
 
     /** Localized label for an OAuth wire scope token (e.g. {@code mcp:tools}). */

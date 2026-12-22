@@ -20,6 +20,10 @@ import org.veridger.application.write.RecordCaseCommand;
 import org.veridger.application.write.RecordCaseService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
+import org.veridger.application.write.TestCaseSaveCommand;
+import org.veridger.application.write.TestSyncCommand;
+import org.veridger.application.write.TestSyncCommand.TestInput;
+import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.database.repository.AttachmentRepository;
@@ -56,13 +60,14 @@ public class Seeds {
     private final SaveService saves;
     private final TransitionService transitions;
     private final RecordCaseService cases;
+    private final TestSyncService tests;
     private final MutableClock clock;
     private final ObjectProvider<AttachmentFlow> uploads;
     private final AttachmentRepository archived;
     private final VerificationRepository verifications;
 
     public Seeds(ProjectService projects, GrantService grants, MilestoneService milestones, SaveService saves,
-            TransitionService transitions, RecordCaseService cases, MutableClock clock,
+            TransitionService transitions, RecordCaseService cases, TestSyncService tests, MutableClock clock,
             ObjectProvider<AttachmentFlow> uploads, AttachmentRepository archived, VerificationRepository verifications) {
         this.verifications = verifications;
         this.uploads = uploads;
@@ -72,6 +77,7 @@ public class Seeds {
         this.saves = saves;
         this.transitions = transitions;
         this.cases = cases;
+        this.tests = tests;
         this.clock = clock;
         this.archived = archived;
     }
@@ -209,6 +215,19 @@ public class Seeds {
 
     private static Patch<String> patch(Map<String, String> raw, String key) {
         return raw.containsKey(key) ? Patch.set(raw.get(key)) : Patch.absent();
+    }
+
+    /** A test case of the milestone of this name (the author holds {@code test_sync} on the project); returns its number. */
+    public String testCase(Seeded seeded, String kind, String title, String milestone) {
+        return tests.saveCase(AUTHOR, new TestCaseSaveCommand(UUID.randomUUID().toString(), seeded.project(), null, null, kind,
+                title, "Verify: " + title, null, null, null, null, null, null, "P2", List.of("seeded"), null, null,
+                List.of(milestone), null, REASON)).id();
+    }
+
+    /** Syncs these tests as the whole {@code suite} of the project. */
+    public void syncSuite(Seeded seeded, String suite, TestInput... suiteTests) {
+        tests.sync(AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), seeded.project(), null, null, null, null, suite,
+                List.of(suiteTests), "commit abc", REASON));
     }
 
     /** Moves an OPEN issue (version 1) to DISPUTED, with the given evidence text in the history row. */

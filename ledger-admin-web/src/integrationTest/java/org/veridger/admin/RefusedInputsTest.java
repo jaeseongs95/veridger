@@ -53,34 +53,53 @@ class RefusedInputsTest {
     void anEmptiedTitleOrPurposeOfATestCaseIsRefused() throws Exception {
         Browser owner = Browser.signedIn(mvc);
         Seeded project = projectWithTests();
-        String page = addCase(owner, project, "Title kept", "suite::kept");
+        String page = addCase(owner, project);
         String id = page.substring("/tests/".length());
 
-        assertThat(RefusedInput.of(refused(owner, page, page + "/edit", edit(project, "   ", "Another purpose", "suite::kept"),
+        assertThat(RefusedInput.of(refused(owner, page, page + "/edit", edit(project, "   ", "Another purpose"),
                 status().isBadRequest()))).containsExactly(new RefusedInput("edit-tc-title", REQUIRED));
-        assertThat(RefusedInput.of(refused(owner, page, page + "/edit", edit(project, "Another title", "", "suite::kept"),
+        assertThat(RefusedInput.of(refused(owner, page, page + "/edit", edit(project, "Another title", ""),
                 status().isBadRequest()))).containsExactly(new RefusedInput("edit-tc-purpose", REQUIRED));
         assertThat(stored(id)).isEqualTo("Title kept/Purpose kept/Steps kept/0");
 
-        owner.perform(owner.form(page + "/edit", edit(project, "Another title", "Another purpose", "suite::kept"),
+        owner.perform(owner.form(page + "/edit", edit(project, "Another title", "Another purpose"),
                 owner.csrfOf(page))).andExpect(status().is3xxRedirection());
         assertThat(stored(id)).isEqualTo("Another title/Another purpose/-/1");
     }
 
     @Test
-    @DisplayName("a runner reference that another test case of the project has is refused at its input, on the edit and on the add form")
-    void aTakenRunnerReferenceIsMarked() throws Exception {
+    @DisplayName("a specification that a test case cannot be linked to is refused on the page of the case: a text that is no id at "
+            + "its input, an unknown id in the alert of the page with the id kept, and so is a link of a milestone")
+    void aRefusedLinkOfATestCaseIsShownOnItsPage() throws Exception {
         Browser owner = Browser.signedIn(mvc);
         Seeded project = projectWithTests();
-        addCase(owner, project, "First", "suite::first");
-        String page = addCase(owner, project, "Second", "suite::second");
-        String taken = "suite::first already exists.";
+        String page = addCase(owner, project);
+        String unknown = project.code() + "-S-9999";
 
-        assertThat(RefusedInput.of(refused(owner, page, page + "/edit", edit(project, "Second", "Purpose", "suite::first"),
-                status().isConflict()))).containsExactly(new RefusedInput("edit-tc-testRef", taken));
-        assertThat(RefusedInput.of(refused(owner, "/tests/new?project=" + project.project(), "/tests",
-                newCase(project, "Third", "suite::first"), status().isConflict())))
-                .extracting(RefusedInput::sentence).containsExactly(taken);
+        assertThat(RefusedInput.of(refused(owner, page, page + "/specs", Form.of("specId", "no id", "operationKey",
+                UUID.randomUUID().toString()), status().isBadRequest())))
+                .containsExactly(new RefusedInput("link-spec",
+                        "must be an id of 1 to 120 characters without whitespace or control characters"));
+        assertThat(refused(owner, page, page + "/specs", Form.of("specId", unknown, "operationKey",
+                UUID.randomUUID().toString()), status().isNotFound()))
+                .containsPattern("role=\"alert\">\\s*<div class=\"alert-title\">Could not save the form</div>\\s*<p>[^<]*" + unknown)
+                .containsPattern("id=\"link-spec\"[^>]*value=\"" + unknown + "\"");
+        assertThat(refused(owner, page, page + "/milestones", Form.of("milestoneId", "ms-unknown", "operationKey",
+                UUID.randomUUID().toString()), status().is4xxClientError()))
+                .contains("<div class=\"alert-title\">Could not save the form</div>");
+    }
+
+    @Test
+    @DisplayName("a refused edit of a milestone is told on the page of the milestones")
+    void aRefusedEditOfAMilestoneIsTold() throws Exception {
+        Browser owner = Browser.signedIn(mvc);
+        Seeded project = seeds.project();
+        seeds.milestone(project, "First");
+        seeds.milestone(project, "Second");
+
+        assertThat(refused(owner, "/milestones?project=" + project.project(), "/milestones/edit", Form.of("project",
+                project.project(), "milestoneId", seeds.milestoneId(project, "Second"), "name", "First"),
+                status().isConflict())).contains("<div class=\"alert-title\">Could not save the form</div>");
     }
 
     @Test
@@ -139,21 +158,18 @@ class RefusedInputsTest {
         return project;
     }
 
-    /** Adds a test case on the page and returns the address of its page. */
-    private static String addCase(Browser owner, Seeded project, String title, String testRef) throws Exception {
-        return Objects.requireNonNull(owner.perform(owner.form("/tests", newCase(project, title, testRef),
+    /** Adds a test case with a title, a purpose and steps on the page and returns the address of its page. */
+    private static String addCase(Browser owner, Seeded project) throws Exception {
+        return Objects.requireNonNull(owner.perform(owner.form("/tests", Form.of("project", project.project(), "kind", "UNIT",
+                "title", "Title kept", "purpose", "Purpose kept", "steps", "Steps kept", "operationKey",
+                UUID.randomUUID().toString()),
                 owner.csrfOf("/tests/new?project=" + project.project()))).andExpect(status().is3xxRedirection()).andReturn()
                 .getResponse().getRedirectedUrl());
     }
 
-    private static MultiValueMap<String, String> newCase(Seeded project, String title, String testRef) {
-        return Form.of("project", project.project(), "kind", "UNIT", "title", title, "purpose", "Purpose kept", "steps",
-                "Steps kept", "testRef", testRef, "operationKey", UUID.randomUUID().toString());
-    }
-
-    private static MultiValueMap<String, String> edit(Seeded project, String title, String purpose, String testRef) {
+    private static MultiValueMap<String, String> edit(Seeded project, String title, String purpose) {
         return Form.of("projectId", project.project(), "expectedVersion", "0", "title", title, "purpose", purpose, "steps",
-                "", "testRef", testRef, "state", "ACTIVE", "operationKey", UUID.randomUUID().toString());
+                "", "state", "ACTIVE", "operationKey", UUID.randomUUID().toString());
     }
 
     private String stored(String id) {
