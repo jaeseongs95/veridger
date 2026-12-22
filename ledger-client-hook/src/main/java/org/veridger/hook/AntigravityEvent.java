@@ -2,6 +2,7 @@
 
 package org.veridger.hook;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.annotation.JsonDeserialize;
@@ -25,5 +26,10 @@ record AntigravityEvent(@Nullable ToolCall toolCall,
      *             key, so they stay a Jackson tree (see JsonFidelityTest).
      */
     record ToolCall(@JsonDeserialize(using = LenientTextDeserializer.class) @Nullable String name, @Nullable JsonNode args) {
+
+        /** Called by Jackson alone: the hook reads this record from the event of the host and never makes one. */
+        @JsonCreator
+        ToolCall {
+        }
     }
 }

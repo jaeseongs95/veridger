@@ -82,7 +82,8 @@ public final class HookCli {
         try {
             return render(response, out, err);
         } catch (IOException e) {
-            return ioFailure(e);
+            reportIoFailure(e);
+            return EXIT_BLOCK_OR_USAGE;
         }
     }
 
@@ -146,13 +147,15 @@ public final class HookCli {
                 writeLine(err, failure.message());
                 yield EXIT_BLOCK_OR_USAGE;
             }
-            case Response.InputFailure failure -> ioFailure(failure.cause());
+            case Response.InputFailure failure -> {
+                reportIoFailure(failure.cause());
+                yield EXIT_BLOCK_OR_USAGE;
+            }
         };
     }
 
-    private static int ioFailure(IOException cause) {
+    private static void reportIoFailure(IOException cause) {
         LOG.error("ledger: hook I/O failure", cause);
-        return EXIT_BLOCK_OR_USAGE;
     }
 
     private static void writeLine(OutputStream stream, String text) throws IOException {

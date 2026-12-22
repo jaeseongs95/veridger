@@ -77,7 +77,7 @@ class ResidentProgramTest {
         Run run = jar.run(stdin, "codex");
         assertThat(run.err()).as("stderr").isEmpty();
         assertThat(run.exit()).as("exit code").isZero();
-        Attestations.Stamp stamp = jar.stamp(codex, "issue_save", INPUT, run);
+        Attestations.Stamp stamp = jar.stamp(codex, INPUT, run);
         assertThat(run.document()).isEqualTo(codex.allowed(INPUT, stamp.token()));
     }
 
@@ -106,15 +106,16 @@ class ResidentProgramTest {
     private static final Pattern FORBIDDEN_CLASS = Pattern.compile("org\\.springframework\\.|tools\\.jackson\\.|com\\.fasterxml\\."
             + "|org\\.slf4j\\.|ch\\.qos\\.logback\\.|jakarta\\.|org\\.apache\\.|java\\.util\\.logging\\.");
     /**
-     * The JDK modules besides java.base that the JDK itself loads for a TCP connection through HttpURLConnection: jdk.net (the
-     * socket options of every java.net socket) and java.logging (the platform logger of HttpURLConnection: one provider class and
-     * no java.util.logging class). Of the JDK the code of the client uses java.base only (ArchitectureTest of the client module).
+     * The JDK modules besides {@code java.base} that the JDK itself loads for a TCP connection through {@code HttpURLConnection}:
+     * {@code jdk.net} (the socket options of every {@code java.net} socket) and {@code java.logging} (the platform logger of
+     * {@code HttpURLConnection}: one provider class and no {@code java.util.logging} class). Of the JDK the code of the client uses
+     * {@code java.base} only (ArchitectureTest of the client module).
      */
     private static final Set<String> JDK_MODULES = Set.of("jrt:/java.base", "jrt:/jdk.net", "jrt:/java.logging");
 
     /**
      * The classes that a call of the light client loads: none of Spring, Jackson, SLF4J or Logback, none of a JDK module beyond
-     * java.base (and the two the JDK itself needs for a connection), and from its jar only its own classes and the file
+     * {@code java.base} (and the two the JDK itself needs for a connection), and from its jar only its own classes and the file
      * protection of ledger-files. Needs a running program that has answered a call.
      */
     private void theLightClientLoadsOnlyJavaBase(HookJar jar, TestWorkspace workspace) throws IOException {
@@ -462,7 +463,7 @@ class ResidentProgramTest {
 
     /**
      * The state folder, its address file, its lock files, its log and the folder of the program copy are open to no other
-     * account (POSIX rwx------ / rw-------, or an ACL with the owner only on a file system that has ACLs).
+     * account. The POSIX modes are {@code rwx------} and {@code rw-------}; a file system that has ACLs names the owner only.
      */
     private static void theStateIsOwnerOnly(HookJar jar, TestWorkspace workspace) throws Exception {
         StateFolder state = stateOf(jar);

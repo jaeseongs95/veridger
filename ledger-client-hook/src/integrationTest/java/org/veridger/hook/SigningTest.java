@@ -115,7 +115,11 @@ class SigningTest {
     /** The most base64 characters of one chunk: 262144 bytes (the chunk size of the attachments) are 87382 groups of four. */
     private static final int LARGEST_CHUNK_CHARACTERS = 349_528;
 
-    private record ChunkCall(String uploadId, int seq, String data) {}
+    /** The arguments of a call that sends {@code data} as one chunk of an upload. */
+    private static JsonNode chunkCall(String data) {
+        return Json.of("""
+                {"uploadId": "0b8f3c1e-1111-4222-8333-444455556666", "seq": 7, "data": "%s"}""".formatted(data));
+    }
 
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
@@ -123,14 +127,14 @@ class SigningTest {
     void largestChunkIsSigned(HostScenario host, HookFixture fixture) {
         String data = "QUJD".repeat(LARGEST_CHUNK_CHARACTERS / 4);
         assertThat(data).hasSize(LARGEST_CHUNK_CHARACTERS);
-        JsonNode input = Json.tree(new ChunkCall("0b8f3c1e-1111-4222-8333-444455556666", 7, data));
+        JsonNode input = chunkCall(data);
         Run run = fixture.runClean(host, host.event(host.toolName("artifact_chunk"), input));
         Attestations.Stamp stamp = fixture.stamp(host, "artifact_chunk", input, run);
         assertThat(stamp.claims().tool()).isEqualTo("artifact_chunk");
         assertThat(stamp.claims().operationKey()).isEmpty();
         assertThat(run.document()).isEqualTo(host.allowed(input, stamp.token()));
         // the digest is over the whole object: one character of the data changed gives another digest
-        JsonNode changed = Json.tree(new ChunkCall("0b8f3c1e-1111-4222-8333-444455556666", 7, "R" + data.substring(1)));
+        JsonNode changed = chunkCall("R" + data.substring(1));
         Attestations.Stamp other = fixture.stamp(host, "artifact_chunk", changed,
                 fixture.runClean(host, host.event(host.toolName("artifact_chunk"), changed)));
         assertThat(other.claims().argumentsDigest()).isNotEqualTo(stamp.claims().argumentsDigest());

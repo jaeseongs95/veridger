@@ -78,12 +78,11 @@ public interface HookAutostart {
     }
 
     /** Validates that {@code name} matches {@link #SAFE_NAME} and cannot inject options or path segments. */
-    static String validateName(String name) {
+    static void validateName(String name) {
         Objects.requireNonNull(name, "name");
         if (!SAFE_NAME.matcher(name).matches()) {
             throw new IllegalArgumentException("autostart entry name must match " + SAFE_NAME.pattern());
         }
-        return name;
     }
 
     /** Returns the scheduler detected on this host, or {@link SchedulerKind#NONE} when none is available. */

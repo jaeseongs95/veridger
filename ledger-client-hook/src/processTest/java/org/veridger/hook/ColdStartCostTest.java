@@ -26,8 +26,8 @@ import tools.jackson.databind.JsonNode;
  * what makes a cold start of the hook cost processor time that no hook code asks for. The hook runs as one
  * short {@code java -jar} per host call, and REM-008 starts four of them at once; a machine with four cores spends the
  * processor time of all four, so the time of four starts is about four times the processor time of one. A default of
- * Spring made one start enumerate every locale of the JDK: on the measuring PC that was about 1.3 s of the 4.0 .. 4.7 s
- * of processor time of a start (2.7 .. 2.9 s without it), and four starts on four cores took 4.6 s (up to 5.1 s) instead
+ * Spring made one start enumerate every locale of the JDK: on the measuring PC that was about 1.3 s of the 4.0 to 4.7 s
+ * of processor time of a start (2.7 to 2.9 s without it), and four starts on four cores took 4.6 s (up to 5.1 s) instead
  * of 3.5 s. These tests do not measure time (no test does): they check the cause, which a loaded class shows exactly.
  */
 @ExtendWith(HookExtension.class)

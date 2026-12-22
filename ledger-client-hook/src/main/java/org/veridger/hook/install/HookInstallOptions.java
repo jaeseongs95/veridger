@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -54,6 +55,9 @@ public record HookInstallOptions(
     private static final String REPO_SEGMENT = "(?!\\.(?:/|$))[A-Za-z0-9_.-]{1,100}";
     private static final Pattern REPO_PATTERN = Pattern.compile("(?!.*\\.\\.)" + REPO_SEGMENT + "/" + REPO_SEGMENT);
     private static final Set<Client> DEFAULT_HOSTS = Set.of(Client.CODEX, Client.CLAUDE, Client.ANTIGRAVITY);
+    /** The names of the hosts in {@code --hosts}; {@code gemini} is another name of Antigravity. */
+    private static final Map<String, Client> HOSTS_BY_NAME = Map.of("codex", Client.CODEX, "claude", Client.CLAUDE,
+            "antigravity", Client.ANTIGRAVITY, "gemini", Client.ANTIGRAVITY);
 
     public HookInstallOptions {
         Objects.requireNonNull(version, "version");
@@ -209,18 +213,13 @@ public record HookInstallOptions(
         Set<Client> selected = new LinkedHashSet<>();
         for (String token : hostsCsv.split(",")) {
             String normalized = token.strip().toLowerCase(Locale.ROOT);
-            if (normalized.isEmpty()) {
-                continue;
-            }
-            if ("codex".equals(normalized)) {
-                selected.add(Client.CODEX);
-            } else if ("claude".equals(normalized)) {
-                selected.add(Client.CLAUDE);
-            } else if ("antigravity".equals(normalized) || "gemini".equals(normalized)) {
-                selected.add(Client.ANTIGRAVITY);
-            } else {
-                throw new HookInstallException(
-                        "unknown host: " + normalized + " (expected codex, claude, antigravity or gemini)");
+            if (!normalized.isEmpty()) {
+                Client host = HOSTS_BY_NAME.get(normalized);
+                if (host == null) {
+                    throw new HookInstallException(
+                            "unknown host: " + normalized + " (expected codex, claude, antigravity or gemini)");
+                }
+                selected.add(host);
             }
         }
         if (selected.isEmpty()) {

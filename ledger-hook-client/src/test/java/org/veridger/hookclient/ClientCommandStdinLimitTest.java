@@ -6,18 +6,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** SEC-SYS-09: light hook client enforces a bounded stdin cap and exits with code 2 before calling the resident. */
 class ClientCommandStdinLimitTest {
 
     @Test
     @DisplayName("SEC-SYS-09: oversized stdin exits with code 2 without invoking the resident hook")
-    void oversizedStdinFailsClosedWithExit2() {
-        ClientCommand command = new ClientCommand(null, 64);
+    void oversizedStdinFailsClosedWithExit2(@TempDir Path dir) throws IOException {
+        ClientSetup setup = ClientSetup.in(dir, ClientSetup.placeholderJars(dir));
+        ClientCommand command = new ClientCommand(setup.hook(), 64);
         ByteArrayOutputStream stdout = new ByteArrayOutputStream();
         ByteArrayOutputStream stderr = new ByteArrayOutputStream();
 
@@ -29,5 +33,6 @@ class ClientCommandStdinLimitTest {
         assertThat(exit).isEqualTo(2);
         assertThat(stdout.size()).isZero();
         assertThat(stderr.toString(StandardCharsets.UTF_8)).contains("hook I/O failure");
+        assertThat(setup.state().directory()).as("a call that reaches the client makes the state folder").doesNotExist();
     }
 }

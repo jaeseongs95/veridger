@@ -17,14 +17,13 @@ class HookCallTest {
         HookCall call = new HookCall(List.of("codex"), new byte[] {'{', '}'});
         HookCall same = new HookCall(List.of("codex"), new byte[] {'{', '}'});
 
-        HookCall alias = call;
-        assertThat(call.equals(alias)).as("the call itself").isTrue();
-        assertThat(call).isEqualTo(same).hasSameHashCodeAs(same);
+        assertThat(List.of(call, same)).as("the call itself and one with the same content")
+                .allSatisfy(equal -> assertThat(call).isEqualTo(equal).hasSameHashCodeAs(equal));
         assertThat(call).isNotEqualTo(new HookCall(List.of("claude"), new byte[] {'{', '}'}))
                 .isNotEqualTo(new HookCall(List.of("codex"), new byte[] {'{'}))
                 .isNotEqualTo(null);
         Object anotherType = "codex";
-        assertThat(call.equals(anotherType)).as("a value of another type").isFalse();
+        assertThat(call).as("a value of another type").isNotEqualTo(anotherType);
         assertThat(call).hasToString("HookCall[arguments=[codex], stdin=[123, 125]]");
     }
 }

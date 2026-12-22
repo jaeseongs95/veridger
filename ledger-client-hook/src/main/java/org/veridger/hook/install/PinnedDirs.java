@@ -4,7 +4,7 @@ package org.veridger.hook.install;
 
 import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.NoSuchFileException;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Objects;
 import org.veridger.files.PathGuards;
@@ -57,10 +57,11 @@ final class PinnedDirs {
             throw new IllegalArgumentException("file path must have a parent directory and file name: " + file);
         }
         PathGuards.requirePlainDirectories(parent, false);
+        if (Files.notExists(parent, LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
         try (PinnedDirectory dir = PinnedDirectory.open(parent)) {
             dir.deleteIfExists(fileName.toString());
-        } catch (NoSuchFileException absent) {
-            return;
         }
     }
 

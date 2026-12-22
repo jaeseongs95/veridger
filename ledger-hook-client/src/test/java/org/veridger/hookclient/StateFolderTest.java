@@ -6,9 +6,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** (state folder): one resident program per key folder, found from the home folder and the key folder text. */
 class StateFolderTest {
@@ -40,11 +44,12 @@ class StateFolderTest {
         assertThat(java.util.Set.of(state.addressFile(), state.startupLock(), state.instanceLock(), state.logFile())).hasSize(4);
     }
 
-    @Test
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {" ", "home"})
     @DisplayName("a missing, blank or relative home folder is refused with a message (no folder is guessed relative to the working directory)")
-    void refusesAnUnusableHome() {
-        assertThatThrownBy(() -> StateFolder.locate(null, null)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> StateFolder.locate(" ", null)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> StateFolder.locate("home", null)).isInstanceOf(IllegalArgumentException.class);
+    void refusesAnUnusableHome(@Nullable String userHome) {
+        assertThatThrownBy(() -> StateFolder.locate(userHome, null)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("the home folder of the account is not");
     }
 }

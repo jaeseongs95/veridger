@@ -40,7 +40,7 @@ import org.veridger.hook.keys.HostKeyStore;
 import tools.jackson.databind.JsonNode;
 
 /**
- * HK-032 .. HK-036 and HK-038: what the hook signs for (the server of a call), the key of each server, the protection of the
+ * HK-032 to HK-036 and HK-038: what the hook signs for (the server of a call), the key of each server, the protection of the
  * key folder on a file system with ACLs (Windows) and the key folder setting. Capability tests, never an operating system
  * test: the ACL case runs where the default file system has the ACL attribute view.
  */
@@ -247,7 +247,7 @@ class HostKeyAuditTest {
     }
 
     // HK-040 (audit2 S3: a key folder whose ACL has no entry at all is refused as TOO_OPEN) was removed by SFR-020: the ACL of an
-    // existing folder is not looked at any more. An empty ACL of a path the hook has just created is still replaced (Protection.settle).
+    // existing folder is no longer looked at. An empty ACL of a path the hook has just created is still replaced (Protection.settle).
 
     // ---- HK-036 ----
 

@@ -5,8 +5,8 @@ package org.veridger.hook;
 import java.util.Optional;
 
 /**
- * How a host spells the name of a tool: the one thing that the hosts of {@link Intake#ofFlatEvent} do not share. It is a
- * type of this package, as the {@link McpToolName} it gives is.
+ * How a host spells the name of a tool: the one thing that the hosts of {@link Intake#ofFlatEvent} do not share. This type and
+ * its result, {@link McpToolName}, both belong to this package.
  */
 @FunctionalInterface
 interface ToolNameReader {

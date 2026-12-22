@@ -53,7 +53,7 @@ class JarContentTest {
                     + "|log4j-(api|to-slf4j)|jul-to-slf4j|slf4j-api|commons-logging|jspecify|jakarta\\.annotation-api|snakeyaml"
                     + "|micrometer-(commons|observation))"
                     + "-[0-9][A-Za-z0-9._-]*\\.jar"),
-            // the licence and notice texts of each dependency, copied out of the nested jars by the build
+            // the license and notice texts of each dependency, copied out of the nested jars by the build
             Pattern.compile("META-INF/third-party/[A-Za-z0-9._-]+/[A-Za-z0-9._-]*(LICENSE|NOTICE)[A-Za-z0-9._-]*"));
 
     private static List<String> entries() throws IOException {

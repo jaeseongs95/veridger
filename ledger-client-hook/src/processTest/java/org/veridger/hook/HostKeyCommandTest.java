@@ -38,7 +38,7 @@ class HostKeyCommandTest {
 
     // ---- HK-028: the key folder ----
 
-    /** (value of LEDGER_HOOK_KEY_DIR, value of user.home, the folder that is resolved). */
+    /** The value of {@code LEDGER_HOOK_KEY_DIR}, the value of {@code user.home} and the folder that is resolved. */
     static Stream<Arguments> folderCases() {
         String keyDir = BASE.resolve("key-dir").toString();
         String homeDir = BASE.resolve("home-dir").toString();

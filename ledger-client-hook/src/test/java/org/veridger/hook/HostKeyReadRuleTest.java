@@ -26,7 +26,7 @@ import org.veridger.testing.BroadAccess;
  * a directory at the place of the key file and an empty key file are refused; what the hook creates is owner-only even below a
  * folder that is open to everybody. The cases choose by the attribute views of the file system (POSIX bits or an ACL), never by the
  * name of the operating system. The owner of an existing file that is not the current user cannot be set without a privilege, so the
- * case "another owner" has no test: the owner is not read any more, which the source rule HK-044 pins.
+ * case "another owner" has no test: the owner is no longer read, which the source rule HK-044 pins.
  */
 class HostKeyReadRuleTest {
 

@@ -26,6 +26,7 @@ import java.util.concurrent.TimeoutException;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.veridger.hookclient.WindowsCommandLine;
 
 /**
  * {@link HookAutostart} boundary that detects an available user scheduler executable ({@code schtasks.exe},
@@ -77,7 +78,7 @@ public final class SystemHookAutostart implements HookAutostart {
         List<String> command = switch (active.kind()) {
             case SCHTASKS -> List.of(
                     exe.toString(), "/Create", "/F", "/TN", entry.name(),
-                    "/SC", "ONLOGON", "/TR", formatCommandLine(entry.command()));
+                    "/SC", "ONLOGON", "/TR", WindowsCommandLine.of(entry.command()));
             case SYSTEMD_USER -> {
                 CommandOutput reload = runner.run(
                         List.of(exe.toString(), "--user", "daemon-reload"), DEFAULT_TIMEOUT);
@@ -129,56 +130,6 @@ public final class SystemHookAutostart implements HookAutostart {
             throw new IOException("autostart status check timed out");
         }
         return output.exitCode() == 0;
-    }
-
-    /** Formats command arguments according to CRT {@code CommandLineToArgvW} quoting rules. */
-    static String formatCommandLine(List<String> command) {
-        StringBuilder out = new StringBuilder();
-        for (int i = 0; i < command.size(); i++) {
-            if (i > 0) {
-                out.append(' ');
-            }
-            appendQuotedArgument(out, command.get(i));
-        }
-        return out.toString();
-    }
-
-    private static void appendQuotedArgument(StringBuilder out, String arg) {
-        if (!needsQuoting(arg)) {
-            out.append(arg);
-            return;
-        }
-        out.append('"');
-        int backslashes = 0;
-        for (int i = 0; i < arg.length(); i++) {
-            char c = arg.charAt(i);
-            if (c == '\\') {
-                backslashes++;
-            } else if (c == '"') {
-                out.repeat("\\", backslashes * 2 + 1);
-                out.append('"');
-                backslashes = 0;
-            } else {
-                out.repeat("\\", backslashes);
-                out.append(c);
-                backslashes = 0;
-            }
-        }
-        out.repeat("\\", backslashes * 2);
-        out.append('"');
-    }
-
-    private static boolean needsQuoting(String arg) {
-        if (arg.isEmpty()) {
-            return true;
-        }
-        for (int i = 0; i < arg.length(); i++) {
-            char c = arg.charAt(i);
-            if (c == ' ' || c == '\t' || c == '"') {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static String serviceUnit(String name) {

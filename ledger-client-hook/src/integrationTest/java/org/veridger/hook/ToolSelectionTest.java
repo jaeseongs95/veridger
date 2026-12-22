@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -275,17 +274,11 @@ class ToolSelectionTest {
 
     // ---- HK-012: call_mcp_tool envelope ----
 
-    record Keep(boolean keep) {}
-
-    record Deep(List<@Nullable Object> keep) {}
-
-    record WrapperInput(String marker, String author_id, Deep nested) {}
-
-    private static final JsonNode INPUT = Json.tree(new WrapperInput(
-            "wrapper", "model:declared", new Deep(java.util.Arrays.asList(1, null, false))));
+    private static final JsonNode INPUT = Json.of("""
+            {"marker": "wrapper", "author_id": "model:declared", "nested": {"keep": [1, null, false]}}""");
 
     private static Envelope envelope(String toolName, Object arguments) {
-        return new Envelope("t0001sink", toolName, arguments, new Keep(true));
+        return new Envelope("t0001sink", toolName, arguments, Json.of("{\"keep\": true}"));
     }
 
     @ParameterizedTest
@@ -393,14 +386,11 @@ class ToolSelectionTest {
         assertThat(run.document()).isEqualTo(AGY.untouched());
     }
 
-    record Unknown(List<Object> a) {}
-
-    record UnknownFields(Unknown unknown, String note) {}
-
     @Test
     @DisplayName("HK-012 call_mcp_tool keeps unknown fields and Korean text of Arguments")
     void wrapperUnknownFieldsSurvive(HookFixture fixture) {
-        JsonNode input = Json.tree(new UnknownFields(new Unknown(List.of(1, 2, Map.of("b", Json.of("null")))), "한글"));
+        JsonNode input = Json.of("""
+                {"unknown": {"a": [1, 2, {"b": null}]}, "note": "한글"}""");
         Run run = fixture.runClean(AGY, AGY.wrapperEvent(envelope("ledger_batch", input)));
         Attestations.Stamp stamp = fixture.stampCarrier("t0001sink", AGY.author(ID), "batch", input, AGY.echoed(run));
         assertThat(run.document()).isEqualTo(AGY.allowedWrapped(Json.stamped(input, stamp.token())));

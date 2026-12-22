@@ -11,7 +11,7 @@ import java.nio.file.Path;
 /**
  * Entry point of {@code java -jar ledger-client-hook.jar <claude|codex|antigravity>}, {@code ... start} and {@code ... stop}: the one
  * class that reads the process (the properties, the environment, the standard streams) and hands the exit code to it.
- * A call to a running resident program loads nothing but java.base, the classes of this module and those of ledger-files; JNA
+ * A call to a running resident program loads nothing but {@code java.base}, the classes of this module and those of ledger-files; JNA
  * is loaded only on Windows, when the resident program is started.
  */
 public final class Main {

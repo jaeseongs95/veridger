@@ -132,7 +132,7 @@ tasks.bootJar {
     manifest {
         attributes("Enable-Native-Access" to "ALL-UNNAMED")
     }
-    // The licence and notice texts of each dependency stay in the jar under META-INF/third-party/<jar>/, as they did in the
+    // The license and notice texts of each dependency stay in the jar under META-INF/third-party/<jar>/, as they did in the
     // hand-merged jar of the earlier versions (the dependency jars themselves are nested unchanged in BOOT-INF/lib, each with
     // its own META-INF; this copy keeps them in one place that a reader of the jar finds without opening the nested jars).
     // The dependency jars (Jackson, the Spring libraries and the project jar of ledger-attestation) are built before they are read.

@@ -15,11 +15,12 @@ class DeadlineTest {
     private static final long HALF_MILLI_NANOS = 500_000L;
 
     /**
-     * A budget of {@code millis} whose clock runs with the real one but stops half a millisecond short of its end: right after a
+     * A budget of 100 ms whose clock runs with the real one but stops half a millisecond short of its end: right after a
      * wait that was cut to the whole milliseconds left of it, the budget still has 0.5 ms, as it can have at any time on a real
      * clock. Whatever tells "out of time" from another failure by reading the clock again after such a wait sees time left.
      */
-    static Deadline stopsHalfAMilliShort(long millis) {
+    static Deadline stopsHalfAMilliShort() {
+        long millis = 100;
         long began = System.nanoTime();
         long endNanos = millis * 1_000_000L;
         LongSupplier clock = () -> Math.min(System.nanoTime() - began + HALF_MILLI_NANOS, endNanos - HALF_MILLI_NANOS);

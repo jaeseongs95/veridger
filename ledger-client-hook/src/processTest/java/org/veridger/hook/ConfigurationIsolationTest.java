@@ -24,9 +24,9 @@ import tools.jackson.databind.JsonNode;
  *
  * <p>The light client runs the way a host runs it: in a project directory with hostile settings files, and without
  * {@code LEDGER_HOOK_KEY_DIR} (an environment variable would win over a settings file and hide a key folder that a file names).
- * Its temporary folder ({@code java.io.tmpdir}) is a directory with the same files. The resident program is started by the word
- * {@code start}, the product path ({@code ResidentLauncher}, which starts it in that temporary folder), and is ready before the
- * calls, so the outcome does not depend on how long a start takes on a loaded machine (HK-017, REM-008). The log of the program
+ * Its temporary folder ({@code java.io.tmpdir}) is a directory with the same files. The word {@code start} starts the resident
+ * program in that temporary folder, the way the product does ({@code ResidentLauncher}). The program is ready before the calls,
+ * so the outcome does not depend on how long a start takes on a loaded machine (HK-017, REM-008). The log of the program
  * is read as well: a settings file that was read would show there (a DEBUG line), not on the output of a call.
  */
 @ExtendWith(HookExtension.class)
@@ -106,7 +106,7 @@ class ConfigurationIsolationTest {
         Run run = isolated.run(claude.event(claude.toolName("issue_save"), input), "claude");
         assertThat(run.stderr()).as("stderr bytes").isEmpty();
         assertThat(run.exit()).isZero();
-        Attestations.Stamp stamp = isolated.jar().stamp(claude, "issue_save", input, run);
+        Attestations.Stamp stamp = isolated.jar().stamp(claude, input, run);
         assertThat(run.document()).isEqualTo(claude.allowed(input, stamp.token()));
 
         Run hostKey = isolated.run(new byte[0], "host-key", "ledger");

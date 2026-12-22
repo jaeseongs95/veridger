@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The MCP server (as the host names it) and the ledger write tool that a host tool name stands for. The hook stamps
- * only a name that its host dialect recognises.
+ * only a name that its host dialect recognizes.
  *
  * <p>This is the value and the check of the server name and allowed gateway upstream prefixes only. How a host spells a
  * tool name (which shapes, which separators, which pseudo servers) is the business of that host and lives in its

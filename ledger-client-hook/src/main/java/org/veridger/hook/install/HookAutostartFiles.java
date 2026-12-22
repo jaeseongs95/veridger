@@ -129,7 +129,7 @@ public final class HookAutostartFiles {
         StringBuilder out = new StringBuilder();
         out.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
         out.append("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
-                + "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n");
+                + "\"https://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n");
         out.append("<plist version=\"1.0\">\n");
         out.append("<dict>\n");
         out.append("  <key>Label</key><string>").append(xmlText(label)).append("</string>\n");

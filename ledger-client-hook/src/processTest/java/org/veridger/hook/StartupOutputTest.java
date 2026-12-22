@@ -24,7 +24,7 @@ import tools.jackson.databind.JsonNode;
 class StartupOutputTest {
 
     /**
-     * A call that the resident program answers and that has nothing to sign (a tool of the ledger that is not a write): the
+     * A call that the resident program answers and that has nothing to sign (the hook does not sign for this ledger tool): the
      * light client answers only a blank input alone (HK-008, HEI-07), so this one goes to the program.
      */
     private static byte[] passThrough(HostScenario host) {

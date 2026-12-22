@@ -24,7 +24,7 @@ import org.veridger.attestation.PublicKeys;
 import tools.jackson.databind.JsonNode;
 
 /**
- * HK-024..HK-027 and HK-031: where the host keys live, how they are protected, and what a bad key file does. The key is the
+ * HK-024 to HK-027 and HK-031: where the host keys live, how they are protected, and what a bad key file does. The key is the
  * key of the PC account for an MCP server: the sessions of the account (host ids, vendors) share it.
  */
 @ExtendWith(HookExtension.class)
@@ -156,9 +156,9 @@ class HostKeyTest {
         Run first = jar.run(stdin, host.client().argument());
         Path file = keyFile(jar.keyDirectory(), host);
         byte[] bytes = Files.readAllBytes(file);
-        jar.stamp(host, "issue_save", EMPTY, first);
+        jar.stamp(host, EMPTY, first);
         Run second = jar.run(stdin, host.client().argument());
-        jar.stamp(host, "issue_save", EMPTY, second);
+        jar.stamp(host, EMPTY, second);
         assertThat(Files.readAllBytes(file)).isEqualTo(bytes);
         // the resident program keeps its state and its program copy in the home folder of the process, nowhere else
         List<Path> outside = snapshot(workspace.root()).stream()

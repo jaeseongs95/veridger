@@ -142,14 +142,6 @@ class SystemHookAutostartTest {
                 .hasMessageContaining("timed out");
     }
 
-    @Test
-    @DisplayName("formatCommandLine escapes spaces, quotes and trailing backslashes")
-    void quotesCommandLine() {
-        String formatted = SystemHookAutostart.formatCommandLine(List.of(
-                "simple", "with space", "a\"b", "path\\", "trail\\\""));
-        assertThat(formatted).isEqualTo("simple \"with space\" \"a\\\"b\" path\\ \"trail\\\\\\\"\"");
-    }
-
     @ParameterizedTest
     @ValueSource(strings = {"", " ", "-flag", "--help", "a/b", "a\\b", "a b", "../x",
             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})

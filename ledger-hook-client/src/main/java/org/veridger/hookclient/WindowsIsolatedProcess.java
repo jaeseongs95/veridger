@@ -6,7 +6,6 @@ import com.sun.jna.IntegerType;
 import com.sun.jna.Memory;
 import com.sun.jna.Native;
 import com.sun.jna.Pointer;
-import com.sun.jna.Structure;
 import com.sun.jna.ptr.IntByReference;
 import com.sun.jna.win32.StdCallLibrary;
 import java.io.IOException;
@@ -18,8 +17,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Starts the detached resident hook program on Windows with an explicit inheritable handle list
- * ({@code CreateProcessW} + {@code STARTUPINFOEXW} + {@code PROC_THREAD_ATTRIBUTE_HANDLE_LIST}) so it inherits only NUL
- * for standard input and the state folder log file for standard output/error, never extra pipe handles held by an
+ * ({@code CreateProcessW} + {@code STARTUPINFOEXW} + {@code PROC_THREAD_ATTRIBUTE_HANDLE_LIST}). The program inherits only
+ * NUL for standard input and the state folder log file for standard output/error, never extra pipe handles held by an
  * enclosing caller.
  *
  * <p>Package-private and reached only by {@link ResidentLauncher}; {@link #isSupported()} directly probes whether the
@@ -48,59 +47,72 @@ final class WindowsIsolatedProcess {
 
     private WindowsIsolatedProcess() {}
 
-    /** Win32 {@code SECURITY_ATTRIBUTES} structure. */
-    @Structure.FieldOrder({"nLength", "lpSecurityDescriptor", "bInheritHandle"})
-    public static class SecurityAttributes extends Structure {
+    /**
+     * Win32 {@code SECURITY_ATTRIBUTES} that lets a child process inherit the opened handle. The security descriptor between the
+     * length and the flag stays null: the handle gets the default one.
+     */
+    static final class SecurityAttributes extends Memory {
 
-        public int nLength;
-        public @Nullable Pointer lpSecurityDescriptor;
-        public int bInheritHandle;
+        SecurityAttributes() {
+            super(3L * Native.POINTER_SIZE);
+            clear();
+            setInt(0, (int) size());
+            setInt(2L * Native.POINTER_SIZE, 1);
+        }
     }
 
-    /** Win32 {@code STARTUPINFOW} structure. */
-    @Structure.FieldOrder({
-            "cb", "lpReserved", "lpDesktop", "lpTitle", "dwX", "dwY", "dwXSize", "dwYSize",
-            "dwXCountChars", "dwYCountChars", "dwFillAttribute", "dwFlags", "wShowWindow", "cbReserved2",
-            "lpReserved2", "hStdInput", "hStdOutput", "hStdError"
-    })
-    public static class StartupInfoW extends Structure {
+    /**
+     * Win32 {@code STARTUPINFOEXW} that gives a process its standard handles and the list of the handles that it inherits. The
+     * members that place a window (desktop, title, position, size, colors) and the reserved ones stay zero, as Win32 asks of
+     * members that are not used.
+     */
+    static final class StartupInfoEx extends Memory {
 
-        public int cb;
-        public @Nullable Pointer lpReserved;
-        public @Nullable Pointer lpDesktop;
-        public @Nullable Pointer lpTitle;
-        public int dwX;
-        public int dwY;
-        public int dwXSize;
-        public int dwYSize;
-        public int dwXCountChars;
-        public int dwYCountChars;
-        public int dwFillAttribute;
-        public int dwFlags;
-        public short wShowWindow;
-        public short cbReserved2;
-        public @Nullable Pointer lpReserved2;
-        public @Nullable Pointer hStdInput;
-        public @Nullable Pointer hStdOutput;
-        public @Nullable Pointer hStdError;
+        /** {@code dwFlags}, after the length, the three texts and the seven numbers of the window. */
+        private static final long FLAGS = 4L * Native.POINTER_SIZE + 7L * Integer.BYTES;
+        /** {@code hStdInput}, after the flags, one more number and the reserved pointer on its boundary. */
+        private static final long STANDARD_INPUT = pointerBoundary(FLAGS + 2L * Integer.BYTES) + Native.POINTER_SIZE;
+        private static final long STANDARD_OUTPUT = STANDARD_INPUT + Native.POINTER_SIZE;
+        private static final long STANDARD_ERROR = STANDARD_OUTPUT + Native.POINTER_SIZE;
+        /** {@code lpAttributeList}, the one member beyond {@code STARTUPINFOW}. */
+        private static final long ATTRIBUTE_LIST = STANDARD_ERROR + Native.POINTER_SIZE;
+
+        StartupInfoEx(Pointer input, Pointer output, Pointer error, Pointer attributeList) {
+            super(ATTRIBUTE_LIST + Native.POINTER_SIZE);
+            clear();
+            setInt(0, (int) size());
+            setInt(FLAGS, STARTF_USESTDHANDLES);
+            setPointer(STANDARD_INPUT, input);
+            setPointer(STANDARD_OUTPUT, output);
+            setPointer(STANDARD_ERROR, error);
+            setPointer(ATTRIBUTE_LIST, attributeList);
+        }
+
+        private static long pointerBoundary(long offset) {
+            return (offset + Native.POINTER_SIZE - 1) / Native.POINTER_SIZE * Native.POINTER_SIZE;
+        }
     }
 
-    /** Win32 {@code STARTUPINFOEXW} structure. */
-    @Structure.FieldOrder({"startupInfo", "lpAttributeList"})
-    public static class StartupInfoExW extends Structure {
+    /**
+     * Win32 {@code PROCESS_INFORMATION} that {@code CreateProcessW} fills in: the handles of the process and of its first thread,
+     * then their two ids, which nothing here needs.
+     */
+    static final class ProcessInformation extends Memory {
 
-        public StartupInfoW startupInfo = new StartupInfoW();
-        public @Nullable Pointer lpAttributeList;
-    }
+        private static final long THREAD = Native.POINTER_SIZE;
 
-    /** Win32 {@code PROCESS_INFORMATION} structure. */
-    @Structure.FieldOrder({"hProcess", "hThread", "dwProcessId", "dwThreadId"})
-    public static class ProcessInformation extends Structure {
+        ProcessInformation() {
+            super(2L * Native.POINTER_SIZE + 2L * Integer.BYTES);
+            clear();
+        }
 
-        public @Nullable Pointer hProcess;
-        public @Nullable Pointer hThread;
-        public int dwProcessId;
-        public int dwThreadId;
+        @Nullable Pointer process() {
+            return getPointer(0);
+        }
+
+        @Nullable Pointer thread() {
+            return getPointer(THREAD);
+        }
     }
 
     /** Pointer-sized unsigned Win32 integer type ({@code SIZE_T} / {@code DWORD_PTR}). */
@@ -129,7 +141,7 @@ final class WindowsIsolatedProcess {
      */
     static ResidentLauncher.StartedResident spawn(List<String> command, Path workingDirectory, Path logFile)
             throws IOException {
-        String commandLine = formatCommandLine(command);
+        String commandLine = WindowsCommandLine.of(command);
         if (Functions.KERNEL32 == null) {
             throw new IOException("kernel32 native boundary is not available on this host");
         }
@@ -139,7 +151,7 @@ final class WindowsIsolatedProcess {
     /** Package-private seam allowing deterministic unit tests with a fake {@link Kernel32} implementation. */
     static StartedProcess spawn(Kernel32 kernel, List<String> command, Path workingDirectory, Path logFile)
             throws IOException {
-        return spawnFormatted(kernel, formatCommandLine(command), workingDirectory, logFile);
+        return spawnFormatted(kernel, WindowsCommandLine.of(command), workingDirectory, logFile);
     }
 
     private static StartedProcess spawnFormatted(Kernel32 kernel, String commandLine, Path workingDirectory,
@@ -155,8 +167,6 @@ final class WindowsIsolatedProcess {
                     OwnedHandle log = new OwnedHandle(kernel);
                     AttributeList attributes = new AttributeList(kernel)) {
                 SecurityAttributes sa = new SecurityAttributes();
-                sa.nLength = sa.size();
-                sa.bInheritHandle = 1;
 
                 Pointer hNul = openFile(kernel, "NUL", GENERIC_READ, OPEN_EXISTING, sa);
                 nul.hold(hNul);
@@ -194,13 +204,7 @@ final class WindowsIsolatedProcess {
                     throw failure("UpdateProcThreadAttribute", Native.getLastError());
                 }
 
-                StartupInfoExW startupInfoEx = new StartupInfoExW();
-                startupInfoEx.startupInfo.cb = startupInfoEx.size();
-                startupInfoEx.startupInfo.dwFlags = STARTF_USESTDHANDLES;
-                startupInfoEx.startupInfo.hStdInput = hNul;
-                startupInfoEx.startupInfo.hStdOutput = hLog;
-                startupInfoEx.startupInfo.hStdError = hLog;
-                startupInfoEx.lpAttributeList = attrList;
+                StartupInfoEx startupInfoEx = new StartupInfoEx(hNul, hLog, hLog, attrList);
 
                 Memory commandBuffer = toWideStringMemory(commandLine);
                 Memory workDirBuffer = toWideStringMemory(workDirText);
@@ -212,8 +216,8 @@ final class WindowsIsolatedProcess {
                     throw failure("CreateProcessW", Native.getLastError());
                 }
 
-                process.hold(processInfo.hProcess);
-                closeHandleChecked(kernel, processInfo.hThread);
+                process.hold(processInfo.process());
+                closeHandleChecked(kernel, processInfo.thread());
             }
             Pointer hProcess = process.handOver();
             if (hProcess == null) {
@@ -221,67 +225,6 @@ final class WindowsIsolatedProcess {
             }
             return new StartedProcess(kernel, hProcess);
         }
-    }
-
-    /** Formats {@code command} according to Windows CRT {@code CommandLineToArgvW} escaping rules. */
-    static String formatCommandLine(List<String> command) {
-        if (command.isEmpty()) {
-            throw new IllegalArgumentException("command must not be empty");
-        }
-        StringBuilder out = new StringBuilder();
-        for (int i = 0; i < command.size(); i++) {
-            String arg = command.get(i);
-            if (arg.indexOf('\0') >= 0) {
-                throw new IllegalArgumentException("command argument must not contain NUL characters");
-            }
-            if (i > 0) {
-                out.append(' ');
-            }
-            appendQuotedArgument(out, arg);
-        }
-        return out.toString();
-    }
-
-    private static void appendQuotedArgument(StringBuilder out, String arg) {
-        if (!needsQuoting(arg)) {
-            out.append(arg);
-            return;
-        }
-        out.append('"');
-        int backslashes = 0;
-        for (int i = 0; i < arg.length(); i++) {
-            char c = arg.charAt(i);
-            if (c == '\\') {
-                backslashes++;
-            } else if (c == '"') {
-                appendBackslashes(out, backslashes * 2 + 1);
-                out.append('"');
-                backslashes = 0;
-            } else {
-                appendBackslashes(out, backslashes);
-                out.append(c);
-                backslashes = 0;
-            }
-        }
-        appendBackslashes(out, backslashes * 2);
-        out.append('"');
-    }
-
-    private static boolean needsQuoting(String arg) {
-        if (arg.isEmpty()) {
-            return true;
-        }
-        for (int i = 0; i < arg.length(); i++) {
-            char c = arg.charAt(i);
-            if (c == ' ' || c == '\t' || c == '"') {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static void appendBackslashes(StringBuilder out, int count) {
-        out.repeat("\\", count);
     }
 
     private static Memory toWideStringMemory(String text) {
@@ -498,7 +441,7 @@ final class WindowsIsolatedProcess {
                 Pointer lpFileName,
                 int dwDesiredAccess,
                 int dwShareMode,
-                @Nullable SecurityAttributes lpSecurityAttributes,
+                SecurityAttributes lpSecurityAttributes,
                 int dwCreationDisposition,
                 int dwFlagsAndAttributes,
                 @Nullable Pointer hTemplateFile);
@@ -529,7 +472,7 @@ final class WindowsIsolatedProcess {
                 int dwCreationFlags,
                 @Nullable Pointer lpEnvironment,
                 Pointer lpCurrentDirectory,
-                StartupInfoExW lpStartupInfo,
+                StartupInfoEx lpStartupInfo,
                 ProcessInformation lpProcessInformation);
 
         int WaitForSingleObject(Pointer hHandle, int dwMilliseconds);

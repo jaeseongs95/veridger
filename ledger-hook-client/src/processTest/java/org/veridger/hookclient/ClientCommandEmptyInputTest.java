@@ -16,7 +16,6 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.veridger.files.ProcessAccount;
 
 /**
  * A call of a host whose input is empty or blank: the answer of the hook is silence, and the light client gives it without the
@@ -32,10 +31,6 @@ class ClientCommandEmptyInputTest {
             " x".getBytes(StandardCharsets.UTF_8), new byte[] {'\f'}, new byte[] {0x0B}, new byte[] {0},
             new byte[] {(byte) 0xC2, (byte) 0xA0}, new byte[] {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF},
             " \n\u3000".getBytes(StandardCharsets.UTF_8));
-
-    private static Path currentJavaExecutable() {
-        return Path.of(ProcessHandle.current().info().command().orElseThrow());
-    }
 
     private static HookCall call(List<String> arguments, String stdin) {
         return new HookCall(arguments, stdin.getBytes(StandardCharsets.UTF_8));
@@ -63,14 +58,10 @@ class ClientCommandEmptyInputTest {
     @Test
     @DisplayName("HEI-06 the light client answers an empty or blank call of each host with exit 0 and not one byte on stdout or stderr, and starts no resident program for it (no state, no log, no copy of the program); the same client with an input that is not blank does start the program")
     void aBlankCallStartsNoProgram(@TempDir Path dir) throws Exception {
-        Path home = Files.createDirectories(dir.resolve("home"));
-        Path tmp = Files.createDirectories(dir.resolve("tmp"));
-        Path keyDir = dir.resolve("keys");
-        Path clientJar = ResidentLauncherLifecycleTest.createStubJar(dir, StartRecordingStub.class);
-        ClientEnvironment environment = new ClientEnvironment(home.toString(), ProcessAccount.name().orElse(""),
-                keyDir.toString(), currentJavaExecutable(), tmp, clientJar);
-        StateFolder state = StateFolder.locate(environment.userHome(), environment.keyFolderText());
-        ClientCommand command = new ClientCommand(HookClient.of(environment));
+        ClientSetup setup = ClientSetup.in(dir, StubJar.create(dir, StartRecordingStub.class));
+        Path home = setup.home();
+        StateFolder state = setup.state();
+        ClientCommand command = new ClientCommand(HookClient.of(setup.environment()));
         try {
             for (String host : HookCall.HOST_WORDS) {
                 for (String blank : BLANK) {

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.jna.Native;
+import com.sun.jna.Pointer;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -22,38 +23,39 @@ import java.time.Duration;
 class WindowsIsolatedProcessTest {
 
     @Test
-    @DisplayName("Windows command line formatter quotes whitespace, empty strings, embedded quotes and trailing backslashes")
-    void formatsCommandLineAccordingToWindowsRules() {
-        assertThat(WindowsIsolatedProcess.formatCommandLine(List.of("java", "-jar", "resident.jar")))
-                .isEqualTo("java -jar resident.jar");
-        assertThat(WindowsIsolatedProcess.formatCommandLine(List.of(
-                "C:\\Program Files\\Java\\bin\\java.exe",
-                "-Dnote=two\twords",
-                "",
-                "a\"b",
-                "C:\\Program Files\\",
-                "x\\\"y")))
-                .isEqualTo("\"C:\\Program Files\\Java\\bin\\java.exe\" \"-Dnote=two\twords\" \"\" \"a\\\"b\" "
-                        + "\"C:\\Program Files\\\\\" \"x\\\\\\\"y\"");
-    }
-
-    @Test
-    @DisplayName("Windows command line formatter refuses empty and NUL-bearing arguments")
-    void refusesInvalidCommandArguments() {
-        assertThatThrownBy(() -> WindowsIsolatedProcess.formatCommandLine(List.of()))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> WindowsIsolatedProcess.formatCommandLine(List.of("ok", "bad\0arg")))
-                .isInstanceOf(IllegalArgumentException.class);
-    }
-
-    @Test
     @DisplayName("Win32 struct layouts match ABI sizes without loading kernel32")
     void win32StructLayoutsHaveExactAbiSizes() {
         boolean is64Bit = Native.POINTER_SIZE == Long.BYTES;
-        assertThat(new WindowsIsolatedProcess.SecurityAttributes().size()).isEqualTo(is64Bit ? 24 : 12);
-        assertThat(new WindowsIsolatedProcess.StartupInfoW().size()).isEqualTo(is64Bit ? 104 : 68);
-        assertThat(new WindowsIsolatedProcess.StartupInfoExW().size()).isEqualTo(is64Bit ? 112 : 72);
-        assertThat(new WindowsIsolatedProcess.ProcessInformation().size()).isEqualTo(is64Bit ? 24 : 16);
+        Pointer handle = Pointer.createConstant(0x1001L);
+        try (var securityAttributes = new WindowsIsolatedProcess.SecurityAttributes();
+                var startupInfo = new WindowsIsolatedProcess.StartupInfoEx(handle, handle, handle, handle);
+                var processInformation = new WindowsIsolatedProcess.ProcessInformation()) {
+            assertThat(securityAttributes.size()).isEqualTo(is64Bit ? 24 : 12);
+            assertThat(startupInfo.size()).isEqualTo(is64Bit ? 112 : 72);
+            assertThat(processInformation.size()).isEqualTo(is64Bit ? 24 : 16);
+        }
+    }
+
+    @Test
+    @DisplayName("the startup information holds its length, the flag of the standard handles, the three handles and the attribute list at the offsets of the ABI, and zero everywhere else")
+    void startupInformationHoldsItsMembersAtTheOffsetsOfTheAbi() {
+        boolean is64Bit = Native.POINTER_SIZE == Long.BYTES;
+        long[] expected = new long[is64Bit ? 112 / Integer.BYTES : 72 / Integer.BYTES];
+        expected[0] = is64Bit ? 112 : 72;
+        expected[(is64Bit ? 60 : 44) / Integer.BYTES] = 0x00000100;
+        expected[(is64Bit ? 80 : 56) / Integer.BYTES] = 0x1001;
+        expected[(is64Bit ? 88 : 60) / Integer.BYTES] = 0x1002;
+        expected[(is64Bit ? 96 : 64) / Integer.BYTES] = 0x1003;
+        expected[(is64Bit ? 104 : 68) / Integer.BYTES] = 0x1004;
+
+        try (var startupInfo = new WindowsIsolatedProcess.StartupInfoEx(Pointer.createConstant(0x1001L),
+                Pointer.createConstant(0x1002L), Pointer.createConstant(0x1003L), Pointer.createConstant(0x1004L))) {
+            long[] written = new long[expected.length];
+            for (int i = 0; i < written.length; i++) {
+                written[i] = startupInfo.getInt((long) i * Integer.BYTES);
+            }
+            assertThat(written).containsExactly(expected);
+        }
     }
 
     @Test

@@ -2,6 +2,7 @@
 
 package org.veridger.hook;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
@@ -10,19 +11,29 @@ import tools.jackson.databind.JsonNode;
 abstract class FlatHost implements HostScenario {
 
     /** The host event; a null {@code session_id} is left out, the sub-agent id is there to be ignored. */
-    record Event(@Nullable JsonNode session_id, String agent_id, String tool_name, Object tool_input) {}
+    record Event(@Nullable JsonNode session_id, String tool_name, Object tool_input) {
 
-    /** The {@code hookSpecificOutput} of an answer; null components are not written. */
-    record Specific(String hookEventName, @Nullable String permissionDecision, @Nullable String permissionDecisionReason,
-            @Nullable JsonNode updatedInput) {}
+        @JsonProperty("agent_id")
+        String agentId() {
+            return "child-ignored";
+        }
+    }
+
+    /** The {@code hookSpecificOutput} of an answer, which names the event; null components are not written. */
+    record Specific(@Nullable String permissionDecision, @Nullable String permissionDecisionReason,
+            @Nullable JsonNode updatedInput) {
+
+        @JsonProperty("hookEventName")
+        String hookEventName() {
+            return "PreToolUse";
+        }
+    }
 
     record Answer(Specific hookSpecificOutput) {}
 
-    static final String EVENT_NAME = "PreToolUse";
-
     @Override
     public byte[] event(String toolName, Object arguments, @Nullable JsonNode hostId) {
-        return Json.bytes(new Event(hostId, "child-ignored", toolName, arguments));
+        return Json.bytes(new Event(hostId, toolName, arguments));
     }
 
     @Override

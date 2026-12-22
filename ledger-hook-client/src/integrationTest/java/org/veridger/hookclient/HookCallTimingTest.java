@@ -138,7 +138,7 @@ class HookCallTimingTest {
             // the lock, then the look under the lock
             long pid = rig.newPid();
             rig.publish(pid);
-            rig.processes.liveAfterLooks(pid, 2);
+            rig.processes.liveFromTheThirdLook(pid);
 
             Result result = hostCall(rig);
 
@@ -301,7 +301,7 @@ class HookCallTimingTest {
     @DisplayName("HTD-10 a program that ends while it starts (a program file that cannot run) fails the call as soon as the end is seen, not at the deadline: ended 300 ms after its start, the call ends at 300 ms with exit 2 and the exit code of the program")
     void aProgramThatEndsWhileStartingFailsAtOnce(@TempDir Path dir) throws IOException {
         try (TimingRig rig = new TimingRig(dir)) {
-            rig.programs(TimingRig.endsAfter(300, 1));
+            rig.programs(TimingRig.endsWhileStarting());
 
             Result result = hostCall(rig);
 

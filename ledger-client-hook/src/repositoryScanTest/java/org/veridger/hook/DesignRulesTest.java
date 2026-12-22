@@ -28,12 +28,12 @@ import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.SourceRules;
 
 /**
- * HK-041 .. HK-048: the structure that the development principles ask of the hook module (unit W6): the host specific
+ * HK-041 to HK-048: the structure that the development principles ask of the hook module (unit W6): the host specific
  * tool name shapes live in the three dialects, the author is one value, the key store is split by what changes it, no
  * {@code Optional} is taken apart with {@code get()} or kept in a field or parameter, strings are compared with
  * {@code Objects.equals}, and the constants that are sets are immutable. These are source and class rules because the
- * behaviour they protect (what is signed, what is refused) is covered by the process and in-process tests of HK-001
- * .. HK-040, which must pass unchanged.
+ * behavior they protect (what is signed, what is refused) is covered by the process and in-process tests of HK-001
+ * to HK-040, which must pass unchanged.
  */
 class DesignRulesTest {
 

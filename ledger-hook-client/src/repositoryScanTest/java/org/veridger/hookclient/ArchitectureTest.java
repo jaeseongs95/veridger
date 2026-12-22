@@ -23,9 +23,9 @@ import org.veridger.testing.SourceRules;
 import org.veridger.testing.TestSources;
 
 /**
- * the light client that a host starts for every tool call uses java.base, the file protection of {@code ledger-files} and, in
- * its Windows process boundary only, JNA, and nothing else: no Spring, no Jackson, no logging library, no module of the JDK
- * beyond java.base (the loaded classes of a real call are checked by the process test of the hook module).
+ * The light client that a host starts for every tool call uses {@code java.base}, the file protection of {@code ledger-files}
+ * and, in its Windows process boundary only, JNA. It uses nothing else: no Spring, no Jackson, no logging library, no module of
+ * the JDK beyond {@code java.base} (the loaded classes of a real call are checked by the process test of the hook module).
  */
 class ArchitectureTest {
 
@@ -108,7 +108,7 @@ class ArchitectureTest {
     @Test
     @DisplayName("the socket is used only by ResidentClient (HTTP over the loopback), and only HttpURLConnection, never java.net.http")
     void networkOnlyInTheClient() {
-        // Main names the exception of reading the location of its own jar (URISyntaxException), which is no connection
+        // Main names URISyntaxException, which reading the location of its own jar may throw and which is no connection
         noClasses().that().doNotHaveFullyQualifiedName("org.veridger.hookclient.ResidentClient")
                 .and().doNotHaveFullyQualifiedName("org.veridger.hookclient.Main")
                 .should().dependOnClassesThat().resideInAnyPackage("java.net..").check(classes);

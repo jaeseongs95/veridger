@@ -317,6 +317,29 @@ class HookInstallWorkflowTest {
     }
 
     @Test
+    @DisplayName("warns without failing when a running resident program answers the stop with an error: the jars are placed and the new program is started")
+    void residentThatCannotBeStoppedDoesNotFailInstall() throws Exception {
+        Path jarsDir = seedJars(false);
+        List<String> order = new ArrayList<>();
+        RecordingOutput output = new RecordingOutput();
+        HookInstallEnvironment env = environment(
+                temp.resolve("home"), temp.resolve("data"), temp.resolve("config"), temp.resolve("bin"), temp.resolve("java"),
+                CommandStyle.POSIX_SHELL, WrapperKind.POSIX, List.of(), new FakeAutostart(SchedulerKind.SYSTEMD_USER),
+                new RecordingResident(order, 2, 0),
+                (client, _, eventJson, _) -> smokeOk(client, eventJson));
+
+        InstallResult result = HookInstallWorkflow.execute(
+                HookInstallOptions.parse(List.of("--jars=" + jarsDir, "--hosts=claude")), env, output);
+
+        assertThat(result.status()).isEqualTo("verified");
+        assertThat(result.warnings()).singleElement().asString()
+                .contains("could not stop existing resident hook").contains("exit code 2");
+        assertThat(output.stderr).anyMatch(line -> line.contains("could not stop existing resident hook"));
+        assertThat(order).containsExactly("stop", "start");
+        assertThat(result.hookJar()).isRegularFile();
+    }
+
+    @Test
     @DisplayName("fails install on resident start error, smoke failure, missing jars, bad JSON, and linked dirs")
     void failurePaths() throws Exception {
         Path jarsDir = seedJars(false);

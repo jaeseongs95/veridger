@@ -30,9 +30,9 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Safely merges Veridger PreToolUse hook entries into host JSON configurations (Claude Code, Codex, and Antigravity)
- * with backup creation ({@code .bak}), atomic replacement through {@link PinnedDirectory}, UTF-8 encoding without a
- * byte-order mark, preservation of unrelated settings, and removal of prior Veridger entries. An entry whose command is Base64
+ * Safely merges Veridger PreToolUse hook entries into host JSON configurations (Claude Code, Codex, and Antigravity).
+ * Unrelated settings are preserved and prior Veridger entries are removed. A configuration is backed up ({@code .bak}) and
+ * replaced atomically through {@link PinnedDirectory}, as UTF-8 without a byte-order mark. An entry whose command is Base64
  * text of PowerShell is decoded only to recognize and remove it; no text of a configuration is ever run.
  */
 public final class HookConfigMerger {

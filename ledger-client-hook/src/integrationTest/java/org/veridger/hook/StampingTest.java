@@ -4,11 +4,9 @@ package org.veridger.hook;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -16,23 +14,17 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import tools.jackson.databind.JsonNode;
 
-/** HK-001..HK-006, HK-009, HK-020: the stamping rules (a token signed with the host key of the PC for the server), identical for the two clients. */
+/** HK-001 to HK-006, HK-009, HK-020: the stamping rules (a token signed with the host key of the PC for the server), identical for the two clients. */
 @ExtendWith(HookExtension.class)
 class StampingTest {
-
-    record Sentinel(boolean sentinel) {}
-
-    record Nested(List<@Nullable Object> items) {}
 
     /** The operation key of the nested input: a text of any content, blanks and Korean included. */
     private static final String KEY = "작업 키 1/a.b";
 
     /** Nested data, Korean text, a {@code __proto__} key, an {@code operationKey} and a deprecated {@code author_id}. */
-    record ModelInput(String project, Nested nested, String note, Sentinel __proto__, String author_id,
-            String operationKey) {}
-
-    private static final JsonNode NESTED_INPUT = Json.tree(new ModelInput(
-            "TEST", new Nested(Arrays.asList(1, null, false)), "한글", new Sentinel(true), "other:declared", KEY));
+    private static final JsonNode NESTED_INPUT = Json.of("""
+            {"project": "TEST", "nested": {"items": [1, null, false]}, "note": "한글", "__proto__": {"sentinel": true},
+             "author_id": "other:declared", "operationKey": "%s"}""".formatted(KEY));
 
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#withWriteOps")

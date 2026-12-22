@@ -18,11 +18,10 @@ import org.springframework.context.annotation.Import;
 
 /**
  * The client hook as a Spring Boot application without a web server: the resident program of the hook. The host starts
- * the light client ({@code java -jar ledger-client-hook.jar <client>}, whose code uses java.base of the JDK, ledger-files and,
- * on Windows to start this program, JNA), and the client
- * asks this application, which keeps running between calls. It imports only the auto-configurations and beans the hook
- * actually uses, scanning only {@code *Dialect.class} adapters so that startup avoids full package and
- * configuration-properties bytecode walks.
+ * the light client ({@code java -jar ledger-client-hook.jar <client>}), and the client asks this application, which keeps
+ * running between calls. The code of the client uses the module {@code java.base} of the JDK, ledger-files and, on Windows to
+ * start this program, JNA. This application imports only the auto-configurations and beans the hook actually uses, scanning
+ * only {@code *Dialect.class} adapters so that startup avoids full package and configuration-properties bytecode walks.
  */
 @SpringBootConfiguration(proxyBeanMethods = false)
 @ComponentScan(

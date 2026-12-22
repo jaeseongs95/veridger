@@ -50,7 +50,7 @@ public record HookInstallEnvironment(
 
     /** The shells in which the hosts run a hook line, discovered by probing for an executable rather than checking OS names. */
     public enum CommandStyle {
-        /** {@code sh -c}, or the shell of the user. */
+        /** The program {@code sh} with the option {@code -c}, or the user's own shell. */
         POSIX_SHELL,
         /** PowerShell for Codex and {@code cmd.exe} for Antigravity. */
         WINDOWS_SHELLS
@@ -66,7 +66,7 @@ public record HookInstallEnvironment(
         int start(Path javaExecutable, List<String> jvmFlags, Path hookJar) throws IOException, InterruptedException;
     }
 
-    /** Seam for running the hook of one host during smoke verification: a program and its arguments, never a line for a shell. */
+    /** Seam for running the hook of one host during smoke verification: a program and its arguments, never a command line. */
     @FunctionalInterface
     public interface SmokeRunner {
 

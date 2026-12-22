@@ -31,7 +31,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.veridger.files.ProcessAccount;
 
 /**
  * The budget of a whole host call: the wait for a start, the wait for the answer and the waits of the retry end together within
@@ -39,36 +38,8 @@ import org.veridger.files.ProcessAccount;
  */
 class HookClientCallBudgetTest {
 
-    private static final String SECRET = ResidentAddress.newSecret();
+    private static final String SECRET = ClientSetup.SECRET;
     private static final HookCall CALL = new HookCall(List.of("codex"), "{}".getBytes(StandardCharsets.UTF_8));
-
-    /** The parts of a client over a temporary home whose resident program file is the class given. */
-    private record Parts(Path home, ClientEnvironment environment, StateFolder state, ResidentJar jar, ResidentProcess processes, AddressFile addressFile,
-            ResidentFinder finder, ResidentClient client, ResidentLauncher launcher, OwnerOnlyFiles files) {
-
-        static Parts in(Path dir, Class<?> program) throws IOException {
-            Path home = Files.createDirectories(dir.resolve("home"));
-            Path tmp = Files.createDirectories(dir.resolve("tmp"));
-            Path keyDir = Files.createDirectories(dir.resolve("keys"));
-            Path clientJar = ResidentLauncherLifecycleTest.createStubJar(dir, program);
-            ClientEnvironment environment = new ClientEnvironment(home.toString(), ProcessAccount.name().orElse(""),
-                    keyDir.toString(), Path.of(ProcessHandle.current().info().command().orElseThrow()), tmp, clientJar);
-            StateFolder state = StateFolder.locate(environment.userHome(), environment.keyFolderText());
-            ResidentJar jar = ResidentJar.besideClient(clientJar);
-            ResidentProcess processes = new ResidentProcess();
-            AddressFile addressFile = new AddressFile(state.addressFile());
-            ResidentFinder finder = new ResidentFinder(addressFile, processes);
-            ResidentClient client = new ResidentClient(new Wire(), HookClient.ANSWER_TIMEOUT_MILLIS);
-            ResidentLauncher launcher = new ResidentLauncher(state, environment, jar, finder, client, processes, addressFile);
-            OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(state.directory(), environment.userName());
-            files.createDirectories(state.directory());
-            return new Parts(home, environment, state, jar, processes, addressFile, finder, client, launcher, files);
-        }
-
-        HookClient hook() {
-            return new HookClient(jar, finder, client, launcher, processes, HookClient.CALL_BUDGET_MILLIS);
-        }
-    }
 
     /** The input of the host calls: not blank, so the call needs the program (a blank one is answered without it). */
     private static final byte[] CALL_INPUT = "{}".getBytes(StandardCharsets.UTF_8);
@@ -167,11 +138,11 @@ class HookClientCallBudgetTest {
     @Test
     @DisplayName("RHS-11 a call whose budget is spent before it finds a program starts none and asks nothing: the message of a call out of time")
     void aSpentBudgetStartsNothing(@TempDir Path dir) throws Exception {
-        Parts parts = Parts.in(dir, HookClientStartDeadlineTest.LateResidentStub.class);
+        ClientSetup setup = ClientSetup.in(dir, StubJar.create(dir, HookClientStartDeadlineTest.LateResidentStub.class));
 
-        assertThatThrownBy(() -> parts.hook().call(CALL, Deadline.after(0)))
+        assertThatThrownBy(() -> setup.hook().call(CALL, Deadline.after(0)))
                 .isInstanceOf(ResidentException.class).hasMessageStartingWith("the hook call ran out of its time (9 s, below");
-        assertThat(parts.state().logFile()).as("no program was started").doesNotExist();
+        assertThat(setup.state().logFile()).as("no program was started").doesNotExist();
     }
 
     @Test
@@ -243,7 +214,8 @@ class HookClientCallBudgetTest {
     @Test
     @DisplayName("RHS-14 a host call that finds no program starts one and is answered within its budget: the exit code and the streams of the answer are the program's (exit 3 here), whatever the words of the call")
     void aCallThatStartsTheProgramIsAnswered(@TempDir Path dir) throws Exception {
-        Parts parts = Parts.in(dir, ServingStub.class);
+        ClientSetup setup = ClientSetup.in(dir, StubJar.create(dir, ServingStub.class));
+        setup.files();
         Wire wire = new Wire();
         HttpServer program = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         program.createContext("/call", exchange -> {
@@ -257,22 +229,22 @@ class HookClientCallBudgetTest {
         });
         program.start();
         try {
-            Files.writeString(parts.state().directory().resolve("stub-port"), Integer.toString(program.getAddress().getPort()));
+            Files.writeString(setup.state().directory().resolve(ServingStub.PORT), Integer.toString(program.getAddress().getPort()));
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             ByteArrayOutputStream err = new ByteArrayOutputStream();
 
-            int exit = new ClientCommand(parts.hook()).run(new String[] {"claude", "extra"},
+            int exit = new ClientCommand(setup.hook()).run(new String[] {"claude", "extra"},
                     new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8)), new PrintStream(out, true, StandardCharsets.UTF_8),
                     new PrintStream(err, true, StandardCharsets.UTF_8));
 
             assertThat(exit).isEqualTo(3);
             assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("words [claude, extra]");
             assertThat(err.toString(StandardCharsets.UTF_8)).isEqualTo("refused\n");
-            assertThat(parts.state().logFile()).as("the call started the program").exists();
+            assertThat(setup.state().logFile()).as("the call started the program").exists();
         } finally {
             program.stop(0);
-            HookClientStartDeadlineTest.endStubs(parts.state());
-            ResidentLauncherLifecycleTest.awaitRuntimeCleanup(parts.home());
+            HookClientStartDeadlineTest.endStubs(setup.state());
+            ResidentLauncherLifecycleTest.awaitRuntimeCleanup(setup.home());
         }
     }
 
@@ -300,30 +272,17 @@ class HookClientCallBudgetTest {
 
     /**
      * A program that names itself in the state folder and gets ready at once at the port that the test wrote into the file
-     * {@code stub-port} of the state folder (a server of the test answers there), then stays.
+     * {@link #PORT} of the state folder (a server of the test answers there), then stays.
      */
     public static final class ServingStub {
 
+        static final String PORT = "port-of-the-test";
+
         static void main(String[] args) throws IOException, InterruptedException {
             Path stateDir = Path.of(args[1]);
-            long pid = ProcessHandle.current().pid();
-            Files.writeString(stateDir.resolve("stub-" + pid), Long.toString(pid));
-            long start = ProcessHandle.current().info().startInstant().map(Instant::toEpochMilli).orElse(0L);
-            String port = Files.readString(stateDir.resolve("stub-port")).strip();
-            String body = "port=" + port + "\npid=" + pid + "\nprocessStart=" + start + "\nbuild=" + args[2]
-                    + "\nsecret=" + secret() + "\n";
-            Path partial = stateDir.resolve("address.tmp-" + pid);
-            Files.writeString(partial, body);
-            Files.move(partial, stateDir.resolve("address"), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            StubJar.Program.name(stateDir, "stub-" + ProcessHandle.current().pid());
+            StubJar.Program.publish(stateDir, Files.readString(stateDir.resolve(PORT)), args[2]);
             Thread.sleep(30_000L);
-        }
-
-        /** A secret of the form of the address file (32 random bytes in base64url): the jar of the stub holds this class only. */
-        private static String secret() {
-            byte[] bytes = new byte[32];
-            new java.security.SecureRandom().nextBytes(bytes);
-            return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         }
     }
 }

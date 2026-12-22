@@ -70,7 +70,7 @@ class JarProcessTest {
         assertThat(run.err()).as("stderr").isEmpty();
         assertThat(run.exit()).as("exit code").isZero();
         assertThat(run.out()).matches("(?s)[^\\n]*\\n");
-        Attestations.Stamp stamp = jar.stamp(host, "issue_save", KOREAN_INPUT, run);
+        Attestations.Stamp stamp = jar.stamp(host, KOREAN_INPUT, run);
         assertThat(run.document()).isEqualTo(host.allowed(KOREAN_INPUT, stamp.token()));
     }
 
@@ -128,13 +128,13 @@ class JarProcessTest {
         assertThat(jar.startResident().exit()).isZero();
         Run run = jar.run(stdin, "claude");
         assertThat(run.err()).isEmpty();
-        Attestations.Stamp stamp = jar.stamp(claude, "issue_save", input, run);
+        Attestations.Stamp stamp = jar.stamp(claude, input, run);
         assertThat(run.document()).isEqualTo(claude.allowed(input, stamp.token()));
         // and again
         Run second = jar.run(stdin, "claude");
         assertThat(second.err()).isEmpty();
         assertThat(second.exit()).isZero();
-        Attestations.Stamp again = jar.stamp(claude, "issue_save", input, second);
+        Attestations.Stamp again = jar.stamp(claude, input, second);
         assertThat(second.document()).isEqualTo(claude.allowed(input, again.token()));
     }
 

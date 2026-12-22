@@ -15,9 +15,9 @@ import java.util.stream.Collectors;
  *
  * <p>The twenty-one mutating ledger write tools carry the {@code operationKey} of the call in the claim. {@code ledger_whoami},
  * {@code ledger_rule_drafts}, the five attachment tools, and the twenty-one read tools do not: their claim's operation
- * key is empty (the begin is made idempotent by its own {@code operationKey}, which the digest of the arguments covers,
- * chunk and finish are bound to the upload by {@code uploadId} / {@code attachmentId}, and read tools take no
- * {@code operationKey}).
+ * key is empty. A call of {@code artifact_begin} is made idempotent by its own {@code operationKey}, which the digest of the
+ * arguments covers; the calls that send a chunk and finish are bound to the upload by {@code uploadId} / {@code attachmentId};
+ * read tools take no {@code operationKey}.
  *
  * <p>Each tool also says who signs its call when a subagent makes it ({@link SubagentAuthor}). That is stated for every tool
  * that differs from the rule and never derived from the operation key: {@code ledger_whoami} and {@code ledger_rule_drafts}

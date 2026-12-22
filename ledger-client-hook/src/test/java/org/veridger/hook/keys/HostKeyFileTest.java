@@ -22,7 +22,7 @@ import org.veridger.hook.keys.HostKeyException.Reason;
 
 /**
  * HK-044 (file format part): what {@link HostKeyFile} writes and reads, without a file system. The key store tests of
- * HK-024 .. HK-040 cover the same behaviour through real files; this class pins each refusal reason of the format. The key
+ * HK-024 to HK-040 cover the same behavior through real files; this class pins each refusal reason of the format. The key
  * file belongs to a server of the PC account: there is no author in its name or its content.
  */
 class HostKeyFileTest {
