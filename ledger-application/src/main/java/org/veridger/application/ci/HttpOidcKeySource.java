@@ -278,10 +278,6 @@ public class HttpOidcKeySource implements OidcKeySource {
     }
 
     private <T> T decodeJson(String body, Class<T> type) {
-        // the JSON text null is valid JSON and holds no document
-        if ("null".equals(body.strip())) {
-            throw rejected();
-        }
         try {
             return json.read(body, type);
         } catch (InfrastructureException invalid) {

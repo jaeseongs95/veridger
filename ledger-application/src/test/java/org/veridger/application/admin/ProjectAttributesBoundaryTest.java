@@ -13,6 +13,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.failedWith;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -24,6 +25,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
 import org.veridger.application.admin.ProjectAttributeService.DefinitionCommand;
@@ -40,6 +42,7 @@ import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ProjectAttrDef;
@@ -115,7 +118,7 @@ class ProjectAttributesBoundaryTest {
                 3L, AuthorId.OWNER, NOW);
         when(attrs.findDefinition("tags")).thenReturn(Optional.of(existingCode));
         DefinitionCommand noopCmd = new DefinitionCommand("tags", null, null, "   ", "   ",
-                null, null, null, null, null, null, null, "   ", null);
+                null, null, null, null, null, null, null, "   ", 3L);
         assertThat(service.define(noopCmd, OWNER)).isEqualTo(existingCode);
         verify(attrs, never()).updateDefinition(any(), anyLong());
 
@@ -163,10 +166,38 @@ class ProjectAttributesBoundaryTest {
         when(attrs.inUse("cat")).thenReturn(false);
         when(attrs.updateDefinition(any(), eq(1L))).thenReturn(true);
         DefinitionCommand toMulti = new DefinitionCommand("cat", "분류2", "Cat2", "CODE", "PROJECT_KIND",
-                true, false, true, null, "WEB", "test_cases", 6, "ACTIVE", null);
+                true, false, true, null, "WEB", "test_cases", 6, "ACTIVE", 1L);
         ProjectAttrDef updated = service.define(toMulti, OWNER);
         assertThat(updated).isNotNull();
         verify(audit).record(eq(OWNER), any(), eq("cat"), anyString());
+    }
+
+    @Test
+    @DisplayName("A definition without a version is an add and never changes the one of that name; one with a version is a change and never adds")
+    void anAddIsNotAChange() {
+        ProjectAttrRepository attrs = mock(ProjectAttrRepository.class);
+        OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
+        ProjectAttributeService service = new ProjectAttributeService(attrs, mock(ProjectRepository.class),
+                mock(CommonCodeRepository.class), mock(WorkRuleEnforcementPolicy.class), audit,
+                mock(TestStandings.class), CLOCK);
+        when(attrs.findDefinition("test_cases")).thenReturn(Optional.of(flagDef("test_cases", "N")));
+        when(attrs.findDefinition("gone")).thenReturn(Optional.empty());
+        when(attrs.updateDefinition(any(), anyLong())).thenReturn(true);
+
+        for (String nameKo : new String[] { "다른 이름", "test_cases" }) {
+            DefinitionCommand add = new DefinitionCommand("test_cases", nameKo, null, null, null, null, null, null, null,
+                    null, null, null, null, null);
+            assertThatThrownBy(() -> service.define(add, OWNER)).as("an add named %s", nameKo)
+                    .satisfies(failedWith(ConflictCode.DUPLICATE_KEY, "project attribute test_cases"));
+        }
+        DefinitionCommand change = new DefinitionCommand("gone", "없음", null, null, null, null, null, null, null, null,
+                null, null, null, 0L);
+        assertThatThrownBy(() -> service.define(change, OWNER))
+                .satisfies(failedWith(LookupCode.NOT_FOUND, "project attribute", "gone"));
+
+        verify(attrs, never()).insertDefinition(any());
+        verify(attrs, never()).updateDefinition(any(), anyLong());
+        verify(audit, never()).record(any(), any(), anyString(), anyString());
     }
 
     @Test

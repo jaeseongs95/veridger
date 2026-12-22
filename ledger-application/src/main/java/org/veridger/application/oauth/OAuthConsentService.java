@@ -454,11 +454,7 @@ public class OAuthConsentService {
             throw ValidationException.invalid("oauth", ValidationReason.OAUTH_PAUSED);
         }
         JsonDocument hostsJson = row.dcrRedirectHostsJson();
-        if (hostsJson == null || hostsJson.text().isBlank()) {
-            return List.of();
-        }
-        String[] hosts = json.read(hostsJson, String[].class);
-        return hosts == null ? List.of() : List.of(hosts);
+        return hostsJson == null ? List.of() : List.of(json.read(hostsJson, String[].class));
     }
 
     private ValidatedAuthorizeRequest checkAuthorize(@Nullable AuthorizeQuery query) {

@@ -140,14 +140,11 @@ public class OidcJwtVerifier {
             String headerText = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(headerOpt.orElseThrow())).toString();
             String payloadText = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(payloadOpt.orElseThrow())).toString();
             JwtHeader header = json.read(headerText, JwtHeader.class);
-            Optional<OidcJwsAlgorithm> algOpt = header == null ? Optional.empty() : OidcJwsAlgorithm.parse(header.alg());
+            Optional<OidcJwsAlgorithm> algOpt = OidcJwsAlgorithm.parse(header.alg());
             if (algOpt.isEmpty()) {
                 return Optional.empty();
             }
             Map<?, ?> claims = json.read(payloadText, Map.class);
-            if (claims == null) {
-                return Optional.empty();
-            }
             String signatureBase64 = URL_ENCODER.encodeToString(sigOpt.orElseThrow());
             String signingInput = headerPart + "." + payloadPart;
             return Optional.of(new ParsedJwt(algOpt.orElseThrow(), header.kid(), signingInput, signatureBase64, claims));

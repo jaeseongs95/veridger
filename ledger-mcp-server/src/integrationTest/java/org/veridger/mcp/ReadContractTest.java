@@ -30,7 +30,9 @@ import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.admin.ProjectService.RenameCommand;
+import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneStatus;
@@ -135,11 +137,18 @@ class ReadContractTest {
                 TestOwners.OWNER);
         milestones.add(otherProject, original, null);
         assertThatThrownBy(() -> milestones.changeItemMilestone(HistoryEntity.ISSUE, seed.issue(), original, true))
-                .isInstanceOf(LookupException.class);
+                .isInstanceOfSatisfying(LookupException.class, e -> {
+                    assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND);
+                    assertThat(e.args()).containsExactly("milestone", original);
+                });
         milestones.add(seed.project(), original, null);
-        assertThatThrownBy(() -> milestones.add(seed.project(), original, null)).isInstanceOf(ConflictException.class);
+        assertThatThrownBy(() -> milestones.add(seed.project(), original, null)).isInstanceOfSatisfying(
+                ConflictException.class, e -> assertThat(e.code()).isEqualTo(ConflictCode.DUPLICATE_KEY));
         assertThatThrownBy(() -> milestones.changeItemMilestone(HistoryEntity.ISSUE, seed.issue(), "미등록", true))
-                .isInstanceOf(LookupException.class);
+                .isInstanceOfSatisfying(LookupException.class, e -> {
+                    assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND);
+                    assertThat(e.args()).containsExactly("milestone", "미등록");
+                });
         milestones.changeItemMilestone(HistoryEntity.ISSUE, seed.issue(), original, true);
         milestones.changeItemMilestone(HistoryEntity.ISSUE, seed.issue(), original, true);
         milestones.update(seed.project(), scenario.bean(MilestoneRepository.class).find(seed.project(), original)

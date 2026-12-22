@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.function.Consumer;
+import org.veridger.domain.error.ErrorCode;
+import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
@@ -14,6 +16,14 @@ import org.veridger.domain.error.ValidationReason;
 public final class Refusals {
 
     private Refusals() {
+    }
+
+    /** The failure is a failure of the ledger with exactly this code and these arguments. */
+    public static Consumer<Throwable> failedWith(ErrorCode code, String... args) {
+        return failure -> assertThat(failure).isInstanceOfSatisfying(LedgerException.class, failed -> {
+            assertThat(failed.code()).as("code of %s", failed).isEqualTo(code);
+            assertThat(failed.args()).as("arguments of %s", failed).isEqualTo(List.of(args));
+        });
     }
 
     /** The failure is a validation failure whose first issue has exactly this path, this reason and these reason arguments. */

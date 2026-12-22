@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.failedWith;
 import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Clock;
@@ -55,7 +56,7 @@ import org.veridger.database.repository.SessionGrantRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureException;
-import org.veridger.domain.error.LookupException;
+import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OAuthKeyRequest;
 import org.veridger.domain.model.OAuthPendingConsent;
@@ -125,11 +126,11 @@ class OAuthServicesBoundaryTest {
                 grantState, ids, JSON, audit, FIXED_CLOCK, null, settings))
                 .isInstanceOf(NullPointerException.class).hasMessage("pendingConsents");
 
-        // Full constructor with settings returning blank and "null" hostsJson
+        // Full constructor with settings that hold a list of hosts and settings that hold none
         OAuthConsentService service = new OAuthConsentService(clients, authCodes, projects, pinner, sessions,
                 sessionGrants, grantState, ids, JSON, audit, FIXED_CLOCK, pending, settings);
         when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, null, null, null,
-                JsonDocument.of("null"), null, null));
+                JsonDocument.of("[\"app.example.com\"]"), null, null));
         assertThat(service.validateAuthorizeRequest(sampleQuery()).client()
                 .clientId()).isEqualTo("oc_1");
         when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, null, null, null,
@@ -141,7 +142,8 @@ class OAuthServicesBoundaryTest {
 
         // the operational state is always read: OFF hides the flow, PAUSED refuses it
         when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.OFF, null, null, null, null, null, null));
-        assertThatThrownBy(() -> service.validateAuthorizeRequest(query)).isInstanceOf(LookupException.class);
+        assertThatThrownBy(() -> service.validateAuthorizeRequest(query))
+                .satisfies(failedWith(LookupCode.NOT_FOUND, "oauth", "disabled"));
         when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.PAUSED, null, null, null, null, null, null));
         assertThatThrownBy(() -> service.validateAuthorizeRequest(query))
                 .satisfies(refusal("oauth", ValidationReason.OAUTH_PAUSED));
@@ -169,7 +171,8 @@ class OAuthServicesBoundaryTest {
 
         when(pending.countLiveByClient("oc_1", NOW)).thenReturn(0L);
         when(clients.lockLive("oc_1")).thenReturn(false);
-        assertThatThrownBy(() -> service.createPendingConsent(query, ACTOR)).isInstanceOf(LookupException.class);
+        assertThatThrownBy(() -> service.createPendingConsent(query, ACTOR))
+                .satisfies(failedWith(LookupCode.NOT_FOUND, "oauth_client", "oc_1"));
 
         // approveWithConsent: null command & consume() race inside recordFirst
         assertThatThrownBy(() -> service.approveWithConsent(null, "ocn_1", ACTOR))
@@ -181,13 +184,15 @@ class OAuthServicesBoundaryTest {
         when(pending.consume("ocn_ok", ACTOR.value(), NOW)).thenReturn(false);
         assertThatThrownBy(() -> service.approveWithConsent(new ApproveCommand(query, null, List.of(), null),
                 "ocn_ok", ACTOR))
-                .isInstanceOf(ConflictException.class);
+                .satisfies(failedWith(ConflictCode.OAUTH_CONSENT_CHANGED, "oauth_pending_consent"));
 
-        // denyWithConsent: lockLive=false -> LookupException, consume=false -> ConflictException
+        // denyWithConsent: lockLive=false -> NOT_FOUND, consume=false -> OAUTH_CONSENT_CHANGED
         when(clients.lockLive("oc_1")).thenReturn(false);
-        assertThatThrownBy(() -> service.denyWithConsent(query, "ocn_ok", ACTOR)).isInstanceOf(LookupException.class);
+        assertThatThrownBy(() -> service.denyWithConsent(query, "ocn_ok", ACTOR))
+                .satisfies(failedWith(LookupCode.NOT_FOUND, "oauth_client", "oc_1"));
         when(clients.lockLive("oc_1")).thenReturn(true);
-        assertThatThrownBy(() -> service.denyWithConsent(query, "ocn_ok", ACTOR)).isInstanceOf(ConflictException.class);
+        assertThatThrownBy(() -> service.denyWithConsent(query, "ocn_ok", ACTOR))
+                .satisfies(failedWith(ConflictCode.OAUTH_CONSENT_CHANGED, "oauth_pending_consent"));
 
         // Every single field mismatch in verifyPendingConsentMatches & ensureLiveConsentId
         List<OAuthPendingConsent> mismatchedRows = List.of(
@@ -201,7 +206,8 @@ class OAuthServicesBoundaryTest {
                 new OAuthPendingConsent("ocn_m", "oc_1", ACTOR.value(), REDIRECT, "st1", CHALLENGE, RESOURCE, "mcp:tools", NOW.minusSeconds(100), NOW.minusSeconds(1), null));
         for (OAuthPendingConsent bad : mismatchedRows) {
             when(pending.findByConsentId("ocn_m")).thenReturn(Optional.of(bad));
-            assertThatThrownBy(() -> service.denyWithConsent(query, "ocn_m", ACTOR)).isInstanceOf(ConflictException.class);
+            assertThatThrownBy(() -> service.denyWithConsent(query, "ocn_m", ACTOR))
+                    .satisfies(failedWith(ConflictCode.OAUTH_CONSENT_CHANGED, "oauth_pending_consent"));
             // ensureLiveConsentId recovers by creating a fresh consentId
             assertThat(service.ensureLiveConsentId(query, "ocn_m", ACTOR)).startsWith("ocn_");
         }
@@ -231,16 +237,18 @@ class OAuthServicesBoundaryTest {
         IdAllocator ids = mock(IdAllocator.class);
         OAuthSettingService service = new OAuthSettingService(repo, JSON, auditWriter(ids), FIXED_CLOCK);
 
-        // resolveEffective clamping: stored retention < MIN_RETENTION and > ceiling, plus blank/"null" hostsJson
+        // resolveEffective clamping: stored retention < MIN_RETENTION and > ceiling, with a stored list of hosts and with none
         YamlCeiling ceiling = new YamlCeiling(true, true, 50, Duration.ofDays(3));
-        when(repo.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, 1, 20, 60, JsonDocument.of("null"), null, null));
+        when(repo.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, 1, 20, 60,
+                JsonDocument.of("[\"app.example.com\"]"), null, null));
         EffectiveSetting minClamped = service.resolveEffective(ceiling);
         assertThat(minClamped.pruneRetention()).isEqualTo(OAuthPruneService.MIN_RETENTION);
-        assertThat(minClamped.dcrRedirectHosts()).isEmpty();
+        assertThat(minClamped.dcrRedirectHosts()).containsExactly("app.example.com");
 
         when(repo.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, 1, 20, 86400 * 10, null, null, null));
         EffectiveSetting maxClamped = service.resolveEffective(ceiling);
         assertThat(maxClamped.pruneRetention()).isEqualTo(Duration.ofDays(3));
+        assertThat(maxClamped.dcrRedirectHosts()).isEmpty();
 
         // resolveEffective with all-null stored settings (defaults) under enabled and disabled YAML ceilings
         when(repo.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, null, null, null, null, null, null));
@@ -306,9 +314,9 @@ class OAuthServicesBoundaryTest {
         DcrRequest loopbackReq = new DcrRequest("App", List.of(REDIRECT), List.of("authorization_code"), List.of("code"), "none");
         when(clients.countLiveDynamic()).thenReturn(0L);
 
-        // settings with null and "null" hostsJson
+        // settings that hold no hosts and settings that hold a list of them
         OAuthAdminService full = new OAuthAdminService(clients, tokens, JSON, audit, FIXED_CLOCK, settings, auditQuery);
-        for (JsonDocument hostsDoc : new @Nullable JsonDocument[] { null, JsonDocument.of("null") }) {
+        for (JsonDocument hostsDoc : new @Nullable JsonDocument[] { null, JsonDocument.of("[\"app.example.com\"]") }) {
             when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, 1, 10, null, hostsDoc, null, null));
             assertThat(full.registerDynamicClient(loopbackReq, 10)).isInstanceOf(OAuthAdminService.DcrOutcome.Registered.class);
         }

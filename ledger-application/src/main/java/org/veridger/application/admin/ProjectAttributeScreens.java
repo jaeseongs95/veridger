@@ -37,7 +37,7 @@ public class ProjectAttributeScreens {
     }
 
     /**
-     * Adds or changes one definition as the owner.
+     * Adds one definition as the owner, or changes one when the command has the version that was read.
      *
      * @param input the form as the person typed it, shown again by the page of a refusal
      * @param failure where the page of a refusal is registered

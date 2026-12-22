@@ -42,12 +42,21 @@ public final class LedgerJson {
         return read(document.text(), type);
     }
 
+    /**
+     * Reads a text as a {@code type}. The JSON text {@code null} is valid JSON and holds no {@code type}, so it is refused as a
+     * text that is not JSON is: the answer is never null.
+     */
     public <T> T read(String text, Class<T> type) {
+        T value;
         try {
-            return mapper.readValue(text, type);
+            value = parse(text, type);
         } catch (JacksonException e) {
             throw new InfrastructureException(InfrastructureCode.INTERNAL_ERROR, List.of(), e);
         }
+        if (value == null) {
+            throw new InfrastructureException(InfrastructureCode.INTERNAL_ERROR, List.of());
+        }
+        return value;
     }
 
     /**
@@ -60,7 +69,7 @@ public final class LedgerJson {
     public <T> T readStored(@Nullable String text, Class<T> type, String row) {
         T value;
         try {
-            value = text == null ? null : mapper.readValue(text, type);
+            value = parse(text, type);
         } catch (JacksonException e) {
             throw unreadable(row, e);
         }
@@ -68,6 +77,11 @@ public final class LedgerJson {
             throw unreadable(row, null);
         }
         return value;
+    }
+
+    /** What the text holds: null for no text and for the JSON text {@code null}. */
+    private <T> @Nullable T parse(@Nullable String text, Class<T> type) {
+        return text == null ? null : mapper.readValue(text, type);
     }
 
     private static InfrastructureException unreadable(String row, @Nullable Throwable cause) {

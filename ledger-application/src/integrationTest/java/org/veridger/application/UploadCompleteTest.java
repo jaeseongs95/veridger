@@ -4,6 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.failedWith;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -32,7 +33,7 @@ import org.veridger.application.json.LedgerJson;
 import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.repository.UploadStagingRepository;
-import org.veridger.domain.error.LedgerException;
+import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.model.UploadStaging;
 import org.veridger.domain.rule.UploadState;
 
@@ -89,7 +90,7 @@ class UploadCompleteTest {
 
         assertThatThrownBy(() -> ctx.tx(() -> completing.completeUpload(actor, attachmentId, List.copyOf(closed))))
                 .as("the completion fails with an error; it never answers Finished with no files")
-                .isInstanceOf(LedgerException.class);
+                .satisfies(failedWith(LookupCode.ARTIFACT_NOT_FOUND, attachmentId));
 
         assertThat(ctx.bean(AttachmentRepository.class).findById(attachmentId)).as("no attachment row").isEmpty();
         assertThat(ctx.bean(AttachmentFileRepository.class).ofAttachment(attachmentId)).isEmpty();

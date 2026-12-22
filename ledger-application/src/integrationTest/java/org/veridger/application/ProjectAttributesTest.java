@@ -109,6 +109,11 @@ class ProjectAttributesTest {
         assertThat(defined.type().name()).isEqualTo("TEXT");
         assertThat(defined.system()).isFalse();
 
+        // an add of a name that is there changes nothing, whatever it would set
+        Expect.fails(() -> attributes.define(new DefinitionCommand(name, "다른 팀", "Other", "TEXT", null, null, null,
+                null, null, null, null, 50, null, null), TestOwners.OWNER), ConflictCode.DUPLICATE_KEY);
+        assertThat(attributes.definitions()).contains(defined);
+
         s.bean(ProjectService.class).add(new ProjectCommand(id, "P" + s.code(), "Attributes", null,
                 List.of(attr("kind", "data"), attr(name, "platform"))), TestOwners.OWNER);
         ProjectAttributes added = attributes.of(id);
@@ -117,15 +122,15 @@ class ProjectAttributesTest {
 
         // the format of a definition in use stays
         Expect.fails(() -> attributes.define(new DefinitionCommand(name, "담당 팀", "Team", "INTEGER", null, null, null,
-                null, null, null, null, 50, null, null), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
+                null, null, null, null, 50, null, defined.version()), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
         // a system attribute keeps its format
         var refused = Expect.failure(() -> attributes.define(new DefinitionCommand(ProjectAttrDef.TEST_CASES, "테스트",
-                "Tests", "TEXT", null, null, null, null, null, null, null, 20, null, null), TestOwners.OWNER),
+                "Tests", "TEXT", null, null, null, null, null, null, null, 20, null, 0L), TestOwners.OWNER),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(refused).reason()).isEqualTo(ValidationReason.SYSTEM_ATTRIBUTE);
 
         ProjectAttrDef retired = attributes.define(new DefinitionCommand(name, "담당 팀", "Team", null, null, null, null,
-                null, null, null, null, null, "INACTIVE", null), TestOwners.OWNER);
+                null, null, null, null, null, "INACTIVE", defined.version()), TestOwners.OWNER);
         assertThat(retired.state().name()).isEqualTo("INACTIVE");
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'PROJECT_ATTR_DEF' AND subject = ?").param(name).query(Long.class).single())
                 .isEqualTo(2);

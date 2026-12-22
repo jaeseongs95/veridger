@@ -42,7 +42,7 @@ import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.IdAllocator;
-import org.veridger.domain.error.LedgerException;
+import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
@@ -398,7 +398,7 @@ class DeliverableScreensTest {
         assertThatThrownBy(() -> screens.deliverable("1234567890123456789"))
                 .satisfies(refusal("id", ValidationReason.NOT_AN_INTEGER));
         assertThatThrownBy(() -> screens.deliverable(null)).satisfies(refusal("id", ValidationReason.NOT_AN_INTEGER));
-        assertThatThrownBy(() -> screens.deliverable("999999999999")).isInstanceOf(LookupException.class)
-                .isInstanceOf(LedgerException.class);
+        assertThatThrownBy(() -> screens.deliverable("999999999999")).isInstanceOfSatisfying(LookupException.class,
+                e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
     }
 }

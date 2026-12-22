@@ -52,8 +52,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class ProjectAttributeService {
 
     /**
-     * A definition to add or change. The English name falls back to the Korean one, the type to TEXT, the state to ACTIVE, the
-     * maximum to 1 (10 for a multi-valued attribute). A system attribute keeps its type, code group and number of values.
+     * A definition to add (no {@code version}) or to change (the {@code version} that was read). The English name falls back to
+     * the Korean one, the type to TEXT, the state to ACTIVE, the maximum to 1 (10 for a multi-valued attribute). A system
+     * attribute keeps its type, code group and number of values.
      */
     public record DefinitionCommand(@Nullable String name, @Nullable String nameKo, @Nullable String nameEn,
             @Nullable String type, @Nullable String codeGroup, @Nullable Boolean multi, @Nullable Boolean main,
@@ -215,29 +216,40 @@ public class ProjectAttributeService {
     }
 
     /**
-     * Adds a definition or changes the one of that name. A change is conditional on {@code version} (the version now when
-     * {@code null}). A system attribute keeps its type, code group and number of values; a definition that projects hold values
-     * of keeps its type and code group too.
+     * Adds a definition, or changes the one of that name. The {@code version} says which of the two the caller means: without
+     * one the name must be free, so an add never changes a definition that is there; with one the definition must be there and
+     * still have that version. A system attribute keeps its type, code group and number of values; a definition that projects
+     * hold values of keeps its type and code group too.
      *
      * @throws ValidationException SYSTEM_ATTRIBUTE when a change would alter the form of a system attribute
-     * @throws ConflictException VERSION_CONFLICT when the definition changed after it was read; DUPLICATE_KEY when another call
-     *         added it at the same moment
+     * @throws LookupException NOT_FOUND when the definition to change is not there
+     * @throws ConflictException VERSION_CONFLICT when the definition changed after it was read; DUPLICATE_KEY when the name to
+     *         add is taken, also by another call at the same moment
      */
     public ProjectAttrDef define(DefinitionCommand command, OwnerIdentity actor) {
         String name = ProjectAttrDef.checkedName("attr_name", command.name());
-        Optional<ProjectAttrDef> existing = attrs.findDefinition(name);
-        if (existing.isEmpty()) {
-            ProjectAttrDef created = build(command, name, null);
-            requireShowWhen(created);
-            try {
-                attrs.insertDefinition(created);
-            } catch (DuplicateKeyException duplicate) {
-                throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("project attribute " + name), duplicate);
-            }
-            audit.record(actor, OwnerAction.PROJECT_ATTR_DEF, name, "added " + describe(created));
-            return created;
+        Long version = command.version();
+        return version == null ? add(command, name, actor) : change(command, name, version, actor);
+    }
+
+    private ProjectAttrDef add(DefinitionCommand command, String name, OwnerIdentity actor) {
+        if (attrs.findDefinition(name).isPresent()) {
+            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("project attribute " + name));
         }
-        ProjectAttrDef current = existing.orElseThrow();
+        ProjectAttrDef created = build(command, name, null);
+        requireShowWhen(created);
+        try {
+            attrs.insertDefinition(created);
+        } catch (DuplicateKeyException duplicate) {
+            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("project attribute " + name), duplicate);
+        }
+        audit.record(actor, OwnerAction.PROJECT_ATTR_DEF, name, "added " + describe(created));
+        return created;
+    }
+
+    private ProjectAttrDef change(DefinitionCommand command, String name, long expected, OwnerIdentity actor) {
+        ProjectAttrDef current = attrs.findDefinition(name).orElseThrow(
+                () -> new LookupException(LookupCode.NOT_FOUND, List.of("project attribute", name)));
         ProjectAttrDef wanted = build(command, name, current);
         if (Objects.equals(wanted, current)) {
             return current;
@@ -250,7 +262,6 @@ public class ProjectAttributeService {
             throw ValidationException.invalid("val_type", ValidationReason.EXISTS_ONLY_FOR, "unused attribute");
         }
         requireShowWhen(wanted);
-        long expected = command.version() != null ? command.version() : current.version();
         if (!attrs.updateDefinition(wanted, expected)) {
             long now = attrs.findDefinition(name).map(ProjectAttrDef::version).orElse(-1L);
             throw Rows.versionConflict("project_attr_def", name, expected, now);

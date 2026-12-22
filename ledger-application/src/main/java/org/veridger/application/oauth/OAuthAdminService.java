@@ -191,11 +191,7 @@ public class OAuthAdminService {
 
     private List<String> currentDcrRedirectHosts() {
         JsonDocument hostsJson = settings.read().dcrRedirectHostsJson();
-        if (hostsJson == null || hostsJson.text().isBlank()) {
-            return List.of();
-        }
-        String[] hosts = json.read(hostsJson, String[].class);
-        return hosts == null ? List.of() : List.of(hosts);
+        return hostsJson == null ? List.of() : List.of(json.read(hostsJson, String[].class));
     }
 
     private static Optional<OAuthProtocolError> checkDynamicRequest(@Nullable DcrRequest request,

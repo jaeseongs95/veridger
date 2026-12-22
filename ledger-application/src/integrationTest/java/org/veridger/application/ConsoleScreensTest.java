@@ -4,6 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.failedWith;
 import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.ArrayList;
@@ -56,10 +57,14 @@ import org.veridger.application.read.ListService.IssueItem;
 import org.veridger.application.read.ListService.MilestoneRollup;
 import org.veridger.application.read.ListService.SpecItem;
 import org.veridger.application.read.ListService.TaskItem;
+import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.WriteResult.SaveResult;
-import org.veridger.domain.error.LedgerException;
+import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.CodeGroup;
@@ -143,7 +148,9 @@ class ConsoleScreensTest {
         assertThat(saved.read().attributes()).containsEntry("codeForm", form);
         assertThat(codesOf(saved.read())).contains("SCREEN_X");
         assertThatThrownBy(() -> screens.set(new CodeCommand("NOT_A_GROUP", "SCREEN_Y", "화면", "Screen", null, null, 47,
-                null), false, TestOwners.OWNER, form, refused)).isInstanceOf(LedgerException.class);
+                null), false, TestOwners.OWNER, form, refused))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().path()).isEqualTo("group"));
         assertThat(refused.shown()).isEqualTo(1);
         assertThat(refused.read().attributes()).containsEntry("codeForm", form);
         assertThat(codesOf(refused.read())).doesNotContain("SCREEN_Y");
@@ -176,14 +183,13 @@ class ConsoleScreensTest {
         assertThat(page.attributes().get("verificationOff")).asInstanceOf(
                 org.assertj.core.api.InstanceOfAssertFactories.collection(String.class)).contains(s.projectId());
         assertThat(page.sessions()).isNull();
-        assertThatThrownBy(() -> screens.add(addCommand, TestOwners.OWNER, add)).isInstanceOf(LedgerException.class);
-        assertThatThrownBy(() -> screens.rename(renameCommand, TestOwners.OWNER, rename))
-                .isInstanceOf(LedgerException.class);
-        assertThatThrownBy(() -> screens.edit(editCommand, TestOwners.OWNER, edit)).isInstanceOf(LedgerException.class);
+        Expect.fails(() -> screens.add(addCommand, TestOwners.OWNER, add), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> screens.rename(renameCommand, TestOwners.OWNER, rename), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> screens.edit(editCommand, TestOwners.OWNER, edit), ValidationCode.VALIDATION_FAILED);
         Registered<PageModel> activeFailure = new Registered<>();
-        assertThatThrownBy(() -> screens.setActive(
+        Expect.fails(() -> screens.setActive(
                 new org.veridger.application.admin.ProjectService.ActiveCommand(s.projectId(), false, null),
-                TestOwners.OWNER, activeFailure)).isInstanceOf(LedgerException.class);
+                TestOwners.OWNER, activeFailure), ValidationCode.VALIDATION_FAILED);
         assertThat(activeFailure.shown()).isEqualTo(1);
         assertThat(activeFailure.read().attributes()).containsKeys("projects", "activeProjectCount",
                 "inactiveProjectCount");
@@ -274,8 +280,7 @@ class ConsoleScreensTest {
         assertThat(added.shown()).isEqualTo(1);
         assertThat(added.read().attributes()).containsEntry("addForm", form).containsKeys("choice", "milestones");
         assertThat(page.attributes()).containsKeys("choice", "milestones").doesNotContainKey("addForm");
-        assertThatThrownBy(() -> screens.add(s.projectId(), "", "no name", form, refusedAdd))
-                .isInstanceOf(LedgerException.class);
+        Expect.fails(() -> screens.add(s.projectId(), "", "no name", form, refusedAdd), ValidationCode.VALIDATION_FAILED);
         assertThat(refusedAdd.read().attributes()).containsEntry("addForm", form);
         String renamedId = s.bean(MilestoneService.class).list(s.projectId()).stream()
                 .filter(m -> "2.0.0".equals(m.name())).findFirst().orElseThrow().id();
@@ -292,7 +297,7 @@ class ConsoleScreensTest {
         assertThat(screens.workspace(s.projectId(), milestoneId, HistoryEntity.SPEC, null).attributes().get("operationKey"))
                 .isNotEqualTo(specs.attributes().get("operationKey"));
         assertThatThrownBy(() -> screens.changeItemLink(s.projectId(), milestoneId, HistoryEntity.SPEC, "NO-SUCH-1", false,
-                refusedLink)).isInstanceOf(LedgerException.class);
+                refusedLink)).satisfies(failedWith(LookupCode.NOT_FOUND, "spec", "NO-SUCH-1"));
         assertThat(refusedLink.read().attributes()).containsEntry("itemId", "NO-SUCH-1").containsKey("workspace");
         screens.changeItemLink(s.projectId(), milestoneId, HistoryEntity.SPEC, spec.id(), false, added);
         assertThat(added.read().attributes()).containsEntry("itemId", spec.id());
@@ -477,8 +482,7 @@ class ConsoleScreensTest {
         StatusForm stale = new StatusForm(HistoryEntity.TASK, task.id(), choices.version() + 100,
                 choices.targets().getFirst(),
                 Scenario.REASON, "operation-key-1");
-        assertThatThrownBy(() -> screens.changeTaskStatus(TestOwners.OWNER, stale, refused))
-                .isInstanceOf(LedgerException.class);
+        Expect.fails(() -> screens.changeTaskStatus(TestOwners.OWNER, stale, refused), ConflictCode.VERSION_CONFLICT);
         assertThat(refused.read().attributes()).containsEntry("statusForm", stale).containsEntry("statusFormFailed", true)
                 .containsEntry("statusOperationKey", "operation-key-1");
         assertThat(s.bean(DetailService.class).task(task.id()).state()).isEqualTo(choices.state());
@@ -545,8 +549,7 @@ class ConsoleScreensTest {
                 .matchingCount()).isZero();
         screens.rename(author, "Console seven again", mine, TestOwners.OWNER, renamed);
         assertThat(renamed.read().sessions()).extracting(LedgerSession::alias).contains("Console seven again");
-        assertThatThrownBy(() -> screens.rename(author, "  ", mine, TestOwners.OWNER, refused))
-                .isInstanceOf(LedgerException.class);
+        Expect.fails(() -> screens.rename(author, "  ", mine, TestOwners.OWNER, refused), ValidationCode.VALIDATION_FAILED);
         assertThat(refused.read().sessions()).extracting(LedgerSession::author).contains(author);
         SyncResult result = screens.sync(new SyncCommand(author, s.projectId(), List.of("issue", "task"), null, null),
                 mine, TestOwners.OWNER, synced);

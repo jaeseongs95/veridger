@@ -224,11 +224,7 @@ public class OAuthSettingService {
     }
 
     private List<String> parseHosts(@Nullable JsonDocument hostsJson) {
-        if (hostsJson == null || hostsJson.text().isBlank()) {
-            return List.of();
-        }
-        String[] hosts = json.read(hostsJson, String[].class);
-        return hosts == null ? List.of() : List.of(hosts);
+        return hostsJson == null ? List.of() : List.of(json.read(hostsJson, String[].class));
     }
 
     private static String formatAuditDetail(SettingRow before, OAuthSetting after) {

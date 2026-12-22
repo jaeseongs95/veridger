@@ -21,7 +21,8 @@ import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
-import org.veridger.domain.error.LedgerException;
+import org.veridger.domain.error.TransitionCode;
+import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.workrule.RulesEnforce;
@@ -112,7 +113,8 @@ class WorkRuleConcurrencyTest {
         for (Outcome<String> o : outcomes) {
             if (!o.succeeded()) {
                 // Only expected domain TransitionException(NO_CHANGE) if another thread already published our draft
-                assertThat(o.failure()).isInstanceOf(LedgerException.class);
+                assertThat(o.failure()).isInstanceOfSatisfying(TransitionException.class,
+                        e -> assertThat(e.code()).isEqualTo(TransitionCode.NO_CHANGE));
             }
         }
         // Verify contiguous project_rules_rev 1..head with zero gaps

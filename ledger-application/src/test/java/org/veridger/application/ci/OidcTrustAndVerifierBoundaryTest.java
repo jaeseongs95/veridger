@@ -11,6 +11,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.failedWith;
 import static org.veridger.apptest.Refusals.refusal;
 
 import java.nio.charset.StandardCharsets;
@@ -47,7 +48,7 @@ import org.veridger.database.repository.OwnerAuditRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
-import org.veridger.domain.error.LookupException;
+import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
 import org.veridger.domain.error.ValidationReason;
@@ -444,7 +445,7 @@ class OidcTrustAndVerifierBoundaryTest {
         when(projects.existsById(ProjectId.of("MISSING"))).thenReturn(false);
         assertThatThrownBy(() -> service.create(new SavePolicyCommand("MISSING", "CI", "https://idp.example",
                 "veridger:x", "repo:acme/*", List.of(), false, false, null, null, null), ACTOR))
-                .isInstanceOf(LookupException.class);
+                .satisfies(failedWith(LookupCode.NOT_FOUND, "project", "MISSING"));
 
         when(projects.existsById(ProjectId.of("DEMO"))).thenReturn(true);
 
@@ -544,7 +545,7 @@ class OidcTrustAndVerifierBoundaryTest {
         when(trusts.findById("tp_missing")).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.update("tp_missing", new SavePolicyCommand("DEMO", "Main",
                 "https://idp.example", "veridger:demo", "repo:acme/*", List.of(), false, false, null, null, null),
-                0L, ACTOR)).isInstanceOf(LookupException.class);
+                0L, ACTOR)).satisfies(failedWith(LookupCode.NOT_FOUND, "oidc_trust", "tp_missing"));
 
         PolicyRow existingRow = new PolicyRow("tp_1", "DEMO", "Main", "https://idp.example", "veridger:demo",
                 "repo:acme/*", JsonDocument.of("[{\"claim\":\"ref\",\"match\":\"EXACT\",\"expected\":\"refs/heads/main\",\"protected_flag\":1}]"),
@@ -577,7 +578,8 @@ class OidcTrustAndVerifierBoundaryTest {
                 .satisfies(refusal("state", ValidationReason.REQUIRED));
         when(trusts.updateState(eq("tp_1"), eq(OidcTrustState.PAUSED), eq(1L), any(), any())).thenReturn(false);
         assertThatThrownBy(() -> service.setState("tp_1", OidcTrustState.PAUSED, 1L, ACTOR))
-                .isInstanceOf(ConflictException.class);
+                .isInstanceOfSatisfying(ConflictException.class,
+                        e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
 
         when(trusts.updateState(eq("tp_1"), eq(OidcTrustState.PAUSED), eq(2L), any(), any())).thenReturn(true);
         service.setState("tp_1", OidcTrustState.PAUSED, 2L, ACTOR);

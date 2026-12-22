@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.failedWith;
 import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Clock;
@@ -54,7 +55,7 @@ import org.veridger.database.repository.OwnerAuditRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
-import org.veridger.domain.error.LookupException;
+import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
 import org.veridger.domain.error.ValidationReason;
@@ -124,7 +125,8 @@ class CiServicesAndScreensBoundaryTest {
 
         // Missing project throws NOT_FOUND
         when(projects.existsById(ProjectId.of("MISSING"))).thenReturn(false);
-        assertThatThrownBy(() -> screens.page("MISSING", "https://mcp.example")).isInstanceOf(LookupException.class);
+        assertThatThrownBy(() -> screens.page("MISSING", "https://mcp.example"))
+                .satisfies(failedWith(LookupCode.NOT_FOUND, "project", "MISSING"));
 
         // Existing project page populates milestones, tokens, and formatted policy rules
         when(projects.existsById(ProjectId.of("DEMO"))).thenReturn(true);
@@ -169,14 +171,14 @@ class CiServicesAndScreensBoundaryTest {
         // revokeToken: null tokenId, token belonging to OTHER project refused, same project succeeds
         when(tokenService.findById(null)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> screens.revokeToken("DEMO", null, "https://mcp.example", ACTOR, captureFailure))
-                .isInstanceOf(LookupException.class);
+                .satisfies(failedWith(LookupCode.NOT_FOUND, "ci_token", ""));
         assertThat(Objects.requireNonNull(lastRecovery.get()).get().attributes()).containsKey("ciTokens");
 
         CiToken otherProjToken = new CiToken("ct_other", "OTHER", null, "other", "vdu_00000000", "h2",
                 CiToken.UPLOAD_SCOPE, ACTOR.value(), NOW, NOW.plusSeconds(86400), null, null, null);
         when(tokenService.findById("ct_other")).thenReturn(Optional.of(otherProjToken));
         assertThatThrownBy(() -> screens.revokeToken("DEMO", "ct_other", "https://mcp.example", ACTOR, captureFailure))
-                .isInstanceOf(LookupException.class);
+                .satisfies(failedWith(LookupCode.NOT_FOUND, "ci_token", "ct_other"));
 
         when(tokenService.findById("ct_1")).thenReturn(Optional.of(storedToken));
         screens.revokeToken("DEMO", "ct_1", "https://mcp.example", ACTOR, captureFailure);
@@ -215,7 +217,7 @@ class CiServicesAndScreensBoundaryTest {
         TrustPolicyInput crossProjUpdate = new TrustPolicyInput("tp_other", "0", "Main", "https://idp.example",
                 "veridger:demo", "repo:acme/*", "", false, false, null, null, "ACTIVE");
         assertThatThrownBy(() -> screens.saveTrustPolicy("DEMO", crossProjUpdate, "https://mcp.example", ACTOR,
-                VERIFIED, captureFailure)).isInstanceOf(LookupException.class);
+                VERIFIED, captureFailure)).satisfies(failedWith(LookupCode.NOT_FOUND, "oidc_trust", "tp_other"));
 
         // setTrustPolicyState: unverified step-up, null policyId, cross-project policyId, blank/unknown state, explicit version, bad version
         assertThatThrownBy(() -> screens.setTrustPolicyState("DEMO", "tp_1", "PAUSED", "2", "https://mcp.example",
@@ -225,9 +227,9 @@ class CiServicesAndScreensBoundaryTest {
 
         when(trustService.findById(null)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> screens.setTrustPolicyState("DEMO", null, "PAUSED", "2", "https://mcp.example",
-                ACTOR, VERIFIED, captureFailure)).isInstanceOf(LookupException.class);
+                ACTOR, VERIFIED, captureFailure)).satisfies(failedWith(LookupCode.NOT_FOUND, "oidc_trust", ""));
         assertThatThrownBy(() -> screens.setTrustPolicyState("DEMO", "tp_other", "PAUSED", "0", "https://mcp.example",
-                ACTOR, VERIFIED, captureFailure)).isInstanceOf(LookupException.class);
+                ACTOR, VERIFIED, captureFailure)).satisfies(failedWith(LookupCode.NOT_FOUND, "oidc_trust", "tp_other"));
         assertThatThrownBy(() -> screens.setTrustPolicyState("DEMO", "tp_1", "   ", "2", "https://mcp.example",
                 ACTOR, VERIFIED, captureFailure)).satisfies(refusal("state", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> screens.setTrustPolicyState("DEMO", "tp_1", "BOGUS", "2", "https://mcp.example",
@@ -385,12 +387,12 @@ class CiServicesAndScreensBoundaryTest {
         assertThatThrownBy(() -> service.issue(null, ACTOR)).satisfies(refusal("ci_token", ValidationReason.REQUIRED));
         when(projects.existsById(ProjectId.of("MISSING"))).thenReturn(false);
         assertThatThrownBy(() -> service.issue(new IssueCommand("MISSING", null, "label", 30), ACTOR))
-                .isInstanceOf(LookupException.class);
+                .satisfies(failedWith(LookupCode.NOT_FOUND, "project", "MISSING"));
 
         when(projects.existsById(ProjectId.of("DEMO"))).thenReturn(true);
         when(milestones.findById("DEMO", "ms_missing")).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.issue(new IssueCommand("DEMO", "ms_missing", "label", 30), ACTOR))
-                .isInstanceOf(LookupException.class);
+                .satisfies(failedWith(LookupCode.NOT_FOUND, "milestone", "ms_missing"));
 
         assertThatThrownBy(() -> service.issue(new IssueCommand("DEMO", "  ", null, 30), ACTOR))
                 .satisfies(refusal("label", ValidationReason.REQUIRED));
@@ -420,11 +422,13 @@ class CiServicesAndScreensBoundaryTest {
         CiToken alreadyRevoked = new CiToken("ct_rev", "DEMO", null, "l", "vdu_12345678", "h", CiToken.UPLOAD_SCOPE,
                 ACTOR.value(), NOW, NOW.plusSeconds(3600), null, NOW, ACTOR.value());
         when(tokens.findById("ct_rev")).thenReturn(Optional.of(alreadyRevoked));
-        assertThatThrownBy(() -> service.revoke("ct_rev", ACTOR)).isInstanceOf(LookupException.class);
+        assertThatThrownBy(() -> service.revoke("ct_rev", ACTOR))
+                .satisfies(failedWith(LookupCode.NOT_FOUND, "ci_token", "ct_rev"));
 
         when(tokens.findById(issued.token().id())).thenReturn(Optional.of(issued.token()));
         when(tokens.revoke(eq(issued.token().id()), any(), eq(ACTOR.value()))).thenReturn(false);
-        assertThatThrownBy(() -> service.revoke(issued.token().id(), ACTOR)).isInstanceOf(LookupException.class);
+        assertThatThrownBy(() -> service.revoke(issued.token().id(), ACTOR))
+                .satisfies(failedWith(LookupCode.NOT_FOUND, "ci_token", issued.token().id()));
 
         // findById / listAll bounds
         assertThat(service.findById(null)).isEmpty();

@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.failedWith;
 import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Instant;
@@ -240,7 +241,7 @@ class TestReadServiceBoundaryTest {
         when(h.lookup.findAny(List.of("ACME-S-0001")))
                 .thenReturn(List.of(new EntityLookupRepository.TypedFound(HistoryEntity.SPEC, specRow)));
         assertThatThrownBy(() -> h.service.read(new Query("P1", null, null, "scope", "ACME-S-0001", null, null, 10, null)))
-                .isInstanceOf(LookupException.class);
+                .satisfies(failedWith(LookupCode.NOT_FOUND, "test_scope", "ACME-S-0001"));
 
         // TASK scope with cursor paging (filters keys <= after).
         TestScopeRepository.Owner taskOwner = new TestScopeRepository.Owner("TASK", "ACME-T-0001");
