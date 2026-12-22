@@ -61,7 +61,7 @@ class HttpOidcKeySourceTlsTest {
             server.createContext("/", exchange -> {
                 String path = exchange.getRequestURI().getPath();
                 requests.add(exchange.getRequestHeaders().getFirst("Host") + path);
-                byte[] body = (path.equals("/jwks") ? keys : "{\"issuer\":\"" + uri() + "\",\"jwks_uri\":\"" + uri() + "/jwks\"}")
+                byte[] body = ("/jwks".equals(path) ? keys : "{\"issuer\":\"" + uri() + "\",\"jwks_uri\":\"" + uri() + "/jwks\"}")
                         .getBytes(StandardCharsets.UTF_8);
                 exchange.sendResponseHeaders(200, body.length);
                 try (OutputStream out = exchange.getResponseBody()) {

@@ -4,6 +4,7 @@ package org.veridger.application.write;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Supplier;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.ci.CiCaller;
@@ -54,14 +55,7 @@ public class TestManifestService {
         }
         ManifestStart start = steps.startManifest(actor, command.operationKey(), ProjectId.of(command.projectId()),
                 command.ingestId().strip());
-        List<TestSyncCommand.CaseInput> cases;
-        try {
-            cases = parse(start);
-        } catch (IngestFormatException refused) {
-            steps.failManifest(start, refused.problem(), refused.line());
-            throw ValidationException.invalid("ingest_id", ValidationReason.TEST_FILE_INVALID, refused.problem().name(),
-                    Long.toString(refused.line()));
-        }
+        List<TestSyncCommand.CaseInput> cases = casesOf(start);
         return syncParsed(start, () -> publisher.sync(actor, command.withFileCases(cases)));
     }
 
@@ -73,22 +67,27 @@ public class TestManifestService {
         }
         ManifestStart start = steps.startManifestAsCi(caller, ProjectId.of(command.projectId()),
                 command.ingestId().strip());
-        List<TestSyncCommand.CaseInput> cases;
+        List<TestSyncCommand.CaseInput> cases = casesOf(start);
+        return syncParsed(start, () -> publisher.syncAsCi(caller, command.withFileCases(cases)));
+    }
+
+    /** The cases of the file; a file that cannot be read is marked FAILED with its problem and line, and refused. */
+    private List<TestSyncCommand.CaseInput> casesOf(ManifestStart start) {
         try {
-            cases = parse(start);
+            return parse(start);
         } catch (IngestFormatException refused) {
             steps.failManifest(start, refused.problem(), refused.line());
             throw ValidationException.invalid("ingest_id", ValidationReason.TEST_FILE_INVALID, refused.problem().name(),
                     Long.toString(refused.line()));
         }
-        return syncParsed(start, () -> publisher.syncAsCi(caller, command.withFileCases(cases)));
     }
 
     /**
      * Runs the transactional sync against parsed file cases; when the immutable staged file is rejected for its own case
-     * content (for example an unknown or immutable {@code kind}, a duplicate key, or an anti-gaming refusal), marks the staged
-     * ingest {@code FAILED} in an independent transaction so the project staging slot is released immediately instead of
-     * staying blocked until {@code abandon-after}.
+     * content (for example an unknown or immutable {@code kind}, a duplicate key, or an unmet case it disables), marks the
+     * staged ingest {@code FAILED} in an independent transaction so the project staging slot is released immediately instead of
+     * staying blocked until {@code abandon-after}. A refusal of an option of the call ({@code unlink_missing},
+     * {@code renames}) says nothing of the file: it stays staged, and a call with other options syncs it.
      */
     private TestSyncResult syncParsed(ManifestStart start, Supplier<TestSyncResult> action) {
         try {
@@ -107,9 +106,8 @@ public class TestManifestService {
     }
 
     private static boolean isManifestContentFailure(ValidationException refused) {
-        return refused.issues().stream().anyMatch(issue -> issue.path().startsWith("cases[")
-                || issue.reason() == ValidationReason.TEST_CASE_UNMET_PROTECTED
-                || issue.reason() == ValidationReason.TEST_SCOPE_REDUCED);
+        return refused.issues().stream().anyMatch(issue -> Objects.equals(issue.path(), "cases")
+                || issue.path().startsWith("cases["));
     }
 
     private List<TestSyncCommand.CaseInput> parse(ManifestStart start) {
@@ -123,7 +121,7 @@ public class TestManifestService {
                     case TestRecord.CaseLine c -> cases.add(new TestSyncCommand.CaseInput(c.caseKind(),
                             c.testRef().value(), c.title(), c.purpose(), c.preconditions(), c.steps(),
                             c.expectedResult(), c.priority() == null ? null : c.priority().token(), c.framework(),
-                            c.path(), c.tags().isEmpty() ? null : c.tags(), c.disabled()));
+                            c.path(), c.tags(), c.disabled()));
                     case TestRecord.ResultLine r -> throw new IngestFormatException(IngestProblem.NOT_MANIFEST, r.line());
                     case TestRecord.Header _ -> {
                         // the header names the tool that wrote the file; it holds nothing to keep

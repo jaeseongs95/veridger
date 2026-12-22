@@ -26,12 +26,14 @@ import org.veridger.domain.rule.CodeAttributeSlot;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.rule.LinkKind;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.TestCaseText;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -136,10 +138,7 @@ public class CommonCodeService {
     public CodeResult set(CodeCommand command, boolean confirmReactivation, boolean confirmImpact,
             OwnerIdentity actor) {
         CodeGroup group = Tokens.parse("group", command.group(), CodeGroup.values());
-        if (group == CodeGroup.TEST_CASE_KIND) {
-            TestCaseText.requiredKindCode(command.code(), "code");
-        }
-        CodeValue code = CodeValue.of(command.code());
+        CodeValue code = codeOf(group, command);
         CodeState state = stateOf(command);
         return codes.findVersioned(group, code)
                 .map(existing -> {
@@ -164,10 +163,7 @@ public class CommonCodeService {
      */
     public Optional<CodeResult> addIfAbsent(CodeCommand command, OwnerIdentity actor) {
         CodeGroup group = Tokens.parse("group", command.group(), CodeGroup.values());
-        if (group == CodeGroup.TEST_CASE_KIND) {
-            TestCaseText.requiredKindCode(command.code(), "code");
-        }
-        CodeValue code = CodeValue.of(command.code());
+        CodeValue code = codeOf(group, command);
         if (codes.findVersioned(group, code).isPresent()) {
             return Optional.empty();
         }
@@ -192,8 +188,14 @@ public class CommonCodeService {
     }
 
     private static CodeState stateOf(CodeCommand command) {
-        return command.state() == null || command.state().isBlank() ? CodeState.ACTIVE
-                : Tokens.parse("state", command.state(), CodeState.values());
+        return VisibleText.hasVisibleGlyph(command.state())
+                ? Tokens.parse("state", command.state(), CodeState.values()) : CodeState.ACTIVE;
+    }
+
+    /** The code the command names; a kind of test cases is part of their ids, so its form is narrower than that of other codes. */
+    private static CodeValue codeOf(CodeGroup group, CodeCommand command) {
+        return CodeValue.of(group == CodeGroup.TEST_CASE_KIND ? TestCaseText.requiredKindCode(command.code(), "code")
+                : command.code());
     }
 
     /**
@@ -207,12 +209,9 @@ public class CommonCodeService {
         if (group.closed()) {
             throw ValidationException.invalid("code", ValidationReason.CLOSED_CODE_GROUP, group.name());
         }
-        if (group == CodeGroup.RELATION_KIND
-                && ("issue_rule".equals(code.value()) || "test_case_milestone".equals(code.value()))) {
+        // the token of a structural link is never looked up as a relation kind, so a code of that name could not be used
+        if (group == CodeGroup.RELATION_KIND && LinkKind.ofToken(code.value()) != LinkKind.RELATION) {
             throw ValidationException.invalid("code", ValidationReason.RESERVED_LINK_TOKEN, code.value());
-        }
-        if (group == CodeGroup.TEST_CASE_KIND) {
-            TestCaseText.requiredKindCode(code.value(), "code");
         }
         int sort = command.sortOrder() != null ? command.sortOrder() : DEFAULT_SORT_ORDER;
         CommonCode created = new CommonCode(group, code, command.nameKo(), command.nameEn(), command.descriptionKo(),
@@ -326,7 +325,7 @@ public class CommonCodeService {
 
     /** The direction the command names, or {@code current} when it names none (CANONICAL for a code that is new). */
     private static CodeDirection directionOf(CodeCommand command, CodeDirection current) {
-        if (command.direction() == null || command.direction().isBlank()) {
+        if (!VisibleText.hasVisibleGlyph(command.direction())) {
             return current;
         }
         return Tokens.parse("direction", command.direction(), CodeDirection.values());

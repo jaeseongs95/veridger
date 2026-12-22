@@ -339,11 +339,8 @@ public final class Scenario {
                 Objects.requireNonNull(historyRow(historyId).beforeData(), "history row has no beforeData"), type);
     }
 
+    /** The history rows of this scenario's project. */
     public long historyCount() {
-        return ctx.jdbc().sql("SELECT COUNT(*) FROM history").query(Long.class).single();
-    }
-
-    public long historyCountInProject() {
         return ctx.jdbc().sql("SELECT COUNT(*) FROM history WHERE project_id = ?")
                 .param(projectId).query(Long.class).single();
     }
@@ -368,12 +365,16 @@ public final class Scenario {
                 .param(projectId).query(Long.class).single();
     }
 
+    /** Every project of the ledger: what a read that spans all projects (the project list, the whole-ledger stats) must answer. */
     public long projectCount() {
         return ctx.jdbc().sql("SELECT COUNT(*) FROM project").query(Long.class).single();
     }
 
+    /** The receipts of the authors that hold a grant on this scenario's project; a receipt names its author, not a project. */
     public long requestReceiptCount() {
-        return ctx.jdbc().sql("SELECT COUNT(*) FROM request_receipt").query(Long.class).single();
+        return ctx.jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE author_id IN "
+                + "(SELECT author_id FROM session_grant WHERE project_id = ?)")
+                .param(projectId).query(Long.class).single();
     }
 
     public long requestReceiptCountForKey(String operationKey) {
@@ -381,8 +382,10 @@ public final class Scenario {
                 .param(operationKey).query(Long.class).single();
     }
 
+    /** The audit rows whose detail names this scenario's project. */
     public long ownerAuditCount() {
-        return ctx.jdbc().sql("SELECT COUNT(*) FROM owner_audit").query(Long.class).single();
+        return ctx.jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE detail LIKE ?")
+                .param("project=" + projectId + " %").query(Long.class).single();
     }
 
     public long ownerAuditCountForSubject(String subject) {

@@ -69,7 +69,7 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
     }
 
     /** The request as read. */
-    record Request(boolean ask, @Nullable String caseId, @Nullable TestCaseKey testRef, @Nullable TestWaiverKind kind,
+    record Request(Action action, @Nullable String caseId, @Nullable TestCaseKey testRef, @Nullable TestWaiverKind kind,
             @Nullable String waiverId, @Nullable Long expectedVersion, @Nullable String reason) {
     }
 
@@ -83,13 +83,16 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
         ProjectId project = ProjectId.of(c.projectId());
         Request r = request(c);
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty().text("project_id", project.value())
-                .text("action", r.ask() ? "request" : "withdraw").text("milestone_id", c.milestoneId())
+                .text("action", r.action().token()).text("milestone_id", c.milestoneId())
                 .text("milestone", c.milestone()).text("case_id", r.caseId())
                 .text("test_ref", r.testRef() == null ? null : r.testRef().value())
                 .text("kind", r.kind() == null ? null : r.kind().name()).text("waiver_id", r.waiverId())
                 .text("expected_version", r.expectedVersion() == null ? null : r.expectedVersion().toString())
                 .text("reason", r.reason());
-        return new Prepared<>(payload, ctx -> r.ask() ? ask(ctx, project, c, r) : withdraw(ctx, project, r));
+        return new Prepared<>(payload, ctx -> switch (r.action()) {
+            case REQUEST -> ask(ctx, project, c, r);
+            case WITHDRAW -> withdraw(ctx, project, r);
+        });
     }
 
     private TestWaiverResult ask(WriteContext ctx, ProjectId project, TestWaiverCommand c, Request r) {
@@ -193,7 +196,7 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
                 }
                 if (c.waiverId() != null || c.expectedVersion() != null) {
                     throw ValidationException.invalid(c.waiverId() != null ? "waiver_id" : "expected_version",
-                            ValidationReason.EXISTS_ONLY_FOR, "withdraw");
+                            ValidationReason.EXISTS_ONLY_FOR, Action.WITHDRAW.token());
                 }
                 if (c.kind() == null || c.kind().isBlank()) {
                     throw ValidationException.invalid("kind", ValidationReason.REQUIRED);
@@ -202,7 +205,7 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
                 String reason = reason(c.reason());
                 String caseId = byId ? TestCaseId.of(c.caseId().strip()).value() : null;
                 TestCaseKey ref = byRef ? TestCaseKey.of(c.testRef(), "test_ref") : null;
-                yield new Request(true, caseId, ref, kind, null, null, reason);
+                yield new Request(Action.REQUEST, caseId, ref, kind, null, null, reason);
             }
             case WITHDRAW -> {
                 if (c.waiverId() == null || c.waiverId().isBlank()) {
@@ -220,10 +223,10 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
                 if (c.caseId() != null || c.testRef() != null || c.kind() != null) {
                     throw ValidationException.invalid(
                             c.caseId() != null ? "case_id" : c.testRef() != null ? "test_ref" : "kind",
-                            ValidationReason.EXISTS_ONLY_FOR, "request");
+                            ValidationReason.EXISTS_ONLY_FOR, Action.REQUEST.token());
                 }
-                yield new Request(false, null, null, null, waiverId.toLowerCase(Locale.ROOT), c.expectedVersion(),
-                        TestSyncOperation.limited("reason", c.reason(), MAX_REASON));
+                yield new Request(Action.WITHDRAW, null, null, null, waiverId.toLowerCase(Locale.ROOT),
+                        c.expectedVersion(), TestSyncOperation.limited("reason", c.reason(), MAX_REASON));
             }
         };
     }

@@ -4,6 +4,7 @@ package org.veridger.application.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.List;
 import java.util.Objects;
@@ -36,6 +37,7 @@ import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.domain.workrule.WorkRuleSetState;
 import org.veridger.testing.TestOwners;
@@ -114,7 +116,7 @@ class WorkRuleScreensBoundaryTest {
 
             // Reorder with null CSV -> fails validation; reorder with valid CSV (with blanks/spaces) -> succeeds
             assertThatThrownBy(() -> screens.reorderProjectSets(s.projectId(), null, TestOwners.OWNER, fail))
-                    .isInstanceOf(ValidationException.class);
+                    .satisfies(refusal("set_codes", ValidationReason.UNKNOWN_VALUE, ""));
             screens.reorderProjectSets(s.projectId(), " " + setB + " , , " + setA + " ", TestOwners.OWNER, fail);
             assertThat(read.linkedSetsOfProject(s.projectId())).extracting(LinkedSetView::setCode).containsExactly(setB, setA);
 
@@ -238,7 +240,7 @@ class WorkRuleScreensBoundaryTest {
         screens.createSharedSet(new CreateSetForm(sharedCode, "Initial Shared"), TestOwners.OWNER, fail);
         CreateSetForm badForm = new CreateSetForm("BAD-CODE", "Bad");
         assertThatThrownBy(() -> screens.createSharedSet(badForm, TestOwners.OWNER, fail))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("set_code", ValidationReason.MUST_MATCH, ProjectCode.FORMAT.pattern()));
         PageModel failedCreatePage = fail.render();
         assertThat(failedCreatePage.attributes().get("createSetForm")).isSameAs(badForm);
 
@@ -255,7 +257,7 @@ class WorkRuleScreensBoundaryTest {
         DraftForm badDraft = new DraftForm(null, "ADD", "MUST", List.of("GENERAL"), "ALL", "PROCESS", null, null, null,
                 10, "   ", "Body");
         assertThatThrownBy(() -> screens.saveSharedDraft(sharedCode, badDraft, TestOwners.OWNER, fail))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("title", ValidationReason.REQUIRED));
         PageModel failedDraftPage = fail.render();
         assertThat(failedDraftPage.attributes().get("draftForm")).isSameAs(badDraft);
 

@@ -116,7 +116,8 @@ class CiAuthAndGateIntegrationTest {
         assertThat(issued.rawToken()).startsWith(CiToken.PREFIX);
         assertThat(issued.token().tokenPrefix()).startsWith(CiToken.PREFIX).hasSize(12);
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_ci_token WHERE token_hash = ? OR token_prefix = ?").param(issued.rawToken()).param(issued.rawToken()).query(Long.class).single()).isZero();
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'CI_TOKEN_ISSUE'").query(Long.class).single()).isGreaterThanOrEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT operation FROM owner_audit WHERE subject = ?")
+                .param(issued.token().id() + "|" + s.projectId()).query(String.class).list()).containsExactly("CI_TOKEN_ISSUE");
 
         // Authenticate and verify last_used_at updates
         CiAuthService ciAuth = s.bean(CiAuthService.class);

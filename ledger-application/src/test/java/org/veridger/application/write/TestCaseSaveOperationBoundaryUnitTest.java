@@ -69,8 +69,8 @@ class TestCaseSaveOperationBoundaryUnitTest {
         IdAllocator ids = mock(IdAllocator.class);
         CommonCodeRepository codes = mock(CommonCodeRepository.class);
         ProjectAttributeService attributes = mock(ProjectAttributeService.class);
-        TestMilestones milestones = mock(TestMilestones.class);
         MilestoneRepository milestoneRepo = mock(MilestoneRepository.class);
+        TestMilestones milestones = new TestMilestones(attributes, milestoneRepo);
         TestCaseRepository cases = mock(TestCaseRepository.class);
         TestRunRepository runs = mock(TestRunRepository.class);
         TestWaiverRepository waivers = mock(TestWaiverRepository.class);
@@ -88,6 +88,7 @@ class TestCaseSaveOperationBoundaryUnitTest {
         when(rows.project(ProjectId.of("p1"))).thenReturn(proj);
         ProjectAttributes attrs = mock(ProjectAttributes.class);
         when(attrs.testGate()).thenReturn(true);
+        when(attrs.testsEnabled()).thenReturn(true);
         when(attributes.of("p1")).thenReturn(attrs);
 
         // 1. Edit with non-empty milestoneIds or milestones -> EXISTS_ONLY_FOR

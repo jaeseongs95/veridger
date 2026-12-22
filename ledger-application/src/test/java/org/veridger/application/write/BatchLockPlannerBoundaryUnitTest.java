@@ -4,17 +4,21 @@ package org.veridger.application.write;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
+import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.EntityLookupRepository;
@@ -59,6 +63,7 @@ class BatchLockPlannerBoundaryUnitTest {
         MilestoneRepository milestoneRows = mock(MilestoneRepository.class);
         TestMilestonePin milestonePin = mock(TestMilestonePin.class);
 
+        grantEverything(gate);
         when(codes.catalog(CodeGroup.RELATION_KIND))
                 .thenReturn(new CodeCatalog(CodeGroup.RELATION_KIND, List.of()));
         when(projects.existsById(ProjectId.of("p1"))).thenReturn(true);
@@ -185,7 +190,9 @@ class BatchLockPlannerBoundaryUnitTest {
                 new MilestoneRepository.Stored("ms-b", "2.0", null, MilestoneStatus.ACTIVE, 2)));
         when(milestoneRows.find("p1", "4.0")).thenReturn(Optional.of(
                 new MilestoneRepository.Stored("ms-d", "4.0", null, MilestoneStatus.ACTIVE, 4)));
-        BatchLockPlanner planner = new BatchLockPlanner(rows, projects, mock(CorrectOperation.class), mock(WriteGate.class),
+        WriteGate gate = mock(WriteGate.class);
+        grantEverything(gate);
+        BatchLockPlanner planner = new BatchLockPlanner(rows, projects, mock(CorrectOperation.class), gate,
                 codes, mock(EntityLookupRepository.class), mock(TestCaseRepository.class), mock(TestScopeRepository.class),
                 milestoneRows, milestonePin);
         BatchOpInput.MilestoneItems oneTask = new BatchOpInput.MilestoneItems(null, null, List.of("DEMO-T-0001"));
@@ -201,5 +208,10 @@ class BatchLockPlannerBoundaryUnitTest {
         order.verify(milestonePin).pin("p1", "ms-b");
         order.verify(milestonePin).pin("p1", "ms-c");
         order.verifyNoMoreInteractions();
+    }
+
+    private static void grantEverything(WriteGate gate) {
+        when(gate.authorizeAvailable(any(), any()))
+                .thenAnswer(call -> Set.copyOf(call.<Collection<Target>>getArgument(1)));
     }
 }

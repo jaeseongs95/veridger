@@ -195,11 +195,12 @@ class WriteOpsBoundaryTest {
         assertThat(specStatus.hasMissing()).isFalse();
 
         // Unknown entity in change() passes null warning and delegates to TransitionOperation.runAsConsole
-        when(op.runAsConsole(any())).thenThrow(
-                ValidationException.invalid("entity", ValidationReason.MUST_BE_EXACTLY_ONE_OF, "issue"));
+        ValidationException unknownEntity = ValidationException.invalid("entity",
+                ValidationReason.MUST_BE_EXACTLY_ONE_OF, "issue");
+        when(op.runAsConsole(any())).thenThrow(unknownEntity);
         assertThatThrownBy(() -> service.change(OwnerIdentity.of("token:owner"), "op-1", "not_stateful",
                 "X-1", 1L, "DONE", "reason", null, null))
-                .isInstanceOf(ValidationException.class);
+                .isSameAs(unknownEntity);
     }
 
     @Test

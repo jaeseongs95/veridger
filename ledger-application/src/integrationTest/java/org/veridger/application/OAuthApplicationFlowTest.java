@@ -4,6 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -52,7 +53,7 @@ import org.veridger.database.repository.OAuthTokenRepository;
 import org.veridger.domain.context.CallerScope;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OAuthSigningKey;
 import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.rule.Channel;
@@ -124,10 +125,10 @@ class OAuthApplicationFlowTest {
 
         // Wrong owner cannot redeem handoff; matching owner redeems once
         assertThatThrownBy(() -> consent.completeHandoff(handoff.rawHandoff(), OwnerIdentity.of("passkey:intruder")))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("handoff", ValidationReason.OAUTH_HANDOFF_INVALID));
         CompletedRedirect completed = consent.completeHandoff(handoff.rawHandoff(), OWNER);
         assertThatThrownBy(() -> consent.completeHandoff(handoff.rawHandoff(), OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("handoff", ValidationReason.OAUTH_HANDOFF_INVALID));
 
         Map<String, String> callbackParams = OAuthFlows.queryParams(completed.locationUri());
         assertThat(callbackParams.get("state")).isEqualTo("state-xyz");

@@ -4,6 +4,7 @@ package org.veridger.application.workrule;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -26,8 +27,8 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
-import org.veridger.domain.error.ValidationCode;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.workrule.RulesEnforce;
 import org.veridger.domain.workrule.WorkRuleCanonical;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
@@ -85,8 +86,7 @@ class WorkRuleLifecycleTest {
 
         // Dash in set code -> VALIDATION_FAILED
         assertThatThrownBy(() -> sets.addSharedSet("BAD-CODE", "Bad", TestOwners.OWNER))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("set_code", ValidationReason.MUST_MATCH, ProjectCode.FORMAT.pattern()));
 
         // Project with existing shared set code -> DUPLICATE_KEY
         String sharedCode = "SHR" + s.code();
@@ -220,9 +220,9 @@ class WorkRuleLifecycleTest {
 
         // Retiring a linked set -> VALIDATION_FAILED; linking PROJECT set -> VALIDATION_FAILED
         assertThatThrownBy(() -> sets.retireSharedSet(demo, TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, demo));
         assertThatThrownBy(() -> sets.linkSharedSet(betaId, s.code(), null, TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, s.code()));
 
         // Switching linked set to all_projects=true removes explicit link so it enters composition once
         sets.setAllProjects(demo, true, "apply globally for test", TestOwners.OWNER);
@@ -231,9 +231,9 @@ class WorkRuleLifecycleTest {
 
         // Linking a global set -> VALIDATION_FAILED; retiring a global set -> VALIDATION_FAILED
         assertThatThrownBy(() -> sets.linkSharedSet(s.projectId(), demo, null, TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, demo));
         assertThatThrownBy(() -> sets.retireSharedSet(demo, TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, demo));
 
         // New project created while published global set exists starts at rev 1
         String gammaId = "gamma-" + s.code().toLowerCase();
@@ -276,11 +276,11 @@ class WorkRuleLifecycleTest {
         assertThatThrownBy(() -> drafts.saveDraftAsOwner(s.code(),
                 addDraft("Bad ADR", "Body", "MUST", List.of("GENERAL"), foreignAdr.id(), null, 1),
                 TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("adr_ref", ValidationReason.WORK_RULE_ADR_INVALID, foreignAdr.id()));
         assertThatThrownBy(() -> drafts.saveDraftAsOwner(s.code(),
                 addDraft("Missing ADR", "Body", "MUST", List.of("GENERAL"), s.code() + "-ADR-9999", null, 1),
                 TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("adr_ref", ValidationReason.WORK_RULE_ADR_INVALID, s.code() + "-ADR-9999"));
 
         DraftItemView projR1 = drafts.saveDraftAsOwner(s.code(),
                 addDraft("Rule 1", "Body 1", "MUST", List.of("GENERAL"), localAdr.id(), null, 10),
@@ -300,7 +300,7 @@ class WorkRuleLifecycleTest {
                 addDraft("Bad ov", "Body", "MUST", List.of("GENERAL"), null, sh + "-R-9999", 20),
                 TestOwners.OWNER);
         assertThatThrownBy(() -> publish.publishAsOwner(s.code(), PUBLISH_REASON, null, TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("overrides_rule_id", ValidationReason.WORK_RULE_OVERRIDE_INVALID, sh + "-R-9999"));
         drafts.deleteDraftAsOwner(s.code(), badMissing.ruleId(), TestOwners.OWNER);
 
         // Same-set override -> VALIDATION_FAILED
@@ -308,7 +308,7 @@ class WorkRuleLifecycleTest {
                 addDraft("Bad same", "Body", "MUST", List.of("GENERAL"), null, projR1.ruleId(), 20),
                 TestOwners.OWNER);
         assertThatThrownBy(() -> publish.publishAsOwner(s.code(), PUBLISH_REASON, null, TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("overrides_rule_id", ValidationReason.WORK_RULE_OVERRIDE_INVALID, projR1.ruleId()));
         drafts.deleteDraftAsOwner(s.code(), badSame.ruleId(), TestOwners.OWNER);
 
         // Cross-set valid override: projR1 overrides shR1; then shR1 trying to override projR1 -> cycle!
@@ -323,7 +323,7 @@ class WorkRuleLifecycleTest {
                         foreignAdr.id(), null, projR1.ruleId(), 10),
                 TestOwners.OWNER);
         assertThatThrownBy(() -> publish.publishAsOwner(sh, PUBLISH_REASON, null, TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("overrides_rule_id", ValidationReason.WORK_RULE_OVERRIDE_INVALID, shR1.ruleId()));
         drafts.deleteDraftAsOwner(sh, shR1.ruleId(), TestOwners.OWNER);
 
         // Add rule 2 and publish rev 3, plus stage an uncommitted ADD draft; then revert drafts to rev 1
@@ -368,7 +368,7 @@ class WorkRuleLifecycleTest {
         String rendered = read.renderMarkdown(s.projectId(), "en");
         assertThat(WorkRuleMarkdown.hasHeader(rendered.getBytes(java.nio.charset.StandardCharsets.UTF_8))).isTrue();
         assertThatThrownBy(() -> read.readRules(s.projectId(), "GENERAL", null, null, null, "markdown", "en", null))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("format", ValidationReason.WORK_RULES_MARKDOWN_CONFLICT));
         assertThat(rev1.setRevNo()).isEqualTo(1L);
     }
 

@@ -321,6 +321,30 @@ class GrantPresetServiceTest {
     }
 
     @Test
+    @DisplayName("A name that differs only in its case or in full-width letters is the same name, on a create and on a rename")
+    void compatibilityFormsOfANameAreOneName(Scenario s) {
+        GrantPresetService presets = s.bean(GrantPresetService.class);
+        GrantPreset wide = presets.create(new CreateCommand("ＷＩＤＥ Agent", null, List.of("read"), null), TestOwners.OWNER);
+        try {
+            GrantPreset other = presets.create(new CreateCommand("Narrow Agent", null, List.of("read"), null), TestOwners.OWNER);
+            try {
+                assertThatThrownBy(() -> presets.create(new CreateCommand("wide agent", null, List.of("read"), null),
+                        TestOwners.OWNER)).isInstanceOfSatisfying(ConflictException.class,
+                                e -> assertThat(e.code()).isEqualTo(ConflictCode.DUPLICATE_KEY));
+                assertThatThrownBy(() -> presets.update(new UpdateCommand(other.id(), other.version(), "WIDE AGENT", null,
+                        List.of("read"), null), TestOwners.OWNER)).isInstanceOfSatisfying(ConflictException.class,
+                                e -> assertThat(e.code()).isEqualTo(ConflictCode.DUPLICATE_KEY));
+                assertThat(presets.list()).filteredOn(p -> p.id().equals(other.id())).singleElement()
+                        .satisfies(kept -> assertThat(kept.name()).isEqualTo("Narrow Agent"));
+            } finally {
+                presets.delete(new DeleteCommand(other.id(), other.version()), TestOwners.OWNER);
+            }
+        } finally {
+            presets.delete(new DeleteCommand(wide.id(), wide.version()), TestOwners.OWNER);
+        }
+    }
+
+    @Test
     @DisplayName("All preset mutations acquire Counter.OWNER_AUDIT before reading or writing grant_preset rows")
     void mutationsSerializeThroughOwnerAuditLockFirst() {
         GrantPresetRepository repo = mock(GrantPresetRepository.class);

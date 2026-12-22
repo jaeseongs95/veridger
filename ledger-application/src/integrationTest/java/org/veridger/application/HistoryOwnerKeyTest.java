@@ -283,23 +283,25 @@ class HistoryOwnerKeyTest {
         assertThat(stored.get(4)).as("the page list names the version of A for the rows of the filter")
                 .containsExactlyInAnyOrderElementsOf(stored.get(2));
         assertThat(stored.get(5)).containsExactlyInAnyOrderElementsOf(stored.get(3));
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE owner_key IS NOT NULL").query(Long.class).single()).isPositive();
-
         List<Long> rows = new ArrayList<>(rowsA);
         rows.addAll(rowsB);
-        s.ctx().jdbc().sql("UPDATE history SET owner_key = NULL WHERE MOD(id, 2) = 0").update();
+        assertThat(freeTextRowsWithoutOwner(s, rows)).as("every free-text row stores its owner").isEmpty();
+        List<String> projects = List.of(s.projectId(), other);
+        s.ctx().jdbc().sql("UPDATE history SET owner_key = NULL WHERE MOD(id, 2) = 0 AND project_id IN (:projects)")
+                .param("projects", projects).update();
         List<Long> halfWithoutOwner = freeTextRowsWithoutOwner(s, rows);
         assertThat(halfWithoutOwner).as("some of the free-text rows of the filter no longer store it").isNotEmpty();
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE owner_key IS NOT NULL AND entity IN ('SPEC_TASK', "
-                + "'CRITERION_LINK', 'DELIVERABLE')").query(Long.class).single()).as("and some still do").isPositive();
+        assertThat(s.ctx().jdbc().sql("SELECT id FROM history WHERE id IN (:ids) AND owner_key IS NOT NULL AND entity IN "
+                + "('SPEC_TASK', 'CRITERION_LINK', 'DELIVERABLE')").param("ids", rows).query(Long.class).list())
+                .as("and some still do").isNotEmpty();
         List<List<Long>> half = readAll(s, s.projectId(), other, "6.0.0", "7.0.0");
         assertThat(half).as("half of the rows store the owner: the rows that store none leave the milestones only")
                 .isEqualTo(withoutMilestones(stored, halfWithoutOwner));
         assertThat(half.get(2)).as("a row of an issue without owner stays in the milestone by its key")
                 .containsAll(rowsA.stream().filter(id -> !halfWithoutOwner.contains(id)).toList());
 
-        s.ctx().jdbc().sql("UPDATE history SET owner_key = NULL").update();
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE owner_key IS NOT NULL").query(Long.class).single()).isZero();
+        s.ctx().jdbc().sql("UPDATE history SET owner_key = NULL WHERE project_id IN (:projects)")
+                .param("projects", projects).update();
         List<Long> noneWithOwner = freeTextRowsWithoutOwner(s, rows);
         assertThat(readAll(s, s.projectId(), other, "6.0.0", "7.0.0"))
                 .as("no row stores the owner: the rows of an issue are read by the key, the free-text rows by nothing")

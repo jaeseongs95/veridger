@@ -53,7 +53,10 @@ class TestScopes {
         return states.stream().map(Enum::name).collect(Collectors.toUnmodifiableSet());
     }
 
-    /** Summary of protected work that would lose unmet cases or become empty under a candidate mutation. */
+    /**
+     * Summary of protected work that would lose unmet cases or become empty under a candidate mutation: {@code unmetLost} counts
+     * the cases, each once however many scopes lose it.
+     */
     record ScopeReduction(int unmetLost, int beforeSize, int afterSize, List<String> owners) {
         boolean blocks() {
             return !owners.isEmpty();
@@ -180,7 +183,7 @@ class TestScopes {
                 project, milestone);
         boolean satisfied = currentStanding != null && currentStanding.satisfied();
         List<String> blocked = new ArrayList<>();
-        int unmetOwners = 0;
+        boolean unmet = false;
         int maxBefore = 0;
         int minAfter = Integer.MAX_VALUE;
         for (TestScopeRepository.Owner owner : holders) {
@@ -198,7 +201,7 @@ class TestScopes {
             if (!ownerSatisfied || afterCount == 0) {
                 blocked.add(owner.id());
                 if (!ownerSatisfied) {
-                    unmetOwners++;
+                    unmet = true;
                 }
                 maxBefore = Math.max(maxBefore, beforeCount);
                 minAfter = Math.min(minAfter, afterCount);
@@ -207,8 +210,7 @@ class TestScopes {
         if (blocked.isEmpty()) {
             return new ScopeReduction(0, 0, 0, List.of());
         }
-        return new ScopeReduction(unmetOwners > 0 ? 1 : 0, maxBefore, minAfter == Integer.MAX_VALUE ? 0 : minAfter,
-                List.copyOf(blocked));
+        return new ScopeReduction(unmet ? 1 : 0, maxBefore, minAfter, List.copyOf(blocked));
     }
 
     /** Whether any open issue or task holding {@code caseId} in {@code milestone} was returned after its latest result. */
@@ -231,12 +233,32 @@ class TestScopes {
 
     private boolean satisfiedSinceReturn(String project, String milestone, TestScopeRepository.Owner owner,
             String caseId) {
+        return owedSinceReturn(project, milestone, owner, List.of(caseId)).isEmpty();
+    }
+
+    /** The cases of {@code caseIds} that an open issue or task of {@code milestone} still owes since a reviewer returned it. */
+    Set<String> unmetSinceReturn(String project, String milestone, Collection<String> caseIds) {
+        Map<TestScopeRepository.Owner, Set<String>> members = scopes.membersOfMilestone(milestone);
+        Set<String> open = openOwners(members.keySet());
+        Set<String> unmet = new HashSet<>();
+        members.forEach((owner, held) -> {
+            List<String> asked = held.stream().filter(caseIds::contains).toList();
+            if (open.contains(owner.id()) && !asked.isEmpty()) {
+                unmet.addAll(owedSinceReturn(project, milestone, owner, asked));
+            }
+        });
+        return unmet;
+    }
+
+    /** The cases of {@code caseIds} not met by a result after the last return of {@code owner}; none when it was not returned. */
+    private List<String> owedSinceReturn(String project, String milestone, TestScopeRepository.Owner owner,
+            List<String> caseIds) {
         Optional<Instant> returned = testGate.returnedAt(HistoryEntity.valueOf(owner.entity()), owner.id());
         if (returned.isEmpty()) {
-            return true;
+            return List.of();
         }
-        return standings.ofScope(project, milestone, List.of(caseId), returned.orElseThrow())
-                .getOrDefault(caseId, TestStanding.NOT_RUN).satisfied();
+        Map<String, TestStanding> since = standings.ofScope(project, milestone, caseIds, returned.orElseThrow());
+        return caseIds.stream().filter(id -> !since.getOrDefault(id, TestStanding.NOT_RUN).satisfied()).toList();
     }
 
     /**
@@ -254,7 +276,7 @@ class TestScopes {
         Map<TestScopeRepository.Owner, Set<String>> beforeByOwner = scopes.membersOfMilestone(milestone);
         Set<String> open = openOwners(selectors.keySet());
         List<String> blocked = new ArrayList<>();
-        int totalUnmetLost = 0;
+        Set<String> allUnmetLost = new HashSet<>();
         int maxBefore = 0;
         int minAfter = Integer.MAX_VALUE;
         for (Map.Entry<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> e : selectors.entrySet()) {
@@ -265,18 +287,18 @@ class TestScopes {
             }
             Set<String> after = select(rules(e.getValue()), afterEnabled);
             List<String> lost = before.stream().filter(id -> !after.contains(id)).toList();
-            int unmetLost = 0;
+            List<String> unmetLost = List.of();
             if (!lost.isEmpty()) {
                 Optional<Instant> returned = testGate.returnedAt(HistoryEntity.valueOf(owner.entity()), owner.id());
                 Map<String, TestStanding> ownerStandings = returned.isEmpty()
                         ? currentStandings
                         : standings.ofScope(project, milestone, lost, returned.orElseThrow());
-                unmetLost = (int) lost.stream()
-                        .filter(id -> !ownerStandings.getOrDefault(id, TestStanding.NOT_RUN).satisfied()).count();
+                unmetLost = lost.stream()
+                        .filter(id -> !ownerStandings.getOrDefault(id, TestStanding.NOT_RUN).satisfied()).toList();
             }
-            if (unmetLost > 0 || after.isEmpty()) {
+            if (!unmetLost.isEmpty() || after.isEmpty()) {
                 blocked.add(owner.id());
-                totalUnmetLost += unmetLost;
+                allUnmetLost.addAll(unmetLost);
                 maxBefore = Math.max(maxBefore, before.size());
                 minAfter = Math.min(minAfter, after.size());
             }
@@ -284,8 +306,7 @@ class TestScopes {
         if (blocked.isEmpty()) {
             return new ScopeReduction(0, 0, 0, List.of());
         }
-        return new ScopeReduction(totalUnmetLost, maxBefore, minAfter == Integer.MAX_VALUE ? 0 : minAfter,
-                List.copyOf(blocked));
+        return new ScopeReduction(allUnmetLost.size(), maxBefore, minAfter, List.copyOf(blocked));
     }
 
     /** The ids among {@code owners} that are issues or tasks still open. */

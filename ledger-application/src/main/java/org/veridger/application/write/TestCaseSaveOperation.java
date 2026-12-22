@@ -166,7 +166,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         TestCaseKey ref = TestCaseText.optionalTestRef(c.testRef(), "test_ref");
         String framework = TestCaseText.optionalSingleLine(c.framework(), "framework", TestCaseText.MAX_FRAMEWORK);
         String sourcePath = TestCaseText.optionalSingleLine(c.sourcePath(), "source_path", TestCaseText.MAX_PATH);
-        String tags = TestCaseText.tags("tags", c.tags());
+        String tags = TestCaseText.joinedTags(TestCaseText.tags("tags", c.tags()));
         int msTotal = (c.milestoneIds() == null ? 0 : c.milestoneIds().size())
                 + (c.milestones() == null ? 0 : c.milestones().size());
         if (msTotal > TestCaseSaveCommand.MAX_MILESTONES) {
@@ -298,7 +298,8 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
                 : TestCaseText.optionalSingleLine(c.framework(), "framework", TestCaseText.MAX_FRAMEWORK);
         String sourcePath = c.sourcePath() == null ? existing.sourcePath()
                 : TestCaseText.optionalSingleLine(c.sourcePath(), "source_path", TestCaseText.MAX_PATH);
-        String tags = c.tags() == null ? existing.tags() : TestCaseText.tags("tags", c.tags());
+        String tags = c.tags() == null ? existing.tags()
+                : TestCaseText.joinedTags(TestCaseText.tags("tags", c.tags()));
         TestCaseState state = c.state() == null || c.state().isBlank() ? existing.state()
                 : TestCaseState.parse("state", c.state());
 
@@ -350,6 +351,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
 
         // Anti-Gaming hard refuse for non-console channels (Channel.AUTHOR / CI)
         if (!ctx.session().console() && (retiring || selectorFieldsChanged)) {
+            milestones.requireAccepting(project.value(), TestMilestones.recordsTouched(linked, reactivating));
             enforceAntiGaming(project.value(), existing, updated, linked, msById, retiring, refChanged);
         }
 
@@ -400,20 +402,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
     private void enforceAntiGaming(String project, TestCaseRepository.Case existing, TestCaseRepository.Case updated,
             List<TestCaseRepository.CaseMilestone> linked, Map<String, MilestoneRepository.Stored> msById,
             boolean retiring, boolean refChanged) {
-        if (linked.isEmpty()) {
-            return;
-        }
-        for (TestCaseRepository.CaseMilestone lm : linked) {
-            if (lm.disabled()) {
-                continue;
-            }
-            MilestoneRepository.Stored ms = msById.get(lm.milestoneId());
-            if (ms != null && !ms.status().acceptsWork()) {
-                throw new TransitionException(TransitionCode.MILESTONE_NOT_ACTIVE,
-                        List.of(ms.name(), ms.status().name()));
-            }
-        }
-        if (existing.state() == TestCaseState.RETIRED) {
+        if (linked.isEmpty() || existing.state() == TestCaseState.RETIRED) {
             return;
         }
         boolean gateOn = attributes.of(project).testGate();

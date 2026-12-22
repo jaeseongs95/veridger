@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.stream.IntStream;
+import java.util.stream.LongStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -489,27 +490,25 @@ class IdsTest {
                 return Boolean.TRUE;
             });
         }
+        long rowsBefore = s.historyCount();
+        long issuedBefore = s.historyIssuedNo();
         assertThat(Parallel.all(calls, 16)).allSatisfy(o -> assertThat(o.failure()).isNull());
-        assertGapless("history",
-                s.ctx().jdbc().sql("SELECT COUNT(DISTINCT id) FROM history").query(Long.class).single(),
-                s.ctx().jdbc().sql("SELECT MAX(id) FROM history").query(Long.class).single(),
-                s.historyCount());
-        assertGapless("deliverable",
-                s.ctx().jdbc().sql("SELECT COUNT(DISTINCT id) FROM deliverable").query(Long.class).single(),
-                s.ctx().jdbc().sql("SELECT MAX(id) FROM deliverable").query(Long.class).single(),
-                s.ctx().jdbc().sql("SELECT COUNT(*) FROM deliverable").query(Long.class).single());
-        assertGapless("issue_case",
-                s.ctx().jdbc().sql("SELECT COUNT(DISTINCT id) FROM issue_case").query(Long.class).single(),
-                s.ctx().jdbc().sql("SELECT MAX(id) FROM issue_case").query(Long.class).single(),
-                s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_case").query(Long.class).single());
-        assertGapless("session_grant",
-                s.ctx().jdbc().sql("SELECT COUNT(DISTINCT id) FROM session_grant").query(Long.class).single(),
-                s.ctx().jdbc().sql("SELECT MAX(id) FROM session_grant").query(Long.class).single(),
-                s.ctx().jdbc().sql("SELECT COUNT(*) FROM session_grant").query(Long.class).single());
+        long written = s.historyCount() - rowsBefore;
+        assertThat(s.historyIssuedNo() - issuedBefore).as("every history number issued is a row").isEqualTo(written);
+        assertGapless(s, "history", "project_id = :project AND id > " + issuedBefore, written);
+        String ofAnIssue = " IN (SELECT id FROM issue WHERE project_id = :project)";
+        assertGapless(s, "deliverable", "target_entity = 'ISSUE' AND target_id" + ofAnIssue, 16);
+        assertGapless(s, "issue_case", "issue_id" + ofAnIssue, 16);
+        assertGapless(s, "session_grant", "project_id = :project AND author_id LIKE 'claude:grant%'", 16);
     }
 
-    private static void assertGapless(String table, long distinctIds, long maxId, long totalRows) {
-        assertThat(distinctIds).as(table).isEqualTo(totalRows);
-        assertThat(maxId).as(table + " has no gaps").isEqualTo(totalRows);
+    /** The rows of the project that {@code where} picks are {@code count} and their ids follow each other without a gap. */
+    private static void assertGapless(Scenario s, String table, String where, long count) {
+        List<Long> ids = s.ctx().jdbc().sql("SELECT id FROM " + table + " WHERE " + where + " ORDER BY id")
+                .param("project", s.projectId()).query((row, _) -> row.getLong("id")).list();
+        assertThat(ids).as(table).isNotEmpty();
+        long first = ids.getFirst();
+        assertThat(ids).as(table + " has no gaps")
+                .containsExactlyElementsOf(LongStream.range(first, first + count).boxed().toList());
     }
 }

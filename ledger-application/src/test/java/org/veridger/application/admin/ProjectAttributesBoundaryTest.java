@@ -348,7 +348,7 @@ class ProjectAttributesBoundaryTest {
         assertThat(standings.unmetPreview("P1", "M1", 2)).isEmpty();
 
         // 4b. Full batch (25 items) of flaky PASS cases where 24 are stable (flaky count 1 -> MET) and 1 is UNSTABLE,
-        // followed by a second batch with FAIL + NOT_RUN hitting limit=2!
+        // followed by a second, larger batch with FAIL + NOT_RUN hitting limit=2!
         List<TestCaseRepository.UnmetCandidate> page1 = new ArrayList<>();
         Map<String, Integer> page1Window = new LinkedHashMap<>();
         for (int i = 1; i <= 25; i++) {
@@ -362,7 +362,7 @@ class ProjectAttributesBoundaryTest {
         when(cases.unmetCandidatesPage("P1", "M1", "", 25, true)).thenReturn(page1);
         when(runs.flakyInWindow(eq("P1"), eq("M1"), any(), eq(TestStanding.UNSTABLE_WINDOW), eq(true)))
                 .thenReturn(page1Window);
-        when(cases.unmetCandidatesPage("P1", "M1", "P-TC-UNIT-0025", 25, true)).thenReturn(page2);
+        when(cases.unmetCandidatesPage("P1", "M1", "P-TC-UNIT-0025", 50, true)).thenReturn(page2);
 
         List<UnmetCase> ciPreview = standings.unmetPreview("P1", "M1", 2);
         assertThat(ciPreview).hasSize(2);

@@ -65,4 +65,36 @@ class TestCaseV17RenumberingUnitTest {
         assertThat(TestCaseV17Renumbering.inferKind("UNIT", "com.acme.PlainCalcTest.add", null, null))
                 .isEqualTo("UNIT");
     }
+
+    @Test
+    @DisplayName("the int type in a name is no integration test; int counts as a whole tag or a whole directory")
+    void intInANameIsNotIntegration() {
+        for (String ref : List.of("com.acme.MathTest#intValue", "demo.MathTest.adds(int, int)", "parses_int_values")) {
+            assertThat(TestCaseV17Renumbering.inferKind("UNIT", ref, "src/test/IntMathTest.java", "print,int-math")).as(ref)
+                    .isEqualTo("UNIT");
+        }
+        assertThat(TestCaseV17Renumbering.inferKind("UNIT", "adds", null, "smoke,INT")).isEqualTo("INT");
+        assertThat(TestCaseV17Renumbering.inferKind("UNIT", "adds", "tests/int/test_math.py", null)).isEqualTo("INT");
+        assertThat(TestCaseV17Renumbering.inferKind("UNIT", "adds", "tests\\int\\test_math.py", null)).isEqualTo("INT");
+    }
+
+    @Test
+    @DisplayName("end to end is recognised however it is written, and only as those words in that order")
+    void endToEndIsRecognisedInEveryForm() {
+        for (String ref : List.of("com.acme.LoginEndToEndTest#ok", "end_to_end_login", "login end-to-end", "login e2e", "EndToEnd")) {
+            assertThat(TestCaseV17Renumbering.inferKind("UNIT", ref, null, null)).as(ref).isEqualTo("E2E");
+        }
+        for (String ref : List.of("reads to the end", "appends from end to start", "weekend_to_endpoint")) {
+            assertThat(TestCaseV17Renumbering.inferKind("UNIT", ref, null, null)).as(ref).isEqualTo("UNIT");
+        }
+        assertThat(TestCaseV17Renumbering.inferKind("UNIT", "front end", "to/end/A.java", null)).isEqualTo("UNIT");
+    }
+
+    @Test
+    @DisplayName("a case that names several kinds gets the first of the documented order, and a reference of invisible characters is a manual case")
+    void theOrderOfTheKindsDecides() {
+        assertThat(TestCaseV17Renumbering.inferKind("UNIT", "RepositoryMigrationTest", "e2e/A.java", null)).isEqualTo("MIG");
+        assertThat(TestCaseV17Renumbering.inferKind("UNIT", "LoginE2eTest repository", null, "security")).isEqualTo("SEC");
+        assertThat(TestCaseV17Renumbering.inferKind("UNIT", Character.toString(0x3164), null, null)).isEqualTo("MANUAL");
+    }
 }

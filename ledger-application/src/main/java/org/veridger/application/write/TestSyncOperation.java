@@ -6,8 +6,8 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -29,6 +29,7 @@ import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.tests.ingest.IngestLimits;
+import org.veridger.application.tests.ingest.ResultMessage;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
 import org.veridger.application.write.WriteResult.TestSyncResult;
@@ -60,11 +61,11 @@ import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.ProjectId;
-import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.TestCaseId;
 import org.veridger.domain.value.TestCaseKey;
 import org.veridger.domain.value.TestCaseText;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Syncs automated test cases into a project's {@code test_case} catalog and optionally links them to 0..N active
@@ -79,6 +80,11 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
     /** The most renames of one manifest. */
     public static final int MAX_RENAMES = 200;
     private static final int MAX_SOURCE_REF = 200;
+    /**
+     * The most characters of the encoded target milestones that a staged manifest keeps: the width of
+     * {@code test_ingest.target_milestones}.
+     */
+    static final int MAX_ENCODED_TARGETS = 4000;
 
     private final WriteGate gate;
     private final Rows rows;
@@ -126,10 +132,13 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         this.room = room;
     }
 
-    /** One case of the manifest as validated and normalized. */
+    /**
+     * One case of the manifest as validated and normalized. An optional field that is null was not given, so an existing case
+     * keeps its own; empty {@code tags} clear the tags of the case.
+     */
     record ManifestCase(String kind, TestCaseKey testRef, String title, String purpose, @Nullable String preconditions,
             @Nullable String steps, @Nullable String expectedResult, @Nullable TestCasePriority priority,
-            @Nullable String framework, @Nullable String path, @Nullable String tags, boolean disabled) {
+            @Nullable String framework, @Nullable String path, @Nullable List<String> tags, boolean disabled) {
     }
 
     /** A declared rename as normalized. */
@@ -226,7 +235,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         requireTargetsAllowed(ctx, targets, unlinkMissing);
         String stagedMilestone = targets.size() == 1 ? targets.getFirst().id() : null;
         List<String> msIds = targets.stream().map(TestMilestones.Milestone::id).toList();
-        String encodedTargets = msIds.isEmpty() ? null : encodeList(msIds);
+        String encodedTargets = msIds.isEmpty() ? null : encodedTargets(c, msIds);
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         var staged = ingests.stagedManifest(project.value(), stagedMilestone, encodedTargets, unlinkMissing,
                 ctx.author().value(), upload.sha256().hex(), upload.size()).filter(f -> f.purgeAfter().isAfter(now));
@@ -242,6 +251,29 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         ingests.insert(file);
         return new TestSyncResult(WriteStatus.COMMITTED, project.value(), msIds, 0, 0, 0, 0, 0, 0, 0, null,
                 ctx.author().value(), ctx.login(), room.answer(file));
+    }
+
+    /**
+     * The target milestones as a staged manifest keeps them. When they are too long to be kept, the refusal names the argument
+     * that lists them and how many of these milestones one manifest can take, whichever of them are left out.
+     */
+    private static String encodedTargets(TestSyncCommand c, List<String> msIds) {
+        String encoded = Objects.requireNonNull(encodeList(msIds));
+        if (fitsStagedTargets(encoded)) {
+            return encoded;
+        }
+        List<String> longestFirst = msIds.stream().sorted(Comparator.comparingInt(String::length).reversed()).toList();
+        int most = msIds.size() - 1;
+        while (most > 1 && !fitsStagedTargets(Objects.requireNonNull(encodeList(longestFirst.subList(0, most))))) {
+            most--;
+        }
+        boolean byName = c.milestoneIds() == null || c.milestoneIds().isEmpty();
+        throw ValidationException.invalid(byName ? "milestones" : "milestone_ids", ValidationReason.MUST_HOLD_ITEMS, "1",
+                Integer.toString(most));
+    }
+
+    private static boolean fitsStagedTargets(String encoded) {
+        return encoded.codePointCount(0, encoded.length()) <= MAX_ENCODED_TARGETS;
     }
 
     private TestSyncResult fromFile(WriteContext ctx, ProjectId project, TestSyncCommand c, String ingestId,
@@ -483,14 +515,10 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
             for (Map.Entry<String, List<TestCaseRepository.CaseMilestone>> links : caseRepo.milestonesByCases(
                     sync.project().value(), selectorChangedIds).entrySet()) {
                 boolean reactivated = sync.diff().reactivatedIds().contains(links.getKey());
+                guardedIds.addAll(TestMilestones.recordsTouched(links.getValue(), reactivated));
                 for (TestCaseRepository.CaseMilestone lm : links.getValue()) {
                     if (!targetMilestoneIds.contains(lm.milestoneId())) {
                         extraIds.add(lm.milestoneId());
-                    }
-                    // the scope of a closed milestone is its record: a selector change of a case it holds, or bringing back
-                    // a retired case it held, would change what it says was tested
-                    if (reactivated || !lm.disabled()) {
-                        guardedIds.add(lm.milestoneId());
                     }
                 }
             }
@@ -553,7 +581,8 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
             TestScopes.ScopeReduction reduction = scopes.checkMilestoneReduction(project, m.id(),
                     afterEnabled, curStandings);
             if (reduction.blocks()) {
-                throw ValidationException.invalid("cases", ValidationReason.TEST_SCOPE_REDUCED,
+                throw ValidationException.invalid(toUnlink.isEmpty() ? "cases" : unlinkingOption(sync),
+                        ValidationReason.TEST_SCOPE_REDUCED,
                         Integer.toString(reduction.unmetLost()), Integer.toString(reduction.beforeSize()),
                         Integer.toString(reduction.afterSize()));
             }
@@ -562,35 +591,48 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                 hasReactivatedInM, hasSelectorChangeInM);
     }
 
-    /** Refuses disabling or unlinking (renaming included) a case of a target milestone whose standing is unmet. */
-    private static void requireNoUnmetLoss(Sync sync, TestMilestones.Milestone m, boolean gateOn,
+    /** The option of the call that unlinks cases the manifest does not hold: {@code unlink_missing}, or else {@code renames}. */
+    private static String unlinkingOption(Sync sync) {
+        return sync.unlinkMissing() ? "unlink_missing" : "renames";
+    }
+
+    /**
+     * Refuses disabling or unlinking (renaming included) a case of a target milestone that is unmet: by its standing, or for an
+     * open issue or task that a reviewer returned after its last result ({@link TestScopes#unmetSinceReturn}). The path of the
+     * refusal tells the file from the call: {@code cases} for what the manifest says, the option for what the call asked.
+     */
+    private void requireNoUnmetLoss(Sync sync, TestMilestones.Milestone m, boolean gateOn,
             List<String> toUnlink, List<String> newlyDisabled, Map<String, TestStanding> curStandings) {
-        if (gateOn) {
-            for (String cid : newlyDisabled) {
-                if (!curStandings.getOrDefault(cid, TestStanding.NOT_RUN).satisfied()) {
-                    throw ValidationException.invalid("cases", ValidationReason.TEST_CASE_UNMET_PROTECTED,
-                            cid, m.name());
-                }
+        Set<String> unmet = gateOn ? unmetOf(sync, m, toUnlink, newlyDisabled, curStandings) : Set.of();
+        for (String cid : newlyDisabled) {
+            if (unmet.contains(cid)) {
+                throw ValidationException.invalid("cases", ValidationReason.TEST_CASE_UNMET_PROTECTED,
+                        cid, m.name());
             }
         }
         for (String cid : toUnlink) {
             String toHash = sync.renamedFromToHash().get(cid);
             if (toHash != null) {
                 boolean safeRename = isSafeRenameTarget(toHash, sync.byHash(), sync.catalog(), curStandings);
-                if (sync.ctx().ci() != null && !safeRename) {
+                if (!safeRename && (sync.ctx().ci() != null || unmet.contains(cid))) {
                     throw ValidationException.invalid("renames",
                             ValidationReason.TEST_CASE_UNMET_PROTECTED, cid, m.name());
                 }
-                if (gateOn && !safeRename
-                        && !curStandings.getOrDefault(cid, TestStanding.NOT_RUN).satisfied()) {
-                    throw ValidationException.invalid("renames",
-                            ValidationReason.TEST_CASE_UNMET_PROTECTED, cid, m.name());
-                }
-            } else if (gateOn && !curStandings.getOrDefault(cid, TestStanding.NOT_RUN).satisfied()) {
-                throw ValidationException.invalid("cases", ValidationReason.TEST_CASE_UNMET_PROTECTED,
+            } else if (unmet.contains(cid)) {
+                throw ValidationException.invalid("unlink_missing", ValidationReason.TEST_CASE_UNMET_PROTECTED,
                         cid, m.name());
             }
         }
+    }
+
+    private Set<String> unmetOf(Sync sync, TestMilestones.Milestone m, List<String> toUnlink,
+            List<String> newlyDisabled, Map<String, TestStanding> curStandings) {
+        Set<String> leaving = new HashSet<>(toUnlink);
+        leaving.addAll(newlyDisabled);
+        Set<String> unmet = new HashSet<>(scopes.unmetSinceReturn(sync.project().value(), m.id(), leaving));
+        leaving.stream().filter(cid -> !curStandings.getOrDefault(cid, TestStanding.NOT_RUN).satisfied())
+                .forEach(unmet::add);
+        return unmet;
     }
 
     /** Writes the metadata updates of existing cases; returns how many. */
@@ -635,8 +677,9 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
             String id = TestCaseId.of(row.code(), m.kind(), kindSeq).value();
             added.add(new TestCaseRepository.Case(id, project.value(), m.kind(), kindSeq, caseNo, m.title(),
                     m.purpose(), m.preconditions(), m.steps(), m.expectedResult(), m.priority(),
-                    m.testRef().value(), m.testRef().hash(), m.testRef().hash(), m.framework(), m.path(), m.tags(),
-                    null, TestCaseState.ACTIVE, 0L, ctx.author().value(), now, ctx.author().value(), now));
+                    m.testRef().value(), m.testRef().hash(), m.testRef().hash(), m.framework(), m.path(),
+                    TestCaseText.joinedTags(m.tags()), null, TestCaseState.ACTIVE, 0L, ctx.author().value(), now,
+                    ctx.author().value(), now));
         }
         caseRepo.insertCases(added);
         added.forEach(c -> catalog.put(Objects.requireNonNull(c.testRefHash()), c));
@@ -832,7 +875,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                     byId.put(tempId, new TestCaseRepository.Case(tempId, project, m.kind(), 0L, 0L, m.title(),
                             m.purpose(), m.preconditions(), m.steps(), m.expectedResult(), m.priority(),
                             m.testRef().value(), m.testRef().hash(), m.testRef().hash(), m.framework(), m.path(),
-                            m.tags(), null, TestCaseState.ACTIVE, 0L, actor, now, actor, now));
+                            TestCaseText.joinedTags(m.tags()), null, TestCaseState.ACTIVE, 0L, actor, now, actor, now));
                 }
             }
         }
@@ -850,7 +893,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                 existing.testRef(), existing.testRefHash(), existing.testRefKey(),
                 m.framework() != null ? m.framework() : existing.framework(),
                 m.path() != null ? m.path() : existing.sourcePath(),
-                m.tags() != null ? m.tags() : existing.tags(),
+                m.tags() != null ? TestCaseText.joinedTags(m.tags()) : existing.tags(),
                 existing.priorId(), TestCaseState.ACTIVE, existing.version() + 1L, existing.createdBy(),
                 existing.createdAt(), actor, now);
     }
@@ -868,7 +911,10 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                 || a.state() != b.state();
     }
 
-    /** Deterministic digest of a v2 manifest, independent of input order. */
+    /**
+     * Deterministic digest of a v2 manifest, independent of input order. Tags that were not given and tags given empty sync
+     * differently, so they digest differently.
+     */
     static String manifestDigest(List<ManifestCase> cases, List<Rename> renames) {
         StringBuilder text = new StringBuilder();
         TestResultRows.appendField(text, Integer.toString(cases.size()));
@@ -885,7 +931,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
             TestResultRows.appendField(text, m.priority() == null ? null : m.priority().token());
             TestResultRows.appendField(text, m.framework());
             TestResultRows.appendField(text, m.path());
-            TestResultRows.appendField(text, m.tags());
+            TestResultRows.appendField(text, encodeList(m.tags()));
         });
         TestResultRows.appendField(text, Integer.toString(renames.size()));
         renames.stream().sorted(Comparator.comparing((Rename r) -> r.from().value()).thenComparing(r -> r.to().value()))
@@ -894,7 +940,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                     TestResultRows.appendField(text, r.from().value());
                     TestResultRows.appendField(text, r.to().value());
                 });
-        return Sha256.ofText(text.toString()).hex();
+        return TestResultRows.digest(text);
     }
 
     private static List<ManifestCase> cases(@Nullable List<TestSyncCommand.@Nullable CaseInput> input, int max) {
@@ -1050,10 +1096,19 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         }
     }
 
-    /** An optional text, trimmed, refused when it is longer than {@code max} characters. */
+    /**
+     * An optional text, trimmed, refused when it is longer than {@code max} characters or holds what the database cannot store
+     * as it is: a NUL or half of a surrogate pair.
+     */
     static @Nullable String limited(String path, @Nullable String raw, int max) {
         String value = raw == null || raw.isBlank() ? null : raw.strip();
-        if (value != null && value.codePointCount(0, value.length()) > max) {
+        if (value == null) {
+            return null;
+        }
+        value.codePoints().filter(ResultMessage::unstorable).findFirst().ifPresent(cp -> {
+            throw ValidationException.invalid(path, ValidationReason.CONTAINS_CONTROL_CHAR, VisibleText.codePointName(cp));
+        });
+        if (value.codePointCount(0, value.length()) > max) {
             throw ValidationException.invalid(path, ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(max));
         }
         return value;

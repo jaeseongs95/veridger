@@ -169,25 +169,29 @@ class AttachmentReaperTest {
         return s.bean(AttachmentStore.class).append(row.storageKey(), row.keyId(), row.storedBytes(), 1, part, sha);
     }
 
-    /** No row of an open upload without its file, no attachment without a file, no file without storage, no finished upload without its attachment. */
-    private static void assertConsistent(LedgerAppContext ctx) {
-        List<Map<String, @Nullable Object>> open = ctx.jdbc().sql("SELECT id, storage_key FROM upload_staging WHERE state = 'STAGING'")
-                .query().listOfRows();
+    /** For the uploads of the author: no row of an open upload without its file, no attachment without a file, no file without storage, no finished upload without its attachment. */
+    private static void assertConsistent(LedgerAppContext ctx, String actor) {
+        List<Map<String, @Nullable Object>> open = ctx.jdbc().sql("SELECT id, storage_key FROM upload_staging WHERE state = 'STAGING' "
+                + "AND owner = ?").param(actor).query().listOfRows();
         for (Map<String, @Nullable Object> row : open) {
             assertThat(Uploads.fileOf(ctx, StorageKey.of((String) row.get("storage_key")))).as("the file of the open upload %s", row.get("id"))
                     .exists();
         }
-        List<Map<String, @Nullable Object>> storages = ctx.jdbc().sql("SELECT attachment_id, storage_key FROM attachment_storage").query().listOfRows();
+        List<Map<String, @Nullable Object>> storages = ctx.jdbc().sql("SELECT attachment_id, storage_key FROM attachment_storage "
+                + "WHERE attachment_id IN (SELECT id FROM attachment WHERE created_by = ?)").param(actor).query().listOfRows();
         for (Map<String, @Nullable Object> row : storages) {
             assertThat(Uploads.fileOf(ctx, StorageKey.of((String) row.get("storage_key")))).as("the file of the attachment %s", row.get("attachment_id"))
                     .exists();
         }
-        assertThat(ctx.jdbc().sql("SELECT COUNT(*) FROM attachment a WHERE NOT EXISTS (SELECT 1 FROM attachment_file f "
-                + "WHERE f.attachment_id = a.id)").query(Long.class).single()).as("attachments without a file row").isZero();
-        assertThat(ctx.jdbc().sql("SELECT COUNT(*) FROM attachment_file f WHERE NOT EXISTS (SELECT 1 FROM attachment_storage s "
-                + "WHERE s.attachment_id = f.attachment_id AND s.seq = f.seq)").query(Long.class).single()).as("files without a storage row").isZero();
-        assertThat(ctx.jdbc().sql("SELECT COUNT(*) FROM upload_staging u WHERE u.state = 'COMPLETED' AND NOT EXISTS "
-                + "(SELECT 1 FROM attachment a WHERE a.id = u.attachment_id)").query(Long.class).single())
+        assertThat(ctx.jdbc().sql("SELECT COUNT(*) FROM attachment a WHERE a.created_by = ? AND NOT EXISTS (SELECT 1 "
+                + "FROM attachment_file f WHERE f.attachment_id = a.id)").param(actor).query(Long.class).single())
+                .as("attachments without a file row").isZero();
+        assertThat(ctx.jdbc().sql("SELECT COUNT(*) FROM attachment a JOIN attachment_file f ON f.attachment_id = a.id "
+                + "WHERE a.created_by = ? AND NOT EXISTS (SELECT 1 FROM attachment_storage s "
+                + "WHERE s.attachment_id = f.attachment_id AND s.seq = f.seq)").param(actor).query(Long.class).single())
+                .as("files without a storage row").isZero();
+        assertThat(ctx.jdbc().sql("SELECT COUNT(*) FROM upload_staging u WHERE u.owner = ? AND u.state = 'COMPLETED' AND NOT EXISTS "
+                + "(SELECT 1 FROM attachment a WHERE a.id = u.attachment_id)").param(actor).query(Long.class).single())
                 .as("completed uploads without their attachment").isZero();
     }
 
@@ -219,7 +223,7 @@ class AttachmentReaperTest {
                     lost -> assertThat(lost.code()).isEqualTo(LookupCode.ARTIFACT_NOT_FOUND));
             assertThat(s.bean(UploadStagingRepository.class).findById(p.id())).as("round %d", round).isEmpty();
             assertThat(Uploads.fileOf(ctx, p.row().storageKey())).doesNotExist();
-            assertConsistent(ctx);
+            assertConsistent(ctx, p.actor());
             drain(ctx);
         }
     }
@@ -248,7 +252,7 @@ class AttachmentReaperTest {
             assertThat(row.nextSequence()).isEqualTo(2);
             assertThat(row.state()).isEqualTo(UploadState.STAGING);
             assertThat(Files.size(Uploads.fileOf(ctx, row.storageKey()))).as("the file is what the row says").isEqualTo(row.storedBytes());
-            assertConsistent(ctx);
+            assertConsistent(ctx, p.actor());
             drain(ctx);
         }
     }
@@ -281,7 +285,7 @@ class AttachmentReaperTest {
             assertThat(s.bean(AttachmentRepository.class).findById(attachmentId)).as("a completed upload is not gone").isPresent();
             assertThat(Uploads.fileOf(ctx, row.storageKey())).exists();
             assertThat(Uploads.readAll(flow, p.actor(), attachmentId, 150)).hasSize(400);
-            assertConsistent(ctx);
+            assertConsistent(ctx, p.actor());
             drain(ctx);
         }
     }
@@ -315,7 +319,7 @@ class AttachmentReaperTest {
             assertThat(s.bean(AttachmentRepository.class).findById(attachmentId)).as("round %d", round).isEmpty();
             assertThat(s.bean(UploadStagingRepository.class).findById(p.id())).isEmpty();
             assertThat(Uploads.fileOf(ctx, row.storageKey())).doesNotExist();
-            assertConsistent(ctx);
+            assertConsistent(ctx, p.actor());
             drain(ctx);
         }
     }

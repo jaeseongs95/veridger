@@ -20,6 +20,7 @@ import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.tests.ingest.IngestLimits;
+import org.veridger.application.tests.ingest.ResultMessage;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
 import org.veridger.application.workrule.WorkRuleAckGate;
@@ -65,8 +66,6 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
 
     /** The most results of a run written inline; a larger run is sent in bulk by the command line client. */
     public static final int MAX_RESULTS = 200;
-    /** The most characters of the message of a result. */
-    public static final int MAX_MESSAGE = 2000;
     /** The most characters of a run key and of an environment. */
     public static final int MAX_RUN_KEY = 128;
     public static final int MAX_ENVIRONMENT = 500;
@@ -410,7 +409,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
         TestResultRows.appendField(text, upload.sha256().hex());
         TestResultRows.appendField(text, "environment");
         TestResultRows.appendField(text, environment);
-        return Sha256.ofText(text.toString()).hex();
+        return TestResultRows.digest(text);
     }
 
     /**
@@ -480,10 +479,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
                 throw ValidationException.invalid(path + ".duration_ms", ValidationReason.OUT_OF_RANGE, "0",
                         Long.toString(Long.MAX_VALUE));
             }
-            // a message is free text of the test run: like the message of a file of results it carries no ledger id
-            String message = TestCaseKey.withoutLedgerIds(TestSyncOperation.limited(path + ".message", r.message(),
-                    MAX_MESSAGE));
-            out.add(new Reported(caseId, ref, outcome, flaky, attempts, duration, message));
+            out.add(new Reported(caseId, ref, outcome, flaky, attempts, duration, ResultMessage.of(r.message())));
         }
         return List.copyOf(out);
     }

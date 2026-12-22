@@ -4,6 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -44,7 +45,6 @@ import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.ValidationCode;
-import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.AdminSessionRevocationReason;
 import org.veridger.domain.rule.AdminSignInMethod;
@@ -84,10 +84,14 @@ class AdminSessionServiceTest {
         service.updatePolicy(30, "days", OWNER);
         assertThat(service.currentPolicy().ttlMinutes()).isEqualTo(43200);
 
-        assertThatThrownBy(() -> service.updatePolicy(14, "minutes", OWNER)).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> service.updatePolicy(31, "days", OWNER)).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> service.updatePolicy(0, "hours", OWNER)).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> service.updatePolicy(1, "weeks", OWNER)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.updatePolicy(14, "minutes", OWNER))
+                .satisfies(refusal("ttlValue", ValidationReason.OUT_OF_RANGE, "15", "43200"));
+        assertThatThrownBy(() -> service.updatePolicy(31, "days", OWNER))
+                .satisfies(refusal("ttlValue", ValidationReason.OUT_OF_RANGE, "15", "43200"));
+        assertThatThrownBy(() -> service.updatePolicy(0, "hours", OWNER))
+                .satisfies(refusal("ttlValue", ValidationReason.OUT_OF_RANGE, "15", "43200"));
+        assertThatThrownBy(() -> service.updatePolicy(1, "weeks", OWNER))
+                .satisfies(refusal("ttlUnit", ValidationReason.UNKNOWN_VALUE, "weeks"));
         assertThat(service.currentPolicy().ttlMinutes()).isEqualTo(43200);
     }
 
@@ -233,7 +237,8 @@ class AdminSessionServiceTest {
         service.revokeFamily(extraSess.familyId(), OWNER);
         assertThat(service.verifyAndTouch(extraSess.familyId(), CHROME_WIN).status())
                 .isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
-        assertThatThrownBy(() -> service.revokeFamily(" ", OWNER)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.revokeFamily(" ", OWNER))
+                .satisfies(refusal("familyId", ValidationReason.REQUIRED));
 
         assertThat(service.revokeAll(OWNER)).isEqualTo(1);
         assertThat(service.verifyAndTouch(tokenSess.familyId(), CHROME_WIN).status())

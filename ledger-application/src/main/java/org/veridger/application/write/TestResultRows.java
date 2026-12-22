@@ -2,6 +2,7 @@
 
 package org.veridger.application.write;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -113,6 +114,10 @@ class TestResultRows {
      * The digest of reported results and the environment, in the order given and with each case as the result names it, so the
      * same run sent again is recognized ({@code params_sha256} of an inline run). It is taken before the cases are resolved: it is
      * part of the request that the receipt of the operation key stores.
+     *
+     * <p>The runs that 17.0 stored carry a digest of another form, which joined the fields with separators and so could not tell
+     * some different runs apart. Such a run is never taken for the run of a call: its {@code run_key} sent again is refused as
+     * reused, and nothing is published a second time.
      */
     static String runDigest(List<Reported> reported, @Nullable String environment) {
         StringBuilder text = new StringBuilder();
@@ -122,7 +127,7 @@ class TestResultRows {
         for (Reported r : reported) {
             row(text, r.ref(), r.outcome(), r.flaky(), r.attempts(), r.durationMs(), r.message());
         }
-        return Sha256.ofText(text.toString()).hex();
+        return digest(text);
     }
 
     /** The digest of the rows of one shard, in their order and by case id ({@code payload_sha256} of a shard of a file). */
@@ -132,7 +137,17 @@ class TestResultRows {
         for (TestRunRepository.Result r : shard) {
             row(text, r.caseId(), r.outcome(), r.flaky(), r.attempts(), r.durationMs(), r.message());
         }
-        return Sha256.ofText(text.toString()).hex();
+        return digest(text);
+    }
+
+    /**
+     * The digest of a text of {@link #appendField fields}. It covers the UTF-16 code units, the unit of the length prefixes: UTF-8
+     * writes every half of a surrogate pair that stands alone as the same replacement, so two texts would share a digest.
+     */
+    static String digest(StringBuilder text) {
+        ByteBuffer units = ByteBuffer.allocate(text.length() * Character.BYTES);
+        units.asCharBuffer().put(text.toString());
+        return Sha256.ofBytes(units.array()).hex();
     }
 
     /** Appends one field with its length prefix so separators inside values cannot collide across field boundaries. */

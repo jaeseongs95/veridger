@@ -9,6 +9,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -32,6 +33,9 @@ import org.veridger.domain.rule.TestWaiverState;
  */
 @Component
 public class TestStandings {
+
+    /** The most candidate rows one query of {@link #unmetPreview} reads after its first page. */
+    private static final int MAX_PREVIEW_PAGE = 1000;
 
     private final TestCaseRepository cases;
     private final TestRunRepository runs;
@@ -65,6 +69,17 @@ public class TestStandings {
         }
         boolean includeCi = includeCi(project);
         Map<String, TestRunRepository.CaseState> states = runs.countedStates(project, milestoneId, includeCi);
+        Set<String> waived = new HashSet<>();
+        waivers.ofMilestone(project, milestoneId, List.of(TestWaiverState.APPROVED))
+                .forEach(w -> waived.add(w.caseId()));
+        return standings(project, milestoneId, enabled.stream().map(TestCaseRepository.Case::id).toList(), states,
+                waived, since, includeCi);
+    }
+
+    /** The standing of each of {@code enabled} by its counted state, leaving out the states of {@code since} or older. */
+    private Map<String, TestStanding> standings(String project, String milestoneId, List<String> enabled,
+            Map<String, TestRunRepository.CaseState> states, Set<String> waived, @Nullable Instant since,
+            boolean includeCi) {
         if (since != null) {
             states.values().removeIf(s -> !s.resultAt().isAfter(since));
         }
@@ -72,15 +87,12 @@ public class TestStandings {
                 .map(TestRunRepository.CaseState::caseId).toList();
         Map<String, Integer> window = flakyPasses.isEmpty() ? Map.of()
                 : runs.flakyInWindow(project, milestoneId, flakyPasses, TestStanding.UNSTABLE_WINDOW, includeCi);
-        Set<String> waived = new HashSet<>();
-        waivers.ofMilestone(project, milestoneId, List.of(TestWaiverState.APPROVED))
-                .forEach(w -> waived.add(w.caseId()));
         Map<String, TestStanding> out = new LinkedHashMap<>(enabled.size());
-        for (TestCaseRepository.Case c : enabled) {
-            TestRunRepository.CaseState state = states.get(c.id());
-            boolean isWaived = waived.contains(c.id());
-            out.put(c.id(), state == null ? TestStanding.of(null, false, 0, isWaived)
-                    : TestStanding.of(state.outcome(), state.flaky(), window.getOrDefault(c.id(), 0), isWaived));
+        for (String caseId : enabled) {
+            TestRunRepository.CaseState state = states.get(caseId);
+            boolean isWaived = waived.contains(caseId);
+            out.put(caseId, state == null ? TestStanding.of(null, false, 0, isWaived)
+                    : TestStanding.of(state.outcome(), state.flaky(), window.getOrDefault(caseId, 0), isWaived));
         }
         return out;
     }
@@ -118,22 +130,8 @@ public class TestStandings {
         boolean includeCi = includeCi(project);
         Map<String, TestRunRepository.CaseState> states = runs.countedStatesAmong(project, milestoneId, enabled,
                 includeCi);
-        if (since != null) {
-            states.values().removeIf(s -> !s.resultAt().isAfter(since));
-        }
-        List<String> flakyPasses = states.values().stream().filter(TestRunRepository.CaseState::flaky)
-                .map(TestRunRepository.CaseState::caseId).toList();
-        Map<String, Integer> window = flakyPasses.isEmpty() ? Map.of()
-                : runs.flakyInWindow(project, milestoneId, flakyPasses, TestStanding.UNSTABLE_WINDOW, includeCi);
         Set<String> waived = waivers.approvedCasesAmong(project, milestoneId, enabled);
-        Map<String, TestStanding> out = new LinkedHashMap<>(enabled.size());
-        for (String caseId : enabled) {
-            TestRunRepository.CaseState state = states.get(caseId);
-            boolean isWaived = waived.contains(caseId);
-            out.put(caseId, state == null ? TestStanding.of(null, false, 0, isWaived)
-                    : TestStanding.of(state.outcome(), state.flaky(), window.getOrDefault(caseId, 0), isWaived));
-        }
-        return out;
+        return standings(project, milestoneId, enabled, states, waived, since, includeCi);
     }
 
     /**
@@ -146,7 +144,7 @@ public class TestStandings {
 
     /** Computes the O(1) milestone coverage summary and bounded unmet preview shared across admin console screens. */
     public MilestoneCoverage milestoneCoverage(String project, String milestoneId, int previewLimit) {
-        java.util.Optional<TestRunRepository.Summary> summary = runs.summary(project, milestoneId);
+        Optional<TestRunRepository.Summary> summary = runs.summary(project, milestoneId);
         int members = summary.map(TestRunRepository.Summary::members).orElse(0);
         if (members == 0) {
             return new MilestoneCoverage(false, 0, 0, 0, 0, 0, 0, List.of(), false);
@@ -165,6 +163,8 @@ public class TestStandings {
     /**
      * Up to {@code limit} unmet cases linked to a milestone, ordered by case id, using keyset queries for both
      * {@code test_ci_gate=Y} and {@code test_ci_gate=N} so large catalogs never load all rows into memory.
+     * A candidate that passed only on a retry may still stand as met, so a page can give fewer unmet cases than it holds:
+     * each further page is twice as large, up to {@value #MAX_PREVIEW_PAGE} rows, so many such cases cost few queries.
      */
     public List<UnmetCase> unmetPreview(String project, String milestoneId, int limit) {
         if (limit <= 0) {
@@ -199,6 +199,7 @@ public class TestStandings {
                 break;
             }
             after = candidates.getLast().caseId();
+            batch = Math.clamp(batch * 2L, batch, Math.max(batch, MAX_PREVIEW_PAGE));
         }
         return List.copyOf(out);
     }

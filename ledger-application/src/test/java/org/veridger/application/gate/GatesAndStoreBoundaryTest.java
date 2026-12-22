@@ -10,6 +10,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.nio.file.Path;
 import java.security.KeyPair;
@@ -41,7 +42,7 @@ import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.database.repository.HostKeyStateRepository;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
@@ -109,9 +110,9 @@ class GatesAndStoreBoundaryTest {
         when(grants.hasLive(author, p2, Scope.READ, T0)).thenReturn(false);
 
         assertThatThrownBy(() -> readGate.openProjectRead("tok", null))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("project", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> readGate.openProjectRead("tok", "   "))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("project", ValidationReason.REQUIRED));
 
         // openProjectRead refuses ungranted project with SESSION_NOT_GRANTED and grants permitted project
         assertThatThrownBy(() -> readGate.openProjectRead("tok", "P2"))

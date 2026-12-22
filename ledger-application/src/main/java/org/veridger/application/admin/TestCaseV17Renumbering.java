@@ -2,9 +2,16 @@
 
 package org.veridger.application.admin;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,6 +22,7 @@ import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TestCaseId;
 import org.veridger.domain.value.TestCaseText;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Per-project transactional worker for {@link TestCaseV17Backfill}: pins the project row (Tier 1), deterministically
@@ -25,6 +33,33 @@ import org.veridger.domain.value.TestCaseText;
 @Service
 @Transactional
 public class TestCaseV17Renumbering {
+
+    /**
+     * The kinds that the backfill gives, in the order they are tried, each with the words that name it. {@link #MANUAL} and
+     * {@link #UNIT} are the first and the last resort and have no word.
+     */
+    private enum InferredKind {
+        MANUAL,
+        SEC("sec", "security", "xss", "csrf", "ssrf", "authz", "injection", "symlink"),
+        UI("ui", "screen", "screens", "viewport", "browser", "playwright", "css", "a11y", "accessibility"),
+        CLI("cli"),
+        MIG("migrate", "migration", "migrations", "upgrade", "flyway", "backfill"),
+        E2E("e2e", "endtoend"),
+        INT("integration", "repository", "repositories", "database", "postgres", "postgresql", "jdbc", "mcp",
+                "controller"),
+        UNIT;
+
+        private final Set<String> words;
+
+        InferredKind(String... words) {
+            this.words = Set.of(words);
+        }
+    }
+
+    /** "End to end" as the words of a name: the one kind that is written as several words. */
+    private static final List<String> END_TO_END = List.of("end", "to", "end");
+    /** The short form of "integration". In a name it is as often the type {@code int}, so only a whole tag or directory counts. */
+    private static final String INTEGRATION_SHORT = "int";
 
     private final TestCaseV17BackfillRepository repo;
     private final ProjectPinner projectPinner;
@@ -58,16 +93,16 @@ public class TestCaseV17Renumbering {
         }
         ProjectCode code = ProjectCode.of(project.code());
         Map<String, Long> counters = new HashMap<>(repo.maxMigratedKindSeqs(project.id()));
-        java.util.Set<String> stage1Kinds = new java.util.LinkedHashSet<>();
+        Set<String> stage1Kinds = new LinkedHashSet<>();
         for (TestCaseRepository.Case row : pending) {
-            if (!row.kindCode().isBlank()) {
+            if (VisibleText.hasVisibleGlyph(row.kindCode())) {
                 stage1Kinds.add(row.kindCode());
             }
             String kind = classifyKind(row);
             long seq = counters.getOrDefault(kind, 0L) + 1L;
             counters.put(kind, seq);
             String newId = TestCaseId.of(code, kind, seq).value();
-            String rawPurpose = !row.purpose().isBlank() ? row.purpose() : row.id();
+            String rawPurpose = VisibleText.hasVisibleGlyph(row.purpose()) ? row.purpose() : row.id();
             String newPurpose = TestCaseText.clipPurpose(rawPurpose);
             if (newPurpose.isEmpty()) {
                 newPurpose = TestCaseText.clipPurpose(row.testRef());
@@ -102,57 +137,54 @@ public class TestCaseV17Renumbering {
     /**
      * Deterministic token-boundary kind classification for Stage 2 v17 migration backfill:
      * {@code MANUAL} -> {@code SEC} -> {@code UI} -> {@code CLI} -> {@code MIG} -> {@code E2E} -> {@code INT} ->
-     * default {@code UNIT}.
+     * default {@code UNIT}. A word counts only as a whole word of the reference, the path or a tag, split at punctuation and at
+     * the humps of a camel-case name.
      */
     public static String inferKind(@Nullable String existingKind, @Nullable String testRef,
             @Nullable String sourcePath, @Nullable String tags) {
-        if ("MANUAL".equals(existingKind) || testRef == null || testRef.isBlank()) {
-            return "MANUAL";
+        if (Objects.equals(existingKind, InferredKind.MANUAL.name()) || !VisibleText.hasVisibleGlyph(testRef)) {
+            return InferredKind.MANUAL.name();
         }
-        java.util.Set<String> tokens = tokenize(testRef, sourcePath, tags);
-        if (containsAnyToken(tokens, "sec", "security", "xss", "csrf", "ssrf", "authz", "injection", "symlink")) {
-            return "SEC";
+        // an EnumSet is read in the order of the enum, which is the order the kinds are tried in
+        Set<InferredKind> named = EnumSet.noneOf(InferredKind.class);
+        for (String input : new @Nullable String[] {testRef, sourcePath, tags}) {
+            List<String> words = input == null ? List.of() : words(input);
+            for (InferredKind kind : InferredKind.values()) {
+                if (words.stream().anyMatch(kind.words::contains)) {
+                    named.add(kind);
+                }
+            }
+            if (Collections.indexOfSubList(words, END_TO_END) >= 0) {
+                named.add(InferredKind.E2E);
+            }
         }
-        if (containsAnyToken(tokens, "ui", "screen", "screens", "viewport", "browser", "playwright", "css", "a11y",
-                "accessibility")) {
-            return "UI";
+        if (hasPart(tags, ",") || hasPart(sourcePath, "[/\\\\]")) {
+            named.add(InferredKind.INT);
         }
-        if (containsAnyToken(tokens, "cli")) {
-            return "CLI";
-        }
-        if (containsAnyToken(tokens, "migrate", "migration", "migrations", "upgrade", "flyway", "backfill")) {
-            return "MIG";
-        }
-        if (containsAnyToken(tokens, "e2e", "endtoend")) {
-            return "E2E";
-        }
-        if (containsAnyToken(tokens, "int", "integration", "repository", "repositories", "database", "postgres",
-                "postgresql", "jdbc", "mcp", "controller")) {
-            return "INT";
-        }
-        return "UNIT";
+        return named.stream().findFirst().orElse(InferredKind.UNIT).name();
     }
 
-    private static java.util.Set<String> tokenize(@Nullable String... inputs) {
-        java.util.Set<String> out = new java.util.HashSet<>();
+    /** Whether one of the parts of {@code text} between the separators is {@link #INTEGRATION_SHORT}, in any case. */
+    private static boolean hasPart(@Nullable String text, String separator) {
+        return text != null && List.of(text.toLowerCase(Locale.ROOT).split(separator)).contains(INTEGRATION_SHORT);
+    }
+
+    /** The words of a name, a path or a list of tags, in order and in lower case. */
+    private static List<String> words(String input) {
+        List<String> out = new ArrayList<>();
         StringBuilder cur = new StringBuilder();
-        for (String input : inputs) {
-            if (input == null || input.isEmpty()) {
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
+            if (!Character.isLetterOrDigit(c)) {
+                flushWord(cur, out);
                 continue;
             }
-            for (int i = 0; i < input.length(); i++) {
-                char c = input.charAt(i);
-                if (!Character.isLetterOrDigit(c)) {
-                    flushToken(cur, out);
-                    continue;
-                }
-                if (!cur.isEmpty() && isCamelBoundary(input, i, input.charAt(i - 1), c)) {
-                    flushToken(cur, out);
-                }
-                cur.append(Character.toLowerCase(c));
+            if (!cur.isEmpty() && isCamelBoundary(input, i, input.charAt(i - 1), c)) {
+                flushWord(cur, out);
             }
-            flushToken(cur, out);
+            cur.append(Character.toLowerCase(c));
         }
+        flushWord(cur, out);
         return out;
     }
 
@@ -164,19 +196,10 @@ public class TestCaseV17Renumbering {
                 && i + 1 < s.length() && Character.isLowerCase(s.charAt(i + 1));
     }
 
-    private static void flushToken(StringBuilder cur, java.util.Set<String> out) {
+    private static void flushWord(StringBuilder cur, List<String> out) {
         if (!cur.isEmpty()) {
             out.add(cur.toString());
             cur.setLength(0);
         }
-    }
-
-    private static boolean containsAnyToken(java.util.Set<String> tokens, String... needles) {
-        for (String needle : needles) {
-            if (tokens.contains(needle)) {
-                return true;
-            }
-        }
-        return false;
     }
 }

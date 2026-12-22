@@ -53,6 +53,7 @@ import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Reason;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 import org.veridger.domain.workrule.RuleProposalDecision;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.domain.workrule.WorkRuleId;
@@ -187,7 +188,7 @@ public class WorkRuleDraftService {
         if (markdownContent == null) {
             throw ValidationException.invalid("content", ValidationReason.REQUIRED);
         }
-        String normalized = Objects.requireNonNull(WorkRuleText.normalize(markdownContent), "content");
+        String normalized = VisibleText.normalize(markdownContent, true);
         CodeCatalog kindCatalog = codes.catalog(CodeGroup.WORK_RULE_KIND);
         List<ParsedImportItem> parsed = parseMarkdownItems(normalized, kindCatalog);
         if (dryRun) {

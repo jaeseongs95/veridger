@@ -513,7 +513,7 @@ class GateTest {
         assertThatCode(() -> s.ctx().tx(() -> {
             s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields("t")));
             throw new IllegalStateException("after the gate");
-        })).isInstanceOf(IllegalStateException.class);
+        })).isInstanceOf(IllegalStateException.class).hasMessage("after the gate");
         assertThat(issueGrant(s, actor).lastUsedAt()).isNull();
         assertThat(s.issueCountInProject()).isZero();
     }

@@ -26,6 +26,7 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.model.OwnerAuditEntry;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.Sha256;
 
 /**
  * TXD-001 .. TXD-002 (principle 4.4): the audit rows of a driver registration are written by a service method that opens and
@@ -113,7 +114,9 @@ class DriverAuditServiceTest {
 
         assertThat(audit(s, driver)).containsExactly(
                 "DRIVER_REGISTERED token:owner jar=/drivers/c.jar sha256=cc registered_at=2026-11-05T10:00:00Z");
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM driver_audit_key").query(Long.class).single()).isPositive();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM driver_audit_key WHERE registration_key = ?")
+                .param(Sha256.ofText(driver + "\n" + known + "\n" + WHEN).hex()).query(Long.class).single())
+                .as("the key of this registration").isEqualTo(1);
         // another time of registration is another registration: its row is written
         assertThat(s.ctx().tx(() -> blind.recordIfMissing(OWNER, driver, known, WHEN.plusSeconds(1)))).isTrue();
         assertThat(audit(s, driver)).hasSize(2);

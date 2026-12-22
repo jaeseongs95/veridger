@@ -337,7 +337,7 @@ public class TestReadService {
             return null;
         }
         String value = raw.strip();
-        if (value.length() > MAX_CONTAINS) {
+        if (value.codePointCount(0, value.length()) > MAX_CONTAINS) {
             throw ValidationException.invalid("contains", ValidationReason.MUST_BE_AT_MOST_CHARS,
                     Integer.toString(MAX_CONTAINS));
         }
@@ -361,12 +361,7 @@ public class TestReadService {
 
     private static TestView defaultView(Query q) {
         if (!isBlank(q.id())) {
-            try {
-                TestRunId.of(q.id().strip());
-                return TestView.RUN;
-            } catch (ValidationException notRunId) {
-                return TestView.CASE;
-            }
+            return TestRunId.FORMAT.matcher(q.id().strip()).matches() ? TestView.RUN : TestView.CASE;
         }
         return TestView.CATALOG;
     }

@@ -4,6 +4,7 @@ package org.veridger.application.workrule;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -31,7 +32,7 @@ import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
@@ -90,7 +91,7 @@ class WorkRuleDelegationTest {
         assertThatThrownBy(() -> writes.propose(PROPOSER, new RuleProposeCommand(Scenario.uuid(), s.projectId(),
                 unlinked, "ADD", null, "X", "Y", "SHOULD", List.of("GENERAL"), "ALL", "PROCESS",
                 null, null, Scenario.REASON)))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("set_code", ValidationReason.WORK_RULE_SET_NOT_APPLICABLE, unlinked));
 
         // Link unlinked shared set (still unpublished!) -> proposal succeeds on shared set, but delegated decide fails SESSION_NOT_GRANTED
         sets.linkSharedSet(s.projectId(), unlinked, null, TestOwners.OWNER);

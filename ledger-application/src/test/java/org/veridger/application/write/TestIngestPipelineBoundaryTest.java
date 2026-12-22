@@ -10,8 +10,10 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
@@ -143,8 +145,7 @@ class TestIngestPipelineBoundaryTest {
         // writable rejects non-OPEN run.
         when(runs.run("ACME-TR-0001")).thenReturn(Optional.of(sealedRun));
         assertThatThrownBy(() -> steps.plan(AUTHOR, "ing-1", 1, 10, Sha256.of(otherSha)))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_INGEST_STATE));
+                .satisfies(refusal("ingest_id", ValidationReason.TEST_INGEST_STATE, "SEALED"));
     }
 
     @Test
@@ -171,8 +172,7 @@ class TestIngestPipelineBoundaryTest {
         assertThat(steps.start("tok", "op", ProjectId.of("P1"), "ing-1").read()).isTrue();
         when(runs.run("ACME-TR-0001")).thenReturn(Optional.of(abandonedRun));
         assertThatThrownBy(() -> steps.start("tok", "op", ProjectId.of("P1"), "ing-1"))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_INGEST_STATE));
+                .satisfies(refusal("ingest_id", ValidationReason.TEST_INGEST_STATE, "ABANDONED"));
         assertNotFound(() -> steps.start("tok", "op", ProjectId.of("P2"), "ing-1"), "ing-1");
 
         // startManifestAsCi: incomplete bytes -> ARTIFACT_INCOMPLETE; complete bytes -> ManifestStart; wrong author -> NOT_FOUND.
@@ -217,17 +217,21 @@ class TestIngestPipelineBoundaryTest {
         when(cases.milestoneLinksAmong(eq("P1"), eq("M1"), any())).thenReturn(Map.of());
         assertThatThrownBy(() -> steps.resolve(openRun,
                 List.of(new TestRecord.ResultLine(key, null, TestOutcome.PASS, false, 1, 1L, null, 2))))
-                .isInstanceOfSatisfying(IngestFormatException.class,
-                        e -> assertThat(e.problem()).isEqualTo(IngestProblem.NOT_IN_PLAN));
+                .isInstanceOfSatisfying(IngestFormatException.class, e -> {
+                    assertThat(e.problem()).isEqualTo(IngestProblem.NOT_IN_PLAN);
+                    assertThat(e.line()).isEqualTo(2);
+                });
 
         when(cases.cases(List.of("OTHER-TC-UNIT-0001"))).thenReturn(Map.of("OTHER-TC-UNIT-0001",
                 new TestCaseRepository.Case("OTHER-TC-UNIT-0001", "P2", "UNIT", 1, 1, "o1", "p1", null, null, null,
                         null, null, null, "title:1", null, null, null, null, TestCaseState.ACTIVE, 1L, AUTHOR.value(),
                         NOW, AUTHOR.value(), NOW)));
         assertThatThrownBy(() -> steps.resolve(openRun,
-                List.of(new TestRecord.ResultLine(null, "OTHER-TC-UNIT-0001", TestOutcome.PASS, false, 1, 1L, null, 2))))
-                .isInstanceOfSatisfying(IngestFormatException.class,
-                        e -> assertThat(e.problem()).isEqualTo(IngestProblem.NOT_IN_PLAN));
+                List.of(new TestRecord.ResultLine(null, "OTHER-TC-UNIT-0001", TestOutcome.PASS, false, 1, 1L, null, 7))))
+                .isInstanceOfSatisfying(IngestFormatException.class, e -> {
+                    assertThat(e.problem()).isEqualTo(IngestProblem.NOT_IN_PLAN);
+                    assertThat(e.line()).isEqualTo(7);
+                });
     }
 
     @Test
@@ -285,8 +289,7 @@ class TestIngestPipelineBoundaryTest {
         // writableRun on ABANDONED throws TEST_INGEST_STATE; end on non-OPEN skips markFailed.
         when(runs.run("ACME-TR-0001")).thenReturn(Optional.of(abandonedRun));
         assertThatThrownBy(() -> steps.shardsFit(openStart, List.of(s1)))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_INGEST_STATE));
+                .satisfies(refusal("ingest_id", ValidationReason.TEST_INGEST_STATE, "ABANDONED"));
         steps.fail(openStart, IngestProblem.NO_RESULTS, 0);
         verify(ingests, never()).markFailed(eq("ing-1"), any(), any(), any(), any());
 
@@ -484,21 +487,17 @@ class TestIngestPipelineBoundaryTest {
 
         byte[] chunk = "abc".getBytes(StandardCharsets.UTF_8);
         String chunkSha = Sha256.ofBytes(chunk).hex();
+        String largest = Integer.toString(AttachmentProperties.CHUNK_BYTES);
         assertThatThrownBy(() -> flow.receive(AUTHOR, "ing-1", 0, null, chunkSha))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.OUT_OF_RANGE));
+                .satisfies(refusal("file", ValidationReason.OUT_OF_RANGE, "1", largest));
         assertThatThrownBy(() -> flow.receive(AUTHOR, "ing-1", 0, new byte[0], chunkSha))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.OUT_OF_RANGE));
+                .satisfies(refusal("file", ValidationReason.OUT_OF_RANGE, "1", largest));
         assertThatThrownBy(() -> flow.receive(AUTHOR, "ing-1", 0, new byte[AttachmentProperties.CHUNK_BYTES + 1], chunkSha))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.OUT_OF_RANGE));
+                .satisfies(refusal("file", ValidationReason.OUT_OF_RANGE, "1", largest));
         assertThatThrownBy(() -> flow.receive(AUTHOR, "ing-1", 0, chunk, null))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED));
+                .satisfies(refusal("chunkSha256", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> flow.receive(AUTHOR, "ing-1", 0, chunk, "not-hex"))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_LOWER_CASE_HEX));
+                .satisfies(refusal("chunkSha256", ValidationReason.MUST_BE_LOWER_CASE_HEX, "64"));
         assertThatThrownBy(() -> flow.receive(AUTHOR, "ing-1", 0, chunk, Sha256.ofText("wrong").hex()))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.CHUNK_HASH_MISMATCH));
@@ -516,6 +515,7 @@ class TestIngestPipelineBoundaryTest {
         assertThatThrownBy(() -> flow.receive(AUTHOR, "ing-1", 0, chunk, chunkSha))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_CHUNK_CONFLICT));
+        verify(store, times(2)).remove("a".repeat(32));
     }
 
     @Test
@@ -593,10 +593,10 @@ class TestIngestPipelineBoundaryTest {
         TestSyncCommand cmd = new TestSyncCommand("op", "P1", "M1", null, null, null, null, null, null, null, "ing-mf",
                 null, "r");
 
-        // 1. ValidationException on cases[0].kind, TEST_CASE_UNMET_PROTECTED, and TEST_SCOPE_REDUCED -> failManifest(BAD_FIELD)
+        // 1. A refusal of what the file holds (a field of a case, an unmet case it disables) -> failManifest(BAD_FIELD)
         for (ValidationException ex : List.of(
                 ValidationException.invalid("cases[0].kind", ValidationReason.NOT_AN_EDITABLE_FIELD_OF, "test_case"),
-                ValidationException.invalid("unlink_missing", ValidationReason.TEST_CASE_UNMET_PROTECTED, "c1"),
+                ValidationException.invalid("cases", ValidationReason.TEST_CASE_UNMET_PROTECTED, "c1"),
                 ValidationException.invalid("cases", ValidationReason.TEST_SCOPE_REDUCED, "c1"))) {
             TestIngestSteps steps = mock(TestIngestSteps.class);
             TestIngestStore store = mock(TestIngestStore.class);
@@ -610,15 +610,18 @@ class TestIngestPipelineBoundaryTest {
             verify(steps).failManifest(start, IngestProblem.BAD_FIELD, 0);
         }
 
-        // 2. Non-content ValidationException (caller argument) -> must NOT failManifest
-        {
+        // 2. A refusal of an argument or an option of the call says nothing of the file -> must NOT failManifest
+        for (ValidationException callerErr : List.of(
+                ValidationException.invalid("milestone_id", ValidationReason.REQUIRED),
+                ValidationException.invalid("unlink_missing", ValidationReason.TEST_CASE_UNMET_PROTECTED, "c1"),
+                ValidationException.invalid("unlink_missing", ValidationReason.TEST_SCOPE_REDUCED, "c1"),
+                ValidationException.invalid("renames", ValidationReason.TEST_SCOPE_REDUCED, "c1"))) {
             TestIngestSteps steps = mock(TestIngestSteps.class);
             TestIngestStore store = mock(TestIngestStore.class);
             TestSyncService publisher = mock(TestSyncService.class);
             when(steps.startManifest("actor", "op", ProjectId.of("P1"), "ing-mf")).thenReturn(start);
             when(steps.chunks("ing-mf")).thenReturn(List.of());
             when(store.open(any())).thenAnswer(_ -> new ByteArrayInputStream(manifestBytes));
-            ValidationException callerErr = ValidationException.invalid("milestone_id", ValidationReason.REQUIRED);
             when(publisher.sync(eq("actor"), any())).thenThrow(callerErr);
             TestManifestService svc = new TestManifestService(steps, store, publisher);
             assertThatThrownBy(() -> svc.sync("actor", cmd)).isSameAs(callerErr);

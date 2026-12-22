@@ -4,6 +4,7 @@ package org.veridger.application.workrule;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.Arrays;
 import java.util.List;
@@ -169,11 +170,11 @@ class WorkRuleDraftAndSetBoundaryTest {
 
         // Null input / null action / unknown set / retired set
         assertThatThrownBy(() -> drafts.saveDraftAsOwner(s.code(), null, TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("action", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> drafts.saveDraftAsOwner(s.code(),
                 new DraftInput(null, null, "MUST", List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 1, "T", "B"),
                 TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("action", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> drafts.saveDraftAsOwner("NOSUCHSET", addInput("T", "B", 1), TestOwners.OWNER))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
 
@@ -181,7 +182,7 @@ class WorkRuleDraftAndSetBoundaryTest {
         sets.addSharedSet(retiredSet, "Retired", TestOwners.OWNER);
         sets.retireSharedSet(retiredSet, TestOwners.OWNER);
         assertThatThrownBy(() -> drafts.saveDraftAsOwner(retiredSet, addInput("T", "B", 1), TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, retiredSet));
 
         // ADD draft creation (with blank ruleId and blank overridesRuleId) -> update existing ADD draft -> delete
         DraftItemView added = drafts.saveDraftAsOwner(s.code(),
@@ -284,7 +285,7 @@ class WorkRuleDraftAndSetBoundaryTest {
 
         // revertDraftsToRevAsOwner boundaries: rev < 1, unknown set, unknown rev, valid revert
         assertThatThrownBy(() -> drafts.revertDraftsToRevAsOwner(s.code(), 0L, TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("rev_no", ValidationReason.OUT_OF_RANGE, "1", "MAX"));
         assertThatThrownBy(() -> drafts.revertDraftsToRevAsOwner("NOSUCHSET", 1L, TestOwners.OWNER))
                 .isInstanceOf(LookupException.class);
         assertThatThrownBy(() -> drafts.revertDraftsToRevAsOwner(s.code(), 99L, TestOwners.OWNER))
@@ -335,7 +336,7 @@ class WorkRuleDraftAndSetBoundaryTest {
         assertThatThrownBy(() -> sets.renameSharedSet("NOSUCHSET", "New Name", TestOwners.OWNER))
                 .isInstanceOf(LookupException.class);
         assertThatThrownBy(() -> sets.renameSharedSet(s.code(), "Cannot Rename Project Set", TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, s.code()));
 
         String setA = "SA" + s.code();
         String setB = "SB" + s.code();
@@ -348,7 +349,7 @@ class WorkRuleDraftAndSetBoundaryTest {
         assertThatThrownBy(() -> sets.retireSharedSet("NOSUCHSET", TestOwners.OWNER))
                 .isInstanceOf(LookupException.class);
         assertThatThrownBy(() -> sets.retireSharedSet(s.code(), TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, s.code()));
 
         String setRet = "SR" + s.code();
         sets.addSharedSet(setRet, "Retirable", TestOwners.OWNER);
@@ -362,9 +363,9 @@ class WorkRuleDraftAndSetBoundaryTest {
         assertThatThrownBy(() -> sets.linkSharedSet(s.projectId(), "NOSUCHSET", 10, TestOwners.OWNER))
                 .isInstanceOf(LookupException.class);
         assertThatThrownBy(() -> sets.linkSharedSet(s.projectId(), s.code(), 10, TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, s.code()));
         assertThatThrownBy(() -> sets.linkSharedSet(s.projectId(), setRet, 10, TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, setRet));
         sets.linkSharedSet(s.projectId(), setA, 10, TestOwners.OWNER);
         assertThatThrownBy(() -> sets.linkSharedSet(s.projectId(), setA, 20, TestOwners.OWNER))
                 .isInstanceOfSatisfying(ConflictException.class, e -> assertThat(e.code()).isEqualTo(ConflictCode.DUPLICATE_KEY));
@@ -381,20 +382,20 @@ class WorkRuleDraftAndSetBoundaryTest {
         assertThatThrownBy(() -> sets.reorderLinkedSets("no-such-proj", List.of(setA, setB), TestOwners.OWNER))
                 .isInstanceOf(LookupException.class);
         assertThatThrownBy(() -> sets.reorderLinkedSets(s.projectId(), null, TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("set_codes", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> sets.reorderLinkedSets(s.projectId(), List.of(setA, setA), TestOwners.OWNER))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.LISTED_TWICE));
         assertThatThrownBy(() -> sets.reorderLinkedSets(s.projectId(), List.of("NOSUCHSET"), TestOwners.OWNER))
                 .isInstanceOf(LookupException.class);
         assertThatThrownBy(() -> sets.reorderLinkedSets(s.projectId(), List.of(setA), TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("set_codes", ValidationReason.UNKNOWN_VALUE, setA));
         // Reordering unpublished sets produces no head bump
         assertThat(sets.reorderLinkedSets(s.projectId(), List.of(setB, setA), TestOwners.OWNER)).isEmpty();
 
         // publishAsOwner boundaries: retired set, unknown set (both null and non-null expectedDraftRev)
         assertThatThrownBy(() -> publish.publishAsOwner(setRet, PUBLISH_REASON, null, TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, setRet));
         assertThatThrownBy(() -> publish.publishAsOwner("NOSUCHSET", PUBLISH_REASON, null, TestOwners.OWNER))
                 .isInstanceOf(LookupException.class);
         assertThatThrownBy(() -> publish.publishAsOwner("NOSUCHSET", PUBLISH_REASON, 0L, TestOwners.OWNER))
@@ -453,15 +454,15 @@ class WorkRuleDraftAndSetBoundaryTest {
         assertThatThrownBy(() -> sets.previewAllProjectsToggle("NOSUCHSET", true))
                 .isInstanceOf(LookupException.class);
         assertThatThrownBy(() -> sets.previewAllProjectsToggle(s.code(), true))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, s.code()));
         assertThatThrownBy(() -> sets.previewAllProjectsToggle(setRet, true))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, setRet));
         assertThatThrownBy(() -> sets.setAllProjects("NOSUCHSET", true, PUBLISH_REASON, TestOwners.OWNER))
                 .isInstanceOf(LookupException.class);
         assertThatThrownBy(() -> sets.setAllProjects(s.code(), true, PUBLISH_REASON, TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, s.code()));
         assertThatThrownBy(() -> sets.setAllProjects(setRet, true, PUBLISH_REASON, TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, setRet));
         // Already false -> no-op returns empty
         assertThat(sets.setAllProjects(setA, false, PUBLISH_REASON, TestOwners.OWNER)).isEmpty();
 
@@ -547,10 +548,10 @@ class WorkRuleDraftAndSetBoundaryTest {
         // RulesPublishOperation boundaries: null/negative expectedDraftRev
         assertThatThrownBy(() -> writes.publish(PUBLISHER,
                 new RulesPublishCommand(Scenario.uuid(), s.projectId(), null, PUBLISH_REASON)))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("expected_draft_rev", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> writes.publish(PUBLISHER,
                 new RulesPublishCommand(Scenario.uuid(), s.projectId(), -1L, PUBLISH_REASON)))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("expected_draft_rev", ValidationReason.REQUIRED));
 
         // RuleProposeOperation boundaries: ADD with targetRuleId, unknown set, nonexistent overridesRuleId, null phase element
         assertThatThrownBy(() -> writes.propose(PROPOSER, new RuleProposeCommand(Scenario.uuid(), s.projectId(),
@@ -570,7 +571,7 @@ class WorkRuleDraftAndSetBoundaryTest {
         assertThatThrownBy(() -> writes.propose(PROPOSER, new RuleProposeCommand(Scenario.uuid(), s.projectId(),
                 s.code(), "ADD", null, "T", "B", "MUST", Arrays.asList("GENERAL", null), "ALL", "PROCESS",
                 null, null, null, Scenario.REASON)))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("phases[1]", ValidationReason.UNKNOWN_VALUE, "null"));
 
         // Publish a shared global set + project rules + ADR to test CHANGE proposal field set/clear/keep and global set proposal
         String globalSet = "GLB" + s.code();
@@ -634,16 +635,16 @@ class WorkRuleDraftAndSetBoundaryTest {
             // owner-only external override on target rule -> SESSION_NOT_GRANTED
             assertThatThrownBy(() -> writes.decide(PUBLISHER, new RuleDecideCommand(Scenario.uuid(), s.projectId(),
                     clearProp.proposalId(), null, Scenario.REASON, 0L)))
-                    .isInstanceOf(ValidationException.class);
+                    .satisfies(refusal("decision", ValidationReason.UNKNOWN_VALUE, "null"));
             assertThatThrownBy(() -> writes.decide(PUBLISHER, new RuleDecideCommand(Scenario.uuid(), s.projectId(),
                     clearProp.proposalId(), "MAYBE", Scenario.REASON, 0L)))
-                    .isInstanceOf(ValidationException.class);
+                    .satisfies(refusal("decision", ValidationReason.UNKNOWN_VALUE, "MAYBE"));
             assertThatThrownBy(() -> writes.decide(PUBLISHER, new RuleDecideCommand(Scenario.uuid(), s.projectId(),
                     clearProp.proposalId(), "ACCEPT", Scenario.REASON, null)))
-                    .isInstanceOf(ValidationException.class);
+                    .satisfies(refusal("expected_version", ValidationReason.REQUIRED));
             assertThatThrownBy(() -> writes.decide(PUBLISHER, new RuleDecideCommand(Scenario.uuid(), s.projectId(),
                     clearProp.proposalId(), "ACCEPT", Scenario.REASON, -1L)))
-                    .isInstanceOf(ValidationException.class);
+                    .satisfies(refusal("expected_version", ValidationReason.REQUIRED));
             assertThatThrownBy(() -> writes.decide(PUBLISHER, new RuleDecideCommand(Scenario.uuid(), s.projectId(),
                     clearProp.proposalId(), "ACCEPT", Scenario.REASON, 99L)))
                     .isInstanceOfSatisfying(ConflictException.class,

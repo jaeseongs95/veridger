@@ -4,6 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -79,7 +80,7 @@ class OAuthUriPolicyEdgeTest {
                             refused.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS));
         }
         assertThatThrownBy(() -> OAuthUriPolicy.requireValidRedirectUris(null))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("redirect_uris", ValidationReason.MUST_HOLD_ITEMS, "1", "10"));
         assertThatThrownBy(() -> OAuthUriPolicy.requireValidRedirectUris(List.of("http://client.example.test/cb")))
                 .isInstanceOfSatisfying(ValidationException.class, refused -> assertThat(
                         refused.issues().getFirst().reason()).isEqualTo(ValidationReason.OAUTH_REDIRECT_URI_INVALID));

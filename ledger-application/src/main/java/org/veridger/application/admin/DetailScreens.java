@@ -316,7 +316,7 @@ public class DetailScreens {
                 .toList();
         if (selectors.isEmpty()) {
             return new TestsCardView(true, true, attrs.testGate(), false, projectId, null, null, 0, 0, 0, 0,
-                    false, List.of(), List.of(), false, completionWaivers);
+                    attrs.testGate(), List.of(), List.of(), false, completionWaivers);
         }
         List<ScopeSelectorView> selectorViews = selectors.stream()
                 .map(s -> new ScopeSelectorView(s.selectorNo(), s.mode().name(), s.kind().name(), s.pattern())).toList();

@@ -82,6 +82,36 @@ class TestNdjsonReaderBoundaryUnitTest {
         assertThat(assertValidResult(validByCaseId).caseId()).isEqualTo("DEMO-TC-UNIT-0001");
     }
 
+    @Test
+    @DisplayName("A control or format character in the path or the framework of a case is refused with its line and field, at an edge too; a clean one is trimmed, and its ledger ids are masked before its length counts")
+    void pathAndFrameworkHoldOneCleanLine() throws IOException {
+        for (String field : List.of("path", "framework")) {
+            for (String bad : List.of("a\\u0007b", "a\\tb", "a\\nb", "\\u0000", "\\ta", "a\\n", "a\\u001c", "a\\u202eb",
+                    "a\\u200bb", "a\\ufeffb", "\\ud800")) {
+                String text = HEADER + caseLine("pkg.A.ok()", field, "clean") + caseLine("pkg.A.bad()", field, bad);
+                assertThatThrownBy(() -> read(text)).as("%s %s", field, bad)
+                        .isInstanceOfSatisfying(IngestFormatException.class, e -> {
+                            assertThat(e.problem()).isEqualTo(IngestProblem.BAD_FIELD);
+                            assertThat(e.line()).isEqualTo(3);
+                            assertThat(e.field()).contains(field);
+                        });
+            }
+        }
+        CaseLine trimmed = (CaseLine) read(HEADER + caseLine("pkg.A.t()", "path", "  src/A.java  ")).getLast();
+        assertThat(trimmed.path()).isEqualTo("src/A.java");
+        assertThat(((CaseLine) read(HEADER + caseLine("pkg.A.t()", "framework", "  ")).getLast()).framework()).isNull();
+        String masked = "a".repeat(28) + " DEMO-I-0001";
+        assertThat(((CaseLine) read(HEADER + caseLine("pkg.A.t()", "framework", masked.substring(1))).getLast()).framework())
+                .isEqualTo("a".repeat(27) + " [id]");
+        assertThatThrownBy(() -> read(HEADER + caseLine("pkg.A.t()", "framework", masked)))
+                .isInstanceOfSatisfying(IngestFormatException.class, e -> assertThat(e.field()).contains("framework"));
+    }
+
+    private static String caseLine(String testRef, String field, String json) {
+        return "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"" + testRef
+                + "\",\"title\":\"T\",\"purpose\":\"P\",\"" + field + "\":\"" + json + "\"}\n";
+    }
+
     private static ResultLine assertValidResult(String ndjson) {
         try {
             return (ResultLine) read(ndjson).get(1);

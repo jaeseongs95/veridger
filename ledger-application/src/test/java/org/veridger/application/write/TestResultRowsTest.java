@@ -37,6 +37,7 @@ import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.tests.ingest.IngestFormatException;
 import org.veridger.application.tests.ingest.IngestProblem;
+import org.veridger.application.tests.ingest.ResultMessage;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
 import org.veridger.application.tests.ingest.TestRecord;
@@ -68,7 +69,8 @@ import org.veridger.domain.value.TestCaseKey;
 /**
  * TRR-01 .. TRR-04: the results of a run become the same rows whichever way they are sent. The same results go through the inline
  * path ({@link TestResultsOperation}) and the file path ({@link TestIngestSteps#resolve}) over one catalog; both answer the same
- * rows, and both refuse the same result (each in its own error). The digests keep the bytes that stored runs and shards hold.
+ * rows, and both refuse the same result (each in its own error). The digests keep their bytes, since stored runs and shards hold
+ * them.
  */
 class TestResultRowsTest {
 
@@ -246,7 +248,7 @@ class TestResultRowsTest {
         List<Given> given = List.of(
                 Given.byId(B, TestOutcome.FAIL),
                 new Given(null, REF_A, TestOutcome.PASS, true, 3, 5L, "retried"));
-        String stored = "7e9737bb41e66a99ef00d2be16a03b185f84951f07ce8e9c917fbad408ef2ae9";
+        String stored = "e5a24674f5817906ca5e047a631a203b8ef42a309d623a400a253ffc44436754";
 
         assertThat(TestResultRows.runDigest(List.of(
                 new TestResultRows.Reported(B, null, TestOutcome.FAIL, false, 1, null, null),
@@ -254,7 +256,7 @@ class TestResultRowsTest {
                         "retried")), "linux-ci")).isEqualTo(stored);
         assertThat(TestResultRows.runDigest(List.of(new TestResultRows.Reported(null, TestCaseKey.of(REF_A, "test_ref"),
                 TestOutcome.SKIP, false, 1, 0L, null)), null))
-                .isEqualTo("3aaacaf91a6e29869685fa54b6013b45764139b3a2d4e43029e664e0de5ee923");
+                .isEqualTo("965dddf412ab11145a426b70707da5c7a4cf71ef10a1ad2ac22a41e7dbccb082");
 
         inlineRows(given);
         ArgumentCaptor<TestRunRepository.Run> run = ArgumentCaptor.captor();
@@ -269,7 +271,33 @@ class TestResultRowsTest {
         assertThat(TestResultRows.shardDigest(List.of(
                 new TestRunRepository.Result(A, 1, TestOutcome.PASS, true, 3, 5L, "retried"),
                 new TestRunRepository.Result(B, 1, TestOutcome.FAIL, false, 1, null, null))))
-                .isEqualTo("e8c868a23c3c71a34e5efb0c2d616c30aa5609a6df86a7a8f8a2b2a48eccf3df");
+                .isEqualTo("b19115ecf28447ce787c792e4167370ebf6ca190a1856e0a023123585be84b22");
+    }
+
+    @Test
+    @DisplayName("Two texts that differ only in which half of a surrogate pair stands alone have different run and shard digests")
+    void runAndShardDigestsTellLoneSurrogatesApart() {
+        TestResultRows.Reported row = new TestResultRows.Reported(A, null, TestOutcome.PASS, false, 1, 2L, "ok");
+        assertThat(TestResultRows.runDigest(List.of(row), "ci\ud800"))
+                .isNotEqualTo(TestResultRows.runDigest(List.of(row), "ci\ud801"))
+                .isNotEqualTo(TestResultRows.runDigest(List.of(row), "ci?"))
+                .isNotEqualTo(TestResultRows.runDigest(List.of(row), "ci\ufffd"));
+        assertThat(TestResultRows.shardDigest(List.of(
+                new TestRunRepository.Result(A, 1, TestOutcome.PASS, false, 1, 2L, "\udc00"))))
+                .isNotEqualTo(TestResultRows.shardDigest(List.of(
+                        new TestRunRepository.Result(A, 1, TestOutcome.PASS, false, 1, 2L, "\udc01"))));
+    }
+
+    @Test
+    @DisplayName("An inline message is fitted by the rule of the files: ids masked, clipped to the limit, what cannot be stored replaced; it is never refused")
+    void anInlineMessageFollowsTheRuleOfTheFiles() {
+        String longMessage = "\u0000see ACME-T-0092 " + "x".repeat(ResultMessage.MAX_CHARS);
+        List<Given> given = List.of(new Given(A, null, TestOutcome.FAIL, false, 1, null, longMessage));
+
+        String kept = inlineRows(given).getFirst().message();
+
+        assertThat(kept).isEqualTo(ResultMessage.of(longMessage)).startsWith("\ufffdsee [id] x")
+                .hasSize(ResultMessage.MAX_CHARS);
     }
 
     @Test

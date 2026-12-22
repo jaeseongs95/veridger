@@ -13,7 +13,6 @@ import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 import org.jspecify.annotations.Nullable;
-import org.veridger.application.write.TestResultsOperation;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.value.TestCaseKey;
@@ -277,8 +276,7 @@ public final class JUnitXmlReader {
                 throw new IngestFormatException(IngestProblem.BAD_KEY, line);
             }
             return new XmlCase(key, outcome, Math.min(failedAttempts, 99), millis(time),
-                    clipped(TestCaseKey.withoutLedgerIds(message != null ? message : retryMessage),
-                            TestResultsOperation.MAX_MESSAGE), line);
+                    ResultMessage.of(message != null ? message : retryMessage), line);
         }
 
         private static int rank(TestOutcome outcome) {
@@ -302,16 +300,6 @@ public final class JUnitXmlReader {
             }
         }
         return null;
-    }
-
-    /** At most {@code max} code points of a text. */
-    static @Nullable String clipped(@Nullable String text, int max) {
-        if (text == null || text.isBlank()) {
-            return null;
-        }
-        String value = text.strip();
-        return value.codePointCount(0, value.length()) <= max ? value
-                : value.substring(0, value.offsetByCodePoints(0, max));
     }
 
     /** The time of a case in seconds, as JUnit XML writes it (a decimal, sometimes with group commas), in milliseconds. */

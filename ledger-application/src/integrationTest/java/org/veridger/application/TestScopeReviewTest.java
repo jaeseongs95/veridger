@@ -508,6 +508,18 @@ class TestScopeReviewTest {
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(unlinkBlocked).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
 
+        // 4) a sync that turns a::two off, or leaves it out with unlink_missing, must be refused as the unlink is
+        CaseInput one = new CaseInput("UNIT", "a::one", "a::one", "Verify one", null, null, null, null, "junit", null,
+                null, null);
+        var turnedOff = Expect.failure(() -> sync(s, List.of(one, off("a::two"))), ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(turnedOff).path()).isEqualTo("cases");
+        assertThat(Expect.firstIssue(turnedOff).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
+        assertThat(Expect.firstIssue(turnedOff).reasonArgs()).containsExactly(caseTwoId, MILESTONE);
+        var leftOut = Expect.failure(() -> sync(s, true, List.of(one)), ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(leftOut).path()).isEqualTo("unlink_missing");
+        assertThat(Expect.firstIssue(leftOut).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
+        assertThat(Expect.firstIssue(leftOut).reasonArgs()).containsExactly(caseTwoId, MILESTONE);
+
         // Once a::two passes AFTER the return, excluding it is allowed again
         s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
         pass(s, "a::two");

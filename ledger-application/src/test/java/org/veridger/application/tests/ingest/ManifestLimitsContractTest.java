@@ -8,7 +8,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.veridger.application.write.TestResultsOperation;
 import org.veridger.domain.value.TestCaseKey;
 import org.veridger.domain.value.TestCaseText;
 import tools.jackson.databind.JsonNode;
@@ -36,6 +35,6 @@ class ManifestLimitsContractTest {
         assertThat(TestCaseText.MAX_TAG_COUNT).isEqualTo(limits.get("maxTagCount").asInt());
         assertThat(TestCaseText.MAX_TAGS).isEqualTo(limits.get("maxTagsJoinedChars").asInt());
         assertThat(TestCaseText.MAX_FRAMEWORK).isEqualTo(limits.get("maxFrameworkChars").asInt());
-        assertThat(TestResultsOperation.MAX_MESSAGE).isEqualTo(limits.get("maxMessageChars").asInt());
+        assertThat(ResultMessage.MAX_CHARS).isEqualTo(limits.get("maxMessageChars").asInt());
     }
 }

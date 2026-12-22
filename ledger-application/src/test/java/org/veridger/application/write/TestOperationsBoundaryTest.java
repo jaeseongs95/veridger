@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
@@ -17,6 +18,7 @@ import java.time.ZoneOffset;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -249,6 +251,15 @@ class TestOperationsBoundaryTest {
                 "rk-1", "any", null, TestRunSource.LOCAL, null, null, null, 1, TestRunState.PUBLISHED, 1L, 1, 0, 0, 0, 0,
                 AUTHOR.value(), NOW, NOW, 1L);
         when(runs.runByKey("P1", "rk-1")).thenReturn(Optional.of(otherMsRun));
+        assertThatThrownBy(() -> prepByCaseId.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_RUN_KEY_REUSED));
+
+        // A published run of the same milestone whose stored digest is not the one of these results is a spent run key.
+        TestRunRepository.Run otherDigest = new TestRunRepository.Run("ACME-TR-0003", "P1", "M1", 3,
+                "rk-1", SHA, null, TestRunSource.LOCAL, null, null, null, 1, TestRunState.PUBLISHED, 1L, 1, 0, 0, 0, 0,
+                AUTHOR.value(), NOW, NOW, 1L);
+        when(runs.runByKey("P1", "rk-1")).thenReturn(Optional.of(otherDigest));
         assertThatThrownBy(() -> prepByCaseId.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_RUN_KEY_REUSED));
@@ -876,6 +887,19 @@ class TestOperationsBoundaryTest {
                 .isInstanceOfSatisfying(TransitionException.class,
                         e -> assertThat(e.code()).isEqualTo(TransitionCode.TESTS_INCOMPLETE));
         verify(gatePin).pin("P1", "M1");
+
+        // Work without a scope blocks too: it names no milestone, so none is locked, and a waiver records none.
+        assertThatThrownBy(() -> testGate.waiverOf(HistoryEntity.ISSUE, "ACME-I-0002", ProjectId.of("P1"),
+                IssueStatus.RESOLVED, null))
+                .isInstanceOfSatisfying(TransitionException.class, e -> {
+                    assertThat(e.code()).isEqualTo(TransitionCode.TESTS_INCOMPLETE);
+                    assertThat(e.args()).containsExactly("issue", "ACME-I-0002", "members=0", "-");
+                    assertThat(e.details()).doesNotContainKey("milestone_id");
+                });
+        TestGate.Status waived = Objects.requireNonNull(testGate.waiverOf(HistoryEntity.ISSUE, "ACME-I-0002",
+                ProjectId.of("P1"), IssueStatus.RESOLVED, "no test covers a text change"));
+        assertThat(waived.milestoneId()).isNull();
+        verifyNoMoreInteractions(gatePin);
 
         // A milestone that is gone (the pin finds nothing to lock) fails loudly instead of silently skipping Tier 9 lock.
         LookupException gone = new LookupException(LookupCode.NOT_FOUND, List.of("milestone", "M1"));

@@ -259,8 +259,8 @@ class TestIngestSteps {
 
     /**
      * The file of a manifest of {@code ingestId}, for the author {@code actor}, about to be read: staged with all its bytes, or
-     * read already (PARSED, read again to answer the revision it made), and not yet due for purging. The caller is verified as
-     * every write verifies it, bound to the operation key of the call.
+     * read already (PARSED, read again to sync the same cases again, which changes nothing), and not yet due for purging. The
+     * caller is verified as every write verifies it, bound to the operation key of the call.
      */
     @Transactional(readOnly = true)
     public ManifestStart startManifest(String actor, String operationKey, ProjectId project, String ingestId) {

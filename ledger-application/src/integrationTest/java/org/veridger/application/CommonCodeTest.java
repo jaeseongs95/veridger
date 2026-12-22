@@ -190,7 +190,7 @@ class CommonCodeTest {
         assertThatThrownBy(() -> s.ctx().tx(() -> {
             s.bean(CommonCodeService.class).set(code("RELATION_KIND", rbName), TestOwners.OWNER);
             throw new IllegalStateException("rolled back");
-        })).isInstanceOf(IllegalStateException.class);
+        })).isInstanceOf(IllegalStateException.class).hasMessage("rolled back");
         assertThat(revision(s)).isEqualTo(before);
         assertThat(s.bean(CommonCodeRepository.class).find(CodeGroup.RELATION_KIND, CodeValue.of(rbName))).isEmpty();
     }

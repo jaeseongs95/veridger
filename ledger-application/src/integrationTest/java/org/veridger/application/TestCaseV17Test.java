@@ -16,6 +16,8 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.MilestoneService;
@@ -55,6 +57,7 @@ import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ProjectAttrInput;
+import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.Sha256;
@@ -97,6 +100,30 @@ class TestCaseV17Test {
         s.bean(TestSyncService.class).results(Scenario.AUTHOR, new TestResultsCommand(
                 UUID.randomUUID().toString(), s.projectId(), null, MS1, null, "linux",
                 List.of(new ResultInput(null, testRef, "PASS", false, 1, 10L, null)), Scenario.REASON));
+    }
+
+    private static TestCaseRepository.Case retainedCase(Scenario s) {
+        return s.bean(TestCaseRepository.class)
+                .findByRefHash(s.projectId(), TestCaseKey.of("cap::retain", "test_ref").hash()).orElseThrow();
+    }
+
+    /** The stored tags of the case after a sync that gives these tags. */
+    private static @Nullable String syncedTags(Scenario s, @Nullable List<String> tags) {
+        s.bean(TestSyncService.class).sync(Scenario.AUTHOR, new TestSyncCommand(Scenario.uuid(), s.projectId(), null, MS1,
+                null, null, false,
+                List.of(new CaseInput("UNIT", "cap::retain", "Retain title 2", "Retain purpose 2",
+                        null, null, null, null, null, null, tags, false)),
+                List.of(), null, Scenario.REASON));
+        return retainedCase(s).tags();
+    }
+
+    /** The stored tags of the case after a save that gives these tags and another title. */
+    private static @Nullable String savedTags(Scenario s, @Nullable List<@Nullable String> tags) {
+        TestCaseRepository.Case before = retainedCase(s);
+        s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(),
+                before.id(), before.version(), null, before.title() + "+", null, null, null, null, null, null,
+                null, null, tags, null, null, null, Scenario.REASON));
+        return retainedCase(s).tags();
     }
 
     @Test
@@ -866,13 +893,13 @@ class TestCaseV17Test {
                 Scenario.uuid(), s.projectId(), null, null, "UNIT", "Alpha case", "Alpha purpose",
                 null, null, null, "P1", "v1707::alpha", "junit", "src/AlphaTest.java", List.of("core"),
                 null, List.of(ms1Id), null, Scenario.REASON));
-        long histBeforeNoOp = s.historyCountInProject();
+        long histBeforeNoOp = s.historyCount();
         Expect.fails(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
                 Scenario.uuid(), s.projectId(), c1.id(), c1.version(), null, "Alpha case", "Alpha purpose",
                 null, null, null, "P1", "v1707::alpha", "junit", "src/AlphaTest.java", List.of("core"),
                 "ACTIVE", null, null, Scenario.REASON)), TransitionCode.NOTHING_CHANGES);
         assertThat(caseRepo.findCase(s.projectId(), c1.id()).orElseThrow().version()).isEqualTo(c1.version());
-        assertThat(s.historyCountInProject()).isEqualTo(histBeforeNoOp);
+        assertThat(s.historyCount()).isEqualTo(histBeforeNoOp);
 
         // 2. test_sync rejects kind change on existing test_ref
         var kindChange = Expect.failure(() -> sync.sync(Scenario.AUTHOR, new TestSyncCommand(
@@ -898,7 +925,7 @@ class TestCaseV17Test {
                 List.of(new RenameInput("v1707::oldRef", "v1707::newRef")), null, Scenario.REASON));
         assertThat(firstSync.renamed()).isEqualTo(1);
         assertThat(firstSync.historyId()).isNotNull();
-        long histAfterFirstSync = s.historyCountInProject();
+        long histAfterFirstSync = s.historyCount();
         long summaryVerAfterFirst = s.ctx().jdbc().sql(
                 "SELECT version FROM test_ms_summary WHERE project_id = ? AND milestone_id = ?")
                 .params(s.projectId(), ms1Id).query(Long.class).single();
@@ -915,7 +942,7 @@ class TestCaseV17Test {
         assertThat(secondSync.unlinked()).isZero();
         assertThat(secondSync.renamed()).isZero();
         assertThat(secondSync.historyId()).isNull();
-        assertThat(s.historyCountInProject())
+        assertThat(s.historyCount())
                 .isEqualTo(histAfterFirstSync);
         assertThat(s.ctx().jdbc().sql("SELECT version FROM test_ms_summary WHERE project_id = ? AND milestone_id = ?")
                 .params(s.projectId(), ms1Id).query(Long.class).single()).isEqualTo(summaryVerAfterFirst);
@@ -1117,6 +1144,14 @@ class TestCaseV17Test {
         assertThat(retained.framework()).isEqualTo("junit");
         assertThat(retained.sourcePath()).isEqualTo("src/RetainTest.java");
         assertThat(retained.tags()).isEqualTo("keep");
+
+        // Tags that are not given stay, an empty list clears them and a list replaces them, on a sync and on a save alike
+        assertThat(syncedTags(s, null)).isEqualTo("keep");
+        assertThat(syncedTags(s, List.of())).isNull();
+        assertThat(syncedTags(s, List.of("b", "a", "b"))).isEqualTo("a,b");
+        assertThat(savedTags(s, null)).isEqualTo("a,b");
+        assertThat(savedTags(s, List.of())).isNull();
+        assertThat(savedTags(s, List.of("d", "c", "d"))).isEqualTo("c,d");
 
         // Case-insensitive state parsing on saveCase (" retired " -> RETIRED)
         var unlinkedForRetire = sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(),
@@ -1395,5 +1430,45 @@ class TestCaseV17Test {
         assertThat(standings.of(s.projectId(), ms1Id).get(beta.id())).isEqualTo(TestStanding.NOT_RUN);
         assertThat(s.ctx().jdbc().sql("SELECT state FROM test_case_waiver WHERE id = ?").param(waiver.waiverId())
                 .query(String.class).single()).isEqualTo("EXPIRED");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(value = MilestoneStatus.class, names = {"CLOSED", "ARCHIVED"})
+    @DisplayName("V17-07c: a retired case that a closed or archived milestone holds disabled is not brought back by a save or by a sync, alone or together with new identifying fields")
+    void aDisabledLinkOfAnInactiveMilestoneRefusesReactivationOnBothPaths(MilestoneStatus inactive, Scenario s) {
+        enable(s);
+        String ms2Id = milestoneId(s, MS2);
+        TestSyncService sync = s.bean(TestSyncService.class);
+        CaseInput disabled = new CaseInput("UNIT", "v1707c::one", "One", "Held disabled", null, null, null, null, "junit",
+                "src/One.java", List.of("t"), true);
+        sync.sync(Scenario.AUTHOR, new TestSyncCommand(Scenario.uuid(), s.projectId(), ms2Id, null, null, null, false,
+                List.of(disabled), List.of(), null, Scenario.REASON));
+        TestCaseRepository caseRepo = s.bean(TestCaseRepository.class);
+        String id = s.code() + "-TC-UNIT-0001";
+        long version = sync.saveCase(Scenario.AUTHOR, stateAndSelector(s, id, 0L, "RETIRED", null, null, null)).version();
+        s.bean(MilestoneService.class).changeStatus(s.projectId(), ms2Id, inactive, true, TestOwners.OWNER);
+        TestCaseRepository.Case before = caseRepo.findCase(s.projectId(), id).orElseThrow();
+
+        List<TestCaseSaveCommand> saves = List.of(
+                stateAndSelector(s, id, version, "ACTIVE", null, null, null),
+                stateAndSelector(s, id, version, "ACTIVE", "v1707c::two", null, null),
+                stateAndSelector(s, id, version, "ACTIVE", null, "src/Two.java", null),
+                stateAndSelector(s, id, version, "ACTIVE", null, null, List.of("u")));
+        for (TestCaseSaveCommand save : saves) {
+            Expect.fails(() -> sync.saveCase(Scenario.AUTHOR, save), TransitionCode.MILESTONE_NOT_ACTIVE);
+        }
+        Expect.fails(() -> sync.sync(Scenario.AUTHOR, new TestSyncCommand(Scenario.uuid(), s.projectId(), null, null, null,
+                null, false, List.of(disabled), List.of(), null, Scenario.REASON)), TransitionCode.MILESTONE_NOT_ACTIVE);
+        assertThat(caseRepo.findCase(s.projectId(), id)).contains(before);
+
+        // while the case stays retired, the milestone neither counts it nor gets it back
+        assertThat(sync.saveCase(Scenario.AUTHOR, stateAndSelector(s, id, version, null, null, null, List.of("u"))).state())
+                .isEqualTo("RETIRED");
+    }
+
+    private static TestCaseSaveCommand stateAndSelector(Scenario s, String id, long version, @Nullable String state,
+            @Nullable String testRef, @Nullable String sourcePath, @Nullable List<@Nullable String> tags) {
+        return new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), id, version, null, null, null, null, null, null,
+                null, testRef, null, sourcePath, tags, state, null, null, Scenario.REASON);
     }
 }

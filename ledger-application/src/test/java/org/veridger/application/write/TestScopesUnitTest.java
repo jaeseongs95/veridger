@@ -121,6 +121,9 @@ class TestScopesUnitTest {
         assertThat(resetBlocked.beforeSize()).isEqualTo(2);
         assertThat(resetBlocked.afterSize()).isEqualTo(2);
         assertThat(service.hasUnmetReturnedOwner("p1", "ms1", active.id())).isTrue();
+        when(scopes.membersOfMilestone("ms1")).thenReturn(Map.of(tagTask, Set.of(active.id(), "P-TC-UNIT-0009")));
+        assertThat(service.unmetSinceReturn("p1", "ms1", Set.of(active.id()))).containsExactly(active.id());
+        assertThat(service.unmetSinceReturn("p1", "ms1", Set.of("P-TC-UNIT-0077"))).as("a case no scope holds").isEmpty();
 
         // Once re-run after return yields MET, both checks pass
         when(standings.ofScope("p1", "ms1", List.of(active.id()), T0))
@@ -128,5 +131,6 @@ class TestScopesUnitTest {
         assertThat(service.checkSingleCaseReduction("p1", "ms1", active, true, TestStanding.MET, true).blocks())
                 .isFalse();
         assertThat(service.hasUnmetReturnedOwner("p1", "ms1", active.id())).isFalse();
+        assertThat(service.unmetSinceReturn("p1", "ms1", Set.of(active.id()))).isEmpty();
     }
 }

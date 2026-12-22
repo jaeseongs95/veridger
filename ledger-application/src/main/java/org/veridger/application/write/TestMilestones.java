@@ -9,10 +9,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
@@ -153,5 +156,16 @@ public class TestMilestones {
                 throw new TransitionException(TransitionCode.MILESTONE_NOT_ACTIVE, List.of(ms.name(), ms.status().name()));
             }
         }
+    }
+
+    /**
+     * The milestones whose record a change of the state, the {@code test_ref}, the {@code source_path} or the tags of one case
+     * touches, given its {@code links}: a milestone that counts the case and, when the change brings a retired case back,
+     * one that holds it disabled too. The one rule of every path that changes a case (a save and a sync); its result goes to
+     * {@link #requireAccepting}.
+     */
+    static Set<String> recordsTouched(Collection<TestCaseRepository.CaseMilestone> links, boolean reactivated) {
+        return links.stream().filter(link -> reactivated || !link.disabled())
+                .map(TestCaseRepository.CaseMilestone::milestoneId).collect(Collectors.toUnmodifiableSet());
     }
 }

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
@@ -118,10 +119,11 @@ class PasskeyServiceTest {
     void svc04_resetNeedsTheFlag(Scenario s) {
         PasskeyService service = s.bean(PasskeyService.class);
         reset(s);
-        LegacyPasskeys.insert(s, passkey("one"));
-        LegacyPasskeys.insert(s, passkey("two"));
+        NewPasskey one = passkey("one");
+        NewPasskey two = passkey("two");
+        LegacyPasskeys.insert(s, one);
+        LegacyPasskeys.insert(s, two);
         int resets = audit(s, "PASSKEY_RESET").size();
-        int rows = s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_passkey").query(Integer.class).single();
 
         Expect.fails(() -> service.issueCode(CLI, false), AdminCode.PASSKEY_ALREADY_REGISTERED);
 
@@ -134,8 +136,7 @@ class PasskeyServiceTest {
         assertThat(service.live()).isEmpty();
         assertThat(audit(s, "PASSKEY_RESET")).hasSize(resets + 1).first().isEqualTo(CLI.value() + " passkey closed=2");
         assertThat(audit(s, "PASSKEY_CODE_ISSUED")).first().asString().startsWith(CLI.value() + " passkey expires=");
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_passkey").query(Integer.class).single())
-                .as("the credential rows are never deleted or changed").isEqualTo(rows);
+        assertThat(rows(s, "owner_passkey", one, two)).as("the credential rows are never deleted").isEqualTo(2);
     }
 
     @Test
@@ -251,8 +252,15 @@ class PasskeyServiceTest {
         assertThat(service.live()).extracting(OwnerPasskey::label).containsExactly("a", "b");
     }
 
-    private static int rows(Scenario s, String table) {
-        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM " + table).query(Integer.class).single();
+    /** The rows of these credentials in a table of passkeys. */
+    private static int rows(Scenario s, String table, NewPasskey... passkeys) {
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM " + table + " WHERE credential_id IN (:ids)")
+                .param("ids", Arrays.stream(passkeys).map(NewPasskey::credentialId).toList()).query(Integer.class).single();
+    }
+
+    private static List<@Nullable String> auditedOperations(Scenario s, OwnerIdentity actor) {
+        return s.ctx().jdbc().sql("SELECT operation FROM owner_audit WHERE actor = ? ORDER BY id").param(actor.value())
+                .query(String.class).list();
     }
 
     @Test
@@ -261,18 +269,16 @@ class PasskeyServiceTest {
         PasskeyService service = s.bean(PasskeyService.class);
         reset(s);
         NewPasskey first = passkey("first");
-        service.save(first, WEB);
-        int passkeyRows = rows(s, "owner_passkey");
-        int counterRows = rows(s, "owner_passkey_counter");
-        int auditRows = rows(s, "owner_audit");
-        int revocations = rows(s, "owner_passkey_revocation");
+        NewPasskey second = passkey("second");
+        OwnerIdentity owner = OwnerIdentity.of("passkey:" + UUID.randomUUID());
+        service.save(first, owner);
 
-        Expect.fails(() -> service.save(passkey("second"), WEB), AdminCode.PASSKEY_ALREADY_REGISTERED);
+        Expect.fails(() -> service.save(second, owner), AdminCode.PASSKEY_ALREADY_REGISTERED);
 
-        assertThat(rows(s, "owner_passkey")).isEqualTo(passkeyRows);
-        assertThat(rows(s, "owner_passkey_counter")).isEqualTo(counterRows);
-        assertThat(rows(s, "owner_audit")).as("the refusal leaves no audit row").isEqualTo(auditRows);
-        assertThat(rows(s, "owner_passkey_revocation")).isEqualTo(revocations);
+        assertThat(rows(s, "owner_passkey", second)).isZero();
+        assertThat(rows(s, "owner_passkey_counter", second)).isZero();
+        assertThat(auditedOperations(s, owner)).as("the refusal leaves no audit row").containsExactly("PASSKEY_REGISTERED");
+        assertThat(rows(s, "owner_passkey_revocation", first, second)).isZero();
         assertThat(service.live()).singleElement().satisfies(live -> assertThat(live.credentialId())
                 .isEqualTo(first.credentialId()));
     }
@@ -306,15 +312,15 @@ class PasskeyServiceTest {
     void svc12_aCodeIsNotIssuedForAnOccupiedSlot(Scenario s) {
         PasskeyService service = s.bean(PasskeyService.class);
         reset(s);
-        IssuedCode open = service.issueCode(CLI, false);
+        OwnerIdentity shell = OwnerIdentity.of("cli:" + UUID.randomUUID());
+        IssuedCode open = service.issueCode(shell, false);
         service.save(passkey("only"), WEB);
-        int codeRows = rows(s, "owner_passkey_code");
-        int auditRows = rows(s, "owner_audit");
 
-        Expect.fails(() -> service.issueCode(CLI, false), AdminCode.PASSKEY_ALREADY_REGISTERED);
+        Expect.fails(() -> service.issueCode(shell, false), AdminCode.PASSKEY_ALREADY_REGISTERED);
 
-        assertThat(rows(s, "owner_passkey_code")).isEqualTo(codeRows);
-        assertThat(rows(s, "owner_audit")).isEqualTo(auditRows);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_passkey_code WHERE issued_by = ?").param(shell.value())
+                .query(Integer.class).single()).isEqualTo(1);
+        assertThat(auditedOperations(s, shell)).containsExactly("PASSKEY_CODE_ISSUED");
         assertThat(service.live()).hasSize(1);
         service.spendCode(open.code());
         IssuedCode removed = service.issueCode(CLI, true);

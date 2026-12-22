@@ -230,7 +230,7 @@ class BeforeDataTest {
             s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(operationKey, "issue", i.id(), 1L,
                     Fields.of("title", "rolled back"), Scenario.REASON));
             throw new IllegalStateException("after the row update");
-        })).isInstanceOf(IllegalStateException.class);
+        })).isInstanceOf(IllegalStateException.class).hasMessage("after the row update");
         assertThat(s.historyCount()).isEqualTo(history);
         assertThat(s.requestReceiptCount()).isEqualTo(receipts);
         assertThat(s.historyIssuedNo()).isEqualTo(counter);

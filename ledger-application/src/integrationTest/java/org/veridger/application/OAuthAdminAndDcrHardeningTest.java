@@ -4,6 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.nio.file.Path;
 import java.time.Duration;
@@ -68,6 +69,12 @@ class OAuthAdminAndDcrHardeningTest {
     private static final OwnerIdentity OTHER_OWNER = OwnerIdentity.of("token:other");
     private static final YamlCeiling FULL_CEILING = new YamlCeiling(true, true, 50, Duration.ofDays(7));
     private static final YamlCeiling DISABLED_CEILING = new YamlCeiling(false, false, 100, Duration.ofDays(7));
+
+    /** The audit rows that name the client, as their subject or in their detail. */
+    private static long auditRowsNaming(Scenario s, String clientId) {
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = :client OR detail LIKE '%' || :client || '%'")
+                .param("client", clientId).query(Long.class).single();
+    }
 
     private static void resetSettings(OAuthSettingService settings) {
         settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null, null, List.of()),
@@ -242,12 +249,11 @@ class OAuthAdminAndDcrHardeningTest {
             for (int i = 0; i < OAuthConsentService.MAX_PENDING_CONSENTS_PER_CLIENT; i++) {
                 consent.createPendingConsent(cappedQuery, OWNER);
             }
-            long auditBefore = s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit").query(Long.class).single();
+            long auditBefore = auditRowsNaming(s, cappedClient);
             assertThatThrownBy(() -> consent.createPendingConsent(cappedQuery, OWNER))
                     .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
                             .isEqualTo(ValidationReason.OAUTH_PAUSED));
-            long auditAfter = s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit").query(Long.class).single();
-            assertThat(auditAfter).isEqualTo(auditBefore);
+            assertThat(auditRowsNaming(s, cappedClient)).isEqualTo(auditBefore);
 
             // Clearing pending consents removes them and writes OAUTH_CONSENT_CLEAR audit
             assertThat(consent.clearPendingConsents(OWNER))
@@ -355,7 +361,7 @@ class OAuthAdminAndDcrHardeningTest {
         assertThat(tokens.authenticateAccessToken(t2.accessToken(), OAuthFlows.POLICY)).isPresent();
 
         assertThatThrownBy(() -> admin.revokeAllFamilies("   ", OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("reason", ValidationReason.REQUIRED));
         assertThat(admin.revokeAllFamilies("emergency revoke " + UUID.randomUUID(), OWNER)).isGreaterThanOrEqualTo(1);
         assertThat(tokens.authenticateAccessToken(t2.accessToken(), OAuthFlows.POLICY)).isEmpty();
 

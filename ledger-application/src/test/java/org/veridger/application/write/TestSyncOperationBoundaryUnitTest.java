@@ -8,9 +8,12 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -20,6 +23,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.IntStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -66,6 +71,7 @@ import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Reason;
 import org.veridger.domain.value.TestCaseKey;
+import org.veridger.domain.value.VisibleText;
 
 class TestSyncOperationBoundaryUnitTest {
 
@@ -105,6 +111,18 @@ class TestSyncOperationBoundaryUnitTest {
     private static WriteContext authorCtx() {
         return new WriteContext(new GateSession(AuthorId.of("claude:a"), Channel.AUTHOR),
                 Reason.of("sync reason text"), OperationKey.parse(UUID.randomUUID().toString()));
+    }
+
+    /** Twenty target milestones: 19 with ids of 198 characters (3860 characters encoded) and one of {@code lastId}. */
+    private static List<TestMilestones.Milestone> targets(int lastId) {
+        return IntStream.range(0, 20).mapToObj(i -> new TestMilestones.Milestone(
+                "m".repeat((i < 19 ? 198 : lastId) - 2) + (10 + i), "v" + i)).toList();
+    }
+
+    private static TestSyncCommand stagedFor(@Nullable List<String> ids, @Nullable List<String> names,
+            TestResultsCommand.UploadInput up) {
+        return new TestSyncCommand("op-sync-targets", "p1", null, null, ids, names, null, null, null, up, null, null,
+                "sync reason text");
     }
 
     private static WriteContext ciCtx(CiCaller ci) {
@@ -155,6 +173,21 @@ class TestSyncOperationBoundaryUnitTest {
         assertThatThrownBy(() -> op.prepare(badUnlinkUp).execute().apply(authorCtx()))
                 .isInstanceOfSatisfying(ValidationException.class, e ->
                         assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR));
+
+        // Targets of 4000 encoded characters are kept; one more is refused before any row is written, naming the argument.
+        when(milestones.activeMilestones(eq("p1"), any(), any(), eq(List.of("fits")), any())).thenReturn(targets(135));
+        when(milestones.activeMilestones(eq("p1"), any(), any(), eq(List.of("long")), any())).thenReturn(targets(136));
+        when(milestones.activeMilestones(eq("p1"), any(), any(), any(), eq(List.of("long")))).thenReturn(targets(136));
+        op.prepare(stagedFor(List.of("fits"), null, up)).execute().apply(authorCtx());
+        org.mockito.ArgumentCaptor<TestIngestRepository.Ingest> kept = org.mockito.ArgumentCaptor.captor();
+        verify(ingests).insert(kept.capture());
+        assertThat(kept.getValue().targetMilestones()).hasSize(TestSyncOperation.MAX_ENCODED_TARGETS);
+        clearInvocations(ingests);
+        assertThatThrownBy(() -> op.prepare(stagedFor(List.of("long"), null, up)).execute().apply(authorCtx()))
+                .satisfies(refusal("milestone_ids", ValidationReason.MUST_HOLD_ITEMS, "1", "19"));
+        assertThatThrownBy(() -> op.prepare(stagedFor(null, List.of("long"), up)).execute().apply(authorCtx()))
+                .satisfies(refusal("milestones", ValidationReason.MUST_HOLD_ITEMS, "1", "19"));
+        verify(ingests, never()).insert(any());
 
         // 2. beginUpload with CI context and unlinkMissing=true -> TEST_CASE_UNMET_PROTECTED
         CiCaller ci = mock(CiCaller.class);
@@ -456,6 +489,9 @@ class TestSyncOperationBoundaryUnitTest {
                 List.of(activeTarget), List.of(new TestSyncCommand.RenameInput("pkg.A.t2", "pkg.A.t1")),
                 null, "sync reason text");
         assertThat(op.prepare(satisfiedRename).execute().apply(authorCtx()).unlinked()).isEqualTo(0);
+        verify(waivers).expireStandingOfCase(eq("p1"), eq("ms1"), eq(c2.id()), eq("claude:a"), eq(T0),
+                eq("renamed in manifest"));
+        clearInvocations(waivers);
 
         // 4. Disabling a PASS case whose removal reduces an active task/issue scope -> TEST_SCOPE_REDUCED
         when(caseRepo.enabledCasesOfMilestone("p1", "ms1")).thenReturn(List.of(c1, c2));
@@ -498,9 +534,9 @@ class TestSyncOperationBoundaryUnitTest {
         assertThat(disabledRes.disabled()).isEqualTo(1);
         assertThat(disabledRes.newCases()).isEqualTo(1);
         verify(waivers).expireStandingOfCase(eq("p1"), eq("ms1"), eq(c2.id()), eq("claude:a"), eq(T0),
-                eq("renamed in manifest"));
-        verify(waivers).expireStandingOfCase(eq("p1"), eq("ms1"), eq(c2.id()), eq("claude:a"), eq(T0),
                 eq("disabled in manifest"));
+        verify(waivers, never()).expireStandingOfCase(anyString(), anyString(), anyString(), anyString(), any(),
+                eq("renamed in manifest"));
     }
 
     @Test
@@ -576,15 +612,39 @@ class TestSyncOperationBoundaryUnitTest {
                 null, null, null, "ing-comma", null, "sync comma ids", List.of(c1))).execute().apply(authorCtx());
         assertThat(synced.milestoneIds()).containsExactlyElementsOf(commaIds);
 
-        for (String malformed : List.of("ms1,ms2", "-1:a;", "2:1:a;", "1:5:ab;", "1:2:abx", "1:2:ab;extra",
-                "1:null;", "1:1: ;")) {
+        Map<String, String> refusals = Map.of(
+                "ms1,ms2", "Malformed encoded list: missing item count",
+                "-1:a;", "Malformed encoded list: invalid item count",
+                "2:1:a;", "Malformed encoded list: missing item length",
+                "1:5:ab;", "Malformed encoded list: truncated item",
+                "1:2:abx", "Malformed encoded list: missing item terminator",
+                "1:2:ab;extra", "Malformed encoded list: trailing content",
+                "1:null;", "Malformed encoded target_milestones: blank item",
+                "1:1: ;", "Malformed encoded target_milestones: blank item");
+        refusals.forEach((malformed, message) -> {
             when(ingests.find("ing-bad")).thenReturn(Optional.of(new TestIngestRepository.Ingest("ing-bad", "p1", null,
                     null, "a".repeat(64), 16L, TestIngestFormat.MANIFEST_NDJSON, "2", TestIngestState.STAGED, null,
                     null, "claude:a", T0, T0.plusSeconds(3600), malformed, false)));
             assertThatThrownBy(() -> op.prepare(new TestSyncCommand("op-rt-bad", "p1", null, null, null, null, null,
                     null, null, null, "ing-bad", null, "sync malformed", List.of(c1))).execute().apply(authorCtx()))
-                    .isInstanceOf(IllegalStateException.class);
-        }
+                    .isInstanceOf(IllegalStateException.class).hasMessage(message);
+        });
+    }
+
+    @Test
+    @DisplayName("a text of the call that the database cannot store is refused by name, and its length is counted in characters")
+    void limitedRefusesWhatCannotBeStored() {
+        assertThat(TestSyncOperation.limited("source_ref", null, 3)).isNull();
+        assertThat(TestSyncOperation.limited("source_ref", "  ", 3)).isNull();
+        assertThat(TestSyncOperation.limited("source_ref", " abc ", 3)).isEqualTo("abc");
+        String faces = "\uD83D\uDE00".repeat(3);
+        assertThat(TestSyncOperation.limited("source_ref", faces, 3)).isEqualTo(faces);
+        assertThatThrownBy(() -> TestSyncOperation.limited("source_ref", faces + "x", 3))
+                .satisfies(refusal("source_ref", ValidationReason.MUST_BE_AT_MOST_CHARS, "3"));
+        assertThatThrownBy(() -> TestSyncOperation.limited("source_ref", "a\u0000b", 3))
+                .satisfies(refusal("source_ref", ValidationReason.CONTAINS_CONTROL_CHAR, VisibleText.codePointName(0)));
+        assertThatThrownBy(() -> TestSyncOperation.limited("source_ref", "a\uD800b", 3))
+                .satisfies(refusal("source_ref", ValidationReason.CONTAINS_CONTROL_CHAR, VisibleText.codePointName(0xD800)));
     }
 
     @Test
@@ -601,11 +661,11 @@ class TestSyncOperationBoundaryUnitTest {
         TestSyncOperation.ManifestCase emptyPre = new TestSyncOperation.ManifestCase("UNIT", ref1, "Title", "Purpose",
                 "", null, null, null, "junit5", "A.java", null, false);
         TestSyncOperation.ManifestCase emptyTags = new TestSyncOperation.ManifestCase("UNIT", ref1, "Title", "Purpose",
-                null, null, null, null, "junit5", "A.java", "", false);
+                null, null, null, null, "junit5", "A.java", List.of(), false);
         TestSyncOperation.ManifestCase tagWithNewline = new TestSyncOperation.ManifestCase("UNIT", ref1, "Title",
                 "Purpose", null, null, null, null, "junit5", "A.java\u0000tag", null, false);
         TestSyncOperation.ManifestCase pathAndTag = new TestSyncOperation.ManifestCase("UNIT", ref1, "Title",
-                "Purpose", null, null, null, null, "junit5", "A.java", "tag", false);
+                "Purpose", null, null, null, null, "junit5", "A.java", List.of("tag"), false);
         TestSyncOperation.ManifestCase second = new TestSyncOperation.ManifestCase("UNIT", ref2, "T2", "P2",
                 null, null, null, null, "junit5", "A.java", null, false);
         TestSyncOperation.Rename rename = new TestSyncOperation.Rename(oldRef, ref1);

@@ -28,7 +28,9 @@ import org.veridger.application.write.TestSyncCommand;
 import org.veridger.application.write.TestSyncCommand.CaseInput;
 import org.veridger.application.write.TestSyncCommand.RenameInput;
 import org.veridger.application.write.TestSyncFlow;
+import org.veridger.application.write.WriteResult.TestResultsResult;
 import org.veridger.application.write.WriteResult.TestSyncResult;
+import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.ValidationCode;
@@ -36,6 +38,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
+import org.veridger.domain.value.TestCaseKey;
 import org.veridger.testing.TestOwners;
 
 /**
@@ -246,7 +249,7 @@ class TestManifestIngestTest {
             s.ctx().clock().set(Objects.requireNonNull(begunUpload.stagedUntil()).plusSeconds(1));
             Expect.fails(() -> sync(s, author, ingestId, null), ConflictCode.ARTIFACT_EXPIRED);
             assertThat(column(s, "state", ingestId)).isEqualTo("STAGED");
-            assertThat(s.bean(TestIngestReaper.class).reap()).isPositive();
+            s.bean(TestIngestReaper.class).reap();
             assertThat(column(s, "state", ingestId)).isEqualTo("PURGED");
             assertThat(column(s, "error_text", ingestId)).isEqualTo("ABANDONED");
             assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_ingest_file WHERE ingest_id = ?").param(ingestId).query(Long.class).single()).isZero();
@@ -301,6 +304,87 @@ class TestManifestIngestTest {
         Expect.fails(() -> s.bean(TestSyncFlow.class).sync(author, new TestSyncCommand(
                 syncOpKey, s.projectId(), null, null, null, null, Boolean.TRUE, null, null, null,
                 ingestId, "commit multi", Scenario.REASON)), ConflictCode.OPERATION_CONFLICT);
+    }
+
+    @Test
+    @DisplayName("Tags of a manifest file replace those of the case, a line without tags keeps them and an empty array clears them")
+    void tagsOfAManifestFileReplaceKeepOrClear(Scenario s) {
+        enable(s);
+        String author = s.actorWith("test_sync");
+        String key = "acme::tagged";
+        assertThat(tagsAfter(s, author, taggedCase(key, "[\"zeta\",\"alpha\",\"zeta\"]"))).isEqualTo("alpha,zeta");
+        assertThat(tagsAfter(s, author, testCase(key).replace("Verify ", "Verify again "))).isEqualTo("alpha,zeta");
+        assertThat(tagsAfter(s, author, taggedCase(key, "[]"))).isNull();
+        assertThat(tagsAfter(s, author, taggedCase(key, "[\"beta\"]"))).isEqualTo("beta");
+    }
+
+    private static String taggedCase(String key, String tags) {
+        return testCase(key).replace("\"framework\":\"junit\"}", "\"framework\":\"junit\",\"tags\":" + tags + "}");
+    }
+
+    /** Syncs a manifest file of this one case and answers the tags the case then has. */
+    private static @Nullable String tagsAfter(Scenario s, String author, String line) {
+        sync(s, author, staged(s, author, manifest(List.of(line))), null);
+        return s.bean(TestCaseRepository.class).findByRefHash(s.projectId(), TestCaseKey.of("acme::tagged", "test_ref").hash())
+                .orElseThrow().tags();
+    }
+
+    /**
+     * What the JUnit 5 discovery wrote for a class with a plain, a parameterized, a repeated and a disabled test and three test
+     * factories, one with a declared {@code test_ref} and one in a nested class. The two files are kept as text, because this
+     * module does not depend on the adapter.
+     */
+    private static final String DISCOVERED = """
+            {"format_version":2,"kind":"header","tool":"veridger-junit5-discovery","tool_version":"18.0.0"}
+            {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"org.example.shop.CartSuite.repeated()","title":"repeated()","purpose":"repeated()","framework":"junit5","path":"src/test/java/org/example/shop/CartSuite.java","tags":["cart"]}
+            {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"org.example.shop.CartSuite.discounts()","title":"discounts()","purpose":"discounts()","framework":"junit5","path":"src/test/java/org/example/shop/CartSuite.java","tags":["cart"]}
+            {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"org.example.shop.CartSuite.empty()","title":"An empty cart costs nothing","purpose":"An empty cart costs nothing","framework":"junit5","path":"src/test/java/org/example/shop/CartSuite.java","tags":["cart"]}
+            {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"org.example.shop.CartSuite.later()","title":"later()","purpose":"later()","framework":"junit5","path":"src/test/java/org/example/shop/CartSuite.java","tags":["cart"],"disabled":true}
+            {"format_version":2,"kind":"case","case_kind":"INT","test_ref":"shop.cart.taxes","title":"taxes()","purpose":"taxes()","priority":"P1","framework":"junit5","path":"src/test/java/org/example/shop/CartSuite.java","tags":["cart"]}
+            {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"org.example.shop.CartSuite.quantities(int)","title":"quantities(int)","purpose":"quantities(int)","framework":"junit5","path":"src/test/java/org/example/shop/CartSuite.java","tags":["cart"]}
+            {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"org.example.shop.CartSuite$Coupons.codes()","title":"codes()","purpose":"codes()","framework":"junit5","path":"src/test/java/org/example/shop/CartSuite.java","tags":["cart"]}
+            """;
+
+    /** What the JUnit 5 listener wrote for a run of the same class: each test factory is one result under its own method. */
+    private static final String RAN = """
+            {"format_version":2,"kind":"header","tool":"veridger-junit5-adapter","tool_version":"18.0.0"}
+            {"format_version":2,"kind":"result","test_ref":"org.example.shop.CartSuite.repeated()","outcome":"PASS","attempts":2,"duration_ms":0}
+            {"format_version":2,"kind":"result","test_ref":"org.example.shop.CartSuite.discounts()","outcome":"PASS","attempts":3,"duration_ms":0}
+            {"format_version":2,"kind":"result","test_ref":"org.example.shop.CartSuite.empty()","outcome":"PASS","duration_ms":0}
+            {"format_version":2,"kind":"result","test_ref":"org.example.shop.CartSuite.later()","outcome":"SKIP","message":"later"}
+            {"format_version":2,"kind":"result","test_ref":"shop.cart.taxes","outcome":"FAIL","attempts":2,"duration_ms":0,"message":"expected 2 but was 3"}
+            {"format_version":2,"kind":"result","test_ref":"org.example.shop.CartSuite.quantities(int)","outcome":"PASS","attempts":3,"duration_ms":0}
+            {"format_version":2,"kind":"result","test_ref":"org.example.shop.CartSuite$Coupons.codes()","outcome":"PASS","duration_ms":0}
+            """;
+
+    @Test
+    @DisplayName("The results of a run of a class are all taken after the manifest that the discovery made of the same class was synced, the tests of a test factory as one result of its method")
+    void aRunOfTheDiscoveredClassIsTakenWhole(Scenario s) {
+        enable(s);
+        String author = s.actorWith("test_sync", "test_upload");
+        TestSyncResult synced = sync(s, author, staged(s, author, DISCOVERED.getBytes(StandardCharsets.UTF_8)), null);
+        assertThat(synced.newCases()).isEqualTo(7);
+        assertThat(synced.disabled()).isEqualTo(1);
+
+        byte[] results = RAN.getBytes(StandardCharsets.UTF_8);
+        String ingestId = Objects.requireNonNull(s.bean(TestResultsFlow.class).record(author, new TestResultsCommand(
+                UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, "discovered-run", "linux", null,
+                new UploadInput((long) results.length, Sha256.ofBytes(results).hex(), "TEST_NDJSON"), null,
+                Scenario.REASON)).upload()).ingestId();
+        send(s, author, ingestId, 0, results);
+        TestResultsResult published = s.bean(TestResultsFlow.class).record(author, new TestResultsCommand(
+                UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, null, null, null, null, ingestId,
+                Scenario.REASON));
+
+        assertThat(published.state()).isEqualTo("PUBLISHED");
+        assertThat(List.of(published.pass(), published.fail(), published.error(), published.skip()))
+                .containsExactly(5, 1, 0, 1);
+        assertThat(s.ctx().jdbc().sql("SELECT c.test_ref || ' ' || r.outcome || ' ' || r.attempts FROM test_result r "
+                + "JOIN test_case c ON c.id = r.case_id WHERE r.run_id = ?").param(published.runId()).query(String.class).list())
+                .containsExactlyInAnyOrder("org.example.shop.CartSuite.repeated() PASS 2",
+                        "org.example.shop.CartSuite.discounts() PASS 3", "org.example.shop.CartSuite.empty() PASS 1",
+                        "org.example.shop.CartSuite.later() SKIP 1", "shop.cart.taxes FAIL 2",
+                        "org.example.shop.CartSuite.quantities(int) PASS 3", "org.example.shop.CartSuite$Coupons.codes() PASS 1");
     }
 
     @Test

@@ -307,7 +307,7 @@ class TestIngestCoreTest {
         reaper.reap();
         assertThat(state(s, "test_ingest", left)).isEqualTo("STAGED");
         s.ctx().clock().set(TestClock.START.plus(Duration.ofHours(25)));
-        assertThat(reaper.reap()).isPositive();
+        reaper.reap();
         assertThat(state(s, "test_ingest", left)).isEqualTo("PURGED");
         assertThat(state(s, "test_run", runId)).isEqualTo("ABANDONED");
         assertThat(ingests.find(left).orElseThrow().fileSha256()).isEqualTo(Sha256.ofBytes(bytes).hex());
@@ -471,7 +471,7 @@ class TestIngestCoreTest {
                 + "VALUES (?, ?, 1, 'PASS', 0, 1)").params(runId, one).update();
         try {
             s.ctx().clock().set(TestClock.START.plus(Duration.ofHours(25)));
-            assertThat(s.bean(TestIngestReaper.class).reap()).isPositive();
+            s.bean(TestIngestReaper.class).reap();
             assertThat(state(s, "test_run", runId)).isEqualTo("ABANDONED");
             assertThat(state(s, "test_ingest", ingestId)).isEqualTo("PURGED");
             assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_run_shard WHERE run_id = ?").param(runId).query(Long.class).single()).isEqualTo(1);

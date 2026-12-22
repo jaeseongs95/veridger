@@ -4,6 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -291,7 +292,7 @@ class DeliverableScreensTest {
                 "garbage"), NO_DATES), ValidationReason.CURSOR_DAMAGED);
     }
 
-    private static ValidationIssue refusal(Runnable call) {
+    private static ValidationIssue firstIssueOf(Runnable call) {
         try {
             call.run();
         } catch (ValidationException refused) {
@@ -318,7 +319,7 @@ class DeliverableScreensTest {
         assertRefused(() -> query(service, s, null, "not a code", null, null, null), ValidationReason.MUST_MATCH);
         s.bean(CommonCodeService.class).set(new CodeCommand("DELIVERABLE_KIND", RETIRED_KIND, "옛 종류", "Old kind", null, null,
                 90, "INACTIVE"), TestOwners.OWNER);
-        ValidationIssue unknownKind = refusal(() -> query(service, s, null, "no_such_kind", null, null, null));
+        ValidationIssue unknownKind = firstIssueOf(() -> query(service, s, null, "no_such_kind", null, null, null));
         assertThat(unknownKind.path()).isEqualTo("kind");
         assertThat(unknownKind.reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE);
         assertThat(unknownKind.allowed()).as("the codes of the group, the retired one too")
@@ -332,7 +333,8 @@ class DeliverableScreensTest {
                 ValidationReason.MUST_BE_AT_MOST_CHARS);
         assertThat(query(service, s, null, null, null, null, "x".repeat(120)).items()).isEmpty();
         assertThatThrownBy(() -> service.deliverables(new DeliverablesQuery("bad project!", null, null, null, null, null, null,
-                50, null), NO_DATES)).isInstanceOf(ValidationException.class);
+                50, null), NO_DATES))
+                .satisfies(refusal("project_id", ValidationReason.MUST_MATCH, ProjectId.FORMAT.pattern()));
     }
 
     private static Page<DeliverableItem> query(DeliverableService service, Scenario s, @Nullable String target,
@@ -392,9 +394,10 @@ class DeliverableScreensTest {
         assertThat(specPage.attributes()).doesNotContainKeys("attachment", "preview");
         assertThat(specPage.attributes().get("attachedFiles")).isEqualTo(Map.of());
 
-        assertThatThrownBy(() -> screens.deliverable("abc")).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> screens.deliverable("1234567890123456789")).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> screens.deliverable(null)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> screens.deliverable("abc")).satisfies(refusal("id", ValidationReason.NOT_AN_INTEGER));
+        assertThatThrownBy(() -> screens.deliverable("1234567890123456789"))
+                .satisfies(refusal("id", ValidationReason.NOT_AN_INTEGER));
+        assertThatThrownBy(() -> screens.deliverable(null)).satisfies(refusal("id", ValidationReason.NOT_AN_INTEGER));
         assertThatThrownBy(() -> screens.deliverable("999999999999")).isInstanceOf(LookupException.class)
                 .isInstanceOf(LedgerException.class);
     }

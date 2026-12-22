@@ -55,8 +55,8 @@ class OAuthDynamicRegistrationTest {
         return jdbc.sql("SELECT issued_no FROM id_counter WHERE name = 'OWNER_AUDIT'").query(Long.class).single();
     }
 
-    private static long auditRows(JdbcClient jdbc) {
-        return jdbc.sql("SELECT COUNT(*) FROM owner_audit").query(Long.class).single();
+    private static long auditRows(JdbcClient jdbc, String clientName) {
+        return jdbc.sql("SELECT COUNT(*) FROM owner_audit WHERE subject = ?").param(clientName).query(Long.class).single();
     }
 
     /**
@@ -84,7 +84,7 @@ class OAuthDynamicRegistrationTest {
         String first = registered(admin.registerDynamicClient(request(name), limit));
         registered(admin.registerDynamicClient(request(name), limit));
         long counterAtLimit = auditCounter(jdbc);
-        long rowsAtLimit = auditRows(jdbc);
+        assertThat(auditRows(jdbc, name)).as("one row for each accepted registration").isEqualTo(2);
         int clientsAtLimit = admin.listClients().size();
 
         DcrOutcome refused = admin.registerDynamicClient(request(name), limit);
@@ -93,7 +93,7 @@ class OAuthDynamicRegistrationTest {
         assertThat(OAuthProtocolError.TEMPORARILY_UNAVAILABLE.httpStatus()).isEqualTo(503);
         assertThat(admin.listClients()).hasSize(clientsAtLimit);
         assertThat(auditCounter(jdbc)).isEqualTo(counterAtLimit);
-        assertThat(auditRows(jdbc)).isEqualTo(rowsAtLimit);
+        assertThat(auditRows(jdbc, name)).isEqualTo(2);
 
         // manual clients do not count toward the limit of dynamic ones
         admin.registerManualClient(new ManualClientCommand("Manual " + name,

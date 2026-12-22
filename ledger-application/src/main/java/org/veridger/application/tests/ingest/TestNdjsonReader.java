@@ -22,7 +22,6 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.application.tests.ingest.TestRecord.CaseLine;
 import org.veridger.application.tests.ingest.TestRecord.Header;
 import org.veridger.application.tests.ingest.TestRecord.ResultLine;
-import org.veridger.application.write.TestResultsOperation;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestOutcome;
@@ -145,7 +144,7 @@ public final class TestNdjsonReader {
         LineKind kind = LineKind.ofToken(token(fields, KIND, line))
                 .orElseThrow(() -> new IngestFormatException(IngestProblem.UNKNOWN_KIND, line, KIND));
         return switch (kind) {
-            case HEADER -> new Header(free(fields, TOOL, line, MAX_TOOL), free(fields, TOOL_VERSION, line, MAX_TOOL), line);
+            case HEADER -> new Header(toolText(fields, TOOL, line), toolText(fields, TOOL_VERSION, line), line);
             case CASE -> caseLine(fields, line);
             case RESULT -> result(fields, line);
         };
@@ -161,8 +160,8 @@ public final class TestNdjsonReader {
         String expectedResult = optionalQaProse(fields, EXPECTED_RESULT, TestCaseText.MAX_EXPECTED_RESULT, line);
         TestCasePriority priority = priority(fields, line);
         return new CaseLine(caseKind, ref, title, purpose, preconditions, steps, expectedResult, priority,
-                free(fields, FRAMEWORK, line, TestCaseText.MAX_FRAMEWORK),
-                free(fields, PATH, line, TestCaseText.MAX_PATH),
+                singleLine(fields, FRAMEWORK, TestCaseText.MAX_FRAMEWORK, line),
+                singleLine(fields, PATH, TestCaseText.MAX_PATH, line),
                 tags(fields, line), flag(fields, DISABLED, line), line);
     }
 
@@ -204,8 +203,7 @@ public final class TestNdjsonReader {
             throw new IngestFormatException(IngestProblem.BAD_FIELD, line, DURATION_MS);
         }
         return new ResultLine(ref, caseId, outcome, flaky, tries, duration,
-                JUnitXmlReader.clipped(TestCaseKey.withoutLedgerIds(optionalText(fields, MESSAGE, line)),
-                        TestResultsOperation.MAX_MESSAGE), line);
+                ResultMessage.of(optionalText(fields, MESSAGE, line)), line);
     }
 
     private static String caseKind(Map<String, @Nullable Object> fields, long line) {
@@ -253,6 +251,20 @@ public final class TestNdjsonReader {
         }
     }
 
+    /**
+     * An optional text of one line of a case, held to the rule of the sync ({@link TestCaseText#optionalSingleLine}) as it is
+     * read: a character the field may not hold is refused wherever it stands, an edge included, and the length is that of the
+     * text once its ledger ids are masked.
+     */
+    private static @Nullable String singleLine(Map<String, @Nullable Object> fields, String name, int max, long line) {
+        String raw = optionalText(fields, name, line);
+        try {
+            return TestCaseText.optionalSingleLine(TestCaseKey.withoutLedgerIds(raw), name, max);
+        } catch (ValidationException refused) {
+            throw new IngestFormatException(IngestProblem.BAD_FIELD, line, name);
+        }
+    }
+
     private static TestOutcome outcome(String value, long line) {
         for (TestOutcome outcome : TestOutcome.values()) {
             if (Objects.equals(outcome.name(), value)) {
@@ -271,11 +283,14 @@ public final class TestNdjsonReader {
         }
     }
 
-    /** The tags of a line, held to the one rule of the tags of a case ({@link TestCaseText#tags}) as they are read. */
-    private static List<String> tags(Map<String, @Nullable Object> fields, long line) {
+    /**
+     * The tags of a line, held to the one rule of the tags of a case ({@link TestCaseText#tags}) as they are read: null when the
+     * line gives none (a case keeps the tags it has), empty when it gives an empty array (a case loses its tags).
+     */
+    private static @Nullable List<String> tags(Map<String, @Nullable Object> fields, long line) {
         Object value = fields.get(TAGS);
         if (value == null) {
-            return List.of();
+            return null;
         }
         if (!(value instanceof List<?> list)) {
             throw new IngestFormatException(IngestProblem.BAD_FIELD, line, TAGS);
@@ -288,11 +303,10 @@ public final class TestNdjsonReader {
             tags.add(text);
         }
         try {
-            TestCaseText.tags(TAGS, tags);
+            return TestCaseText.tags(TAGS, tags);
         } catch (ValidationException refused) {
             throw new IngestFormatException(IngestProblem.BAD_FIELD, line, TAGS);
         }
-        return tags.stream().map(t -> TestCaseKey.check(t, TAGS)).toList();
     }
 
     /** A required short token (a kind or an outcome): present, not blank and at most {@link #MAX_TOKEN} chars. */
@@ -304,14 +318,14 @@ public final class TestNdjsonReader {
         return value;
     }
 
-    /** An optional free text: masked of ledger ids and refused when longer than {@code max} code points. */
-    private static @Nullable String free(Map<String, @Nullable Object> fields, String name, long line, int max) {
+    /** An optional text of the header: masked of ledger ids and refused when longer than {@link #MAX_TOOL} code points. */
+    private static @Nullable String toolText(Map<String, @Nullable Object> fields, String name, long line) {
         String value = optionalText(fields, name, line);
         if (value == null || value.isBlank()) {
             return null;
         }
         String masked = Objects.requireNonNull(TestCaseKey.withoutLedgerIds(value.strip()));
-        if (masked.codePointCount(0, masked.length()) > max) {
+        if (masked.codePointCount(0, masked.length()) > MAX_TOOL) {
             throw new IngestFormatException(IngestProblem.BAD_FIELD, line, name);
         }
         return masked;

@@ -11,6 +11,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -47,7 +48,7 @@ import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.VersionedCode;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.model.ProjectAttrDef;
@@ -133,7 +134,7 @@ class AdminScreensAndServicesBoundaryTest {
                 verifications, attributes, testScopes, testCases, testStandings, testCompletionWaivers, testGate,
                 milestoneRepo);
 
-        // 1. Empty selectors -> hasScope = false, and task ruleCheckCompletion == COMPLETED
+        // 1. Empty selectors -> hasScope = false, completion still blocked by the gate, and task ruleCheckCompletion == COMPLETED
         when(attributes.of("P1")).thenReturn(enabledGateOn);
         when(testScopes.selectors(any())).thenReturn(List.of());
         PageModel emptyScopePage = screens.task("P1-T-1");
@@ -141,6 +142,7 @@ class AdminScreensAndServicesBoundaryTest {
         DetailScreens.TestsCardView emptyCard = (DetailScreens.TestsCardView) Objects.requireNonNull(
                 emptyScopePage.attributes().get("testsCard"));
         assertThat(emptyCard.hasScope()).isFalse();
+        assertThat(emptyCard.blocks()).isTrue();
 
         // 2. Non-empty selectors with empty members and missing milestone lookup -> falls back to milestoneId, blocks = gateEnabled
         TestScopeRepository.Selector sel = new TestScopeRepository.Selector(
@@ -443,6 +445,6 @@ class AdminScreensAndServicesBoundaryTest {
         assertThat(sameClosed.revision()).isEqualTo(5L);
         assertThatThrownBy(() -> codeService.set(new CommonCodeService.CodeCommand(
                 "RULES_ENFORCEMENT", "NONE", "없음", "None", null, null, 1, "INACTIVE", null, null), owner))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("state", ValidationReason.CLOSED_CODE_GROUP, "RULES_ENFORCEMENT"));
     }
 }

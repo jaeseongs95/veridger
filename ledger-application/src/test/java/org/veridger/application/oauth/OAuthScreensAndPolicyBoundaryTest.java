@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -44,7 +45,7 @@ import org.veridger.application.oauth.OAuthSettingService.EffectiveSetting;
 import org.veridger.application.oauth.OAuthSettingService.YamlCeiling;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OAuthSetting;
 import org.veridger.domain.model.OidcTrustPolicy;
 import org.veridger.domain.model.OwnerAuditEntry;
@@ -123,7 +124,7 @@ class OAuthScreensAndPolicyBoundaryTest {
             tooManyHosts.add("h" + i + ".example.com");
         }
         assertThatThrownBy(() -> OAuthUriPolicy.requireValidDcrRedirectHosts(tooManyHosts))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("dcr_redirect_hosts", ValidationReason.MUST_HOLD_ITEMS, "0", "32"));
 
         // extractRedirectHost: null, blank, no host, malformed URI, valid URI
         assertThat(OAuthUriPolicy.extractRedirectHost(null)).isEmpty();
@@ -249,17 +250,21 @@ class OAuthScreensAndPolicyBoundaryTest {
         screens.updateSetting(null, CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure);
         assertThat(Objects.requireNonNull(lastRecovery.get()).get().attributes()).containsKey("settingForm");
 
-        for (SettingInput bad : List.of(
-                new SettingInput(null, "", "", "", ""),
-                new SettingInput("  ", "", "", "", ""),
-                new SettingInput("BOGUS", "", "", "", ""),
-                new SettingInput("ON", "maybe", "", "", ""))) {
-            assertThatThrownBy(() -> screens.updateSetting(bad, CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE,
-                    ACTOR, VERIFIED, captureFailure)).isInstanceOf(ValidationException.class);
+        record BadSetting(SettingInput input, Consumer<Throwable> refusal) {
+        }
+        for (BadSetting bad : List.of(
+                new BadSetting(new SettingInput(null, "", "", "", ""), refusal("opState", ValidationReason.REQUIRED)),
+                new BadSetting(new SettingInput("  ", "", "", "", ""), refusal("opState", ValidationReason.REQUIRED)),
+                new BadSetting(new SettingInput("BOGUS", "", "", "", ""),
+                        refusal("opState", ValidationReason.UNKNOWN_VALUE, "BOGUS")),
+                new BadSetting(new SettingInput("ON", "maybe", "", "", ""),
+                        refusal("dcrEnabled", ValidationReason.UNKNOWN_VALUE, "maybe")))) {
+            assertThatThrownBy(() -> screens.updateSetting(bad.input(), CEILING, "https://mcp.example/mcp",
+                    ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure)).satisfies(bad.refusal());
         }
         assertThatThrownBy(() -> screens.updateSetting(new SettingInput("ON", "true", "not-int", "", ""), CEILING,
                 "https://mcp.example/mcp", ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure))
-                .isInstanceOf(ValidationException.class)
+                .satisfies(refusal("dcrMaxClients", ValidationReason.NOT_AN_INTEGER))
                 .hasCauseInstanceOf(NumberFormatException.class);
         for (String boolToken : List.of("true", "1", "on", "false", "0", "off")) {
             screens.updateSetting(new SettingInput("ON", boolToken, "10", "1h", "a.example\n , \nb.example"),
@@ -268,11 +273,11 @@ class OAuthScreensAndPolicyBoundaryTest {
 
         // retireKey validation: null/blank keyId & mismatched confirmKeyId
         assertThatThrownBy(() -> screens.retireKey(null, "k1", CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE,
-                ACTOR, captureFailure)).isInstanceOf(ValidationException.class);
+                ACTOR, captureFailure)).satisfies(refusal("keyId", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> screens.retireKey("  ", "k1", CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE,
-                ACTOR, captureFailure)).isInstanceOf(ValidationException.class);
+                ACTOR, captureFailure)).satisfies(refusal("keyId", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> screens.retireKey("k1", "k2", CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE,
-                ACTOR, captureFailure)).isInstanceOf(ValidationException.class);
+                ACTOR, captureFailure)).satisfies(refusal("confirmKeyId", ValidationReason.MUST_MATCH));
 
         // setCiTrustState validation: missing policy, blank/unknown state, blank/valid/invalid version
         OidcTrustPolicy pol = new OidcTrustPolicy("tp_1", "DEMO", "Main", "https://idp.example", "aud",
@@ -285,22 +290,23 @@ class OAuthScreensAndPolicyBoundaryTest {
         verify(oidcTrustService).setState("tp_1", OidcTrustState.PAUSED, 4L, ACTOR);
 
         assertThatThrownBy(() -> screens.setCiTrustState("tp_1", null, "4", CEILING, "https://mcp.example/mcp",
-                ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure)).isInstanceOf(ValidationException.class);
+                ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure)).satisfies(refusal("state", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> screens.setCiTrustState("tp_1", "  ", "4", CEILING, "https://mcp.example/mcp",
-                ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure)).isInstanceOf(ValidationException.class);
+                ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure)).satisfies(refusal("state", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> screens.setCiTrustState("tp_1", "BOGUS", "4", CEILING, "https://mcp.example/mcp",
-                ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure)).isInstanceOf(ValidationException.class);
+                ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure))
+                .satisfies(refusal("state", ValidationReason.UNKNOWN_VALUE, "BOGUS"));
         assertThatThrownBy(() -> screens.setCiTrustState("tp_1", "PAUSED", "bad-ver", CEILING, "https://mcp.example/mcp",
                 ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure))
-                .isInstanceOf(ValidationException.class)
+                .satisfies(refusal("version", ValidationReason.NOT_AN_INTEGER))
                 .hasCauseInstanceOf(NumberFormatException.class);
 
         // OAuthTokenPolicyService.parseDuration preserves NumberFormatException and ArithmeticException causes
         assertThatThrownBy(() -> OAuthTokenPolicyService.parseDuration("ttl", "999999999999999999999999s"))
-                .isInstanceOf(ValidationException.class)
+                .satisfies(refusal("ttl", ValidationReason.MUST_BE_DURATION))
                 .hasCauseInstanceOf(NumberFormatException.class);
         assertThatThrownBy(() -> OAuthTokenPolicyService.parseDuration("ttl", "9223372036854775807d"))
-                .isInstanceOf(ValidationException.class)
+                .satisfies(refusal("ttl", ValidationReason.MUST_BE_DURATION))
                 .hasCauseInstanceOf(ArithmeticException.class);
     }
 

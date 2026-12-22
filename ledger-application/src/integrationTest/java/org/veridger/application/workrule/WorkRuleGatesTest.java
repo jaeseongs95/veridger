@@ -4,6 +4,7 @@ package org.veridger.application.workrule;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -47,8 +48,7 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
-import org.veridger.domain.error.ValidationCode;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.CodeGroup;
@@ -173,15 +173,14 @@ class WorkRuleGatesTest {
 
         // CHECK requires verification_required=Y
         assertThatThrownBy(() -> setEnforce(s, "CHECK"))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+                .satisfies(refusal("attributes.rules_enforce", ValidationReason.RULES_CHECK_NEEDS_VERIFICATION));
         s.requireVerification();
         setEnforce(s, "CHECK");
 
         // Disabling verification_required while rules_enforce=CHECK is refused
         assertThatThrownBy(() -> s.bean(ProjectService.class)
                 .setVerificationRequired(s.projectId(), false, TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("verification_required", ValidationReason.RULES_CHECK_NEEDS_VERIFICATION));
 
         // Publish 1 MUST+BEFORE_COMPLETE rule and 1 SHOULD+BEFORE_COMPLETE rule
         DraftItemView mustRule = addAndPublishRule(s, "MUST", List.of("BEFORE_COMPLETE"),
@@ -215,7 +214,7 @@ class WorkRuleGatesTest {
                 s.projectId(), List.of(new TargetInput("task", task.id())), "na without actual",
                 List.of(new ItemInput("rule check", "na", "na", null, "NA", mustRule.ruleId())),
                 "PASS", Scenario.REASON, null, null, List.of())))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("items[0].actual", ValidationReason.WORK_RULE_NA_REASON_REQUIRED, mustRule.ruleId()));
 
         // Record PASS VER checking mustRule at ver_no 1
         RecordVerificationResult ver = verifications.recordVerification(Scenario.REVIEWER, new RecordVerificationCommand(Scenario.uuid(),
@@ -297,7 +296,7 @@ class WorkRuleGatesTest {
                 Scenario.REASON, true));
         assertThatThrownBy(() -> links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_rule",
                 issue.id(), s.code() + "-R-9999", Scenario.REASON, false)))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("b", ValidationReason.WORK_RULE_NOT_APPLICABLE, s.code() + "-R-9999"));
 
         // Owner console transition is non-blocking and logs RULE_GATE_OVERRIDE
         SaveResult ownerTask = saves.save(Scenario.AUTHOR,
@@ -316,14 +315,14 @@ class WorkRuleGatesTest {
         assertThatThrownBy(() -> codes.set(new CommonCodeService.CodeCommand(CodeGroup.RULES_ENFORCEMENT.name(),
                 "STRICT", "엄격", "Strict", null, null, 40, CodeState.ACTIVE.name()),
                 TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("code", ValidationReason.CLOSED_CODE_GROUP, CodeGroup.RULES_ENFORCEMENT.name()));
         assertThatThrownBy(() -> codes.set(new CommonCodeService.CodeCommand(CodeGroup.RULES_ENFORCEMENT.name(),
                 "NONE", "끄기", "None", null, null, 10, CodeState.INACTIVE.name()),
                 TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("state", ValidationReason.CLOSED_CODE_GROUP, CodeGroup.RULES_ENFORCEMENT.name()));
         assertThatThrownBy(() -> codes.set(new CommonCodeService.CodeCommand(CodeGroup.RELATION_KIND.name(),
                 "issue_rule", "규칙", "Rule", null, null, 99, CodeState.ACTIVE.name()),
                 TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("code", ValidationReason.RESERVED_LINK_TOKEN, "issue_rule"));
     }
 }

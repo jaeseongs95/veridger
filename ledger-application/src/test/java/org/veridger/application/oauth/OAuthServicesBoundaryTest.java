@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -55,7 +56,7 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LookupException;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OAuthKeyRequest;
 import org.veridger.domain.model.OAuthPendingConsent;
 import org.veridger.domain.model.OAuthSetting;
@@ -142,7 +143,8 @@ class OAuthServicesBoundaryTest {
         when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.OFF, null, null, null, null, null, null));
         assertThatThrownBy(() -> service.validateAuthorizeRequest(query)).isInstanceOf(LookupException.class);
         when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.PAUSED, null, null, null, null, null, null));
-        assertThatThrownBy(() -> service.validateAuthorizeRequest(query)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.validateAuthorizeRequest(query))
+                .satisfies(refusal("oauth", ValidationReason.OAUTH_PAUSED));
         when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, null, null, null, null, null, null));
         assertThatThrownBy(() -> service.approveWithConsent(new ApproveCommand(query, null, List.of(), null), null, ACTOR))
                 .isInstanceOf(ConflictException.class)
@@ -150,24 +152,28 @@ class OAuthServicesBoundaryTest {
 
         // createPendingConsent: global cap before lock, global/per-client cap AFTER lock, lockLive=false race
         when(pending.countLive(NOW)).thenReturn((long) OAuthConsentService.MAX_PENDING_CONSENTS_GLOBAL);
-        assertThatThrownBy(() -> service.createPendingConsent(query, ACTOR)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.createPendingConsent(query, ACTOR))
+                .satisfies(refusal("consent", ValidationReason.OAUTH_PAUSED));
 
         when(pending.countLive(NOW)).thenReturn(0L, (long) OAuthConsentService.MAX_PENDING_CONSENTS_GLOBAL);
         when(pending.countLiveByClient("oc_1", NOW)).thenReturn(0L);
         when(ids.next(Counter.OAUTH_AUTH_CODE)).thenReturn(10L, 11L, 12L, 13L);
-        assertThatThrownBy(() -> service.createPendingConsent(query, ACTOR)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.createPendingConsent(query, ACTOR))
+                .satisfies(refusal("consent", ValidationReason.OAUTH_PAUSED));
 
         when(pending.countLive(NOW)).thenReturn(0L);
         when(pending.countLiveByClient("oc_1", NOW))
                 .thenReturn(0L, (long) OAuthConsentService.MAX_PENDING_CONSENTS_PER_CLIENT);
-        assertThatThrownBy(() -> service.createPendingConsent(query, ACTOR)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.createPendingConsent(query, ACTOR))
+                .satisfies(refusal("consent", ValidationReason.OAUTH_PAUSED));
 
         when(pending.countLiveByClient("oc_1", NOW)).thenReturn(0L);
         when(clients.lockLive("oc_1")).thenReturn(false);
         assertThatThrownBy(() -> service.createPendingConsent(query, ACTOR)).isInstanceOf(LookupException.class);
 
         // approveWithConsent: null command & consume() race inside recordFirst
-        assertThatThrownBy(() -> service.approveWithConsent(null, "ocn_1", ACTOR)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.approveWithConsent(null, "ocn_1", ACTOR))
+                .satisfies(refusal("authorize", ValidationReason.REQUIRED));
         OAuthPendingConsent matching = new OAuthPendingConsent("ocn_ok", "oc_1", ACTOR.value(), REDIRECT, "st1",
                 CHALLENGE, RESOURCE, "mcp:tools", NOW, NOW.plusSeconds(600), null);
         when(pending.findByConsentId("ocn_ok")).thenReturn(Optional.of(matching));
@@ -247,14 +253,15 @@ class OAuthServicesBoundaryTest {
         assertThat(disabledEff.dcrEnabled()).isFalse();
 
         // update validation boundaries
-        assertThatThrownBy(() -> service.update(null, ceiling, ACTOR)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.update(null, ceiling, ACTOR))
+                .satisfies(refusal("op_state", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> service.update(new UpdateSettingCommand(null, null, null, null, List.of()), ceiling, ACTOR))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("op_state", ValidationReason.REQUIRED));
         YamlCeiling disabledCeiling = new YamlCeiling(false, true, 50, Duration.ofDays(3));
         assertThatThrownBy(() -> service.update(new UpdateSettingCommand(OAuthOperationalState.PAUSED, true, null, null, List.of()),
-                disabledCeiling, ACTOR)).isInstanceOf(ValidationException.class);
+                disabledCeiling, ACTOR)).satisfies(refusal("dcr_enabled", ValidationReason.OAUTH_SETTING_ABOVE_CONFIG));
         assertThatThrownBy(() -> service.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, 0, null, List.of()),
-                ceiling, ACTOR)).isInstanceOf(ValidationException.class);
+                ceiling, ACTOR)).satisfies(refusal("dcr_max_clients", ValidationReason.OUT_OF_RANGE, "1", "50"));
 
         // Blank pruneRetentionText leaves pruneSec=null
         when(repo.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, null, null, null, null, null, null));
@@ -263,8 +270,10 @@ class OAuthServicesBoundaryTest {
         assertThat(saved.pruneRetentionSec()).isNull();
 
         // narrowOperationalState: null target rejected, ON rejected, PAUSED succeeds
-        assertThatThrownBy(() -> service.narrowOperationalState(null, ACTOR)).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> service.narrowOperationalState(OAuthOperationalState.ON, ACTOR)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.narrowOperationalState(null, ACTOR))
+                .satisfies(refusal("op_state", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> service.narrowOperationalState(OAuthOperationalState.ON, ACTOR))
+                .satisfies(refusal("op_state", ValidationReason.OAUTH_SETTING_ABOVE_CONFIG));
         assertThat(service.narrowOperationalState(OAuthOperationalState.PAUSED, ACTOR).opState())
                 .isEqualTo(OAuthOperationalState.PAUSED);
 
@@ -305,26 +314,33 @@ class OAuthServicesBoundaryTest {
         }
 
         // revokeSelectedFamilies validation: null, empty, only blanks, >200, partial revoke where one returns false
-        assertThatThrownBy(() -> full.revokeSelectedFamilies(null, ACTOR)).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> full.revokeSelectedFamilies(List.of(), ACTOR)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> full.revokeSelectedFamilies(null, ACTOR))
+                .satisfies(refusal("family_ids", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> full.revokeSelectedFamilies(List.of(), ACTOR))
+                .satisfies(refusal("family_ids", ValidationReason.REQUIRED));
         List<@Nullable String> onlyBlanks = new ArrayList<>();
         onlyBlanks.add(null);
         onlyBlanks.add("   ");
-        assertThatThrownBy(() -> full.revokeSelectedFamilies(onlyBlanks, ACTOR)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> full.revokeSelectedFamilies(onlyBlanks, ACTOR))
+                .satisfies(refusal("family_ids", ValidationReason.REQUIRED));
         List<String> tooMany = new ArrayList<>();
         for (int i = 0; i <= 200; i++) {
             tooMany.add("fam_" + i);
         }
-        assertThatThrownBy(() -> full.revokeSelectedFamilies(tooMany, ACTOR)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> full.revokeSelectedFamilies(tooMany, ACTOR))
+                .satisfies(refusal("family_ids", ValidationReason.MUST_HOLD_ITEMS, "1", "200"));
 
         when(tokens.revokeFamily(eq("fam_1"), any(), eq(ACTOR.value()), eq(OAuthRevocationReason.OWNER_REVOKED))).thenReturn(true);
         when(tokens.revokeFamily(eq("fam_2"), any(), eq(ACTOR.value()), eq(OAuthRevocationReason.OWNER_REVOKED))).thenReturn(false);
         assertThat(full.revokeSelectedFamilies(List.of("fam_1", "fam_2", " "), ACTOR)).isEqualTo(1);
 
         // revokeAllFamilies validation: null, blank, >400 chars
-        assertThatThrownBy(() -> full.revokeAllFamilies(null, ACTOR)).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> full.revokeAllFamilies("   ", ACTOR)).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> full.revokeAllFamilies("r".repeat(401), ACTOR)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> full.revokeAllFamilies(null, ACTOR))
+                .satisfies(refusal("reason", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> full.revokeAllFamilies("   ", ACTOR))
+                .satisfies(refusal("reason", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> full.revokeAllFamilies("r".repeat(401), ACTOR))
+                .satisfies(refusal("reason", ValidationReason.MUST_BE_AT_MOST_CHARS, "400"));
 
         // familyPageFiltered pagination: more=true and more=false
         OAuthTokenFamily f1 = new OAuthTokenFamily("f1", "oc_1", AuthorId.of("oauth:a1"), ACTOR.value(), RESOURCE,
@@ -401,7 +417,8 @@ class OAuthServicesBoundaryTest {
                 .isInstanceOf(NullPointerException.class).hasMessage("keyRequests");
 
         OAuthKeyAdminService fullAdmin = new OAuthKeyAdminService(signingKeys, keyRequests, ids, audit, FIXED_CLOCK);
-        assertThatThrownBy(() -> fullAdmin.requestRotation("n".repeat(401), ACTOR)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> fullAdmin.requestRotation("n".repeat(401), ACTOR))
+                .satisfies(refusal("note", ValidationReason.MUST_BE_AT_MOST_CHARS, "400"));
         when(keyRequests.findPending()).thenReturn(List.of());
         when(keyRequests.latestRequestedAt()).thenReturn(Optional.empty());
         assertThat(fullAdmin.requestRotation("   ", ACTOR).note()).isNull();

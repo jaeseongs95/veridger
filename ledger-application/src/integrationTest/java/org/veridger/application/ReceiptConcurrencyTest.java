@@ -78,13 +78,21 @@ class ReceiptConcurrencyTest {
     }
 
     @Test
-    @DisplayName("SVC-RCP-11: after stress and 200 mixed writes every receipt is complete")
+    @DisplayName("SVC-RCP-11: of 8 saves with 4 bodies under one key the two of the winning body answer and the other six are OPERATION_CONFLICT, all of 200 mixed writes beside them succeed, and every receipt of the author is complete")
     void rcp11_everyReceiptIsComplete(Scenario s) {
-        List<Outcome<Object>> outcomes = Parallel.all(stressAndMixedWrites(s, s.actorWith("issue", "task")), 12);
-        assertThat(outcomes).allSatisfy(o -> assertThat(o.failure()).satisfiesAnyOf(
-                failure -> assertThat(failure).isNull(),
-                failure -> assertThat(failure).isInstanceOf(LedgerException.class)));
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE response IS NULL").query(Long.class).single()).isZero();
+        String actor = s.actorWith("issue", "task");
+        List<Outcome<Object>> outcomes = Parallel.all(stressAndMixedWrites(s, actor), 12);
+        List<Outcome<Object>> sharedKey = outcomes.subList(0, 8);
+        assertThat(sharedKey.stream().filter(Outcome::succeeded).map(Outcome::value)).hasSize(2)
+                .allSatisfy(answer -> assertThat(answer).isEqualTo(sharedKey.stream().filter(Outcome::succeeded).findFirst()
+                        .orElseThrow().value()));
+        assertThat(sharedKey.stream().filter(o -> !o.succeeded())).hasSize(6)
+                .allSatisfy(o -> assertThat(code(o)).contains(ConflictCode.OPERATION_CONFLICT));
+        assertThat(outcomes.subList(8, outcomes.size())).hasSize(200).allSatisfy(o -> assertThat(o.failure()).isNull());
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE author_id = ?").param(actor)
+                .query(Long.class).single()).as("one receipt for the shared key and one for each mixed write").isEqualTo(201);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE author_id = ? AND response IS NULL")
+                .param(actor).query(Long.class).single()).isZero();
     }
 
     /** Eight saves that share one operation key (four different bodies), then 200 saves of issues and tasks, each its own. */

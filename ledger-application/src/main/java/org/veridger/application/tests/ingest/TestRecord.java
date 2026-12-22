@@ -24,10 +24,13 @@ public sealed interface TestRecord {
     record Header(@Nullable String tool, @Nullable String toolVersion, long line) implements TestRecord {
     }
 
-    /** A test case of the v2 manifest. */
+    /**
+     * A test case of the v2 manifest. {@code tags} is null when the line gives none (a case keeps the tags it has) and empty when
+     * it gives an empty array (a case loses its tags).
+     */
     record CaseLine(String caseKind, TestCaseKey testRef, String title, String purpose, @Nullable String preconditions,
             @Nullable String steps, @Nullable String expectedResult, @Nullable TestCasePriority priority,
-            @Nullable String framework, @Nullable String path, List<String> tags, boolean disabled, long line)
+            @Nullable String framework, @Nullable String path, @Nullable List<String> tags, boolean disabled, long line)
             implements TestRecord {
 
         public CaseLine(String caseKind, TestCaseKey testRef, String title, String purpose,
@@ -44,7 +47,7 @@ public sealed interface TestRecord {
             this.priority = priority;
             this.framework = framework;
             this.path = path;
-            this.tags = tags == null ? List.of() : List.copyOf(tags);
+            this.tags = tags == null ? null : List.copyOf(tags);
             this.disabled = disabled;
             this.line = line;
         }

@@ -4,6 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -59,7 +60,7 @@ import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.domain.error.LedgerException;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.HistoryEntity;
@@ -558,7 +559,7 @@ class ConsoleScreensTest {
         assertThat(screens.page(mine).live()).hasSize(1);
         long number = screens.page(mine).page().getFirst().session().number();
         assertThatThrownBy(() -> screens.deleteSession(author, number, "Console seven", mine, TestOwners.OWNER,
-                unconfirmed)).isInstanceOf(ValidationException.class);
+                unconfirmed)).satisfies(refusal("confirmName", ValidationReason.MUST_MATCH));
         assertThat(screens.page(mine).matchingCount()).as("a name that is not the name of the session deletes nothing")
                 .isEqualTo(1);
         screens.deleteSession(author, number, " Console seven again ", mine, TestOwners.OWNER, deleted);

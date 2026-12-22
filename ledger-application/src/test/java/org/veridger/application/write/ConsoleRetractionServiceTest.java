@@ -9,6 +9,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.OptionalLong;
 import org.junit.jupiter.api.DisplayName;
@@ -17,7 +18,7 @@ import org.veridger.application.write.WriteResult.CorrectResult;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.testing.TestOwners;
 
 /** VER-30 (unit): the owner's retraction finds the CREATE row of the record and corrects it as a console write. */
@@ -35,7 +36,7 @@ class ConsoleRetractionServiceTest {
         assertThatThrownBy(() -> service.retract(TestOwners.OWNER, "key-1", "WEB-VER-0009", "written in error"))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
         assertThatThrownBy(() -> service.retract(TestOwners.OWNER, "key-1", "not an id", "written in error"))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("verification_id", ValidationReason.VERIFICATION_ID_FORMAT));
         verifyNoInteractions(operation);
     }
 

@@ -67,8 +67,9 @@ class OAuthKeyRetireTest {
                 s.bean(TestClock.class).instant(), LIFETIME).isPresent();
     }
 
-    private static long auditRows(Scenario s) {
-        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit").query(Long.class).single();
+    private static long retirements(Scenario s, String... keyIds) {
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'OAUTH_KEY_RETIRED' AND subject IN (:keys)")
+                .param("keys", List.of(keyIds)).query(Long.class).single();
     }
 
     private static List<String> published(Scenario s) {
@@ -196,10 +197,10 @@ class OAuthKeyRetireTest {
         OAuthKeyAdminService admin = s.bean(OAuthKeyAdminService.class);
         OAuthSigningKey old = OAuthFlows.installKey(s, first);
         OAuthSigningKey current = OAuthFlows.installKey(s, second);
-        long before = auditRows(s);
+        String unknown = "f".repeat(32);
 
         Retired retired = admin.retire(old.keyId(), OAuthFlows.OWNER);
-        assertThat(auditRows(s)).isEqualTo(before + 1);
+        assertThat(retirements(s, old.keyId())).isEqualTo(1);
         assertThat(s.ctx().jdbc().sql("SELECT actor, operation, detail FROM owner_audit WHERE subject = :kid")
                 .param("kid", old.keyId()).query().listOfRows()).singleElement().satisfies(row -> {
                     assertThat(row.get("actor")).isEqualTo(OAuthFlows.OWNER.value());
@@ -210,8 +211,9 @@ class OAuthKeyRetireTest {
 
         assertThat(admin.retire(old.keyId(), OAuthFlows.OWNER).outcome()).isEqualTo(RetireOutcome.ALREADY_RETIRED);
         Expect.fails(() -> admin.retire(current.keyId(), OAuthFlows.OWNER), ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> admin.retire("f".repeat(32), OAuthFlows.OWNER), LookupCode.NOT_FOUND);
+        Expect.fails(() -> admin.retire(unknown, OAuthFlows.OWNER), LookupCode.NOT_FOUND);
         Expect.fails(() -> admin.retire(" ", OAuthFlows.OWNER), ValidationCode.VALIDATION_FAILED);
-        assertThat(auditRows(s)).as("a refusal and a key retired before are not audited").isEqualTo(before + 1);
+        assertThat(retirements(s, old.keyId(), current.keyId(), unknown, " ", ""))
+                .as("a refusal and a key retired before are not audited").isEqualTo(1);
     }
 }

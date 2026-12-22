@@ -12,6 +12,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Instant;
 import java.util.List;
@@ -37,7 +38,7 @@ import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.HistoryQueryRepository.TransitionMeta;
 import org.veridger.database.repository.IssueCaseRepository;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.IssueCase;
@@ -189,7 +190,7 @@ class ReviewReversalAndDetailScreensUnitTest {
         assertThat(metCriterion.targets()).doesNotContain("MET");
 
         assertThatThrownBy(() -> console.choicesForLoaded("deliverable", "d1", "OPEN", 1L, false))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("entity", ValidationReason.UNKNOWN_VALUE, "deliverable"));
         verify(rows, never()).findIssue(any());
         verify(rows, never()).findSpec(any());
         verify(rows, never()).findTask(any());

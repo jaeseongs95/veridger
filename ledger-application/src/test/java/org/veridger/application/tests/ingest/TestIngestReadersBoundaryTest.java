@@ -205,8 +205,6 @@ class TestIngestReadersBoundaryTest {
 
         // Static helper edge cases + entity reference + failing-on-create IOException + wrapped IngestFormatException.
         assertThat(JUnitXmlReader.firstLine("  \n\t\n")).isNull();
-        assertThat(JUnitXmlReader.clipped("   ", 10)).isNull();
-        assertThat(JUnitXmlReader.clipped("abcdef", 3)).isEqualTo("abc");
         assertThat(JUnitXmlReader.millis("   ")).isNull();
         assertThatThrownBy(() -> JUnitXmlReader.read(
                 utf8("<testsuite><testcase classname='a' name='b'>&custom;</testcase></testsuite>"), _ -> {

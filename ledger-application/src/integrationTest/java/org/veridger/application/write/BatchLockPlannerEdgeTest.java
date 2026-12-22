@@ -32,6 +32,8 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
+import org.veridger.domain.error.TrustCode;
+import org.veridger.domain.error.TrustException;
 import org.veridger.domain.model.Criterion;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.Spec;
@@ -117,10 +119,18 @@ class BatchLockPlannerEdgeTest {
     }
 
     private BatchLockPlanner plannerWith(Scenario s, Rows customRows) {
-        return new BatchLockPlanner(customRows, s.bean(ProjectRepository.class), s.bean(CorrectOperation.class),
+        return planner(s, customRows, s.bean(TestMilestonePin.class));
+    }
+
+    private static BatchLockPlanner plannerPinning(Scenario s, TestMilestonePin pin) {
+        return planner(s, s.bean(Rows.class), pin);
+    }
+
+    private static BatchLockPlanner planner(Scenario s, Rows rows, TestMilestonePin pin) {
+        return new BatchLockPlanner(rows, s.bean(ProjectRepository.class), s.bean(CorrectOperation.class),
                 s.bean(WriteGate.class), s.bean(CommonCodeRepository.class), s.bean(EntityLookupRepository.class),
                 s.bean(TestCaseRepository.class), s.bean(TestScopeRepository.class),
-                s.bean(MilestoneRepository.class), s.bean(TestMilestonePin.class));
+                s.bean(MilestoneRepository.class), pin);
     }
 
     private void assertSpecMoveConflict(Scenario s, Rows realRows, AuthorId author, SpecId movedId, SpecId readAs,
@@ -252,6 +262,7 @@ class BatchLockPlannerEdgeTest {
     @Test
     @DisplayName("Planner ends the batch as NOT_FOUND, before any op writes, when an op names a milestone id that the project does not have: a test summary that cannot be pinned is no pin")
     void plannerRefusesAMilestoneIdThatDoesNotExist(Scenario s) {
+        s.grant(Scenario.AUTHOR, s.projectId(), "test_scope");
         BatchLockPlanner planner = s.bean(BatchLockPlanner.class);
         List<BatchOpInput> ops = List.of(new BatchOpInput.TestWaiver(s.projectId(), "request", "no-such-ms", null,
                 null, "k", "FLAKY", null, null, Scenario.REASON));
@@ -261,6 +272,113 @@ class BatchLockPlannerEdgeTest {
                     assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND);
                     assertThat(e.args()).containsExactly("milestone", "no-such-ms");
                 });
+    }
+
+    /** One operation of each kind that names a milestone by its id. */
+    private static List<BatchOpInput> opsNaming(Scenario s, String milestoneId) {
+        return List.of(
+                new BatchOpInput.TestWaiver(s.projectId(), "request", milestoneId, null, null, "k", "FLAKY", null, null,
+                        Scenario.REASON),
+                new BatchOpInput.TestScope(s.projectId(), "task", s.taskId(1), "add", milestoneId, null, "include", "glob",
+                        "*", null, Scenario.REASON),
+                new BatchOpInput.TestCaseSave(s.projectId(), null, null, "UNIT", "Title", "Purpose", null, null, null,
+                        null, null, null, null, null, null, List.of(milestoneId), null, Scenario.REASON),
+                new BatchOpInput.Milestone(s.projectId(), "renamed", Scenario.REASON, false, milestoneId, null, null, null,
+                        null, null, null),
+                new BatchOpInput.Milestone(s.projectId(), null, Scenario.REASON, false, milestoneId, null, null,
+                        new BatchOpInput.MilestoneItems(null, null, List.of(s.taskId(1))), null, null, null));
+    }
+
+    @Test
+    @DisplayName("An op without its grant is refused with the same answer whether the milestone it names exists or not, and the planner pins nothing for it")
+    void anOpWithoutItsGrantDoesNotTellWhetherItsMilestoneExists(Scenario s) {
+        s.newTask("scoped");
+        s.ensureMilestone("hidden");
+        String existing = s.bean(MilestoneRepository.class).find(s.projectId(), "hidden").orElseThrow().id();
+        List<BatchOpInput> onExisting = opsNaming(s, existing);
+        List<BatchOpInput> onMissing = opsNaming(s, "no-such-ms");
+        TestMilestonePin pin = org.mockito.Mockito.mock(TestMilestonePin.class);
+
+        for (int i = 0; i < onExisting.size(); i++) {
+            TrustException found = refusal(s, onExisting.get(i));
+            TrustException missing = refusal(s, onMissing.get(i));
+            assertThat(found.code()).as("op %d", i).isEqualTo(TrustCode.SESSION_NOT_GRANTED);
+            assertThat(missing.code()).as("op %d", i).isEqualTo(TrustCode.SESSION_NOT_GRANTED);
+            assertThat(missing.args()).as("op %d", i).isEqualTo(found.args());
+            assertThat(missing.details()).as("op %d", i).isEqualTo(found.details());
+        }
+        s.ctx().tx(() -> plannerPinning(s, pin).acquireLocks(AuthorId.of(Scenario.NOGRANT), onExisting));
+        s.ctx().tx(() -> plannerPinning(s, pin).acquireLocks(AuthorId.of(Scenario.NOGRANT), onMissing));
+        org.mockito.Mockito.verifyNoInteractions(pin);
+    }
+
+    private static TrustException refusal(Scenario s, BatchOpInput op) {
+        return org.assertj.core.api.Assertions.catchThrowableOfType(TrustException.class,
+                () -> s.bean(BatchService.class).batch(Scenario.NOGRANT, Scenario.uuid(), List.of(op)));
+    }
+
+    @Test
+    @DisplayName("An op of a granted project next to an op of a project without a grant pins only the milestone of the granted project")
+    void plannerPinsOnlyTheMilestonesOfGrantedProjects(Scenario s) {
+        String other = s.otherProject();
+        s.bean(MilestoneService.class).add(other, "foreign", null);
+        s.ensureMilestone("own");
+        s.grant(Scenario.AUTHOR, s.projectId(), "test_scope");
+        String own = s.bean(MilestoneRepository.class).find(s.projectId(), "own").orElseThrow().id();
+        String foreign = s.bean(MilestoneRepository.class).find(other, "foreign").orElseThrow().id();
+        TestMilestonePin pin = org.mockito.Mockito.mock(TestMilestonePin.class);
+
+        s.ctx().tx(() -> plannerPinning(s, pin).acquireLocks(AuthorId.of(Scenario.AUTHOR), List.of(
+                new BatchOpInput.TestWaiver(other, "request", foreign, null, null, "k", "FLAKY", null, null, Scenario.REASON),
+                new BatchOpInput.TestWaiver(s.projectId(), "request", own, null, null, "k", "FLAKY", null, null,
+                        Scenario.REASON))));
+
+        org.mockito.Mockito.verify(pin).pin(s.projectId(), own);
+        org.mockito.Mockito.verifyNoMoreInteractions(pin);
+    }
+
+    @Test
+    @DisplayName("A milestone that an op renames is pinned in canonical order with the others, although a later op names it by the new name that no milestone has yet")
+    void plannerPinsARenamedMilestoneInCanonicalOrder(Scenario s) {
+        s.grant(Scenario.AUTHOR, s.projectId(), "milestone_update", "test_scope");
+        s.ensureMilestone("one");
+        s.ensureMilestone("two");
+        MilestoneRepository milestones = s.bean(MilestoneRepository.class);
+        List<String> sorted = java.util.stream.Stream.of("one", "two")
+                .map(name -> milestones.find(s.projectId(), name).orElseThrow().id()).sorted().toList();
+        TestMilestonePin pin = org.mockito.Mockito.mock(TestMilestonePin.class);
+
+        s.ctx().tx(() -> plannerPinning(s, pin).acquireLocks(AuthorId.of(Scenario.AUTHOR), List.of(
+                new BatchOpInput.Milestone(s.projectId(), "new-name", Scenario.REASON, false, sorted.getFirst(), null, null,
+                        null, null, null, null),
+                new BatchOpInput.TestWaiver(s.projectId(), "request", sorted.getLast(), null, null, "k", "FLAKY", null, null,
+                        Scenario.REASON),
+                new BatchOpInput.TestWaiver(s.projectId(), "request", null, "new-name", null, "k", "FLAKY", null, null,
+                        Scenario.REASON))));
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(pin);
+        order.verify(pin).pin(s.projectId(), sorted.getFirst());
+        order.verify(pin).pin(s.projectId(), sorted.getLast());
+        order.verifyNoMoreInteractions();
+    }
+
+    @Test
+    @DisplayName("The milestone in which an op creates a task is pinned when a later op scopes a task without naming a milestone")
+    void plannerPinsTheMilestoneOfACreatedTaskThatALaterOpScopes(Scenario s) {
+        s.grant(Scenario.AUTHOR, s.projectId(), "test_scope");
+        s.ensureMilestone("target");
+        String target = s.bean(MilestoneRepository.class).find(s.projectId(), "target").orElseThrow().id();
+        TestMilestonePin pin = org.mockito.Mockito.mock(TestMilestonePin.class);
+        String task = s.taskId(41);
+
+        s.ctx().tx(() -> plannerPinning(s, pin).acquireLocks(AuthorId.of(Scenario.AUTHOR), List.of(
+                new BatchOpInput.Save("task", Fields.of(s.taskFields("created in the batch")), Scenario.REASON, task, 0L,
+                        "target", null),
+                new BatchOpInput.TestScope(s.projectId(), "task", task, "add", null, null, "include", "glob", "*", null,
+                        Scenario.REASON))));
+
+        org.mockito.Mockito.verify(pin).pin(s.projectId(), target);
+        org.mockito.Mockito.verifyNoMoreInteractions(pin);
     }
 
     @Test
@@ -287,10 +405,7 @@ class BatchLockPlannerEdgeTest {
                 null, null, null, null, "t9::c1", "junit", null, null, null, List.of(m2), null, Scenario.REASON));
 
         TestMilestonePin spyPin = org.mockito.Mockito.mock(TestMilestonePin.class);
-        BatchLockPlanner planner = new BatchLockPlanner(s.bean(Rows.class), s.bean(ProjectRepository.class),
-                s.bean(CorrectOperation.class), s.bean(WriteGate.class), s.bean(CommonCodeRepository.class),
-                s.bean(EntityLookupRepository.class), s.bean(TestCaseRepository.class),
-                s.bean(TestScopeRepository.class), s.bean(MilestoneRepository.class), spyPin);
+        BatchLockPlanner planner = plannerPinning(s, spyPin);
 
         // Intentionally submit ops referencing milestones in reverse / mixed order: m3 (omitted on test_scope), m2 (edit), m1 (link + waiver by name)
         List<BatchOpInput> ops = List.of(
@@ -485,6 +600,7 @@ class BatchLockPlannerEdgeTest {
     @Test
     @DisplayName("Planner pre-pins implicit item milestones for TestScope ops omitting milestone in canonical ascending order")
     void plannerPrePinsImplicitMilestonesForTestScopeInOrder(Scenario s) {
+        s.grant(Scenario.AUTHOR, s.projectId(), "test_scope");
         s.ensureMilestone("ms-a");
         s.ensureMilestone("ms-b");
         String msA = s.bean(MilestoneRepository.class).find(s.projectId(), "ms-a").orElseThrow().id();
@@ -502,10 +618,7 @@ class BatchLockPlannerEdgeTest {
                 realPin.pin(projectId, milestoneId);
             }
         };
-        BatchLockPlanner planner = new BatchLockPlanner(s.bean(Rows.class), s.bean(ProjectRepository.class),
-                s.bean(CorrectOperation.class), s.bean(WriteGate.class), s.bean(CommonCodeRepository.class),
-                s.bean(EntityLookupRepository.class), s.bean(TestCaseRepository.class),
-                s.bean(TestScopeRepository.class), s.bean(MilestoneRepository.class), recordingPin);
+        BatchLockPlanner planner = plannerPinning(s, recordingPin);
 
         // Pass msB explicitly first, and taskA without milestone (resolves implicitly to msA) second
         List<BatchOpInput> ops = List.of(

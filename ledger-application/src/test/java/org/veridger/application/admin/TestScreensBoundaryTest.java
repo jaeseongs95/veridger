@@ -13,6 +13,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Instant;
 import java.util.List;
@@ -503,7 +504,7 @@ class TestScreensBoundaryTest {
 
         // runDetail: null id rejected; valid run with truncated results and missing catalog case fallback.
         assertThatThrownBy(() -> h.screens.runDetail(new RunDetailRequest(null, false, null, null, 10, null)))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("run_id", ValidationReason.TEST_ID_FORMAT, "<PROJECT_CODE>-TR-<number>"));
         when(h.runs.run("ACME-TR-0002")).thenReturn(Optional.of(okRun));
         when(h.ingests.ofRun("ACME-TR-0002")).thenReturn(Optional.empty());
         when(h.runs.shardsOf("ACME-TR-0002")).thenReturn(List.of(new TestRunRepository.Shard(1, "sha", 2)));

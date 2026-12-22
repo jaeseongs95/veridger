@@ -4,6 +4,7 @@ package org.veridger.application.workrule;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Instant;
 import java.util.Arrays;
@@ -55,7 +56,7 @@ import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.application.write.WriteStatus;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.Channel;
@@ -233,7 +234,8 @@ class WorkRuleNoticeBoundaryTest {
         assertThat(policy.parseCandidate(null)).isEqualTo(RulesEnforce.NONE);
         assertThat(policy.parseCandidate("   ")).isEqualTo(RulesEnforce.NONE);
         assertThat(policy.parseCandidate("ACK")).isEqualTo(RulesEnforce.ACK);
-        assertThatThrownBy(() -> policy.parseCandidate("INVALID")).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> policy.parseCandidate("INVALID"))
+                .satisfies(refusal("rules_enforce", ValidationReason.UNKNOWN_VALUE, "INVALID"));
 
         // Console / ADMIN / null or empty projects always bypass ACK gate
         ackGate.requireAcknowledged(author, Channel.AUTHOR, true, List.of(pid), null);

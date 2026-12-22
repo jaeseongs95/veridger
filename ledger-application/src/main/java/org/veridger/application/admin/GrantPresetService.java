@@ -26,7 +26,6 @@ import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Tokens;
-import org.veridger.domain.value.VisibleText;
 
 /**
  * Manages owner-defined reusable session permission presets ({@code grant_preset} + {@code grant_preset_scope}).
@@ -156,11 +155,8 @@ public class GrantPresetService {
 
     private static ValidatedInput validateInput(@Nullable String rawName, @Nullable String rawDescription,
             @Nullable List<String> rawScopes, @Nullable Integer defaultExpiryDays) {
-        String name = VisibleText.text("name", rawName, false, true, GrantPreset.NAME_MAX);
-        if (name == null) {
-            throw ValidationException.invalid("name", ValidationReason.REQUIRED);
-        }
-        String description = VisibleText.text("description", rawDescription, false, true, GrantPreset.DESCRIPTION_MAX);
+        String name = GrantPreset.checkedName(rawName);
+        String description = GrantPreset.checkedDescription(rawDescription);
         if (rawScopes == null || rawScopes.isEmpty()) {
             throw ValidationException.invalid("scopes", ValidationReason.MUST_NAME_A_SCOPE,
                     Tokens.allowed(Scope.assignable().toArray(Scope[]::new)));
@@ -170,11 +166,7 @@ public class GrantPresetService {
         for (String token : rawScopes) {
             parsed.add(Tokens.parse("scopes", token, assignable));
         }
-        if (defaultExpiryDays != null
-                && (defaultExpiryDays < GrantPreset.EXPIRY_DAYS_MIN || defaultExpiryDays > GrantPreset.EXPIRY_DAYS_MAX)) {
-            throw ValidationException.invalid("defaultExpiryDays", ValidationReason.OUT_OF_RANGE,
-                    Integer.toString(GrantPreset.EXPIRY_DAYS_MIN), Integer.toString(GrantPreset.EXPIRY_DAYS_MAX));
-        }
+        GrantPreset.checkExpiryDays(defaultExpiryDays);
         String nameKey = GrantPreset.normalizeNameKey(name);
         if (nameKey.codePointCount(0, nameKey.length()) > GrantPreset.NAME_KEY_MAX) {
             throw ValidationException.invalid("name", ValidationReason.MUST_BE_AT_MOST_CHARS,

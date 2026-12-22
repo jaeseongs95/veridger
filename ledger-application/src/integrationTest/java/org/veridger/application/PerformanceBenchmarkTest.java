@@ -55,7 +55,7 @@ class PerformanceBenchmarkTest {
         }
         String opKey = Scenario.uuid();
         BatchService batchService = s.bean(BatchService.class);
-        long beforeIssues = s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue").query(Long.class).single();
+        long beforeIssues = s.issueCountInProject();
         long beforeHistory = s.historyCount();
 
         long startNanos = System.nanoTime();
@@ -66,7 +66,7 @@ class PerformanceBenchmarkTest {
         assertThat(first.results()).hasSize(opsCount);
         assertThat(((SaveResult) first.results().getFirst()).id()).isEqualTo(s.issueId(1));
         assertThat(((SaveResult) first.results().getLast()).id()).isEqualTo(s.issueId(opsCount));
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue").query(Long.class).single()).isEqualTo(beforeIssues + opsCount);
+        assertThat(s.issueCountInProject()).isEqualTo(beforeIssues + opsCount);
         assertThat(s.historyCount()).isEqualTo(beforeHistory + opsCount);
 
         // Idempotent replay hits batch receipt immediately
@@ -76,7 +76,7 @@ class PerformanceBenchmarkTest {
 
         assertThat(replay.count()).isEqualTo(opsCount);
         assertThat(((SaveResult) replay.results().getLast()).id()).isEqualTo(s.issueId(opsCount));
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue").query(Long.class).single()).isEqualTo(beforeIssues + opsCount);
+        assertThat(s.issueCountInProject()).isEqualTo(beforeIssues + opsCount);
         LOG.info("PERF-APP-01 50-op batch: first={}ms replay={}ms",
                 String.format(java.util.Locale.ROOT, "%.2f", elapsedMs),
                 String.format(java.util.Locale.ROOT, "%.2f", replayMs));

@@ -320,7 +320,8 @@ class AttachmentServiceTest {
         List<byte[]> parts = Uploads.parts(body, 200);
         Begun begun = flow.begin(actor, Uploads.begin(body));
         String id = begun.files().getFirst().uploadId();
-        assertThatThrownBy(() -> Uploads.send(failing, actor, id, 0, parts.getFirst())).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> Uploads.send(failing, actor, id, 0, parts.getFirst()))
+                .isInstanceOf(IllegalStateException.class).hasMessage("injected failure in recordChunk");
         long withTail = Files.size(fileOf(ctx, id));
 
         Expect.fails(() -> Uploads.send(flow, actor, id, 0, Uploads.body(200, 43)), ConflictCode.ARTIFACT_CHUNK_CONFLICT);

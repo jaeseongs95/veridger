@@ -16,7 +16,7 @@ import tools.jackson.core.json.JsonFactory;
 
 /**
  * Writes the Veridger test manifest v2: one JSON object a line, each with {@code format_version} 2 and its
- * {@code kind}, fields in a fixed deterministic order with empty optional fields omitted.
+ * {@code kind}, fields in a fixed deterministic order with the optional fields that are not given omitted.
  */
 public final class TestNdjsonWriter {
 
@@ -51,7 +51,7 @@ public final class TestNdjsonWriter {
                     text(json, TestNdjsonReader.PRIORITY, c.priority() == null ? null : c.priority().token());
                     text(json, TestNdjsonReader.FRAMEWORK, c.framework());
                     text(json, TestNdjsonReader.PATH, c.path());
-                    if (!c.tags().isEmpty()) {
+                    if (c.tags() != null) {
                         json.writeArrayPropertyStart(TestNdjsonReader.TAGS);
                         for (String tag : c.tags()) {
                             json.writeString(tag);

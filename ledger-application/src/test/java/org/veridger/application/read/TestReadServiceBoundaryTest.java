@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Instant;
 import java.util.List;
@@ -97,6 +98,15 @@ class TestReadServiceBoundaryTest {
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS));
         TestCaseRepository.Case c1 = tc("ACME-TC-UNIT-0001", "P1", 1, "T1", "pkg.A.t1()", null, "ACME-TC-000001");
+        // The length counts characters, not UTF-16 units: 200 outside the basic plane pass, 201 do not.
+        String astral = "\uD83D\uDE00";
+        when(h.cases.casePage("P1", null, null, null, null, null, astral.repeat(200), 0L, 11)).thenReturn(List.of(c1));
+        when(h.cases.milestonesByCases("P1", List.of("ACME-TC-UNIT-0001"))).thenReturn(Map.of());
+        assertThat(h.service.read(new Query("P1", null, null, "catalog", null, astral.repeat(200), null, 10, null)).cases())
+                .hasSize(1);
+        assertThatThrownBy(() -> h.service.read(
+                new Query("P1", null, null, "catalog", null, astral.repeat(201), null, 10, null)))
+                .satisfies(refusal("contains", ValidationReason.MUST_BE_AT_MOST_CHARS, "200"));
         TestCaseRepository.Case cMultiTag = tc("ACME-TC-UNIT-0002", "P1", 2, "T2", "pkg.A.t2()", "alpha,beta,gamma", null);
         when(h.cases.casePage("P1", null, null, null, null, null, null, 0L, 11)).thenReturn(List.of(c1, cMultiTag));
         when(h.cases.milestonesByCases("P1", List.of("ACME-TC-UNIT-0001", "ACME-TC-UNIT-0002"))).thenReturn(Map.of());
@@ -120,6 +130,12 @@ class TestReadServiceBoundaryTest {
         when(h.cases.caseMilestones("P1", "ACME-TC-UNIT-0002")).thenReturn(List.of());
         View caseByDefault = h.service.read(new Query("P1", null, null, null, "ACME-TC-UNIT-0002", null, null, 10, null));
         assertThat(caseByDefault.view()).isEqualTo("case");
+        // An id that only holds the text of a run id is not one: it is looked up as a case.
+        assertThatThrownBy(() -> h.service.read(new Query("P1", null, null, null, "X-TR-0001-TC-UNIT-0002", null, null, 10, null)))
+                .isInstanceOfSatisfying(ValidationException.class, e -> {
+                    assertThat(e.issues().getFirst().path()).isEqualTo("case_id");
+                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_ID_FORMAT);
+                });
         assertThat(Objects.requireNonNull(caseByDefault.testCase()).tags()).containsExactly("alpha", "beta", "gamma");
 
         // Catalog filtered by milestone + kind/state/priority computes tally and returns linked milestone ids.

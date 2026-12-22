@@ -28,12 +28,15 @@ class OAuthOfflineAccessTest {
     @DisplayName("OAP-04: an authorization for mcp:tools alone issues no refresh token")
     void withoutOfflineAccessNoRefreshToken(Scenario s, @TempDir Path keys) {
         OAuthFlows.installKey(s, keys);
-        TokenOutcome.Issued issued = OAuthFlows.issued(s, REDIRECT, "mcp:tools");
+        String clientId = OAuthFlows.publicClient(s, REDIRECT);
+        String code = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, REDIRECT, "mcp:tools"));
+        TokenOutcome.Issued issued = (TokenOutcome.Issued) OAuthFlows.exchange(s, clientId, code, REDIRECT,
+                OAuthFlows.VERIFIER, null);
         assertThat(issued.scope()).isEqualTo("mcp:tools");
         assertThat(issued.refreshToken()).isNull();
         assertThat(issued.accessToken()).isNotBlank();
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM oauth_refresh_token t JOIN oauth_token_family f "
-                + "ON f.family_id = t.family_id WHERE f.granted_scopes = 'mcp:tools'").query(Long.class).single())
+                + "ON f.family_id = t.family_id WHERE f.client_id = ?").param(clientId).query(Long.class).single())
                 .isZero();
     }
 
