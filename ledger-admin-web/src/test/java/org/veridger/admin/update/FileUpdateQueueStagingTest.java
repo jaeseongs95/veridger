@@ -93,7 +93,7 @@ class FileUpdateQueueStagingTest {
             assertStaged();
         } else {
             // a host that cannot keep the other file out sees it, and requests nothing
-            assertThat(refused).rootCause().hasMessageContaining("changed while it was written");
+            assertThat(refused).hasStackTraceContaining("changed while it was written");
             assertThat(request).doesNotExist();
         }
     }

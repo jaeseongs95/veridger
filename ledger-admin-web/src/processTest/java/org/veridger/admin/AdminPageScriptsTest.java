@@ -1248,10 +1248,12 @@ class AdminPageScriptsTest {
                 </main>
                 """;
         String scenario = """
-                // no pointer can rest on an element here: every :hover of the style sheets becomes a class of the same weight
+                // no pointer can rest on an element here: every :hover of the style sheets becomes a class of the same weight,
+                // and the rules for a mouse apply on a host that has none
                 for (const link of [...document.querySelectorAll("link[rel='stylesheet']")]) {
                   const style = document.createElement("style");
-                  style.textContent = [...link.sheet.cssRules].map((rule) => rule.cssText).join("\\n").replaceAll(":hover", ".is-hovered");
+                  style.textContent = [...link.sheet.cssRules].map((rule) => rule.cssText).join("\\n")
+                      .replaceAll(":hover", ".is-hovered").replaceAll("(hover: hover) and (pointer: fine)", "all");
                   link.replaceWith(style);
                 }
                 const look = (id) => { const s = getComputedStyle(document.getElementById(id));

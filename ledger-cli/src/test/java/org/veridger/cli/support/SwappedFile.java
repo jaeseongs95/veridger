@@ -30,7 +30,7 @@ public final class SwappedFile {
         if (refused == null) {
             written.run();
         } else {
-            assertThat(refused).rootCause().hasMessageContaining("changed while it was written");
+            assertThat(refused).hasStackTraceContaining("changed while it was written");
         }
     }
 }

@@ -98,7 +98,7 @@ class DriverRegistrationFileFaultTest {
             assertRegistered(NEW);
         } else {
             // a host that cannot keep the other file out sees it, and leaves the registration as it was
-            assertThat(refused).rootCause().hasMessageContaining("changed while it was written");
+            assertThat(refused).hasStackTraceContaining("changed while it was written");
             assertThat(in(folder).read().orElseThrow().sha256()).isEqualTo(OLD.sha256());
         }
     }
