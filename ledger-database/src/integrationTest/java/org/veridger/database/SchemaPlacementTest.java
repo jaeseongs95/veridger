@@ -19,8 +19,12 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataAccessException;
@@ -51,7 +55,8 @@ class SchemaPlacementTest {
     private static final int RELEASE_17_0_2_VERSION = 56;
     private static final Instant T0 = Instant.parse("2026-12-21T00:00:00Z");
     private static final Pattern GRANT_TABLE = Pattern.compile(
-            "GRANT\\s+(?:SELECT|INSERT|UPDATE|DELETE)(?:,\\s*(?:SELECT|INSERT|UPDATE|DELETE))*\\s+ON\\s+([a-z][a-z0-9_]{0,29})\\s+TO\\s+\\$\\{dml_account}");
+            "GRANT\\s+(?:SELECT|INSERT|UPDATE|DELETE|MAINTAIN)(?:,\\s*(?:SELECT|INSERT|UPDATE|DELETE|MAINTAIN))*"
+                    + "\\s+ON\\s+([a-z][a-z0-9_]{0,29})\\s+TO\\s+\\$\\{dml_account}");
 
     private static SchemaProperties properties(String schema) {
         return new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema);
@@ -158,6 +163,60 @@ class SchemaPlacementTest {
             assertThat(ledgerSchemaExists(ownerJdbc)).isFalse();
             assertThat(tablesIn(ownerJdbc, "public")).isEmpty();
             assertThat(databaseDefaultSearchPath(ownerJdbc)).isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("an account that is a member of the role that owns the database without inheriting its rights is refused before anything is changed: the database would refuse it the change of its default schema")
+    void aMemberThatDoesNotInheritTheRightsOfTheOwnerIsRefused() {
+        try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
+            JdbcClient ownerJdbc = JdbcClient.create(db.owner());
+            assertThat(JdbcClient.create(db.app()).sql("SELECT pg_has_role(datdba, 'MEMBER') AND NOT pg_has_role(datdba, 'USAGE') "
+                    + "FROM pg_database WHERE datname = current_database()").query(Boolean.class).single())
+                    .as("the application account of the test database is a member of the owner account WITH INHERIT FALSE "
+                            + "(the set-up of the test database grants it)").isTrue();
+
+            assertThatThrownBy(() -> migrator(db.app(), SchemaProperties.DEFAULT_NAME).migrate())
+                    .isInstanceOfSatisfying(InfrastructureException.class,
+                            e -> assertThat(e.code()).isEqualTo(InfrastructureCode.SCHEMA_DATABASE_NOT_OWNED));
+
+            assertThat(ledgerSchemaExists(ownerJdbc)).isFalse();
+            assertThat(databaseDefaultSearchPath(ownerJdbc)).isEmpty();
+        }
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    @DisplayName("a ledger that stays in public is named in a warning, and its tables are left where they are")
+    void aLedgerLeftInPublicIsAWarning(CapturedOutput output) {
+        try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
+            JdbcClient ownerJdbc = JdbcClient.create(db.owner());
+            ownerJdbc.sql("CREATE TABLE public.schema_history (version INTEGER)").update();
+
+            TestSchemaServices.placement(db.owner()).place("custom_ledger", Set.of("schema_history"));
+
+            assertThat(tablesIn(ownerJdbc, "public")).containsExactly("schema_history");
+            assertThat(tablesIn(ownerJdbc, "custom_ledger")).isEmpty();
+            assertThat(output.getAll()).contains("the schema public holds a ledger of its own")
+                    .contains("only the schema custom_ledger is migrated and used");
+        }
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    @DisplayName("a default search_path of the database that the placement replaces is named in a warning with the new one; the same one again is not")
+    void aReplacedDefaultSearchPathIsAWarning(CapturedOutput output) {
+        try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
+            JdbcClient ownerJdbc = JdbcClient.create(db.owner());
+            TestSchemaServices.placement(db.owner()).place("first_ledger", Set.of("schema_history"));
+            TestSchemaServices.placement(db.owner()).place("first_ledger", Set.of("schema_history"));
+            assertThat(output.getAll()).doesNotContain("the default search_path of the database was");
+
+            TestSchemaServices.placement(db.owner()).place("second_ledger", Set.of("schema_history"));
+
+            assertThat(output.getAll())
+                    .contains("the default search_path of the database was first_ledger and is now second_ledger");
+            assertThat(databaseDefaultSearchPath(ownerJdbc)).containsExactly("search_path=second_ledger");
         }
     }
 

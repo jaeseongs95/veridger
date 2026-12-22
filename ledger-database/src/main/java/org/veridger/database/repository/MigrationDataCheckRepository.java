@@ -12,22 +12,32 @@ import org.springframework.stereotype.Repository;
  * The data checks that run before a schema file that moves rows from one shape into another: each counts the rows that the file
  * would drop, leave unreachable or orphan. A schema file that was released stays as it was applied (its digest is in
  * {@code schema_history}), so a file that would lose rows on some data cannot be corrected in place; its checks stop the run before
- * the file starts instead, and the operator decides what happens to those rows. The checks only read; they are plain ANSI queries on
- * the tables that exist just before their file.
+ * the file starts instead, and the operator decides what happens to those rows. The checks only read the tables that exist just
+ * before their file.
  *
  * <ul>
- * <li>{@code V59__test_case_alias_project_keys.sql} keys the cases of an alias by their project and requires a title and a
- *     purpose that are more than blanks. The checks count the aliases that name a case of another project and the cases whose
- *     kind, title or purpose is only blanks, which the new keys and the new check would refuse.
+ * <li>{@code V59__test_case_alias_project_keys.sql} keys the cases of an alias by their project and requires a kind, a title and
+ *     a purpose that hold a character other than the blanks of {@link #ONLY_BLANKS}. The checks count the aliases that name a
+ *     case of another project and the cases whose kind, title or purpose is empty or holds only such blanks, which the new keys
+ *     and the new constraint would refuse.
  * </ul>
  *
  * <p>The checks only hold when nothing writes the tables they read between the check and the statements of the file. So before
  * the checks the migrator locks those tables against writes of other transactions ({@link #lockTablesOf}), inside the attempt of the
  * file, and the lock is held until the attempt ends: a service of an earlier release that still runs waits for the attempt, and a
- * row it wrote before the lock is committed before the checks read ({@link SqlBuilder#generateWriteLock(String)}).
+ * row it wrote before the lock is committed before the checks read ({@link SqlBuilder#lockTable}).
  */
 @Repository
 public class MigrationDataCheckRepository {
+
+    /**
+     * The pattern ({@code SIMILAR TO}) of an empty text or one of blanks only, the same as in the constraint of V59: the characters
+     * that {@code org.veridger.domain.value.VisibleText} strips from the edges of a text, the white space and space separators of
+     * Unicode and the fillers that show nothing. A combining mark without a base character is not in it: which characters those are
+     * changes with the version of Unicode, so that rule stays with the application.
+     */
+    static final String ONLY_BLANKS = "[\\u0009-\\u000D\\u001C-\\u0020\\u00A0\\u034F\\u115F\\u1160\\u1680\\u2000-\\u200A"
+            + "\\u2028\\u2029\\u202F\\u205F\\u2800\\u3000\\u3164\\uFFA0]*";
 
     /** A check that found rows: its name and how many. */
     public record Conflict(String check, long rows) {
@@ -41,8 +51,8 @@ public class MigrationDataCheckRepository {
                 """),
         TEST_CASE_BLANK_TEXT("test_case.blank_text", """
                 SELECT COUNT(*) FROM test_case tc
-                WHERE tc.kind_code SIMILAR TO ' *' OR tc.title SIMILAR TO ' *' OR tc.purpose SIMILAR TO ' *'
-                """);
+                WHERE tc.kind_code SIMILAR TO '%1$s' OR tc.title SIMILAR TO '%1$s' OR tc.purpose SIMILAR TO '%1$s'
+                """.formatted(ONLY_BLANKS));
 
         private final String checkName;
         private final String sql;

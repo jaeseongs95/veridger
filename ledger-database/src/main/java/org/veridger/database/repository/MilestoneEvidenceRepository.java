@@ -10,6 +10,8 @@ import java.util.Objects;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
+import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.HistoryOp;
 
 /**
  * What the ledger recorded about the creation of its milestones, for the numbering of milestones that an upgrade gave a
@@ -46,9 +48,12 @@ public class MilestoneEvidenceRepository {
     public List<Mention> mentions(String project) {
         return jdbc.sql("""
                 SELECT id, entity, entity_id, op, changes, occurred_at FROM history
-                WHERE project_id = :project AND entity IN ('ISSUE', 'SPEC', 'TASK', 'CRITERION')
-                  AND op IN ('CREATE', 'LINK') AND changes LIKE '%"milestone"%'
+                WHERE project_id = :project AND entity IN (:entities)
+                  AND op IN (:operations) AND changes LIKE '%"milestone"%'
                 """).param("project", project)
+                .param("entities", List.of(HistoryEntity.ISSUE.name(), HistoryEntity.SPEC.name(), HistoryEntity.TASK.name(),
+                        HistoryEntity.CRITERION.name()))
+                .param("operations", List.of(HistoryOp.CREATE.name(), HistoryOp.LINK.name()))
                 .query((rs, _) -> new Mention(rs.getLong("id"), rs.getString("entity"), rs.getString("entity_id"),
                         rs.getString("op"), rs.getString("changes"),
                         Objects.requireNonNull(UtcTime.read(rs, "occurred_at")))).list();
@@ -59,9 +64,10 @@ public class MilestoneEvidenceRepository {
         Map<String, Instant> out = new HashMap<>();
         jdbc.sql("""
                 SELECT entity_id, MIN(occurred_at) AS created_at FROM history
-                WHERE project_id = :project AND entity = 'MILESTONE' AND op = 'CREATE'
+                WHERE project_id = :project AND entity = :entity AND op = :operation
                 GROUP BY entity_id
-                """).param("project", project)
+                """).param("project", project).param("entity", HistoryEntity.MILESTONE.name())
+                .param("operation", HistoryOp.CREATE.name())
                 .query(rs -> {
                     out.put(rs.getString("entity_id"), Objects.requireNonNull(UtcTime.read(rs, "created_at")));
                 });

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -22,6 +23,7 @@ import org.veridger.database.repository.TestRunRepository.Run;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
+import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
@@ -40,11 +42,12 @@ class FlakyWindowQueryPlanTest {
     private static final Logger LOG = LoggerFactory.getLogger(FlakyWindowQueryPlanTest.class);
     private static final Instant T0 = Instant.parse("2026-12-21T00:00:00Z");
     private static final String SHA = "c".repeat(64);
-    private static final Pattern LOOPS = Pattern.compile("loops=(\\d+)\\)");
+    /** An executed index scan of the results in a plan: one loop is one probe. */
+    private static final Pattern RESULT_PROBES = Pattern.compile("Scan using \\w+ on test_result\\b.*\\bloops=(\\d+)\\)");
     private static final Pattern BUFFERS = Pattern.compile("Buffers: shared hit=(\\d+)(?: read=(\\d+))?");
 
     @Test
-    @DisplayName("flakyInWindow uses partial publish_seq DESC indexes and bounded pk_test_result lookups without Seq Scan or Sort across 200 mixed CI and non-CI runs")
+    @DisplayName("flakyInWindow uses partial publish_seq DESC indexes and bounded lookups of the results without Seq Scan or Sort across 200 mixed CI and non-CI runs")
     void flakyInWindowUsesIndexedLateralTopNWithoutSeqScanOrSort(LedgerTestContext ctx) {
         Project project = new Seed(ctx).project();
         String pid = project.id().value();
@@ -127,7 +130,7 @@ class FlakyWindowQueryPlanTest {
         List<String> allPlan = explainPlan(jdbc, allSql, pid, msId, window, caseIds);
         String allPlanText = String.join("\n", allPlan);
         LOG.info("EXPLAIN (ANALYZE, BUFFERS) flakyInWindow(includeCi=true):\n{}", allPlanText);
-        assertBoundedLateralPlan(allPlan, "includeCi=true", "ix_trun_proj_ms_pub", caseCount * window);
+        assertBoundedLateralPlan(allPlan, "includeCi=true", "ix_trun_proj_ms_pub", caseCount, window);
 
         // Newest 5 published non-CI runs are odd runs 171, 173, 175, 177, 179; runs 175, 177, 179 are flaky on even case indices.
         ctx.spy().clear();
@@ -141,7 +144,139 @@ class FlakyWindowQueryPlanTest {
         List<String> nonCiPlan = explainPlan(jdbc, nonCiSql, pid, msId, window, caseIds);
         String nonCiPlanText = String.join("\n", nonCiPlan);
         LOG.info("EXPLAIN (ANALYZE, BUFFERS) flakyInWindow(includeCi=false):\n{}", nonCiPlanText);
-        assertBoundedLateralPlan(nonCiPlan, "includeCi=false", "ix_trun_proj_ms_pub_nonci", caseCount * window);
+        assertBoundedLateralPlan(nonCiPlan, "includeCi=false", "ix_trun_proj_ms_pub_nonci", caseCount, window);
+    }
+
+    @Test
+    @DisplayName("flakyInWindow finds the results that a case has only in runs older than the newest ones it looks into first, and counts none twice")
+    void flakyInWindowReadsTheResultsBehindTheNewestRuns(LedgerTestContext ctx) {
+        Project project = new Seed(ctx).project();
+        String pid = project.id().value();
+        String code = project.code().value();
+        String msId = "ms-flaky-old-" + UUID.randomUUID().toString().substring(0, 8);
+        TestRunRepository runs = ctx.bean(TestRunRepository.class);
+        List<String> ids = seedCases(ctx, project, msId, 4);
+        String old = ids.get(0);
+        String oldAndNewest = ids.get(1);
+        String acrossTheLimit = ids.get(2);
+        String always = ids.get(3);
+        int newest = TestRunRepository.RECENT_RUNS + 5;
+        // the runs looked into first are 6 to the newest one, so 6 is the last of them and 5 the first behind them
+        ctx.txVoid(() -> {
+            for (int no = 1; no <= newest; no++) {
+                List<Result> results = new ArrayList<>(List.of(pass(always)));
+                if (no <= 3) {
+                    results.add(no == 2 ? pass(old) : flaky(old));
+                }
+                if (no == 5 || no == newest) {
+                    results.add(flaky(oldAndNewest));
+                }
+                if (no == 5 || no == 6) {
+                    results.add(flaky(acrossTheLimit));
+                }
+                publishRun(runs, pid, msId, code, no, TestRunSource.LOCAL, results);
+            }
+        });
+
+        for (boolean includeCi : new boolean[] {true, false}) {
+            assertThat(runs.flakyInWindow(pid, msId, ids, 1, includeCi))
+                    .isEqualTo(Map.of(old, 1, oldAndNewest, 1, acrossTheLimit, 1, always, 0));
+            assertThat(runs.flakyInWindow(pid, msId, ids, 2, includeCi))
+                    .isEqualTo(Map.of(old, 1, oldAndNewest, 2, acrossTheLimit, 2, always, 0));
+            assertThat(runs.flakyInWindow(pid, msId, ids, 3, includeCi))
+                    .isEqualTo(Map.of(old, 2, oldAndNewest, 2, acrossTheLimit, 2, always, 0));
+        }
+    }
+
+    @Test
+    @DisplayName("over 1,000 runs and 2,000 cases, of which 1,900 take part in one run of 50, flakyInWindow probes no case in more than the newest runs, reads only the cases without a full window from their own results, and counts right")
+    void flakyInWindowStaysBoundedForCasesThatTakePartInFewRuns(LedgerTestContext ctx) {
+        Project project = new Seed(ctx).project();
+        String pid = project.id().value();
+        String msId = "ms-flaky-many-" + UUID.randomUUID().toString().substring(0, 8);
+        TestRunRepository runs = ctx.bean(TestRunRepository.class);
+        JdbcClient jdbc = ctx.bean(JdbcClient.class);
+        int runCount = 1000;
+        int dense = 100;
+        int caseCount = 2000;
+        int window = 20;
+        List<String> ids = seedCases(ctx, project, msId, caseCount);
+        // every second run is of CI; a dense case takes part in every run, a sparse one in each fiftieth
+        ctx.txVoid(() -> {
+            jdbc.sql("INSERT INTO test_run (id, project_id, milestone_id, run_no, run_key, params_sha256, source, "
+                    + "expected_shards, state, publish_seq, pass_count, fail_count, error_count, skip_count, flaky_count, "
+                    + "created_by, created_at, published_at, version) SELECT :project || '-many-' || r, :project, :milestone, r, "
+                    + "'many-' || r, :sha, CASE WHEN MOD(r, 2) = 0 THEN 'CI' ELSE 'LOCAL' END, 1, 'PUBLISHED', r, 0, 0, 0, 0, 0, "
+                    + ":author, CAST(:at AS TIMESTAMP), CAST(:at AS TIMESTAMP), 1 FROM generate_series(1, :runs) AS r")
+                    .param("project", pid).param("milestone", msId).param("sha", SHA).param("author", Seed.ALICE.value())
+                    .param("at", UtcTime.toDb(T0)).param("runs", runCount).update();
+            jdbc.sql("INSERT INTO test_result (run_id, case_id, shard_no, outcome, flaky_flag, attempts) "
+                    + "SELECT :project || '-many-' || r, tc.id, 1, 'PASS', CASE WHEN MOD(r + tc.case_no, 3) = 0 THEN 1 ELSE 0 END, 1 "
+                    + "FROM test_case tc CROSS JOIN generate_series(1, :runs) AS r WHERE tc.project_id = :project "
+                    + "AND (tc.case_no <= :dense OR MOD(r + tc.case_no, 50) = 0)")
+                    .param("project", pid).param("runs", runCount).param("dense", dense).update();
+        });
+        jdbc.sql("ANALYZE test_run").update();
+        jdbc.sql("ANALYZE test_result").update();
+        jdbc.sql("ANALYZE test_case_milestone").update();
+
+        for (boolean includeCi : new boolean[] {true, false}) {
+            Map<String, Integer> expected = new HashMap<>();
+            for (int no = 1; no <= caseCount; no++) {
+                int found = 0;
+                int flaky = 0;
+                for (int r = runCount; r >= 1 && found < window; r--) {
+                    if ((includeCi || r % 2 == 1) && (no <= dense || (r + no) % 50 == 0)) {
+                        found++;
+                        flaky += (r + no) % 3 == 0 ? 1 : 0;
+                    }
+                }
+                if (found > 0) {
+                    expected.put(ids.get(no - 1), flaky);
+                }
+            }
+            ctx.spy().clear();
+
+            assertThat(runs.flakyInWindow(pid, msId, ids, window, includeCi)).isEqualTo(expected);
+
+            List<String> statements = List.copyOf(ctx.spy().statements());
+            List<String> newestRuns = statements.stream().filter(s -> s.contains("CROSS JOIN LATERAL")).toList();
+            List<String> ownResults = statements.stream().filter(s -> s.contains("PARTITION BY r.case_id")).toList();
+            assertThat(newestRuns).hasSize(caseCount / InLists.CHUNK_SIZE);
+            // each of them binds the project, the milestone and the window besides the ids
+            assertThat(ownResults.stream().mapToLong(s -> s.chars().filter(c -> c == '?').count() - 3).sum())
+                    .as("only the sparse cases are read from their own results").isEqualTo(caseCount - dense);
+            List<String> plan = explainPlan(jdbc, newestRuns.getFirst(), pid, msId, window, ids.subList(0, InLists.CHUNK_SIZE));
+            LOG.info("EXPLAIN (ANALYZE, BUFFERS) flakyInWindow over sparse cases (includeCi={}):\n{}", includeCi,
+                    String.join("\n", plan));
+            assertBoundedLateralPlan(plan, "sparse, includeCi=" + includeCi,
+                    includeCi ? "ix_trun_proj_ms_pub" : "ix_trun_proj_ms_pub_nonci", InLists.CHUNK_SIZE,
+                    TestRunRepository.RECENT_RUNS);
+        }
+    }
+
+    /** The milestone with {@code count} cases linked to it from its start, numbered from 1; returns their ids in that order. */
+    private static List<String> seedCases(LedgerTestContext ctx, Project project, String msId, int count) {
+        String pid = project.id().value();
+        TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
+        List<TestCaseRepository.Case> added = new ArrayList<>(count);
+        List<TestCaseRepository.MilestoneLink> links = new ArrayList<>(count);
+        for (int i = 1; i <= count; i++) {
+            String id = String.format(Locale.ROOT, "%s-TC-UNIT-%04d", project.code().value(), i);
+            String ref = "pkg.FlakyWindow.t" + i + "()";
+            String hash = Sha256.ofText(ref).hex();
+            added.add(new TestCaseRepository.Case(id, pid, "UNIT", i, i, "Case " + i, "Purpose " + i, null, null, null,
+                    TestCasePriority.P2, ref, hash, hash, "junit5", null, null, null, TestCaseState.ACTIVE, 0,
+                    Seed.ALICE.value(), T0, Seed.ALICE.value(), T0));
+            links.add(new TestCaseRepository.MilestoneLink(pid, id, msId, false, 0, Seed.ALICE.value(), T0));
+        }
+        ctx.txVoid(() -> {
+            ctx.bean(MilestoneRepository.class).insert(pid, msId, "1.0", "flaky window");
+            ctx.bean(TestRunRepository.class).ensureSummary(pid, msId);
+            cases.insertCases(added);
+            cases.linkCases(links);
+        });
+        return added.stream().map(TestCaseRepository.Case::id).toList();
     }
 
     @Test
@@ -227,9 +362,7 @@ class FlakyWindowQueryPlanTest {
                 .doesNotContainKey(c3);
 
         // Strict publish_seq > linked_seq: relinking c2 at seq 4 excludes seq 4 and earlier.
-        ctx.txVoid(() -> {
-            cases.updateMilestoneLink(pid, c2, msId, false, seqs[4], Seed.ALICE.value(), T0.plusSeconds(10));
-        });
+        ctx.txVoid(() -> cases.updateMilestoneLink(pid, c2, msId, false, seqs[4], Seed.ALICE.value(), T0.plusSeconds(10)));
         assertThat(runs.flakyInWindow(pid, msId, List.of(c2), 5, true)).containsEntry(c2, 1);
         assertThat(runs.flakyInWindow(pid, msId, List.of(c2), 5, false)).doesNotContainKey(c2);
     }
@@ -264,6 +397,7 @@ class FlakyWindowQueryPlanTest {
         int idx = 1;
         spec = spec.param(idx++, project);
         spec = spec.param(idx++, milestone);
+        spec = spec.param(idx++, TestRunRepository.RECENT_RUNS);
         spec = spec.param(idx++, window);
         spec = spec.param(idx++, project);
         spec = spec.param(idx++, milestone);
@@ -273,8 +407,13 @@ class FlakyWindowQueryPlanTest {
         return spec.query((rs, _) -> rs.getString(1)).list();
     }
 
+    /**
+     * The plan probes the results by an index, for each case in at most {@code runsPerCase} runs. The flag of a run is a scalar
+     * subquery that is both selected and tested for null, which the planner evaluates once for each use.
+     */
     private static void assertBoundedLateralPlan(List<String> plan, String label, String expectedRunIndex,
-            int maxResultProbes) {
+            int caseCount, int runsPerCase) {
+        long maxResultProbes = 2L * caseCount * runsPerCase;
         String text = String.join("\n", plan);
         assertThat(text).as("%s must not sequentially scan test_result", label)
                 .doesNotContain("Seq Scan on test_result");
@@ -283,17 +422,11 @@ class FlakyWindowQueryPlanTest {
                 .doesNotContain("external");
         assertThat(text).as("%s must use %s", label, expectedRunIndex)
                 .matches(Pattern.compile("(?s).*\\b" + Pattern.quote(expectedRunIndex) + "\\b.*"));
-        assertThat(text).as("%s must probe pk_test_result", label)
-                .contains("pk_test_result");
 
-        String pkLine = plan.stream()
-                .filter(line -> line.contains("pk_test_result"))
-                .findFirst().orElseThrow();
-        Matcher loopsMatcher = LOOPS.matcher(pkLine);
-        assertThat(loopsMatcher.find()).as("%s pk_test_result loops in: %s", label, pkLine).isTrue();
-        int loops = Integer.parseInt(loopsMatcher.group(1));
-        assertThat(loops).as("%s pk_test_result probe count must be bounded by cases * window", label)
-                .isBetween(1, maxResultProbes);
+        long probes = plan.stream().map(RESULT_PROBES::matcher).filter(Matcher::find)
+                .mapToLong(probe -> Long.parseLong(probe.group(1))).sum();
+        assertThat(probes).as("%s probes of test_result must be bounded by cases * runs", label)
+                .isBetween((long) caseCount, maxResultProbes);
 
         assertThat(rootSharedBuffers(plan))
                 .as("%s shared buffer hits must stay bounded for %d probes", label, maxResultProbes)

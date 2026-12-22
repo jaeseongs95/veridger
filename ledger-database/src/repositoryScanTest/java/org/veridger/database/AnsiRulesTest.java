@@ -299,8 +299,8 @@ class AnsiRulesTest {
     void noStatementChangesHistory(SqlText sql) {
         // the common form of the migration history: the last statement of an attempt changes its own row (the key of the attempt, the
         // outcome FAILED it was inserted with) and no other; nothing else may update or delete the history
-        String own = "UPDATE schema_history SET outcome = 'SUCCEEDED' WHERE version = :version AND attempt = :attempt "
-                + "AND outcome = 'FAILED'";
+        String own = "UPDATE schema_history SET outcome = :succeeded WHERE version = :version AND attempt = :attempt "
+                + "AND outcome = :failed";
         assertThat(sql.raw().toUpperCase(Locale.ROOT).replace(own.toUpperCase(Locale.ROOT), "")).as(sql.name())
                 .doesNotContainPattern("(UPDATE|DELETE\\s+FROM|TRUNCATE\\s+TABLE)\\s+(SCHEMA_)?HISTORY\\b");
     }
@@ -312,7 +312,7 @@ class AnsiRulesTest {
 
         assertThat(all.stream().map(s -> s.raw().toUpperCase(Locale.ROOT)).flatMap(text -> Stream.of(text.split("UPDATE SCHEMA_HISTORY", -1)).skip(1))
                 .toList()).as("the statements that update the schema history").hasSize(1).singleElement().asString()
-                .startsWith(" SET OUTCOME = 'SUCCEEDED' WHERE VERSION = :VERSION AND ATTEMPT = :ATTEMPT AND OUTCOME = 'FAILED'");
+                .startsWith(" SET OUTCOME = :SUCCEEDED WHERE VERSION = :VERSION AND ATTEMPT = :ATTEMPT AND OUTCOME = :FAILED");
         assertThat(all.stream().map(s -> s.raw().toUpperCase(Locale.ROOT))).noneMatch(text -> text.contains("DELETE FROM SCHEMA_HISTORY"));
     }
 
@@ -394,12 +394,24 @@ class AnsiRulesTest {
     void noStatementChangesOrDeletesAnAttachment() {
         Pattern changes = Pattern.compile("(?i)\\bUPDATE\\s+attachment(_file)?\\b|\\bDELETE\\s+FROM\\s+attachment(_file)?\\b"
                 + "|\\bTRUNCATE\\b[^;]*\\battachment(_file)?\\b|\\bREFERENCES\\s+attachment(_file)?\\b");
-        List<SqlText> sources = Stream.of("ledger-database", "ledger-application", "ledger-mcp-server", "ledger-admin-web",
-                "ledger-cli").map(module -> Path.of("..", module, "src", "main", "java")).filter(Files::isDirectory)
-                .flatMap(dir -> files(dir, ".*\\.java").stream()).map(AnsiRulesTest::javaLiterals).toList();
-        assertThat(sources).as("the main sources of the modules were found").isNotEmpty();
+        List<Path> mainSources = mainSourcesOfEveryModule();
+        assertThat(mainSources).as("the main sources of the modules were found").hasSizeGreaterThan(10)
+                .contains(Path.of("..", "ledger-database", "src", "main", "java"));
+        List<SqlText> sources = mainSources.stream().flatMap(dir -> files(dir, ".*\\.java").stream())
+                .map(AnsiRulesTest::javaLiterals).toList();
         assertThat(Stream.concat(sources.stream(), schemaFiles()).filter(s -> changes.matcher(s.stripped()).find())
                 .map(SqlText::name)).isEmpty();
+    }
+
+    /** The main source folders of the modules of the repository, so that a new module is read too. */
+    private static List<Path> mainSourcesOfEveryModule() {
+        try (Stream<Path> folders = Files.list(Path.of(".."))) {
+            return folders.filter(folder -> Files.isRegularFile(folder.resolve("build.gradle.kts")))
+                    .map(module -> module.resolve("src").resolve("main").resolve("java")).filter(Files::isDirectory).sorted()
+                    .toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     @ParameterizedTest

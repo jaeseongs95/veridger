@@ -30,6 +30,7 @@ import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Parallel;
 import org.veridger.database.support.Seed;
 import org.veridger.testing.database.LockWaits;
+import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.Receipt;
@@ -224,6 +225,28 @@ class ReceiptAndJsonTest {
         return new HistoryEntry(id, LedgerTestContext.START, Seed.ALICE, Channel.AUTHOR.login(),
                 ActorAssurance.DECLARED, HistoryEntity.ISSUE, issue.id().value(), HistoryOp.EDIT, null, null,
                 JsonDocument.EMPTY_OBJECT, null, "a reason of enough length", null, null, null, key, null, null);
+    }
+
+    @Test
+    @DisplayName("a stored operation key that holds a control or format character, which a request may not send any more, is still read from its receipt and its history row")
+    void aStoredKeyWithACharacterThatIsRefusedNowIsStillRead() {
+        Seed seed = new Seed(ctx);
+        Issue issue = seed.issue(seed.project(), 1, "old key host", LedgerTestContext.START);
+        HistoryRepository history = ctx.bean(HistoryRepository.class);
+        for (String character : List.of("\u0001", "\n", "\u200B")) {
+            String stored = "old" + character + UUID.randomUUID();
+            assertThatThrownBy(() -> OperationKey.parse(stored)).isInstanceOf(ValidationException.class);
+            OperationKey key = new OperationKey(stored);
+            long id = ctx.tx(() -> ctx.bean(IdAllocator.class).next(Counter.HISTORY));
+            ctx.tx(() -> receipts.insert(reserve(key)));
+            ctx.tx(() -> history.insert(withKey(id, issue, key)));
+
+            assertThat(receipts.findByAuthorIdAndOperationKey(Seed.ALICE, key).orElseThrow().operationKey().value())
+                    .isEqualTo(stored);
+            HistoryEntry read = history.findById(id).orElseThrow();
+            assertThat(Objects.requireNonNull(read.operationKey(), "read.operationKey").value()).isEqualTo(stored);
+            assertThat(history.findByOperationKeyOrderById(key)).extracting(HistoryEntry::id).containsExactly(id);
+        }
     }
 
     private record Response(String status) {

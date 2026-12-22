@@ -40,8 +40,7 @@ public final class DriverDataSources {
      *               {@code Connection.setSchema} ({@code HikariConfig.setSchema}), which on PostgreSQL is
      *               {@code SET SESSION search_path} and takes a schema that is not there yet; PostgreSQL's documentation says
      *               "The first schema in the search path that exists is the default location for creating new objects"
-     *               (<a href="https://www.postgresql.org/docs/current/ddl-schemas.html">https://www.postgresql.org/docs/current/ddl-schemas.html</a>). A DBMS that refuses a schema that does not
-     *               exist needs the schema made before the first run (not verified here: the tests run on PostgreSQL only).
+     *               (<a href="https://www.postgresql.org/docs/current/ddl-schemas.html">https://www.postgresql.org/docs/current/ddl-schemas.html</a>)
      */
     public static HikariDataSource create(RegisteredDriver registered, LedgerJdbcProperties properties,
             String schema) {
@@ -49,6 +48,8 @@ public final class DriverDataSources {
         // a registration written by hand cannot make the embedded database the ledger database either
         EmbeddedDatabaseRefusal.require(properties.url(), registered.driver().getClass().getName());
         registered.requireAccepts(properties.url());
+        // before the first connection, which the folding of the schema name below opens
+        SqlBuilder.requirePostgreSqlUrl(properties.url());
         SimpleDriverDataSource simple = new SimpleDriverDataSource(registered.driver(), properties.url(),
                 properties.username(), properties.password());
         HikariConfig config = new HikariConfig();
@@ -60,7 +61,7 @@ public final class DriverDataSources {
         // Always apply keepaliveTime (including 0) because HikariCP 7 defaults keepaliveTime to 120,000 ms.
         config.setKeepaliveTime(properties.keepaliveTimeMs());
         // The row-lock and conditional-update logic of the services is written for READ_COMMITTED, so it is asked for by the
-        // JDBC standard name instead of left to the default of the DBMS, which a server or a driver setting can change.
+        // JDBC standard name instead of left to the default of the server, which a server or a driver setting can change.
         // A service that needs another isolation level declares it on its @Transactional method.
         config.setTransactionIsolation("TRANSACTION_READ_COMMITTED");
         config.setSchema(foldedSchema(simple, schema));
@@ -108,6 +109,7 @@ public final class DriverDataSources {
         Objects.requireNonNull(schema, "schema");
         EmbeddedDatabaseRefusal.require(application.url(), registered.driver().getClass().getName());
         registered.requireAccepts(application.url());
+        SqlBuilder.requirePostgreSqlUrl(application.url());
         return new ApplicationAccountDataSource(registered.driver(), application.url(), application.username(),
                 application.password(), schema);
     }
@@ -116,9 +118,10 @@ public final class DriverDataSources {
         try {
             return SchemaHistoryRepository.inspect(simple, metaData -> SchemaHistoryRepository.fold(metaData, schema));
         } catch (DataAccessException | InfrastructureException e) {
-            // a refused connection (Spring DataAccessException) or an unreadable metadata (INTERNAL_ERROR)
+            // a refused connection (Spring DataAccessException) or an unreadable metadata (INTERNAL_ERROR); the message of a
+            // driver may name the server and the account, so it stays with the cause and out of the text of the failure
             throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
-                    List.of("cannot connect with the registered driver: " + e.getMessage()), e);
+                    List.of("cannot connect with the registered driver"), e);
         }
     }
 }

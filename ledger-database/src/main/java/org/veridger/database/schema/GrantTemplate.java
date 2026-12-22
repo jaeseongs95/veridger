@@ -32,8 +32,8 @@ public final class GrantTemplate {
     /** The one placeholder of the template: the name of the account. */
     static final String PLACEHOLDER = "${dml_account}";
 
-    private static final String RIGHT = "(?:SELECT|INSERT|UPDATE|DELETE)";
-    private static final Pattern STATEMENT = Pattern.compile("GRANT (" + RIGHT + "(?:, " + RIGHT + ")*) "
+    private static final String RIGHT = "SELECT|INSERT|UPDATE|DELETE|MAINTAIN";
+    private static final Pattern STATEMENT = Pattern.compile("GRANT ((?:" + RIGHT + ")(?:, (?:" + RIGHT + "))*) "
             + "ON ([a-z][a-z0-9_]{0,29}) TO " + Pattern.quote(PLACEHOLDER));
 
     private final String text;

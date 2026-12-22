@@ -45,7 +45,7 @@ public class AttentionQueryRepository {
     private final SqlBuilder sqlBuilder;
 
     public AttentionQueryRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
+        this.jdbc = StateParameters.binding(jdbc);
         this.sqlBuilder = sqlBuilder;
     }
 
@@ -228,6 +228,6 @@ public class AttentionQueryRepository {
         if (milestoneId != null) {
             spec = spec.param("milestoneId", milestoneId);
         }
-        return StateParameters.bind(spec);
+        return spec;
     }
 }

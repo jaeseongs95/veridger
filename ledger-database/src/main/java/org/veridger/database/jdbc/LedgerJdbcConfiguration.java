@@ -21,7 +21,7 @@ import org.springframework.data.relational.RelationalManagedTypes;
 import org.springframework.data.relational.core.mapping.NamingStrategy;
 
 /**
- * Spring Data JDBC for the ledger: unquoted lower-case identifiers (so every DBMS folds them its own way), the
+ * Spring Data JDBC for the ledger: unquoted lower-case identifiers, as in the schema files, the
  * converters of {@link LedgerConverters}, and auditing of {@code created_by} from the actor of the request.
  */
 @Configuration(proxyBeanMethods = false)
@@ -31,8 +31,8 @@ import org.springframework.data.relational.core.mapping.NamingStrategy;
 public class LedgerJdbcConfiguration extends AbstractJdbcConfiguration {
 
     /**
-     * Our DDL uses lower-case unquoted identifiers. Spring Data JDBC quotes identifiers by default, which breaks
-     * that on a DBMS that folds to upper case. The {@code Optional} parameter is not ours: it is the signature of the method
+     * Our DDL and the hand-written statements use lower-case unquoted identifiers; Spring Data JDBC quotes identifiers by
+     * default, and is told to write them the same way. The {@code Optional} parameter is not ours: it is the signature of the method
      * of Spring Data's {@code AbstractJdbcConfiguration} that this overrides.
      */
     @NullMarked

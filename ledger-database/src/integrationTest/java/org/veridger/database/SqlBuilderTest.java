@@ -55,6 +55,31 @@ class SqlBuilderTest {
         assertThatThrownBy(() -> builder.applyLimit("SELECT id FROM item", "?")).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "0", "-1", "1 ROWS ONLY; SELECT 2", ":Count", ":", "??", "count", "1234567890"})
+    @DisplayName("the row limit is a parameter marker or a positive number; any other text is refused and never joined into the clause")
+    void theRowLimitTakesNoOtherText(String parameter) throws SQLException {
+        SqlBuilder builder = postgres();
+        assertThatThrownBy(() -> builder.generateLimit(parameter)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("a parameter marker or a positive number");
+        assertThat(builder.generateLimit("50")).isEqualTo("FETCH FIRST 50 ROWS ONLY");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT id FROM (SELECT id FROM item ORDER BY id) x",
+            "SELECT id, ROW_NUMBER() OVER (ORDER BY id) FROM item",
+            "SELECT id FROM item WHERE title = 'order by id'",
+            "SELECT id FROM item WHERE title = 'it''s ORDER BY id' AND (id > 1)"})
+    @DisplayName("applyLimit wants an ORDER BY of the query itself: one of a subquery, a window or a text literal does not order its rows")
+    void anInnerOrderDoesNotOrderTheQuery(String statement) throws SQLException {
+        SqlBuilder builder = postgres();
+        assertThatThrownBy(() -> builder.applyLimit(statement, "?")).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("requires an ORDER BY clause");
+        assertThat(builder.applyLimit(statement + " ORDER BY id", "?"))
+                .isEqualTo(statement + " ORDER BY id FETCH FIRST ? ROWS ONLY");
+    }
+
     @Test
     @DisplayName("SQB-002 the product is read from the connection once; later calls do not ask the database again")
     void theProductIsResolvedOnce() throws SQLException {
@@ -71,7 +96,6 @@ class SqlBuilderTest {
         return Stream.of(builder -> builder.generateLimit("?"),
                 SqlBuilder::longTextType,
                 SqlBuilder::generateEncodingProbe,
-                builder -> builder.generateWriteLock("milestone"),
                 builder -> builder.generateInsertUnlessKey("test_case_seq", COLUMNS, KEY),
                 builder -> builder.generateUpsert("test_case_seq", COLUMNS, KEY, UPDATED),
                 builder -> builder.generateUpsert("test_ms_summary",
@@ -131,14 +155,6 @@ class SqlBuilderTest {
         assertThatThrownBy(() -> SqlBuilder.requirePostgreSqlProduct(null)).isInstanceOfSatisfying(InfrastructureException.class,
                 refused -> assertThat(refused.code()).isEqualTo(InfrastructureCode.DATABASE_PRODUCT_UNSUPPORTED));
         assertThatCode(() -> SqlBuilder.requirePostgreSqlUrl("jdbc:postgresql://localhost/db")).doesNotThrowAnyException();
-    }
-
-    @Test
-    @DisplayName("the write lock of a table is LOCK TABLE in EXCLUSIVE mode; a name that is not a lowercase identifier is refused")
-    void theWriteLock() throws SQLException {
-        SqlBuilder builder = postgres();
-        assertThat(builder.generateWriteLock("project_version")).isEqualTo("LOCK TABLE project_version IN EXCLUSIVE MODE");
-        assertThatThrownBy(() -> builder.generateWriteLock("milestone; DROP TABLE x")).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

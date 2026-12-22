@@ -13,9 +13,14 @@ import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.veridger.domain.model.ProjectAttrDef;
+import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.rule.MilestoneStatus;
+import org.veridger.domain.rule.SpecStatus;
+import org.veridger.domain.rule.TaskState;
 
 /**
  * Unified milestones ({@code milestone}) and item memberships ({@code milestone_item}).
@@ -76,7 +81,7 @@ public class MilestoneRepository {
     private final SqlBuilder sql;
 
     public MilestoneRepository(JdbcClient jdbc, SqlBuilder sql) {
-        this.jdbc = jdbc;
+        this.jdbc = StateParameters.binding(jdbc);
         this.sql = sql;
     }
 
@@ -94,53 +99,62 @@ public class MilestoneRepository {
                    COALESCE(ck.total_n, 0) AS criteria_total, COALESCE(ck.met_n, 0) AS criteria_met,
                    COALESCE(ck.not_met_n, 0) AS criteria_not_met,
                    COALESCE(ck.awaiting_n, 0) AS criteria_awaiting,
-                   CASE WHEN COALESCE(atc.val_text, dtc.default_val) = 'Y' AND COALESCE(atg.val_text, dtg.default_val) = 'Y'
+                   CASE WHEN COALESCE(atc.val_text, dtc.default_val) = %1$s AND COALESCE(atg.val_text, dtg.default_val) = %1$s
                         AND ts.milestone_id IS NOT NULL
                         THEN ts.member_count - ts.pass_count - ts.waived_count ELSE 0 END AS tests_unmet
             FROM milestone m
             LEFT JOIN (
                 SELECT ref.milestone_id,
-                       COUNT(CASE WHEN i.status NOT IN ('VERIFIED', 'NOT_AN_ISSUE', 'MERGED') THEN 1 END) AS open_n,
+                       COUNT(CASE WHEN i.status NOT IN (%2$s) THEN 1 END) AS open_n,
                        COUNT(*) AS total_n
                 FROM milestone_item ref
                 JOIN issue i ON i.project_id = ref.project_id AND i.id = ref.item_id
-                WHERE ref.project_id IN (:projects) AND ref.item_kind = 'issue'
+                WHERE ref.project_id IN (:projects) AND ref.item_kind = %3$s
                 GROUP BY ref.milestone_id
             ) ik ON ik.milestone_id = m.id
             LEFT JOIN (
                 SELECT ref.milestone_id,
-                       COUNT(CASE WHEN s.status NOT IN ('VERIFIED', 'CANCELLED') THEN 1 END) AS open_n,
+                       COUNT(CASE WHEN s.status NOT IN (%4$s) THEN 1 END) AS open_n,
                        COUNT(*) AS total_n
                 FROM milestone_item ref
                 JOIN spec s ON s.project_id = ref.project_id AND s.id = ref.item_id
-                WHERE ref.project_id IN (:projects) AND ref.item_kind = 'spec'
+                WHERE ref.project_id IN (:projects) AND ref.item_kind = %5$s
                 GROUP BY ref.milestone_id
             ) sk ON sk.milestone_id = m.id
             LEFT JOIN (
                 SELECT ref.milestone_id,
-                       COUNT(CASE WHEN t.state NOT IN ('VERIFIED', 'CANCELLED') THEN 1 END) AS open_n,
+                       COUNT(CASE WHEN t.state NOT IN (%6$s) THEN 1 END) AS open_n,
                        COUNT(*) AS total_n
                 FROM milestone_item ref
                 JOIN task t ON t.project_id = ref.project_id AND t.id = ref.item_id
-                WHERE ref.project_id IN (:projects) AND ref.item_kind = 'task'
+                WHERE ref.project_id IN (:projects) AND ref.item_kind = %7$s
                 GROUP BY ref.milestone_id
             ) tk ON tk.milestone_id = m.id
             LEFT JOIN (
                 SELECT c.milestone_id,
                        COUNT(*) AS total_n,
-                       COUNT(CASE WHEN c.state = 'MET' THEN 1 END) AS met_n,
-                       COUNT(CASE WHEN c.state = 'NOT_MET' THEN 1 END) AS not_met_n,
-                       COUNT(CASE WHEN c.state = 'COMPLETED' THEN 1 END) AS awaiting_n
+                       COUNT(CASE WHEN c.state = %8$s THEN 1 END) AS met_n,
+                       COUNT(CASE WHEN c.state = %9$s THEN 1 END) AS not_met_n,
+                       COUNT(CASE WHEN c.state = %10$s THEN 1 END) AS awaiting_n
                 FROM milestone_criterion c
                 WHERE c.project_id IN (:projects)
                 GROUP BY c.milestone_id
             ) ck ON ck.milestone_id = m.id
             LEFT JOIN test_ms_summary ts ON ts.project_id = m.project_id AND ts.milestone_id = m.id
-            LEFT JOIN project_attr atc ON atc.project_id = m.project_id AND atc.attr_name = 'test_cases'
-            LEFT JOIN project_attr_def dtc ON dtc.attr_name = 'test_cases'
-            LEFT JOIN project_attr atg ON atg.project_id = m.project_id AND atg.attr_name = 'test_gate'
-            LEFT JOIN project_attr_def dtg ON dtg.attr_name = 'test_gate'
-            WHERE m.project_id IN (:projects)""";
+            LEFT JOIN project_attr atc ON atc.project_id = m.project_id AND atc.attr_name = %11$s
+            LEFT JOIN project_attr_def dtc ON dtc.attr_name = %11$s
+            LEFT JOIN project_attr atg ON atg.project_id = m.project_id AND atg.attr_name = %12$s
+            LEFT JOIN project_attr_def dtg ON dtg.attr_name = %12$s
+            WHERE m.project_id IN (:projects)""".formatted(StateParameters.ON,
+            StateParameters.of(IssueStatus.VERIFIED, IssueStatus.NOT_AN_ISSUE, IssueStatus.MERGED),
+            StateParameters.token(HistoryEntity.ISSUE),
+            StateParameters.of(SpecStatus.VERIFIED, SpecStatus.CANCELLED),
+            StateParameters.token(HistoryEntity.SPEC),
+            StateParameters.of(TaskState.VERIFIED, TaskState.CANCELLED),
+            StateParameters.token(HistoryEntity.TASK),
+            StateParameters.of(CriterionState.MET), StateParameters.of(CriterionState.NOT_MET),
+            StateParameters.of(CriterionState.COMPLETED),
+            StateParameters.flag(ProjectAttrDef.TEST_CASES), StateParameters.flag(ProjectAttrDef.TEST_GATE));
     private static final String READINESS_ALL_SQL = READINESS_PREFIX + " ORDER BY m.project_id, m.sort_order";
     private static final String READINESS_ACTIVE_SQL = READINESS_PREFIX
             + " AND m.status = :active ORDER BY m.project_id, m.sort_order";
@@ -433,19 +447,15 @@ public class MilestoneRepository {
         return statement.query((rs, _) -> new Item(rs.getString(1), rs.getString(2), rs.getString(3))).list();
     }
 
-    /** Adds the milestone item filter predicate for issue, spec, task or decision record queries. */
+    /**
+     * Adds the milestone item filter predicate for issue, spec, task or decision record queries; the statement binds the
+     * parameters of {@link StateParameters}.
+     */
     static void appendItemFilter(StringBuilder sql, @Nullable String milestoneId, HistoryEntity kind) {
         if (milestoneId != null) {
             requireLinkableKind(kind);
-            String itemKind = switch (kind) {
-                case ISSUE -> " AND item_kind = 'issue'";
-                case SPEC -> " AND item_kind = 'spec'";
-                case TASK -> " AND item_kind = 'task'";
-                case ADR -> " AND item_kind = 'adr'";
-                default -> throw new IllegalArgumentException("Unsupported milestone item: " + kind);
-            };
-            sql.append(" AND id IN (SELECT item_id FROM milestone_item WHERE project_id = :project")
-                    .append(itemKind).append(" AND milestone_id = :milestoneId)");
+            sql.append(" AND id IN (SELECT item_id FROM milestone_item WHERE project_id = :project AND item_kind = ")
+                    .append(StateParameters.token(kind)).append(" AND milestone_id = :milestoneId)");
         }
     }
 

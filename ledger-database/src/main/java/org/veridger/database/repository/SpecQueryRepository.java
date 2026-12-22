@@ -41,7 +41,8 @@ public class SpecQueryRepository {
             + "AND (CAST(:priority AS VARCHAR) IS NULL OR priority = :priority) "
             + "AND (CAST(:owner AS VARCHAR) IS NULL OR owner_actor_id = :owner) "
             + "AND (CAST(:milestoneId AS VARCHAR) IS NULL OR id IN (SELECT item_id FROM milestone_item "
-            + "WHERE project_id = :project AND item_kind = 'spec' AND milestone_id = :milestoneId)) "
+            + "WHERE project_id = :project AND item_kind = " + StateParameters.token(HistoryEntity.SPEC)
+            + " AND milestone_id = :milestoneId)) "
             + "AND (CAST(:createdFrom AS TIMESTAMP) IS NULL OR created_at >= :createdFrom) "
             + "AND (CAST(:createdUntil AS TIMESTAMP) IS NULL OR created_at < :createdUntil) "
             + "AND (CAST(:updatedFrom AS TIMESTAMP) IS NULL OR updated_at >= :updatedFrom) "
@@ -83,7 +84,7 @@ public class SpecQueryRepository {
     private final SqlBuilder sqlBuilder;
 
     public SpecQueryRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
+        this.jdbc = StateParameters.binding(jdbc);
         this.sqlBuilder = sqlBuilder;
     }
 
@@ -173,7 +174,7 @@ public class SpecQueryRepository {
         }
         SpecStatus status = filter.status();
         SpecId parentId = filter.parentId();
-        return StateParameters.bind(stmt.param("project", project.value()))
+        return stmt.param("project", project.value())
                 .param("status", status == null ? null : status.name(), Types.VARCHAR)
                 .param("parentId", parentId == null ? null : parentId.value(), Types.VARCHAR)
                 .param("priority", filter.priority(), Types.VARCHAR)

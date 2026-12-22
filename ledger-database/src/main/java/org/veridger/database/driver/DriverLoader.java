@@ -34,7 +34,7 @@ import org.springframework.stereotype.Component;
 /**
  * The driver boundary: the only place of the product that loads classes from a path and uses reflection. It checks
  * the registered jar (path, kind, digest, archive), loads the named class in an isolated class loader, and creates the
- * driver. The user supplies the jar; nothing of any DBMS is on the product's class path.
+ * driver. The user supplies the jar; no database driver is on the product's class path.
  *
  * <p>Who may write the jar or its directory, who owns them, and whether the jar is reached through a link are <b>not</b>
  * checked: the personal edition trusts the whole PC, even against another operating system account of it, so a jar in a
@@ -67,7 +67,7 @@ import org.springframework.stereotype.Component;
  * one place"): Boot's {@code DataSource} auto-configuration creates the driver by class name from the application class
  * path ({@code spring.datasource.driver-class-name}), and the product ships no driver on that class path. The driver is
  * a jar that the user registers at run time, which has to be opened in a class loader of its own so that nothing of the
- * DBMS is visible to the rest of the product. Loading a class from a path ({@link URLClassLoader}), asking whether it is
+ * driver is visible to the rest of the product. Loading a class from a path ({@link URLClassLoader}), asking whether it is
  * a {@code java.sql.Driver} and creating it ({@code Class.forName}, {@code Constructor.newInstance}) are therefore all
  * done here, and nowhere else. The class is a {@code @Component} so that the registration checks and the data source are
  * made with an injected loader; a {@code Condition}, which runs before any bean exists, makes one with {@code new}.

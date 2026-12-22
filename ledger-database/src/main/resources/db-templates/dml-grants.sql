@@ -1,7 +1,7 @@
 -- Least-privilege grants for the application account shared by the MCP server, the admin web, and ledger-cli owner commands.
 -- Operators apply this template with `ledger-cli migrate --app-account=<account>` through the DDL account after creating
 -- the schema and after every upgrade.
--- ${dml_account} is replaced by the account name. Only ANSI GRANT statements are used.
+-- ${dml_account} is replaced by the account name. Only GRANT statements are used.
 -- The account gets no DDL rights.
 -- It gets no UPDATE or DELETE on history, attachment, attachment_file, attachment_storage, the verification tables,
 -- the write-once test tables (aliases, shards, results, and completion waivers), or schema_history.
@@ -9,6 +9,9 @@
 -- test case selectors and scope members, stored test upload chunks, upload_staging, retention-pruned session and OAuth
 -- tables, and owner-managed grant preset tables.
 -- It gets SELECT only on criterion_version_link (the 12.x criterion-link archive written by the owner account).
+-- It gets MAINTAIN, a right of PostgreSQL and the one here that ANSI does not name, only on test_case, test_case_milestone and
+-- test_case_state: a large sync refreshes the planner statistics of these tables (ANALYZE) in its own transaction, and
+-- PostgreSQL skips the ANALYZE of an account without this right.
 
 GRANT SELECT, INSERT, UPDATE ON project TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON milestone TO ${dml_account};
@@ -77,15 +80,15 @@ GRANT SELECT, INSERT, UPDATE ON request_receipt TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON project_attr_def TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON project_attr TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON test_case_seq TO ${dml_account};
-GRANT SELECT, INSERT, UPDATE ON test_case TO ${dml_account};
-GRANT SELECT, INSERT, UPDATE, DELETE ON test_case_milestone TO ${dml_account};
+GRANT SELECT, INSERT, UPDATE, MAINTAIN ON test_case TO ${dml_account};
+GRANT SELECT, INSERT, UPDATE, DELETE, MAINTAIN ON test_case_milestone TO ${dml_account};
 GRANT SELECT, INSERT ON test_case_alias TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON test_selector TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON test_scope_member TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON test_run TO ${dml_account};
 GRANT SELECT, INSERT ON test_run_shard TO ${dml_account};
 GRANT SELECT, INSERT ON test_result TO ${dml_account};
-GRANT SELECT, INSERT, UPDATE, DELETE ON test_case_state TO ${dml_account};
+GRANT SELECT, INSERT, UPDATE, DELETE, MAINTAIN ON test_case_state TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON test_ms_summary TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON test_case_waiver TO ${dml_account};
 GRANT SELECT, INSERT ON test_completion_waiver TO ${dml_account};

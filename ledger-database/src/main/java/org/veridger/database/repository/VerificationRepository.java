@@ -21,6 +21,8 @@ import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.CheckOutcome;
 import org.veridger.domain.rule.DeliverableTarget;
+import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.VerificationVerdict;
@@ -80,13 +82,19 @@ public class VerificationRepository {
             String createdBy, boolean retracted, int items, int passed, int failed, int notApplicable) {
     }
 
+    /** The counts of the items of the record {@code v} by their outcome: {@code passed}, {@code failed} and {@code na}. */
+    static final String ITEM_COUNTS = itemCount(CheckOutcome.PASS) + " AS passed, " + itemCount(CheckOutcome.FAIL)
+            + " AS failed, " + itemCount(CheckOutcome.NA) + " AS na";
+
+    private static String itemCount(CheckOutcome outcome) {
+        return "(SELECT COUNT(*) FROM verification_item i WHERE i.verification_id = v.id AND i.outcome = "
+                + StateParameters.of(outcome) + ")";
+    }
+
     private static final String SUMMARY_SELECT = "SELECT v.id, v.verdict, v.performed_at, v.recorded_at, v.created_by, v.ver_no, "
             + "(SELECT COUNT(*) FROM verification_retraction r WHERE r.verification_id = v.id) AS retracted, "
             + "(SELECT COUNT(*) FROM verification_item i WHERE i.verification_id = v.id) AS items, "
-            + "(SELECT COUNT(*) FROM verification_item i WHERE i.verification_id = v.id AND i.outcome = 'PASS') AS passed, "
-            + "(SELECT COUNT(*) FROM verification_item i WHERE i.verification_id = v.id AND i.outcome = 'FAIL') AS failed, "
-            + "(SELECT COUNT(*) FROM verification_item i WHERE i.verification_id = v.id AND i.outcome = 'NA') AS na "
-            + "FROM verification v";
+            + ITEM_COUNTS + " FROM verification v";
 
     private static final String SUMMARY_COLUMNS = SUMMARY_SELECT
             + " JOIN verification_target t ON t.verification_id = v.id WHERE ";
@@ -97,7 +105,8 @@ public class VerificationRepository {
      * the current batch has no creation history row yet and sorts newest.
      */
     private static final String GLOBAL_ORDER = "COALESCE((SELECT MIN(h.id) FROM history h "
-            + "WHERE h.entity = 'VERIFICATION' AND h.entity_id = v.id AND h.op = 'CREATE'), 9223372036854775807) DESC, "
+            + "WHERE h.entity = " + StateParameters.of(HistoryEntity.VERIFICATION) + " AND h.entity_id = v.id AND h.op = "
+            + StateParameters.of(HistoryOp.CREATE) + "), 9223372036854775807) DESC, "
             + "v.recorded_at DESC, v.ver_no DESC, v.id DESC";
 
     /** The fixed statement that adds the target row of each target kind. */
@@ -116,7 +125,7 @@ public class VerificationRepository {
     private final SqlBuilder sqlBuilder;
 
     public VerificationRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
+        this.jdbc = StateParameters.binding(jdbc);
         this.sqlBuilder = sqlBuilder;
     }
 
@@ -341,17 +350,19 @@ public class VerificationRepository {
         Objects.requireNonNull(entity, "entity");
         String from = entity == DeliverableTarget.ISSUE ? IssueStatus.RESOLVED.name() : TaskState.COMPLETED.name();
         String to = entity == DeliverableTarget.ISSUE ? IssueStatus.OPEN.name() : TaskState.ACTIVE.name();
-        Optional<Long> id = jdbc.sql("SELECT MAX(id) FROM history WHERE entity = :entity AND entity_id = :target AND op = 'TRANSITION' "
+        Optional<Long> id = jdbc.sql("SELECT MAX(id) FROM history WHERE entity = :entity AND entity_id = :target AND op = :operation "
                 + "AND from_state = :from AND to_state = :to AND login = :login AND source_ref IS NULL")
-                .param("entity", entity.name()).param("target", targetId).param("from", from).param("to", to)
+                .param("entity", entity.name()).param("target", targetId).param("operation", HistoryOp.TRANSITION.name())
+                .param("from", from).param("to", to)
                 .param("login", Channel.REVIEWER.login()).query(Long.class).optional();
         return id.map(OptionalLong::of).orElseGet(OptionalLong::empty);
     }
 
     /** The history row that created a record, or empty while it is not written yet (a batch writes its history last). */
     public OptionalLong creation(String verificationId) {
-        Optional<Long> id = jdbc.sql("SELECT MIN(id) FROM history WHERE entity = 'VERIFICATION' AND entity_id = :id "
-                + "AND op = 'CREATE'").param("id", verificationId).query(Long.class).optional();
+        Optional<Long> id = jdbc.sql("SELECT MIN(id) FROM history WHERE entity = :entity AND entity_id = :id "
+                + "AND op = :operation").param("entity", HistoryEntity.VERIFICATION.name()).param("id", verificationId)
+                .param("operation", HistoryOp.CREATE.name()).query(Long.class).optional();
         return id.map(OptionalLong::of).orElseGet(OptionalLong::empty);
     }
 

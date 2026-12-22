@@ -41,9 +41,9 @@ import org.springframework.transaction.TransactionException;
  * <li>A version is applied once. Its attempt inserts its own row {@code (version, attempt)} as FAILED first and turns that one row
  *     to SUCCEEDED last; the file's SHA-256 is recorded. If the file changes afterwards the run stops before it applies anything
  *     and adds no row (a changed file is no attempt).
- * <li>A file that fails is rolled back and recorded as a FAILED row of its attempt, unless the claim row of the attempt was kept
- *     (a DBMS that commits every DDL statement at once); migration stops. The next run retries that version as the next attempt
- *     and keeps the earlier rows: no row is updated but the own row of an attempt, none is deleted.
+ * <li>A file that fails is rolled back with the claim of its attempt and recorded as a FAILED row; migration stops. The next run
+ *     retries that version as the next attempt and keeps the earlier rows: no row is updated but the own row of an attempt, none
+ *     is deleted.
  * <li>Two runners that apply the same version at once claim the same {@code (version, attempt)}: the second waits for the first in
  *     the database and then gets the duplicate key. It reads the history once: the version SUCCEEDED with the digest of its
  *     file means the other runner did it, so it goes on; otherwise it stops with {@code SCHEMA_MIGRATION_FAILED} and the next run
@@ -60,13 +60,11 @@ import org.springframework.transaction.TransactionException;
  *     anything is changed
  *     ({@link UpgradePath}, {@code SCHEMA_UPGRADE_PATH}): the operator upgrades step by step.
  * <li>Gaps, files applied out of order and files that are missing are refused. The encoding of the database has to be UTF-8, and
- *     the long text type of the files is the one the dialect of {@link SqlBuilder} names (edition 4).
+ *     the long text type of the files is the one {@link SqlBuilder} names (edition 4).
  * </ul>
  *
- * <p>Why this applier and why the explicit command. The ledger does not use Flyway: a Flyway release from 10 on needs a module for
- * every DBMS it supports and answers "Unsupported Database" for one it has none for, while the ledger asks for ANSI SQL on any
- * database whose JDBC driver the owner registers (the three differences, the row limit, the long text type and the encoding probe, are decided by the dialect of SqlBuilder). And the ledger
- * migrates by the explicit command {@code ledger-cli migrate} and not when the server starts, because the server never holds the
+ * <p>Why the explicit command. The ledger migrates PostgreSQL, the one database it supports ({@link SqlBuilder}), by the command
+ * {@code ledger-cli migrate} and not when the server starts, because the server never holds the
  * password of the DDL account: the schema is changed by the DDL account of the operator, the servers run on the application account
  * that can read and write the tables and cannot change them, so a server that is taken over cannot change the schema.
  *
@@ -115,9 +113,9 @@ public class SchemaMigrator {
         List<MigrationFile> files = MigrationFile.load(resolver, properties.location());
         MigrationFile.requireContiguous(files);
         try {
-            // what the placeholder of the files stands for on this database: the dialect of SqlBuilder (from the product name
-            // of the connection) decides, asked once; no setting. It is asked before any statement that changes the database,
-            // so a product without a dialect is refused (DATABASE_PRODUCT_UNSUPPORTED) before a schema or a table is made.
+            // what the placeholder of the files stands for, asked once; no setting. It is asked before any statement that changes
+            // the database, so a product that is not PostgreSQL is refused (DATABASE_PRODUCT_UNSUPPORTED) before a schema or a
+            // table is made.
             String longTextType = sqlBuilder.longTextType();
             requireUtf8Database();
             // an identifier must compare exactly (IdentifierComparison): asked before anything is made, so a new database is
@@ -151,8 +149,8 @@ public class SchemaMigrator {
     }
 
     /**
-     * Proves that the database stores UTF-8 before anything is changed: the probe text goes through the probe query of the dialect and
-     * has to come back whole ({@link DatabaseEncoding#requireUtf8}). The query is the builder's ({@link SqlBuilder}); no name of a
+     * Proves that the database stores UTF-8 before anything is changed: the probe text goes through the probe query and has to
+     * come back whole ({@link DatabaseEncoding#requireUtf8}). The query is the builder's ({@link SqlBuilder}); no name of a
      * character set is compared here. A probe query that fails with a data exception is refused as well
      * ({@link DatabaseEncoding#probeFailure}).
      */
@@ -192,10 +190,10 @@ public class SchemaMigrator {
     }
 
     /**
-     * Places the tables in the schema ({@link SchemaPlacement#place}). A second runner may make the schema first, and then the
-     * creation of this runner fails at its commit: when the schema is there after the failure, the placement runs once more (it
-     * finds the schema and, when the other runner moved the tables of an earlier installation, the history in it); when it is not
-     * there, the failure is thrown as it is.
+     * Places the tables in the schema ({@link SchemaPlacement#place}). A failure while the schema exists has one of two reasons that
+     * this runner cannot tell apart: another session made the schema at the same time, or the schema was there and the move of the
+     * tables failed. So the placement runs once more: in the first case it finds the schema and ends, in the second it fails again
+     * and that failure is thrown with the first one attached. When the schema is not there, the failure is thrown as it is.
      */
     private void place(List<MigrationFile> files) {
         Set<String> tables = ledgerTables(files);
@@ -205,8 +203,14 @@ public class SchemaMigrator {
             if (!repository.schemaExists(properties.name())) {
                 throw e;
             }
-            LOG.info("the schema {} was created by another migration process at the same time", properties.name(), e);
-            placement.place(properties.name(), tables);
+            LOG.warn("the placement of the tables in the schema {} failed although the schema exists; it is tried once more",
+                    properties.name(), e);
+            try {
+                placement.place(properties.name(), tables);
+            } catch (DataAccessException again) {
+                again.addSuppressed(e);
+                throw again;
+            }
         }
     }
 
@@ -261,8 +265,8 @@ public class SchemaMigrator {
     /**
      * The attempt did not end. The history is read once. The duplicate key of the claim means that another runner has this
      * attempt: when it is the same version with the digest of this file, SUCCEEDED, it is applied and this runner goes on (false: not
-     * applied by this call). Otherwise the attempt is recorded as FAILED unless its row is there already (the claim that a DBMS with
-     * committing DDL kept, or the row of the runner that has the attempt) and the failure is thrown; the next run tries again.
+     * applied by this call). Otherwise the attempt is recorded as FAILED unless its row is there already (the row of the runner
+     * that has the attempt) and the failure is thrown; the next run tries again.
      *
      * <p>Catching the duplicate key here is not what principle 4.4 forbids: this is the migration runner, not a use case, the catch
      * is outside the transaction of the attempt (which is rolled back), and it only reads the history once and then skips or stops,

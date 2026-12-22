@@ -175,6 +175,6 @@ class HistoryProjectQueryJdbcTest {
                 new IssueQueryRepository.Filter(null, null, null, null, null, Seed.ALICE.value(), null),
                 DateQuery.NONE, null);
         assertThat(spy.statements()).singleElement().asString()
-                .contains("d3.target_entity = 'ISSUE' AND d3.recorded_by = ? AND d3.target_id = issue.id");
+                .contains("d3.target_entity = ? AND d3.recorded_by = ? AND d3.target_id = issue.id");
     }
 }

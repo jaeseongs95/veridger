@@ -314,10 +314,11 @@ class ReadQueryRepositoryTest {
         var range = new HistoryQueryRepository.Filter(List.of(), h2.id(), h4.id(), null, null, null, null, null, null,
                 null);
         assertThat(queries.page(range, 0, MaxRows.DEFAULT).rows()).containsExactly(h2.id(), h3.id(), h4.id());
-        var edits = new HistoryQueryRepository.Filter(List.of(), null, null, null, null, null, HistoryOp.EDIT,
+        // from the first row of this test on: other test classes write rows of the same author and time into the shared database
+        var edits = new HistoryQueryRepository.Filter(List.of(), h1.id(), null, null, null, null, HistoryOp.EDIT,
                 "codex:bob", null, null);
         assertThat(queries.page(edits, 0, MaxRows.DEFAULT).rows()).containsExactly(h5.id());
-        var timed = new HistoryQueryRepository.Filter(List.of(), null, null, null, null, null, null, null,
+        var timed = new HistoryQueryRepository.Filter(List.of(), h1.id(), null, null, null, null, null, null,
                 T0.plusSeconds(10), T0.plusSeconds(30));
         assertThat(queries.page(timed, 0, MaxRows.DEFAULT).rows()).containsExactly(h2.id(), h3.id(), h4.id());
         var entity = new HistoryQueryRepository.Filter(List.of(), null, null, HistoryEntity.ISSUE,

@@ -4,6 +4,7 @@ package org.veridger.database.schema;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -50,7 +51,9 @@ public class SchemaPlacement {
 
     /**
      * Makes the schema, moves the tables of an earlier installation from {@code public} into it and makes it the default schema of
-     * the database.
+     * the database. A ledger that stays in {@code public} (the schema already holds a ledger, or the installation named another
+     * schema) and a default {@code search_path} of the database that is replaced are logged as warnings: the first is a second
+     * ledger that nothing reads any more, the second changes what other users of the database see.
      *
      * @param schema       the schema of the ledger
      * @param ledgerTables the names of the tables of the ledger (those of the schema files and the history table)
@@ -60,10 +63,17 @@ public class SchemaPlacement {
         repository.lock();
         repository.name(schema);
         repository.createNamedSchema();
-        if (SchemaProperties.DEFAULT_NAME.equals(schema) && !repository.namedSchemaHasHistory() && repository.publicHasHistory()) {
-            int moved = repository.movePublicTables(ledgerTables);
-            LOG.info("moved {} tables of the ledger from the schema public to the schema {}", moved, schema);
+        if (repository.publicHasHistory()) {
+            if (SchemaProperties.DEFAULT_NAME.equals(schema) && !repository.namedSchemaHasHistory()) {
+                int moved = repository.movePublicTables(ledgerTables);
+                LOG.info("moved {} tables of the ledger from the schema public to the schema {}", moved, schema);
+            } else {
+                LOG.warn("the schema public holds a ledger of its own (schema_history): its tables are left as they are, and only "
+                        + "the schema {} is migrated and used", schema);
+            }
         }
+        repository.databaseDefaultSearchPath().filter(previous -> !Objects.equals(previous, schema)).ifPresent(previous ->
+                LOG.warn("the default search_path of the database was {} and is now {}", previous, schema));
         repository.makeNamedSchemaTheDatabaseDefault();
     }
 }

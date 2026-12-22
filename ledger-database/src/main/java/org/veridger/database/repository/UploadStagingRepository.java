@@ -168,14 +168,14 @@ public class UploadStagingRepository {
 
     /** Open bundles of {@code owner} (one begin creates one or more rows under the same {@code attachment_id}). */
     public long countOpenBundles(String owner) {
-        return jdbc.sql("SELECT COUNT(DISTINCT attachment_id) FROM upload_staging WHERE owner = ? AND state = 'STAGING'")
-                .param(owner).query(Long.class).single();
+        return jdbc.sql("SELECT COUNT(DISTINCT attachment_id) FROM upload_staging WHERE owner = ? AND state = ?")
+                .param(owner).param(UploadState.STAGING.name()).query(Long.class).single();
     }
 
     /** The sum that {@link QuotaCounters#stagingBytes()} counts: a scan of the open rows, for the check that compares the two. */
     public long declaredOpenBytes() {
-        return jdbc.sql("SELECT COALESCE(SUM(declared_size), 0) FROM upload_staging WHERE state = 'STAGING'")
-                .query(Long.class).single();
+        return jdbc.sql("SELECT COALESCE(SUM(declared_size), 0) FROM upload_staging WHERE state = ?")
+                .param(UploadState.STAGING.name()).query(Long.class).single();
     }
 
     /** Conditional advance of one staging upload row (design 4.4 step 4). */
@@ -183,7 +183,7 @@ public class UploadStagingRepository {
             Instant newExpiresAt, Instant updatedAt) {
         int rows = jdbc.sql("UPDATE upload_staging SET stored_bytes = ?, received_bytes = ?, next_sequence = ?, "
                 + "last_chunk_sha256 = ?, expires_at = ?, updated_at = ? "
-                + "WHERE id = ? AND state = 'STAGING' AND next_sequence = ?")
+                + "WHERE id = ? AND state = ? AND next_sequence = ?")
                 .param(storedBytes)
                 .param(receivedBytes)
                 .param(expectedSequence + 1)
@@ -191,6 +191,7 @@ public class UploadStagingRepository {
                 .param(UtcTime.toDb(newExpiresAt))
                 .param(UtcTime.toDb(updatedAt))
                 .param(id)
+                .param(UploadState.STAGING.name())
                 .param(expectedSequence)
                 .update();
         return rows == 1;
@@ -198,32 +199,35 @@ public class UploadStagingRepository {
 
     /** Extends the expiry of every open file of the same bundle together so no file expires before its siblings finish. */
     public void extendBundle(String attachmentId, Instant expiresAt, Instant updatedAt) {
-        jdbc.sql("UPDATE upload_staging SET expires_at = ?, updated_at = ? WHERE attachment_id = ? AND state = 'STAGING'")
+        jdbc.sql("UPDATE upload_staging SET expires_at = ?, updated_at = ? WHERE attachment_id = ? AND state = ?")
                 .param(UtcTime.toDb(expiresAt))
                 .param(UtcTime.toDb(updatedAt))
                 .param(attachmentId)
+                .param(UploadState.STAGING.name())
                 .update();
     }
 
     /** Marks one open upload row as COMPLETED on finish. */
     public boolean complete(String id, long finalStoredBytes, Instant updatedAt) {
-        int rows = jdbc.sql("UPDATE upload_staging SET state = 'COMPLETED', stored_bytes = ?, updated_at = ? "
-                + "WHERE id = ? AND state = 'STAGING'")
+        int rows = jdbc.sql("UPDATE upload_staging SET state = ?, stored_bytes = ?, updated_at = ? "
+                + "WHERE id = ? AND state = ?")
+                .param(UploadState.COMPLETED.name())
                 .param(finalStoredBytes)
                 .param(UtcTime.toDb(updatedAt))
                 .param(id)
+                .param(UploadState.STAGING.name())
                 .update();
         return rows == 1;
     }
 
     public List<UploadStaging> open() {
-        return jdbc.sql("SELECT " + COLUMNS + " FROM upload_staging WHERE state = 'STAGING' ORDER BY created_at, id")
-                .query(MAPPER).list();
+        return jdbc.sql("SELECT " + COLUMNS + " FROM upload_staging WHERE state = ? ORDER BY created_at, id")
+                .param(UploadState.STAGING.name()).query(MAPPER).list();
     }
 
     public Set<String> openKeyIds() {
-        return new LinkedHashSet<>(jdbc.sql("SELECT DISTINCT key_id FROM upload_staging WHERE state = 'STAGING'")
-                .query((rs, _) -> rs.getString(1)).list());
+        return new LinkedHashSet<>(jdbc.sql("SELECT DISTINCT key_id FROM upload_staging WHERE state = ?")
+                .param(UploadState.STAGING.name()).query((rs, _) -> rs.getString(1)).list());
     }
 
     public boolean holdsStorageKey(StorageKey storageKey) {
@@ -248,25 +252,27 @@ public class UploadStagingRepository {
 
     public List<UploadStaging> expired(Instant now, int limit) {
         String statement = sql.applyLimit(
-                "SELECT " + COLUMNS + " FROM upload_staging WHERE state = 'STAGING' AND expires_at <= :now ORDER BY expires_at, id",
+                "SELECT " + COLUMNS + " FROM upload_staging WHERE state = :staging AND expires_at <= :now ORDER BY expires_at, id",
                 ":row_count");
-        return jdbc.sql(statement).param("now", UtcTime.toDb(now)).param("row_count", limit).query(MAPPER).list();
+        return jdbc.sql(statement).param("staging", UploadState.STAGING.name()).param("now", UtcTime.toDb(now))
+                .param("row_count", limit).query(MAPPER).list();
     }
 
     public List<UploadStaging> completed(int limit) {
         String statement = sql.applyLimit(
-                "SELECT " + COLUMNS + " FROM upload_staging WHERE state = 'COMPLETED' ORDER BY updated_at, id",
+                "SELECT " + COLUMNS + " FROM upload_staging WHERE state = :completed ORDER BY updated_at, id",
                 ":row_count");
-        return jdbc.sql(statement).param("row_count", limit).query(MAPPER).list();
+        return jdbc.sql(statement).param("completed", UploadState.COMPLETED.name()).param("row_count", limit)
+                .query(MAPPER).list();
     }
 
     public boolean deleteExpired(String id, Instant now) {
-        return jdbc.sql("DELETE FROM upload_staging WHERE id = ? AND state = 'STAGING' AND expires_at <= ?")
-                .param(id).param(UtcTime.toDb(now)).update() == 1;
+        return jdbc.sql("DELETE FROM upload_staging WHERE id = ? AND state = ? AND expires_at <= ?")
+                .param(id).param(UploadState.STAGING.name()).param(UtcTime.toDb(now)).update() == 1;
     }
 
     public boolean deleteCompleted(String id) {
-        return jdbc.sql("DELETE FROM upload_staging WHERE id = ? AND state = 'COMPLETED'")
-                .param(id).update() == 1;
+        return jdbc.sql("DELETE FROM upload_staging WHERE id = ? AND state = ?")
+                .param(id).param(UploadState.COMPLETED.name()).update() == 1;
     }
 }

@@ -10,12 +10,13 @@ import java.util.List;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
+import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 /**
- * Finds defects, specifications, tasks, conditions and decision records by id text. The ids are bound in the portable
+ * Finds defects, specifications, tasks, conditions and decision records by id text. The ids are bound in the
  * chunks of {@link InLists}; the five-branch {@code UNION ALL} query binds them {@value #FIND_ANY_BINDINGS} times.
  * The database compares the ids exactly: the migrator refuses a column of a nondeterministic collation, so no row it answers
  * is checked again here.
@@ -131,7 +132,7 @@ public class EntityLookupRepository {
 
     private static final String ISSUE_EFFECTIVE_OWNER = "COALESCE(owner_actor_id, "
             + "(SELECT d.recorded_by FROM deliverable d WHERE d.id = "
-            + "(SELECT MAX(d2.id) FROM deliverable d2 WHERE d2.target_entity = 'ISSUE' AND d2.target_id = issue.id)))";
+            + "(SELECT MAX(d2.id) FROM deliverable d2 WHERE d2.target_entity = :target AND d2.target_id = issue.id)))";
 
     public List<AttentionDetailRow> attentionDetails(@Nullable Collection<String> issueIds,
             @Nullable Collection<String> specIds, @Nullable Collection<String> taskIds) {
@@ -146,7 +147,7 @@ public class EntityLookupRepository {
             for (List<String> chunk : InLists.chunks(issueIds)) {
                 out.addAll(jdbc.sql("SELECT id, title, " + ISSUE_EFFECTIVE_OWNER + " AS effective_owner, updated_at "
                         + "FROM issue WHERE id IN (:ids)")
-                        .param("ids", chunk)
+                        .param("ids", chunk).param("target", DeliverableTarget.ISSUE.name())
                         .query((rs, _) -> new AttentionDetailRow(HistoryEntity.ISSUE, rs.getString("id"),
                                 rs.getString("title"), rs.getString("effective_owner"),
                                 Objects.requireNonNull(UtcTime.read(rs, "updated_at"))))

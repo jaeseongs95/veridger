@@ -125,6 +125,16 @@ public class HistoryQueryRepository {
         return "(" + storedOwnerInProject("issue") + " OR (h.owner_key IS NULL AND " + byKey + "))";
     }
 
+    /** The row is about an entity of {@code kind}. */
+    private static String isOf(HistoryEntity kind) {
+        return "h.entity = " + StateParameters.of(kind);
+    }
+
+    /** The row is about an entity of one of {@code kinds}. */
+    private static String isOfAny(HistoryEntity... kinds) {
+        return "h.entity IN (" + StateParameters.of(kinds) + ")";
+    }
+
     /** Prefixed deliverable condition gated on the literal prefix before evaluating the table subquery. */
     private static String deliverableOf(String prefixLiteral, String predicate) {
         int length = prefixLiteral.length() - 2;
@@ -171,19 +181,22 @@ public class HistoryQueryRepository {
             + ")";
 
     private static final String IN_PROJECT = "("
-            + "(h.entity = 'ISSUE' AND " + ISSUE_DIRECT + ") "
-            + "OR (h.entity = 'SPEC' AND " + SPEC_DIRECT + ") "
-            + "OR (h.entity = 'TASK' AND " + TASK_DIRECT + ") "
-            + "OR (h.entity = 'CRITERION' AND " + CRITERION_DIRECT + ") "
-            + "OR (h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', 'ISSUE_SPEC', 'ISSUE_RULE_LINK') AND " + ISSUE_CHILD + ") "
-            + "OR (h.entity = 'SPEC_TASK' AND " + SPEC_CHILD + ") "
-            + "OR (h.entity = 'DELIVERABLE' AND " + DELIVERABLE_IN_PROJECT + ") "
-            + "OR (h.entity = 'CRITERION_LINK' AND " + CRITERION_CHILD + ") "
-            + "OR (h.entity = 'MILESTONE' AND " + MILESTONE_DIRECT + ") "
-            + "OR (h.entity = 'ADR' AND " + ADR_DIRECT + ") "
-            + "OR (h.entity = 'ADR_LINK' AND " + ADR_CHILD + ") "
-            + "OR (h.entity = 'VERIFICATION' AND " + VERIFICATION_DIRECT + ") "
-            + "OR (h.entity IN ('TEST_CASE', 'TEST_PLAN', 'TEST_RUN', 'TEST_SCOPE', 'RULE', 'RULE_PROPOSAL', 'RULE_ACK') AND " + TEST_IN_PROJECT + "))";
+            + "(" + isOf(HistoryEntity.ISSUE) + " AND " + ISSUE_DIRECT + ") "
+            + "OR (" + isOf(HistoryEntity.SPEC) + " AND " + SPEC_DIRECT + ") "
+            + "OR (" + isOf(HistoryEntity.TASK) + " AND " + TASK_DIRECT + ") "
+            + "OR (" + isOf(HistoryEntity.CRITERION) + " AND " + CRITERION_DIRECT + ") "
+            + "OR (" + isOfAny(HistoryEntity.ISSUE_CASE, HistoryEntity.ISSUE_TASK, HistoryEntity.ISSUE_RELATION,
+                    HistoryEntity.ISSUE_SPEC, HistoryEntity.ISSUE_RULE_LINK) + " AND " + ISSUE_CHILD + ") "
+            + "OR (" + isOf(HistoryEntity.SPEC_TASK) + " AND " + SPEC_CHILD + ") "
+            + "OR (" + isOf(HistoryEntity.DELIVERABLE) + " AND " + DELIVERABLE_IN_PROJECT + ") "
+            + "OR (" + isOf(HistoryEntity.CRITERION_LINK) + " AND " + CRITERION_CHILD + ") "
+            + "OR (" + isOf(HistoryEntity.MILESTONE) + " AND " + MILESTONE_DIRECT + ") "
+            + "OR (" + isOf(HistoryEntity.ADR) + " AND " + ADR_DIRECT + ") "
+            + "OR (" + isOf(HistoryEntity.ADR_LINK) + " AND " + ADR_CHILD + ") "
+            + "OR (" + isOf(HistoryEntity.VERIFICATION) + " AND " + VERIFICATION_DIRECT + ") "
+            + "OR (" + isOfAny(HistoryEntity.TEST_CASE, HistoryEntity.TEST_PLAN, HistoryEntity.TEST_RUN,
+                    HistoryEntity.TEST_SCOPE, HistoryEntity.RULE, HistoryEntity.RULE_PROPOSAL, HistoryEntity.RULE_ACK)
+            + " AND " + TEST_IN_PROJECT + "))";
 
     /**
      * The first history row that carries the attachment and is about an entity of one of the projects: by the project the
@@ -201,20 +214,25 @@ public class HistoryQueryRepository {
                   AND EXISTS (
                     SELECT 1 FROM project granted WHERE granted.id IN (:projects)
                       AND granted.id = CASE h.entity
-                      WHEN 'ISSUE' THEN (SELECT p.project_id FROM issue p WHERE p.id = h.entity_id)
-                      WHEN 'SPEC' THEN (SELECT p.project_id FROM spec p WHERE p.id = h.entity_id)
-                      WHEN 'TASK' THEN (SELECT p.project_id FROM task p WHERE p.id = h.entity_id)
-                      WHEN 'CRITERION' THEN (SELECT p.project_id FROM milestone_criterion p WHERE p.id = h.entity_id)
-                      WHEN 'SPEC_TASK' THEN (SELECT p.project_id FROM spec p WHERE p.id = h.owner_key)
-                      WHEN 'CRITERION_LINK' THEN (SELECT p.project_id FROM milestone_criterion p WHERE p.id = h.owner_key)
-                      ELSE CASE WHEN h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', 'ISSUE_SPEC', 'ISSUE_RULE_LINK') THEN (
+                      WHEN %s THEN (SELECT p.project_id FROM issue p WHERE p.id = h.entity_id)
+                      WHEN %s THEN (SELECT p.project_id FROM spec p WHERE p.id = h.entity_id)
+                      WHEN %s THEN (SELECT p.project_id FROM task p WHERE p.id = h.entity_id)
+                      WHEN %s THEN (SELECT p.project_id FROM milestone_criterion p WHERE p.id = h.entity_id)
+                      WHEN %s THEN (SELECT p.project_id FROM spec p WHERE p.id = h.owner_key)
+                      WHEN %s THEN (SELECT p.project_id FROM milestone_criterion p WHERE p.id = h.owner_key)
+                      ELSE CASE WHEN %s THEN (
                         SELECT p.project_id FROM issue p WHERE p.id = COALESCE(h.owner_key, %s)
                       ) END
                     END)
                 )
               )
             ORDER BY h.id
-            """.formatted(beforeFirstSeparator("h.entity_id"));
+            """.formatted(StateParameters.of(HistoryEntity.ISSUE), StateParameters.of(HistoryEntity.SPEC),
+            StateParameters.of(HistoryEntity.TASK), StateParameters.of(HistoryEntity.CRITERION),
+            StateParameters.of(HistoryEntity.SPEC_TASK), StateParameters.of(HistoryEntity.CRITERION_LINK),
+            isOfAny(HistoryEntity.ISSUE_CASE, HistoryEntity.ISSUE_TASK, HistoryEntity.ISSUE_RELATION,
+                    HistoryEntity.ISSUE_SPEC, HistoryEntity.ISSUE_RULE_LINK),
+            beforeFirstSeparator("h.entity_id"));
 
     private static final String VERIFICATION_EVIDENCE_IN_PROJECTS = """
             SELECT 1 FROM verification_evidence ve
@@ -269,10 +287,11 @@ public class HistoryQueryRepository {
                 SELECT original.changes, original.before_data
                 FROM history h
                 JOIN history original ON original.id = COALESCE(h.corrects_id, h.id)
-                WHERE h.attachment_id = :attachmentId AND h.entity = 'DELIVERABLE'
-                    AND original.op IN ('CREATE', 'EDIT')
+                WHERE h.attachment_id = :attachmentId AND h.entity = :entity
+                    AND original.op IN (:operations)
                 """)
-                .param("attachmentId", attachmentId)
+                .param("attachmentId", attachmentId).param("entity", HistoryEntity.DELIVERABLE.name())
+                .param("operations", List.of(HistoryOp.CREATE.name(), HistoryOp.EDIT.name()))
                 .query((rs, _) -> new DeliverableAttachmentOrigin(rs.getString(1), rs.getString(2))).list();
     }
 
@@ -299,8 +318,9 @@ public class HistoryQueryRepository {
         }
         Map<String, String> out = new HashMap<>();
         for (List<String> chunk : InLists.chunks(caseKeys)) {
-            jdbc.sql("SELECT entity_id, attachment_id FROM history WHERE entity = 'ISSUE_CASE' "
-                    + "AND op = 'CREATE' AND attachment_id IS NOT NULL AND entity_id IN (:caseKeys)")
+            jdbc.sql("SELECT entity_id, attachment_id FROM history WHERE entity = :entity "
+                    + "AND op = :operation AND attachment_id IS NOT NULL AND entity_id IN (:caseKeys)")
+                    .param("entity", HistoryEntity.ISSUE_CASE.name()).param("operation", HistoryOp.CREATE.name())
                     .param("caseKeys", chunk)
                     .query((rs, _) -> Map.entry(rs.getString(1), rs.getString(2)))
                     .list().forEach(entry -> out.put(entry.getKey(), entry.getValue()));
@@ -314,81 +334,88 @@ public class HistoryQueryRepository {
     // row of an issue is also read by the id before the first separator of its key (the primary key of the issue and the
     // item of the milestone); the owner of a row of a spec, task or criterion is never read from the key.
 
-    private static final String MILESTONE_ISSUE_ARMS = "(h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', "
-            + "'ISSUE_SPEC', 'DELIVERABLE') AND ref.item_id = " + beforeFirstSeparator("h.entity_id")
+    /** The rows of an issue: the milestone filter reads the issue from the key by the fixed syntax of its id. */
+    private static final String ISSUE_ROWS = isOfAny(HistoryEntity.ISSUE_CASE, HistoryEntity.ISSUE_TASK,
+            HistoryEntity.ISSUE_RELATION, HistoryEntity.ISSUE_SPEC, HistoryEntity.DELIVERABLE);
+
+    private static final String MILESTONE_ISSUE_ARMS = "(" + ISSUE_ROWS + " AND ref.item_id = "
+            + beforeFirstSeparator("h.entity_id")
             + " AND EXISTS (SELECT 1 FROM issue p WHERE p.id = ref.item_id AND p.project_id = ref.project_id)) "
-            + "OR (h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 6) = 'issue:' AND ref.item_id = "
+            + "OR (" + isOf(HistoryEntity.DELIVERABLE)
+            + " AND SUBSTRING(h.entity_id FROM 1 FOR 6) = 'issue:' AND ref.item_id = "
             + afterPrefixBeforeAt()
             + " AND EXISTS (SELECT 1 FROM issue p WHERE p.id = ref.item_id AND p.project_id = ref.project_id))";
 
     /** The rows of the issues of the milestone: their own rows, and the rows that name one of them by the key. */
     private static String inIssueMilestone() {
         String items = "SELECT 1 FROM milestone_item ref WHERE ref.project_id = :project "
-                + "AND ref.milestone_id = :milestoneId AND ref.item_kind = 'issue'";
-        String direct = "(h.entity = 'ISSUE' AND h.entity_id IN (SELECT ref.item_id FROM milestone_item ref "
-                + "WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId AND ref.item_kind = 'issue'))";
+                + "AND ref.milestone_id = :milestoneId AND ref.item_kind = " + StateParameters.token(HistoryEntity.ISSUE);
+        String direct = "(" + isOf(HistoryEntity.ISSUE) + " AND h.entity_id IN (" + itemsOfMilestone(HistoryEntity.ISSUE) + "))";
         return "(" + direct + " OR (" + ISSUE_ROWS + " AND EXISTS (" + items + " AND (" + MILESTONE_ISSUE_ARMS + "))))";
+    }
+
+    /** The ids of the items of {@code kinds} of the milestone. */
+    private static String itemsOfMilestone(HistoryEntity... kinds) {
+        return "SELECT ref.item_id FROM milestone_item ref WHERE ref.project_id = :project "
+                + "AND ref.milestone_id = :milestoneId AND ref.item_kind IN (" + StateParameters.token(kinds) + ")";
     }
 
     /**
      * The rows of the specs or tasks of the milestone: their own rows, and the {@code rows} that store one of them as their
      * owner.
      */
-    private static String inOwnerMilestone(String kindLiteral, String directEntityLiteral, String rows, String ownerTable) {
+    private static String inOwnerMilestone(HistoryEntity kind, String rows, String ownerTable) {
         String owners = "SELECT ref.item_id FROM milestone_item ref JOIN " + ownerTable
                 + " p ON p.id = ref.item_id AND p.project_id = ref.project_id WHERE ref.project_id = :project "
-                + "AND ref.milestone_id = :milestoneId AND ref.item_kind = " + kindLiteral;
-        String direct = "(h.entity = " + directEntityLiteral + " AND h.entity_id IN (" + owners + "))";
+                + "AND ref.milestone_id = :milestoneId AND ref.item_kind = " + StateParameters.token(kind);
+        String direct = "(" + isOf(kind) + " AND h.entity_id IN (" + owners + "))";
         return "(" + direct + " OR (" + rows + " AND h.owner_key IN (" + owners + ")))";
     }
 
     /** The rows of the criteria of the milestone: their own rows, and the link rows that store one of them as their owner. */
     private static String inCriterionMilestone() {
         String ids = "SELECT c.id FROM milestone_criterion c WHERE c.project_id = :project AND c.milestone_id = :milestoneId";
-        return "((h.entity = 'CRITERION' AND h.entity_id IN (" + ids + ")) OR (h.entity = 'CRITERION_LINK' "
-                + "AND h.owner_key IN (" + ids + ")))";
+        return "((" + isOf(HistoryEntity.CRITERION) + " AND h.entity_id IN (" + ids + ")) OR ("
+                + isOf(HistoryEntity.CRITERION_LINK) + " AND h.owner_key IN (" + ids + ")))";
     }
 
-    /** The rows of an issue: the milestone filter reads the issue from the key by the fixed syntax of its id. */
-    private static final String ISSUE_ROWS = "h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', 'ISSUE_SPEC', "
-            + "'DELIVERABLE')";
     /** The rows that store a spec as their owner: its links to tasks and its deliverables. */
-    private static final String SPEC_ROWS = "(h.entity = 'SPEC_TASK' OR (h.entity = 'DELIVERABLE' "
-            + "AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'spec:'))";
+    private static final String SPEC_ROWS = "(" + isOf(HistoryEntity.SPEC_TASK) + " OR (" + isOf(HistoryEntity.DELIVERABLE)
+            + " AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'spec:'))";
     /** The rows that store a task as their owner: its deliverables. */
-    private static final String TASK_ROWS = "(h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'task:')";
+    private static final String TASK_ROWS = "(" + isOf(HistoryEntity.DELIVERABLE)
+            + " AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'task:')";
 
     /** The rows of an architecture decision record of the milestone: its own rows and the rows of its links (by their owner). */
-    private static final String IN_ADR_MILESTONE = "((h.entity = 'ADR' AND h.entity_id IN (SELECT ref.item_id FROM "
-            + "milestone_item ref WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId "
-            + "AND ref.item_kind = 'adr')) OR (h.entity = 'ADR_LINK' AND h.owner_key IN (SELECT ref.item_id FROM "
-            + "milestone_item ref WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId "
-            + "AND ref.item_kind = 'adr')))";
+    private static final String IN_ADR_MILESTONE = "((" + isOf(HistoryEntity.ADR) + " AND h.entity_id IN ("
+            + itemsOfMilestone(HistoryEntity.ADR) + ")) OR (" + isOf(HistoryEntity.ADR_LINK) + " AND h.owner_key IN ("
+            + itemsOfMilestone(HistoryEntity.ADR) + ")))";
 
     /**
      * The rows of the test cases of the milestone, each by the milestone the row stores and never by the links of today: a
      * link or unlink of a case (the milestone is its owner), a waiver asked or decided for it (by the waiver), a sync that
-     * changed its plan (the milestone is its owner), a run published for it, and a change of the test scope of one of its
+     * changed which cases it holds (the milestone is its owner), a run published for it, and a change of the test scope of one of its
      * issues or tasks (written with the issue or task as its owner). A change of a case itself (its text, its retirement) is
      * of the case and of no milestone, so a case linked to two milestones does not bring the rows of one into the other.
      */
     private static final String IN_TEST_MILESTONE = "(h.project_id = :project AND ("
-            + "(h.entity = 'TEST_RUN' AND h.entity_id IN (SELECT tu.id FROM test_run tu "
+            + "(" + isOf(HistoryEntity.TEST_RUN) + " AND h.entity_id IN (SELECT tu.id FROM test_run tu "
             + "WHERE tu.project_id = :project AND tu.milestone_id = :milestoneId)) "
-            + "OR (h.entity = 'TEST_CASE' AND ("
+            + "OR (" + isOf(HistoryEntity.TEST_CASE) + " AND ("
             + "h.owner_key = :milestoneId "
             + "OR h.owner_key IN (SELECT tw.id FROM test_case_waiver tw "
             + "WHERE tw.project_id = :project AND tw.milestone_id = :milestoneId))) "
-            + "OR (h.entity = 'TEST_PLAN' AND h.owner_key = :milestoneId) "
-            + "OR (h.entity = 'TEST_SCOPE' AND h.owner_key IN (SELECT ref.item_id FROM milestone_item ref "
-            + "WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId AND ref.item_kind IN ('issue', 'task')))))";
+            + "OR (" + isOf(HistoryEntity.TEST_PLAN) + " AND h.owner_key = :milestoneId) "
+            + "OR (" + isOf(HistoryEntity.TEST_SCOPE) + " AND h.owner_key IN ("
+            + itemsOfMilestone(HistoryEntity.ISSUE, HistoryEntity.TASK) + "))))";
 
     /**
      * The rows of the plan revisions that a ledger kept before test cases were linked to milestones: they name their
-     * milestone only in their changes, so the revisions of the milestone are resolved first ({@link #earlierPlanRevisions}).
+     * milestone only in their changes, so the revisions of the milestone are resolved first ({@link #earlierPlanRevisions})
+     * and bound in the chunks of {@link MilestoneFilter#parts}.
      */
-    private static final String IN_EARLIER_PLANS = "(h.project_id = :project AND h.entity = 'TEST_PLAN' "
-            + "AND h.entity_id IN (:earlierPlans))";
+    private static final String IN_EARLIER_PLANS = "(h.project_id = :project AND " + isOf(HistoryEntity.TEST_PLAN)
+            + " AND h.entity_id IN (:earlierPlans))";
 
     private static final String COUNT_PREFIX = "SELECT COUNT(*) FROM history h WHERE h.id > 0";
     private static final String COUNT_IDS = " AND h.id IN (:ids)";
@@ -397,7 +424,7 @@ public class HistoryQueryRepository {
                     + " AND (CAST(:idTo AS BIGINT) IS NULL OR h.id <= :idTo)"
                     + " AND (CAST(:entity AS VARCHAR) IS NULL OR h.entity = :entity)"
                     + " AND (CAST(:entityId AS VARCHAR) IS NULL OR h.entity_id = :entityId"
-                    + " OR (:expandTestCase = 'Y' AND h.entity = 'TEST_CASE' AND ("
+                    + " OR (:expandTestCase = 1 AND " + isOf(HistoryEntity.TEST_CASE) + " AND ("
                     + "h.entity_id IN (SELECT tc.prior_id FROM test_case tc WHERE tc.id = :entityId AND tc.prior_id IS NOT NULL)"
                     + " OR h.entity_id IN (SELECT tc.id FROM test_case tc WHERE tc.prior_id = :entityId))))"
                     + " AND (CAST(:op AS VARCHAR) IS NULL OR h.op = :op)"
@@ -412,6 +439,9 @@ public class HistoryQueryRepository {
         MILESTONE(" AND " + IN_MILESTONE, " AND " + IN_MILESTONE),
         MILESTONE_PLANS(" AND (" + IN_MILESTONE + " OR " + IN_EARLIER_PLANS + ")",
                 " AND (" + IN_MILESTONE + " OR " + IN_EARLIER_PLANS + ")"),
+        /** The rows of further plan revisions that {@link #MILESTONE_PLANS} did not count with the milestone. */
+        FURTHER_PLANS(" AND " + IN_EARLIER_PLANS + " AND " + IN_MILESTONE + " IS NOT TRUE",
+                " AND " + IN_EARLIER_PLANS + " AND " + IN_MILESTONE + " IS NOT TRUE"),
         PROJECT_KEYED(" AND h.project_id = :project", " AND h.project_id = :project"),
         ALLOWED_KEYED(" AND h.project_id IN (:allowedProjects)", " AND h.project_id IN (:allowedProjects)"),
         PROJECT_UNKEYED_ANY(" AND (h.project_id = :project OR (h.project_id IS NULL AND " + IN_PROJECT + "))",
@@ -569,6 +599,10 @@ public class HistoryQueryRepository {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
+    /** The operations that bring an entity into the ledger. */
+    private static final List<String> CREATIONS = List.of(HistoryOp.CREATE.name(), HistoryOp.IMPORT.name());
+    private static final String NOT_IMPORTED = " AND op <> " + StateParameters.of(HistoryOp.IMPORT);
+
     /**
      * The history row belongs to an item or criterion of milestone {@code :milestoneId} of project {@code :project}, is a row
      * of that milestone itself (its creation, rename, description or move), is a row of one of its decision records, or is a
@@ -576,10 +610,10 @@ public class HistoryQueryRepository {
      */
     static final String IN_MILESTONE = "("
             + inIssueMilestone() + " OR "
-            + inOwnerMilestone("'spec'", "'SPEC'", SPEC_ROWS, "spec") + " OR "
-            + inOwnerMilestone("'task'", "'TASK'", TASK_ROWS, "task") + " OR "
+            + inOwnerMilestone(HistoryEntity.SPEC, SPEC_ROWS, "spec") + " OR "
+            + inOwnerMilestone(HistoryEntity.TASK, TASK_ROWS, "task") + " OR "
             + inCriterionMilestone() + " OR "
-            + "(h.entity = 'MILESTONE' AND h.project_id = :project AND h.entity_id = :milestoneId) OR "
+            + "(" + isOf(HistoryEntity.MILESTONE) + " AND h.project_id = :project AND h.entity_id = :milestoneId) OR "
             + IN_ADR_MILESTONE + " OR "
             + IN_TEST_MILESTONE
             + ")";
@@ -899,7 +933,7 @@ public class HistoryQueryRepository {
     private final SqlBuilder sqlBuilder;
 
     public HistoryQueryRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
+        this.jdbc = StateParameters.binding(jdbc);
         this.sqlBuilder = sqlBuilder;
     }
 
@@ -979,7 +1013,13 @@ public class HistoryQueryRepository {
                     chunk -> fetchPositions(limitedSql, limit, filter, dates, after, null, chunk),
                     positionOrder(dates), limit), maxRows.value());
         }
-        return KeysetPage.of(fetchPositions(limitedSql, limit, filter, dates, after, milestone, null), maxRows.value());
+        if (milestone == null) {
+            return KeysetPage.of(fetchPositions(limitedSql, limit, filter, dates, after, null, null), maxRows.value());
+        }
+        // every part reads the rows of the milestone, so a row can come from two of them
+        return KeysetPage.of(InLists.firstRows(milestone.parts(),
+                part -> fetchPositions(limitedSql, limit, filter, dates, after, part, null), Position::id,
+                positionOrder(dates), limit), maxRows.value());
     }
 
     private List<Position> fetchPositions(String limitedSql, int limit, Filter filter, DateQuery dates,
@@ -1011,22 +1051,32 @@ public class HistoryQueryRepository {
             return 0L;
         }
         MilestoneFilter milestone = milestoneFilter(filter, milestoneId);
-        CountScope scope = countScope(filter, milestone);
-        List<Long> ids = Objects.requireNonNullElse(filter.ids(), List.of());
-        String countSql = ids.isEmpty() ? scope.sql : scope.sqlWithIds;
+        if (milestone != null) {
+            List<MilestoneFilter> parts = milestone.parts();
+            MilestoneFilter first = parts.getFirst();
+            return countPart(first.earlierPlans().isEmpty() ? CountScope.MILESTONE : CountScope.MILESTONE_PLANS, filter, dates,
+                    first) + InLists.sum(parts.subList(1, parts.size()),
+                    part -> countPart(CountScope.FURTHER_PLANS, filter, dates, part));
+        }
+        String countSql = countSql(countScope(filter), filter);
         if (ProjectScope.spansAllowed(filter.project(), filter.allowedProjects())) {
             // across the allowed projects there is no project, and a milestone filter needs one (refused above)
             return InLists.sum(ProjectScope.chunks(Objects.requireNonNull(filter.allowedProjects()), ProjectId::value,
                     Math.max(1, countAllowedProjectsOccurrences(countSql))),
                     chunk -> bindCount(jdbc.sql(countSql), filter, dates, null, chunk).query(Long.class).single());
         }
-        return bindCount(jdbc.sql(countSql), filter, dates, milestone, null).query(Long.class).single();
+        return bindCount(jdbc.sql(countSql), filter, dates, null, null).query(Long.class).single();
     }
 
-    private CountScope countScope(Filter filter, @Nullable MilestoneFilter milestone) {
-        if (milestone != null) {
-            return milestone.earlierPlans().isEmpty() ? CountScope.MILESTONE : CountScope.MILESTONE_PLANS;
-        }
+    private long countPart(CountScope scope, Filter filter, DateQuery dates, MilestoneFilter part) {
+        return bindCount(jdbc.sql(countSql(scope, filter)), filter, dates, part, null).query(Long.class).single();
+    }
+
+    private static String countSql(CountScope scope, Filter filter) {
+        return Objects.requireNonNullElse(filter.ids(), List.of()).isEmpty() ? scope.sql : scope.sqlWithIds;
+    }
+
+    private CountScope countScope(Filter filter) {
         if (filter.project() != null) {
             return hasUnkeyedProjectRows() ? CountScope.projectUnkeyed(filter.entity()) : CountScope.PROJECT_KEYED;
         }
@@ -1045,13 +1095,12 @@ public class HistoryQueryRepository {
         HistoryOp op = filter.op();
         ProjectId project = filter.project();
         List<Long> ids = Objects.requireNonNullElse(filter.ids(), List.of());
-        String expandTestCase = entity == null || entity == HistoryEntity.TEST_CASE ? "Y" : "N";
-        spec = spec
-                .param("idFrom", filter.idFrom(), Types.BIGINT)
+        int expandTestCase = entity == null || entity == HistoryEntity.TEST_CASE ? 1 : 0;
+        spec = spec.param("idFrom", filter.idFrom(), Types.BIGINT)
                 .param("idTo", filter.idTo(), Types.BIGINT)
                 .param("entity", entity == null ? null : entity.name(), Types.VARCHAR)
                 .param("entityId", filter.entityId(), Types.VARCHAR)
-                .param("expandTestCase", expandTestCase, Types.VARCHAR)
+                .param("expandTestCase", expandTestCase, Types.INTEGER)
                 .param("op", op == null ? null : op.name(), Types.VARCHAR)
                 .param("author", filter.author(), Types.VARCHAR)
                 .param("atFrom", UtcTime.toDb(filter.atFrom()), Types.TIMESTAMP)
@@ -1075,6 +1124,12 @@ public class HistoryQueryRepository {
 
     /** A milestone filter: the milestone, and the plan revisions that named it before cases were linked to milestones. */
     private record MilestoneFilter(String milestoneId, List<String> earlierPlans) {
+
+        /** The filter cut so that each part binds one chunk of the plan revisions; one part when there are none. */
+        List<MilestoneFilter> parts() {
+            return earlierPlans.isEmpty() ? List.of(this) : InLists.chunks(earlierPlans).stream()
+                    .map(chunk -> new MilestoneFilter(milestoneId, chunk)).toList();
+        }
     }
 
     private @Nullable MilestoneFilter milestoneFilter(Filter filter, @Nullable String milestoneId) {
@@ -1093,16 +1148,18 @@ public class HistoryQueryRepository {
         Set<String> names = new LinkedHashSet<>(jdbc.sql("SELECT name FROM milestone WHERE project_id = :project "
                 + "AND id = :milestoneId").param("project", project).param("milestoneId", milestoneId)
                 .query((rs, _) -> rs.getString(1)).list());
-        jdbc.sql("SELECT changes FROM history WHERE project_id = :project AND entity = 'MILESTONE' "
+        jdbc.sql("SELECT changes FROM history WHERE project_id = :project AND entity = :entity "
                 + "AND entity_id = :milestoneId").param("project", project).param("milestoneId", milestoneId)
+                .param("entity", HistoryEntity.MILESTONE.name())
                 .query((rs, _) -> rs.getString(1)).list()
                 .forEach(changes -> names.addAll(changedValues(changes, "name")));
         if (names.isEmpty()) {
             return List.of();
         }
         List<String> revisions = new ArrayList<>();
-        jdbc.sql("SELECT entity_id, changes FROM history WHERE project_id = :project AND entity = 'TEST_PLAN' "
-                + "AND op = 'CREATE' AND owner_key = entity_id ORDER BY id").param("project", project)
+        jdbc.sql("SELECT entity_id, changes FROM history WHERE project_id = :project AND entity = :entity "
+                + "AND op = :operation AND owner_key = entity_id ORDER BY id").param("project", project)
+                .param("entity", HistoryEntity.TEST_PLAN.name()).param("operation", HistoryOp.CREATE.name())
                 .query(rs -> {
                     List<String> milestone = changedValues(rs.getString("changes"), "milestone");
                     if (!milestone.isEmpty() && names.contains(milestone.getLast())) {
@@ -1149,7 +1206,7 @@ public class HistoryQueryRepository {
         }
         if (filter.entityId() != null) {
             if (filter.entity() == HistoryEntity.TEST_CASE || filter.entity() == null) {
-                sql.append(" AND (h.entity_id = :entityId OR (h.entity = 'TEST_CASE' AND ("
+                sql.append(" AND (h.entity_id = :entityId OR (").append(isOf(HistoryEntity.TEST_CASE)).append(" AND ("
                         + "h.entity_id IN (SELECT tc.prior_id FROM test_case tc "
                         + "WHERE tc.id = :entityId AND tc.prior_id IS NOT NULL) "
                         + "OR h.entity_id IN (SELECT tc.id FROM test_case tc WHERE tc.prior_id = :entityId))))");
@@ -1246,8 +1303,8 @@ public class HistoryQueryRepository {
 
     public @Nullable Instant firstCreationAt(HistoryEntity entity, String entityId) {
         List<Instant> matches = jdbc.sql(sqlBuilder.applyLimit("SELECT occurred_at FROM history WHERE entity = :entity "
-                + "AND entity_id = :entityId AND op IN ('CREATE', 'IMPORT') ORDER BY id", "1"))
-                .param("entity", entity.name()).param("entityId", entityId)
+                + "AND entity_id = :entityId AND op IN (:creations) ORDER BY id", "1"))
+                .param("entity", entity.name()).param("entityId", entityId).param("creations", CREATIONS)
                 .query((rs, _) -> Objects.<Instant>requireNonNull(UtcTime.read(rs, "occurred_at"))).list();
         return matches.isEmpty() ? null : matches.getFirst();
     }
@@ -1257,8 +1314,9 @@ public class HistoryQueryRepository {
      * {@code withoutImport} is set; at most {@code count} ids.
      */
     public List<Long> newestOfEntity(HistoryEntity entity, String entityId, boolean withoutImport, int count) {
-        return jdbc.sql(sqlBuilder.applyLimit("SELECT id FROM history WHERE entity = :entity AND entity_id = :entityId"
-                + (withoutImport ? " AND op <> 'IMPORT'" : "") + " ORDER BY occurred_at DESC, id DESC", ":row_count"))
+        return jdbc.sql(sqlBuilder.applyLimit(
+                "SELECT id FROM history WHERE entity = :entity AND entity_id = :entityId"
+                + (withoutImport ? NOT_IMPORTED : "") + " ORDER BY occurred_at DESC, id DESC", ":row_count"))
                 .param("entity", entity.name())
                 .param("entityId", entityId)
                 .param("row_count", count)
@@ -1271,8 +1329,8 @@ public class HistoryQueryRepository {
      */
     public List<TransitionRow> transitionsOfEntity(HistoryEntity entity, String entityId) {
         return jdbc.sql("SELECT from_state, to_state, author_id FROM history "
-                + "WHERE entity = :entity AND entity_id = :entityId AND op = 'TRANSITION' ORDER BY id")
-                .param("entity", entity.name())
+                + "WHERE entity = :entity AND entity_id = :entityId AND op = :transition ORDER BY id")
+                .param("entity", entity.name()).param("transition", HistoryOp.TRANSITION.name())
                 .param("entityId", entityId)
                 .query((rs, _) -> new TransitionRow(rs.getString("from_state"), rs.getString("to_state"),
                         ActorId.ofStored(rs.getString("author_id"))))
@@ -1285,9 +1343,10 @@ public class HistoryQueryRepository {
      */
     public List<SummaryRow> newestSummariesOfEntity(HistoryEntity entity, String entityId, boolean withoutImport,
             int count) {
-        return jdbc.sql(sqlBuilder.applyLimit("SELECT id, occurred_at, author_id, login, actor_assurance, op, reason "
+        return jdbc.sql(sqlBuilder.applyLimit(
+                "SELECT id, occurred_at, author_id, login, actor_assurance, op, reason "
                 + "FROM history WHERE entity = :entity AND entity_id = :entityId"
-                + (withoutImport ? " AND op <> 'IMPORT'" : "") + " ORDER BY occurred_at DESC, id DESC", ":row_count"))
+                + (withoutImport ? NOT_IMPORTED : "") + " ORDER BY occurred_at DESC, id DESC", ":row_count"))
                 .param("entity", entity.name())
                 .param("entityId", entityId)
                 .param("row_count", count)
@@ -1308,9 +1367,9 @@ public class HistoryQueryRepository {
         Map<String, List<TransitionRow>> out = new HashMap<>();
         for (List<String> chunk : InLists.chunks(entityIds)) {
             jdbc.sql("SELECT entity_id, from_state, to_state, author_id FROM history "
-                    + "WHERE entity = :entity AND entity_id IN (:entityIds) AND op = 'TRANSITION' "
+                    + "WHERE entity = :entity AND entity_id IN (:entityIds) AND op = :transition "
                     + "ORDER BY entity_id, id")
-                    .param("entity", entity.name())
+                    .param("entity", entity.name()).param("transition", HistoryOp.TRANSITION.name())
                     .param("entityIds", chunk)
                     .query((rs, _) -> Map.entry(rs.getString("entity_id"), new TransitionRow(
                             rs.getString("from_state"), rs.getString("to_state"),
@@ -1329,8 +1388,8 @@ public class HistoryQueryRepository {
         Map<String, Instant> out = new HashMap<>();
         for (List<String> chunk : InLists.chunks(entityIds)) {
             jdbc.sql("SELECT entity_id, occurred_at FROM history WHERE entity = :entity "
-                    + "AND entity_id IN (:entityIds) AND op IN ('CREATE', 'IMPORT') ORDER BY entity_id, id")
-                    .param("entity", entity.name())
+                    + "AND entity_id IN (:entityIds) AND op IN (:creations) ORDER BY entity_id, id")
+                    .param("entity", entity.name()).param("creations", CREATIONS)
                     .param("entityIds", chunk)
                     .query((rs, _) -> Map.entry(rs.getString("entity_id"),
                             Objects.<Instant>requireNonNull(UtcTime.read(rs, "occurred_at"))))
@@ -1348,9 +1407,9 @@ public class HistoryQueryRepository {
     public Optional<TransitionMeta> latestTransition(HistoryEntity entity, String entityId) {
         return jdbc.sql(sqlBuilder.applyLimit(
                 "SELECT id, from_state, to_state, login, source_ref FROM history "
-                        + "WHERE entity = :entity AND entity_id = :entityId AND op = 'TRANSITION' ORDER BY id DESC",
+                        + "WHERE entity = :entity AND entity_id = :entityId AND op = :transition ORDER BY id DESC",
                 "1"))
-                .param("entity", entity.name())
+                .param("entity", entity.name()).param("transition", HistoryOp.TRANSITION.name())
                 .param("entityId", entityId)
                 .query((rs, _) -> new TransitionMeta(rs.getLong("id"), rs.getString("from_state"),
                         rs.getString("to_state"), rs.getString("login"), rs.getString("source_ref")))

@@ -70,7 +70,7 @@ public class UtcSessionCheck {
     }
 
     /**
-     * The session clock is the ANSI {@code LOCALTIMESTAMP} (the wall clock of the session), not a function of one DBMS.
+     * The session clock is the ANSI {@code LOCALTIMESTAMP} (the wall clock of the session).
      * It is the point of the check: the session zone is what {@code LOCALTIMESTAMP} shows, and the guard compares that with
      * the UTC clock. The application itself never reads a time from the database (the {@code Clock} is the only "now").
      */

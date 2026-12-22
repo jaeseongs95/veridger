@@ -24,7 +24,7 @@ public class StatsQueryRepository {
     private static final String ISSUE_BREAKDOWN_MILESTONE =
             "SELECT severity, status, COUNT(*) AS n FROM issue WHERE project_id = :project "
                     + "AND id IN (SELECT item_id FROM milestone_item WHERE project_id = :project "
-                    + "AND item_kind = 'issue' AND milestone_id = :milestoneId) "
+                    + "AND item_kind = " + StateParameters.token(HistoryEntity.ISSUE) + " AND milestone_id = :milestoneId) "
                     + "GROUP BY severity, status ORDER BY severity, status";
     private static final String ISSUE_BREAKDOWN_PROJECT =
             "SELECT severity, status, COUNT(*) AS n FROM issue WHERE project_id = :project "
@@ -39,7 +39,7 @@ public class StatsQueryRepository {
     private final JdbcClient jdbc;
 
     public StatsQueryRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
+        this.jdbc = StateParameters.binding(jdbc);
     }
 
     /** Issue counts by status and by severity, both from one read of the issues. */
@@ -369,7 +369,7 @@ public class StatsQueryRepository {
         } else if (allowedChunk != null) {
             spec = spec.param("allowedProjects", allowedChunk);
         }
-        return MilestoneRepository.bindItemFilter(StateParameters.bind(spec), milestoneId);
+        return MilestoneRepository.bindItemFilter(spec, milestoneId);
     }
 
     private static void requireProjectForMilestone(@Nullable ProjectId project, @Nullable String milestoneId) {

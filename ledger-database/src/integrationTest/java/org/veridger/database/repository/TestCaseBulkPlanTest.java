@@ -13,10 +13,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.veridger.database.support.DatabaseTest;
+import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Project;
@@ -26,9 +27,10 @@ import org.veridger.domain.value.Sha256;
 /**
  * The first sync of a large suite writes its cases and links and reads them back in the same transaction, before any
  * statistics of the planner know the new rows. Each chunk of the read by ids stays an index read of its own ids, at the
- * largest number of cases one sync may hold.
+ * largest number of cases one sync may hold. It runs as the application account, as the server does: the refresh of the
+ * statistics needs a right that the owner of the tables has anyway.
  */
-@DatabaseTest
+@ExtendWith(LedgerDatabaseExtension.class)
 class TestCaseBulkPlanTest {
 
     private static final Logger LOG = LoggerFactory.getLogger(TestCaseBulkPlanTest.class);
@@ -44,7 +46,13 @@ class TestCaseBulkPlanTest {
 
     @Test
     @DisplayName("TCM-BULK-01: after the first sync of 100,000 cases, each chunk of the read of the enabled cases of the milestone in the same transaction reads its own rows and not the project's")
-    void theReadAfterALargeFirstSyncReadsOnlyItsOwnRows(LedgerTestContext ctx) {
+    void theReadAfterALargeFirstSyncReadsOnlyItsOwnRows() {
+        try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
+            readAfterALargeFirstSync(ctx);
+        }
+    }
+
+    private static void readAfterALargeFirstSync(LedgerTestContext ctx) {
         Project project = new Seed(ctx).project();
         String pid = project.id().value();
         String code = project.code().value();

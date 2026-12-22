@@ -14,15 +14,15 @@ import java.util.function.ToLongFunction;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The one place that cuts the values of an {@code IN} list into portable chunks (at most {@value #CHUNK_SIZE} per
- * statement, within the 1,000-item limit of Oracle and the 2,100-parameter limit of SQL Server). Every value is read once,
+ * The one place that cuts the values of an {@code IN} list into chunks (at most {@value #CHUNK_SIZE} per statement), so that a
+ * statement stays far below the 65,535 parameters that PostgreSQL takes and its text stays short. Every value is read once,
  * in the order it came in. A query run once per chunk is merged here too, so every repository cuts and merges the same
  * way.
  */
 public final class InLists {
 
     static final int CHUNK_SIZE = 500;
-    /** Safe ceiling on bound IN-list parameters per statement (below SQL Server's 2,100 limit). */
+    /** The most IN-list parameters that one statement binds, however often it names the list. */
     static final int MAX_SQL_PARAMETERS = 2000;
 
     private InLists() {

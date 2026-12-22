@@ -137,7 +137,8 @@ What every target has in common:
   therefore needs only its own `--name=<name>` and its own ports.
 - **Two database accounts**, created beforehand with the PostgreSQL tools of your choice (creating an account is not part of the
   product). The application account is used by both servers and by the owner commands of `ledger-cli`; `migrate` gives it the least
-  privilege of `ledger-database/src/main/resources/db-templates/dml-grants.sql` (no DDL, no `UPDATE` or `DELETE` on the history). The
+  privilege of `ledger-database/src/main/resources/db-templates/dml-grants.sql` (no DDL, no `UPDATE` or `DELETE` on the history;
+  `MAINTAIN` on `test_case`, `test_case_milestone` and `test_case_state` only, to refresh the planner statistics after a large sync). The
   DDL account is used only by `migrate` and `setup` (which owns the database so it can place the ledger schema and set the
   default `search_path` to it); its password is typed with hidden input and is never stored. The session time zone of the
   database must be UTC. `migrate --app-account=<account>` lets the application account use the schema together with its table

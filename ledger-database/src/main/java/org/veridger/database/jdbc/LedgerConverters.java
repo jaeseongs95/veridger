@@ -49,7 +49,8 @@ final class LedgerConverters {
         pair(converters, CriterionId.class, CriterionId::new, CriterionId::value);
         pair(converters, CodeValue.class, CodeValue::new, CodeValue::value);
         pair(converters, Sha256.class, Sha256::new, Sha256::hex);
-        pair(converters, OperationKey.class, OperationKey::parse, OperationKey::toString);
+        // the constructor, not parse: a stored key may be older than the rule on its characters
+        pair(converters, OperationKey.class, OperationKey::new, OperationKey::toString);
         pair(converters, AuthorId.class, AuthorId::new, AuthorId::value);
         pair(converters, ActorId.class, ActorId::ofStored, ActorId::value);
         pair(converters, JsonDocument.class, JsonDocument::new, JsonDocument::text);

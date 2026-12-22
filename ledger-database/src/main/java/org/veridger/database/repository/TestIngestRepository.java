@@ -124,8 +124,8 @@ public class TestIngestRepository {
             @Nullable String targetMilestones, boolean unlinkMissing, String author, String sha256, long size) {
         StringBuilder sql = new StringBuilder("SELECT ").append(COLUMNS)
                 .append(" FROM test_ingest WHERE project_id = :project AND created_by = :by AND file_sha256 = :sha ")
-                .append("AND byte_size = :size AND file_format = 'MANIFEST_NDJSON' AND run_id IS NULL ")
-                .append("AND state = 'STAGED' AND unlink_missing_flag = :unlink ");
+                .append("AND byte_size = :size AND file_format = :manifest AND run_id IS NULL ")
+                .append("AND state = :staged AND unlink_missing_flag = :unlink ");
         if (milestone == null) {
             sql.append("AND milestone_id IS NULL ");
         } else {
@@ -139,6 +139,7 @@ public class TestIngestRepository {
         sql.append("ORDER BY created_at DESC, id DESC");
         JdbcClient.StatementSpec spec = jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count"))
                 .param("project", project).param("by", author).param("sha", sha256).param("size", size)
+                .param("manifest", TestIngestFormat.MANIFEST_NDJSON.name()).param("staged", TestIngestState.STAGED.name())
                 .param("unlink", unlinkMissing ? 1 : 0).param("row_count", 1);
         if (milestone != null) {
             spec = spec.param("milestone", milestone);
@@ -151,22 +152,24 @@ public class TestIngestRepository {
 
     /** How many unexpired files of the project are staged: uploaded or being uploaded and not read yet. */
     public int stagedInProject(String project, Instant now) {
-        return jdbc.sql("SELECT COUNT(*) FROM test_ingest WHERE project_id = :project AND state = 'STAGED' "
+        return jdbc.sql("SELECT COUNT(*) FROM test_ingest WHERE project_id = :project AND state = :staged "
                 + "AND purge_after > :now")
-                .param("project", project).param("now", UtcTime.toDb(now)).query(Integer.class).single();
+                .param("project", project).param("staged", TestIngestState.STAGED.name())
+                .param("now", UtcTime.toDb(now)).query(Integer.class).single();
     }
 
     /** How many unexpired files of the author are staged, in any project. */
     public int stagedByAuthor(String author, Instant now) {
-        return jdbc.sql("SELECT COUNT(*) FROM test_ingest WHERE created_by = :by AND state = 'STAGED' "
+        return jdbc.sql("SELECT COUNT(*) FROM test_ingest WHERE created_by = :by AND state = :staged "
                 + "AND purge_after > :now")
-                .param("by", author).param("now", UtcTime.toDb(now)).query(Integer.class).single();
+                .param("by", author).param("staged", TestIngestState.STAGED.name())
+                .param("now", UtcTime.toDb(now)).query(Integer.class).single();
     }
 
     /** The declared bytes of every file whose bytes are kept (any state but PURGED): what the budget counts. */
     public long keptBytes() {
-        return jdbc.sql("SELECT COALESCE(SUM(byte_size), 0) FROM test_ingest WHERE state <> 'PURGED'").query(Long.class)
-                .single();
+        return jdbc.sql("SELECT COALESCE(SUM(byte_size), 0) FROM test_ingest WHERE state <> :purged")
+                .param("purged", TestIngestState.PURGED.name()).query(Long.class).single();
     }
 
     public Received received(String ingestId) {
@@ -208,16 +211,18 @@ public class TestIngestRepository {
 
     /** The file was read and its results published; its bytes are kept until {@code purgeAfter}. */
     public void markParsed(String id, String parserVersion, Instant purgeAfter) {
-        requireOne(id, jdbc.sql("UPDATE test_ingest SET state = 'PARSED', parser_version = :parser, purge_after = :purge "
-                + "WHERE id = :id AND state = 'STAGED'").param("parser", parserVersion)
+        requireOne(id, jdbc.sql("UPDATE test_ingest SET state = :parsed, parser_version = :parser, purge_after = :purge "
+                + "WHERE id = :id AND state = :staged").param("parser", parserVersion)
+                .param("parsed", TestIngestState.PARSED.name()).param("staged", TestIngestState.STAGED.name())
                 .param("purge", UtcTime.toDb(purgeAfter)).param("id", id).update());
     }
 
     /** The file could not be read; only the line and a short reason are kept, never its content. */
     public void markFailed(String id, String parserVersion, Instant purgeAfter, @Nullable Long line,
             @Nullable String text) {
-        requireOne(id, jdbc.sql("UPDATE test_ingest SET state = 'FAILED', parser_version = :parser, purge_after = :purge, "
-                + "error_line = :line, error_text = :text WHERE id = :id AND state = 'STAGED'")
+        requireOne(id, jdbc.sql("UPDATE test_ingest SET state = :failed, parser_version = :parser, purge_after = :purge, "
+                + "error_line = :line, error_text = :text WHERE id = :id AND state = :staged")
+                .param("failed", TestIngestState.FAILED.name()).param("staged", TestIngestState.STAGED.name())
                 .param("parser", parserVersion).param("purge", UtcTime.toDb(purgeAfter)).param("line", line, Types.BIGINT)
                 .param("text", text, Types.VARCHAR).param("id", id).update());
     }
@@ -231,7 +236,8 @@ public class TestIngestRepository {
     /** The bytes of the file were deleted; the row stays. */
     public void markPurged(String id) {
         jdbc.sql("DELETE FROM test_ingest_file WHERE ingest_id = :id").param("id", id).update();
-        jdbc.sql("UPDATE test_ingest SET state = 'PURGED' WHERE id = :id").param("id", id).update();
+        jdbc.sql("UPDATE test_ingest SET state = :purged WHERE id = :id").param("purged", TestIngestState.PURGED.name())
+                .param("id", id).update();
     }
 
     /**
@@ -239,9 +245,10 @@ public class TestIngestRepository {
      * {@code purge_after} (left unfinished), oldest first.
      */
     public List<Ingest> due(Instant now, int limit) {
-        return jdbc.sql(sqlBuilder.applyLimit("SELECT " + COLUMNS + " FROM test_ingest WHERE state <> 'PURGED' "
+        return jdbc.sql(sqlBuilder.applyLimit("SELECT " + COLUMNS + " FROM test_ingest WHERE state <> :purged "
                 + "AND purge_after < :now ORDER BY purge_after, id", ":row_count"))
-                .param("now", UtcTime.toDb(now)).param("row_count", limit).query(TestIngestRepository::row).list();
+                .param("purged", TestIngestState.PURGED.name()).param("now", UtcTime.toDb(now)).param("row_count", limit)
+                .query(TestIngestRepository::row).list();
     }
 
     private static Ingest row(ResultSet rs, int n) throws SQLException {

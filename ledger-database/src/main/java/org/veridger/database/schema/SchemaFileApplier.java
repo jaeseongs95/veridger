@@ -26,7 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
  * The use case "apply one schema file": one attempt is one transaction (principle 4.4). Its first statement inserts the row of
  * its own {@code (version, attempt)} as FAILED, the claim of the attempt; then come the data checks of the file
  * ({@link MigrationDataCheckRepository}, most files have none), then the statements of the file; its last statement turns that one
- * row to SUCCEEDED. So a file that fails leaves neither a half-built schema (on a DBMS with transactional DDL) nor a SUCCEEDED
+ * row to SUCCEEDED. The DDL of PostgreSQL is transactional, so a file that fails leaves neither a half-built schema nor a SUCCEEDED
  * row, and a second runner that claims the same attempt waits in the database for the first one and then gets the duplicate key,
  * which is how it learns that the attempt is taken.
  *

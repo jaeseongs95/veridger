@@ -13,6 +13,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
@@ -85,6 +86,10 @@ public final class TestDatabase {
     }
     /** A schema older than this belongs to a run that ended without dropping it. */
     public static final Duration LEFTOVER_AGE = Duration.ofHours(2);
+    /** How long the sweep waits for a lock of a leftover: a schema that is locked longer is in use and stays. */
+    private static final String SWEEP_LOCK_TIMEOUT = "1s";
+    /** The SQLSTATE of PostgreSQL for a lock that was not free within {@code lock_timeout} (lock_not_available). */
+    private static final String LOCK_NOT_AVAILABLE = "55P03";
 
     private static final Logger LOG = LoggerFactory.getLogger(TestDatabase.class);
     private static final TestDatabase SHARED = new TestDatabase(TestDatabaseSettings.fromSystemProperties());
@@ -161,14 +166,11 @@ public final class TestDatabase {
         }
     }
 
-    /** A pool of the application account of its own whose sessions run in {@code zone}; the caller closes it. */
-    public HikariDataSource newAppPool(String zone) {
-        appPool();
-        return open(settings.appUser(), settings.appPassword().orElse(null), EXTRA_POOL_SIZE, zone,
-                TestDatabaseSettings.APP_USER_PROPERTY);
-    }
-
-    /** The pool configuration of an account (public for the test of the credentials; nothing is connected here). */
+    /**
+     * The pool configuration of an account (public for the test of the credentials; nothing is connected here).
+     *
+     * @throws java.time.DateTimeException when {@code zone} is not the id of a time zone
+     */
     public static HikariConfig config(TestDatabaseSettings settings, String account, @Nullable String password, int size,
             String zone) {
         HikariConfig config = new HikariConfig();
@@ -179,7 +181,8 @@ public final class TestDatabase {
         }
         config.setMaximumPoolSize(size);
         config.setMinimumIdle(0);
-        config.setConnectionInitSql("SET TIME ZONE '" + zone + "'; SET synchronous_commit = off");
+        // SET TIME ZONE takes no parameter; the id of a zone has no quote
+        config.setConnectionInitSql("SET TIME ZONE '" + ZoneId.of(zone).getId() + "'; SET synchronous_commit = off");
         config.setPoolName("ledger-test-" + account);
         return config;
     }
@@ -291,19 +294,19 @@ public final class TestDatabase {
     /**
      * Drops the test schemas that are older than {@code age} and not actively locked or referenced by another session:
      * the leftovers of a run that ended without dropping them. A younger or active schema may belong to a test that is
-     * running and stays. Returns the dropped names.
+     * running and stays. The sessions are read again before each drop, and the drop itself gives up when another session
+     * holds a lock in the schema, so a schema that a session begins to use in between stays too. Returns the dropped names.
      *
      * @throws IllegalStateException when the sessions that use a schema cannot be told: then nothing is dropped, since a
      *         schema of a run that is going on could not be told from a leftover
      */
     public List<String> sweep(Duration age) {
         Instant limit = Instant.now().minus(age);
-        Set<String> active = activeSchemasOfOtherSessions(pool());
         List<String> dropped = new ArrayList<>();
         for (String name : testSchemas()) {
             Matcher stamp = SCHEMA_NAME.matcher(name);
-            if (stamp.matches() && createdAt(stamp.group(1)).isBefore(limit) && !active.contains(name)) {
-                drop(name);
+            if (stamp.matches() && createdAt(stamp.group(1)).isBefore(limit)
+                    && !activeSchemasOfOtherSessions(pool()).contains(name) && dropUnlessLocked(name)) {
                 dropped.add(name);
             }
         }
@@ -311,6 +314,24 @@ public final class TestDatabase {
             LOG.warn("dropped {} test schemas of an earlier run: {}", dropped.size(), dropped);
         }
         return dropped;
+    }
+
+    /** Drops the leftover {@code name}; false when another session holds a lock in it. */
+    private boolean dropUnlessLocked(String name) {
+        try {
+            inTransaction(pool(), connection -> {
+                setLocalConfig(connection, "lock_timeout", SWEEP_LOCK_TIMEOUT);
+                execute(connection, SchemaDdl.DROP_SCHEMA_IF_EXISTS_CASCADE, name, null, null);
+            });
+        } catch (SQLException e) {
+            if (LOCK_NOT_AVAILABLE.equals(e.getSQLState())) {
+                LOG.info("the old test schema {} is locked by another session and stays", name);
+                return false;
+            }
+            throw new IllegalStateException("the test database refused to drop the leftover schema " + name, e);
+        }
+        schemas.remove(name);
+        return true;
     }
 
     /** The test schemas that another session locks or names in a running query; a failure to read them is thrown. */
@@ -415,33 +436,53 @@ public final class TestDatabase {
     }
 
     private void runDdl(SchemaDdl ddl, String action, String schema, @Nullable String table, @Nullable String grantee) {
-        try (Connection connection = pool().getConnection()) {
-            boolean previousAutoCommit = connection.getAutoCommit();
+        try {
+            inTransaction(pool(), connection -> execute(connection, ddl, schema, table, grantee));
+        } catch (SQLException e) {
+            throw new IllegalStateException("the test database refused to " + action, e);
+        }
+    }
+
+    private static void execute(Connection connection, SchemaDdl ddl, String schema, @Nullable String table,
+            @Nullable String grantee) throws SQLException {
+        setLocalConfig(connection, "ledger.schema", schema);
+        if (table != null) {
+            setLocalConfig(connection, "ledger.table", table);
+        }
+        if (grantee != null) {
+            setLocalConfig(connection, "ledger.grantee", grantee);
+        }
+        try (PreparedStatement statement = connection.prepareStatement(ddl.sql)) {
+            statement.execute();
+        }
+    }
+
+    /** Statements of one transaction. */
+    @FunctionalInterface
+    interface SqlWork {
+
+        void run(Connection connection) throws SQLException;
+    }
+
+    /**
+     * Runs {@code work} in one transaction on a connection of {@code pool}. The first failure is thrown and a failed rollback is
+     * added to it.
+     * The pool puts the auto-commit mode back when the connection is returned.
+     */
+    static void inTransaction(DataSource pool, SqlWork work) throws SQLException {
+        try (Connection connection = pool.getConnection()) {
             connection.setAutoCommit(false);
             try {
-                setLocalConfig(connection, "ledger.schema", schema);
-                if (table != null) {
-                    setLocalConfig(connection, "ledger.table", table);
-                }
-                if (grantee != null) {
-                    setLocalConfig(connection, "ledger.grantee", grantee);
-                }
-                try (PreparedStatement statement = connection.prepareStatement(ddl.sql)) {
-                    statement.execute();
-                }
+                work.run(connection);
                 connection.commit();
-            } catch (SQLException failure) {
+            } catch (SQLException | RuntimeException failure) {
                 try {
                     connection.rollback();
                 } catch (SQLException rollbackFailure) {
                     failure.addSuppressed(rollbackFailure);
                 }
                 throw failure;
-            } finally {
-                connection.setAutoCommit(previousAutoCommit);
             }
-        } catch (SQLException e) {
-            throw new IllegalStateException("the test database refused to " + action, e);
         }
     }
 

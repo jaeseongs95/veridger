@@ -110,6 +110,23 @@ public final class LedgerTestContext implements AutoCloseable {
         return new LedgerTestContext(pool, null, null, schema, false);
     }
 
+    /**
+     * A context on a database of its own whose sessions are those of the application account, with the rights that the grant
+     * template gives it and no others: the account the servers run as.
+     */
+    public static LedgerTestContext createForApplicationAccount() {
+        ClonedDatabase copy = TestDatabases.shared().newDatabase();
+        try {
+            String copySchema = Objects.requireNonNull(copy.schema(), "copy schema");
+            TestSchemaServices.grants(new SchemaDataSource(copy.owner(), copySchema))
+                    .apply(TestDatabases.shared().settings().appUser());
+            return new LedgerTestContext(new SchemaDataSource(copy.app(), copySchema), null, copy, copySchema, false);
+        } catch (RuntimeException e) {
+            copy.close();
+            throw e;
+        }
+    }
+
     /** Sets the clock back to {@link #START} and forgets the recorded statements: the shared context does so before every test. */
     void reset() {
         clock.set(START);

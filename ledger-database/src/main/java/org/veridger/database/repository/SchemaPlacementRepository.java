@@ -3,6 +3,7 @@
 package org.veridger.database.repository;
 
 import java.util.Collection;
+import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -26,12 +27,15 @@ public class SchemaPlacementRepository {
     }
 
     /**
-     * Whether the account of the connection owns the database or is a member of the role that owns it (or is a superuser), which
-     * is what {@code ALTER DATABASE} asks for (<a href="https://www.postgresql.org/docs/current/sql-alterdatabase.html">https://www.postgresql.org/docs/current/sql-alterdatabase.html</a>).
+     * Whether the account of the connection has the rights of the owner of the database, which {@code ALTER DATABASE} asks for: it
+     * is the owner, it inherits the rights of the role that owns the database, or it is a superuser. {@code USAGE} asks for the
+     * rights the account has without {@code SET ROLE}; {@code MEMBER} would also answer yes for a membership granted
+     * {@code WITH INHERIT FALSE}, for which the database refuses the statement
+     * (<a href="https://www.postgresql.org/docs/current/functions-info.html#FUNCTIONS-INFO-ACCESS">https://www.postgresql.org/docs/current/functions-info.html#FUNCTIONS-INFO-ACCESS</a>).
      */
     public boolean ownsDatabase() {
         return jdbc.sql("""
-                SELECT pg_has_role(d.datdba, 'MEMBER') FROM pg_database d WHERE d.datname = current_database()
+                SELECT pg_has_role(d.datdba, 'USAGE') FROM pg_database d WHERE d.datname = current_database()
                 """).query(Boolean.class).single();
     }
 
@@ -130,6 +134,19 @@ public class SchemaPlacementRepository {
                 END
                 $$
                 """).update();
+    }
+
+    /**
+     * The {@code search_path} that the database itself gives every new session ({@code ALTER DATABASE ... SET search_path}), as it
+     * is stored; empty when the database sets none.
+     */
+    public Optional<String> databaseDefaultSearchPath() {
+        return jdbc.sql("""
+                SELECT substring(setting FROM char_length('search_path=') + 1) FROM pg_db_role_setting s
+                JOIN pg_database d ON d.oid = s.setdatabase
+                CROSS JOIN LATERAL unnest(s.setconfig) AS setting
+                WHERE d.datname = current_database() AND s.setrole = 0 AND setting LIKE 'search_path=%'
+                """).query(String.class).optional();
     }
 
     /**

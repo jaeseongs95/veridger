@@ -124,7 +124,8 @@ Docker Engine과 Compose v2 기반 Linux 컨테이너 배포는 [Docker 및 Comp
   인스턴스에는 자기 `--name=<name>`과 자기 포트만 있으면 됩니다.
 - **데이터베이스 계정 둘.** 설치 전에 원하는 PostgreSQL 도구로 만들어 둡니다(계정 생성은 제품에 속하지 않습니다). 앱 계정은 두 서버와 `ledger-cli`의
   소유자 명령이 함께 쓰며, `migrate`가 `ledger-database/src/main/resources/db-templates/dml-grants.sql`의 최소 권한을 부여합니다(DDL 없음, 이력에
-  `UPDATE`와 `DELETE` 없음). DDL 계정은 `migrate`와 `setup`에만 쓰며(장부 스키마를 배치하고 기본 `search_path`를 맞추기 위해 데이터베이스 소유자여야 함),
+  `UPDATE`와 `DELETE` 없음, 큰 동기화 뒤 플래너 통계를 갱신하도록 `test_case`, `test_case_milestone`, `test_case_state`에만 `MAINTAIN`).
+  DDL 계정은 `migrate`와 `setup`에만 쓰며(장부 스키마를 배치하고 기본 `search_path`를 맞추기 위해 데이터베이스 소유자여야 함),
   비밀번호는 숨김 입력으로 받고 저장하지 않습니다. 데이터베이스의 세션 시간대는 UTC여야 합니다. `migrate --app-account=<account>`가
   앱 계정에 스키마 사용 권한과 표 권한을 함께 주고, `setup`이 이를 확인합니다(첫 설정 참조).
 - **PostgreSQL 버전.** 이 저장소의 CI는 PostgreSQL 18에서 검증하며, 모듈 시험에는 18 이상이 필요합니다. 제품은 실행 시 최소 버전을 검사하지 않으므로

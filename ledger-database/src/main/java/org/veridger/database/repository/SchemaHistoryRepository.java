@@ -69,7 +69,7 @@ public class SchemaHistoryRepository {
         this.dataSource = dataSource;
     }
 
-    /** The name as the DBMS stores an unquoted identifier (JDBC metadata tells the folding). */
+    /** The name as the database stores an unquoted identifier (JDBC metadata tells the folding). */
     public static String fold(DatabaseMetaData metaData, String name) throws SQLException {
         if (metaData.storesUpperCaseIdentifiers()) {
             return name.toUpperCase(Locale.ROOT);
@@ -101,9 +101,8 @@ public class SchemaHistoryRepository {
     /**
      * Reads the database metadata through Spring's {@link JdbcUtils}, which gets and releases the connection. This and
      * {@link #fold} are the contact points with raw JDBC metadata, kept to the few questions that no Spring Data or
-     * {@code JdbcClient} call answers: whether a table or a schema exists, how the DBMS folds an unquoted identifier,
-     * and the nullability and length of a column. ANSI has no portable statement for these, and the JDBC metadata is the
-     * portable way (the schema files and the DBMS stay the one source of truth).
+     * {@code JdbcClient} call answers: whether a table or a schema exists, how the database folds an unquoted identifier,
+     * and the nullability and length of a column (the schema files and the database stay the one source of truth).
      */
     public static <T> T inspect(DataSource dataSource, DatabaseMetaDataCallback<T> callback) {
         try {
@@ -114,7 +113,7 @@ public class SchemaHistoryRepository {
         }
     }
 
-    /** Whether the schema is there (the JDBC metadata folds the name like the DBMS does). */
+    /** Whether the schema is there (the JDBC metadata folds the name like the database does). */
     public boolean schemaExists(String schema) {
         if (!SIMPLE_NAME.matcher(schema).matches()) {
             throw new IllegalArgumentException("schema name must be lower case letters, digits and _ (max 30): "
@@ -279,8 +278,9 @@ public class SchemaHistoryRepository {
      * @throws org.springframework.dao.IncorrectResultSizeDataAccessException when that row is not there (the attempt failed)
      */
     public void succeed(int version, int attempt) {
-        int changed = jdbc.sql("UPDATE schema_history SET outcome = 'SUCCEEDED' WHERE version = :version AND attempt = :attempt "
-                + "AND outcome = 'FAILED'").param("version", version).param("attempt", attempt).update();
+        int changed = jdbc.sql("UPDATE schema_history SET outcome = :succeeded WHERE version = :version AND attempt = :attempt "
+                + "AND outcome = :failed").param("succeeded", Outcome.SUCCEEDED.name()).param("failed", Outcome.FAILED.name())
+                .param("version", version).param("attempt", attempt).update();
         if (changed != 1) {
             throw new IncorrectResultSizeDataAccessException(1, changed);
         }

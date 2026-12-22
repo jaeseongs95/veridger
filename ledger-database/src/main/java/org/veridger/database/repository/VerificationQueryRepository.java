@@ -16,6 +16,8 @@ import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.DeliverableTarget;
+import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.VerificationShow;
 import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.value.MaxRows;
@@ -89,9 +91,7 @@ public class VerificationQueryRepository {
     private static final String RECORDS = "SELECT v.id, v.project_id, v.verdict, v.created_by, v.performed_at, v.recorded_at, "
             + "(SELECT COUNT(*) FROM verification_retraction r WHERE r.verification_id = v.id) AS retracted, "
             + "(SELECT COUNT(*) FROM verification_item i WHERE i.verification_id = v.id) AS items, "
-            + "(SELECT COUNT(*) FROM verification_item i WHERE i.verification_id = v.id AND i.outcome = 'PASS') AS passed, "
-            + "(SELECT COUNT(*) FROM verification_item i WHERE i.verification_id = v.id AND i.outcome = 'FAIL') AS failed, "
-            + "(SELECT COUNT(*) FROM verification_item i WHERE i.verification_id = v.id AND i.outcome = 'NA') AS na, "
+            + VerificationRepository.ITEM_COUNTS + ", "
             + "(SELECT COUNT(*) FROM verification_evidence e WHERE e.verification_id = v.id) AS evidence "
             + "FROM verification v";
 
@@ -101,8 +101,10 @@ public class VerificationQueryRepository {
     private static final String RETRACTED = "EXISTS (SELECT 1 FROM verification_retraction r WHERE r.verification_id = v.id)";
 
     private static final String RECORD_COUNTS_SELECT =
-            "SELECT COALESCE(SUM(CASE WHEN vr.verification_id IS NULL AND v.verdict = 'PASS' THEN 1 ELSE 0 END), 0) AS passed, "
-                    + "COALESCE(SUM(CASE WHEN vr.verification_id IS NULL AND v.verdict = 'FAIL' THEN 1 ELSE 0 END), 0) AS failed, "
+            "SELECT COALESCE(SUM(CASE WHEN vr.verification_id IS NULL AND v.verdict = "
+                    + StateParameters.of(VerificationVerdict.PASS) + " THEN 1 ELSE 0 END), 0) AS passed, "
+                    + "COALESCE(SUM(CASE WHEN vr.verification_id IS NULL AND v.verdict = "
+                    + StateParameters.of(VerificationVerdict.FAIL) + " THEN 1 ELSE 0 END), 0) AS failed, "
                     + "COALESCE(SUM(CASE WHEN vr.verification_id IS NOT NULL THEN 1 ELSE 0 END), 0) AS retracted "
                     + "FROM verification v LEFT JOIN verification_retraction vr ON vr.verification_id = v.id";
     private static final String RECORD_COUNT_SCALARS =
@@ -228,26 +230,33 @@ public class VerificationQueryRepository {
                 + "SELECT t2." + targetCol + " AS tid, MAX(COALESCE(h2.id, 9223372036854775807)) AS max_hid "
                 + "FROM verification_target t2 "
                 + "LEFT JOIN verification_retraction r2 ON r2.verification_id = t2.verification_id "
-                + "LEFT JOIN history h2 ON h2.entity = 'VERIFICATION' AND h2.entity_id = t2.verification_id AND h2.op = 'CREATE' "
+                + creationOf("h2", "t2")
                 + "WHERE " + targetGuard + " AND r2.verification_id IS NULL "
                 + "GROUP BY t2." + targetCol + ") m "
                 + "JOIN history h_win ON h_win.id = m.max_hid";
         String historylessFallback = "SELECT t3.verification_id FROM verification_target t3 "
                 + "JOIN verification v3 ON v3.id = t3.verification_id "
                 + "LEFT JOIN verification_retraction r3 ON r3.verification_id = t3.verification_id "
-                + "LEFT JOIN history h3 ON h3.entity = 'VERIFICATION' AND h3.entity_id = t3.verification_id AND h3.op = 'CREATE' "
+                + creationOf("h3", "t3")
                 + "WHERE " + fallbackGuard + " AND r3.verification_id IS NULL AND h3.id IS NULL "
                 + "AND NOT EXISTS ("
                 + "SELECT 1 FROM verification_target t4 "
                 + "JOIN verification v4 ON v4.id = t4.verification_id "
                 + "LEFT JOIN verification_retraction r4 ON r4.verification_id = t4.verification_id "
-                + "LEFT JOIN history h4 ON h4.entity = 'VERIFICATION' AND h4.entity_id = t4.verification_id AND h4.op = 'CREATE' "
+                + creationOf("h4", "t4")
                 + "WHERE t4." + targetCol + " = t3." + targetCol + " AND t4.verification_id <> t3.verification_id "
                 + "AND r4.verification_id IS NULL AND h4.id IS NULL "
                 + "AND (v4.recorded_at > v3.recorded_at "
                 + "OR (v4.recorded_at = v3.recorded_at AND v4.ver_no > v3.ver_no) "
                 + "OR (v4.recorded_at = v3.recorded_at AND v4.ver_no = v3.ver_no AND v4.id > v3.id)))";
         return historyWinner + " UNION ALL " + historylessFallback;
+    }
+
+    /** The join of the history row that created the record of the target row {@code target}. */
+    private static String creationOf(String history, String target) {
+        return "LEFT JOIN history " + history + " ON " + history + ".entity = " + StateParameters.of(HistoryEntity.VERIFICATION)
+                + " AND " + history + ".entity_id = " + target + ".verification_id AND " + history + ".op = "
+                + StateParameters.of(HistoryOp.CREATE) + " ";
     }
 
     /**
@@ -272,7 +281,7 @@ public class VerificationQueryRepository {
     private final SqlBuilder sqlBuilder;
 
     public VerificationQueryRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
+        this.jdbc = StateParameters.binding(jdbc);
         this.sqlBuilder = sqlBuilder;
     }
 
@@ -383,7 +392,8 @@ public class VerificationQueryRepository {
 
     private List<Row> fetchRecords(String limitedSql, Filter filter, MaxRows maxRows, @Nullable Cursor after,
             @Nullable List<String> allowedChunk) {
-        JdbcClient.StatementSpec spec = bindRecords(jdbc.sql(limitedSql).param("row_count", maxRows.value() + 1),
+        JdbcClient.StatementSpec spec = bindRecords(
+                jdbc.sql(limitedSql).param("row_count", maxRows.value() + 1),
                 filter, filter.show(), allowedChunk);
         if (after != null) {
             spec = spec.param("at", UtcTime.toDb(after.at()));

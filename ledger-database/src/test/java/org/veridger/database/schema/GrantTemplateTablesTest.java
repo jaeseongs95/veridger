@@ -51,6 +51,20 @@ class GrantTemplateTablesTest {
     }
 
     @Test
+    @DisplayName("a grant of MAINTAIN is a plain grant of the template, alone or with the other rights; a right the template has no use for is not")
+    void maintainIsAPlainGrant() {
+        assertThat(GrantTemplate.of("""
+                GRANT SELECT, INSERT, UPDATE, MAINTAIN ON a_table TO ${dml_account};
+                GRANT MAINTAIN ON b_table TO ${dml_account};
+                """).tables()).containsExactly("a_table", "b_table");
+        for (String right : List.of("TRUNCATE", "REFERENCES", "TRIGGER", "SELECT, TRUNCATE")) {
+            String text = "GRANT " + right + " ON a_table TO ${dml_account};";
+            assertThatThrownBy(() -> GrantTemplate.of(text)).as(text).isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining(GrantTemplate.LOCATION);
+        }
+    }
+
+    @Test
     @DisplayName("FUP-33: a template statement that is no plain grant to the placeholder account, or a template that grants nothing, is refused when it is read, so no table can be skipped; a template that cannot be read is an I/O failure naming it")
     void aStatementThatIsNoPlainGrantIsRefused() {
         for (String text : List.of("GRANT SELECT ON a_table TO ${dml_account};\nCREATE TABLE b_table (id INT);",

@@ -30,7 +30,7 @@ import org.veridger.database.schema.GrantApplier;
 public final class QueryRows {
 
     private static final Pattern GRANT_LINE = Pattern.compile(
-            "GRANT ((?:SELECT|INSERT|UPDATE|DELETE)(?:, (?:SELECT|INSERT|UPDATE|DELETE))*) "
+            "GRANT ((?:SELECT|INSERT|UPDATE|DELETE|MAINTAIN)(?:, (?:SELECT|INSERT|UPDATE|DELETE|MAINTAIN))*) "
                     + "ON ([a-z][a-z0-9_]{0,29}) TO \\$\\{dml_account};");
     private static final Pattern ACCOUNT_NAME = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,29}");
 
@@ -42,6 +42,8 @@ public final class QueryRows {
         UPDATE("DO $$ BEGIN EXECUTE format('GRANT UPDATE ON %I.%I TO %I', "
                 + "current_schema(), current_setting('ledger.grant_table'), current_setting('ledger.grant_account')); END $$"),
         DELETE("DO $$ BEGIN EXECUTE format('GRANT DELETE ON %I.%I TO %I', "
+                + "current_schema(), current_setting('ledger.grant_table'), current_setting('ledger.grant_account')); END $$"),
+        MAINTAIN("DO $$ BEGIN EXECUTE format('GRANT MAINTAIN ON %I.%I TO %I', "
                 + "current_schema(), current_setting('ledger.grant_table'), current_setting('ledger.grant_account')); END $$");
 
         private final String sql;

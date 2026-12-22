@@ -30,23 +30,20 @@ import org.veridger.domain.value.ProjectId;
 public class AdrRepository {
 
     /**
-     * The kinds of record an ADR links to; the token is the kind of the link and the prefix of its key. Each kind holds the whole
-     * fixed statement that adds its link row, so no statement text is put together when a link is added.
+     * The kinds of record an ADR links to; the token is the kind of the link and the prefix of its key, and the column holds the
+     * id of the linked record in the link row.
      */
     public enum LinkKind {
-        ISSUE("issue", "INSERT INTO adr_link (link_key, adr_id, issue_id, created_by) "
-                + "VALUES (:key, :adr, :target, :createdBy)"),
-        SPEC("spec", "INSERT INTO adr_link (link_key, adr_id, spec_id, created_by) "
-                + "VALUES (:key, :adr, :target, :createdBy)"),
-        TASK("task", "INSERT INTO adr_link (link_key, adr_id, task_id, created_by) "
-                + "VALUES (:key, :adr, :target, :createdBy)");
+        ISSUE("issue", "issue_id"),
+        SPEC("spec", "spec_id"),
+        TASK("task", "task_id");
 
         private final String token;
-        private final String insert;
+        private final String targetColumn;
 
-        LinkKind(String token, String insert) {
+        LinkKind(String token, String targetColumn) {
             this.token = token;
-            this.insert = insert;
+            this.targetColumn = targetColumn;
         }
 
         public String token() {
@@ -244,20 +241,17 @@ public class AdrRepository {
     }
 
     /**
-     * Adds the link of {@code adr} to {@code target}, unless it is there.
+     * Adds the link of {@code adr} to {@code target}, unless it is there. One statement decides it, so of two transactions that
+     * add the same link at the same time one adds it and the other finds it there.
      *
      * @return true when the row was added
      */
     public boolean link(AdrId adr, LinkKind kind, String target, String createdBy) {
         String key = kind.key(adr, target);
-        if (jdbc.sql("SELECT COUNT(*) FROM adr_link WHERE link_key = :key").param("key", key).query(Long.class)
-                .single() > 0) {
-            return false;
-        }
-        jdbc.sql(kind.insert)
-                .param("key", key).param("adr", adr.value()).param("target", target).param("createdBy", createdBy)
-                .update();
-        return true;
+        return sqlBuilder.generateInsertUnlessKey("adr_link",
+                List.of("link_key", "adr_id", kind.targetColumn, "created_by"), List.of("link_key"))
+                .insert(jdbc, statement -> statement.param("link_key", key).param("adr_id", adr.value())
+                        .param(kind.targetColumn, target).param("created_by", createdBy));
     }
 
     /**

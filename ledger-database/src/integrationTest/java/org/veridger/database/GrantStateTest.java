@@ -117,6 +117,30 @@ class GrantStateTest {
     }
 
     @Test
+    @DisplayName("a scope is live on a project while any author holds a live grant of it there: not one of another scope or project, nor an expired or revoked one")
+    void aScopeIsLiveOnAProjectWhileAnyAuthorHoldsIt() {
+        Project project = seed.project();
+        Project other = seed.project();
+        assertThat(grants.hasLiveScopeOnProject(project.id(), Scope.VERIFY, NOW)).isFalse();
+
+        grant(project, Seed.ALICE, Scope.VERIFY, NOW);
+        grant(project, Seed.ALICE, Scope.ISSUE, null);
+        grant(other, Seed.ALICE, Scope.VERIFY, null);
+        assertThat(grants.hasLiveScopeOnProject(project.id(), Scope.VERIFY, NOW)).as("it expires exactly now").isFalse();
+
+        SessionGrant live = grant(project, Seed.BOB, Scope.VERIFY, NOW.plusSeconds(1));
+        SessionGrant second = grant(project, AuthorId.of("claude:carol"), Scope.VERIFY, null);
+        assertThat(grants.hasLiveScopeOnProject(project.id(), Scope.VERIFY, NOW)).as("two authors hold it").isTrue();
+
+        ctx.txVoid(() -> {
+            grants.revoke(live.id(), NOW);
+            grants.revoke(second.id(), NOW);
+        });
+        assertThat(grants.hasLiveScopeOnProject(project.id(), Scope.VERIFY, NOW)).isFalse();
+        assertThat(grants.hasLiveScopeOnProject(other.id(), Scope.VERIFY, NOW)).isTrue();
+    }
+
+    @Test
     void aProjectScopedReadReturnsOnlyLiveGrantsForTheExactAuthorAndProject() {
         Project project = seed.project();
         Project other = seed.project();

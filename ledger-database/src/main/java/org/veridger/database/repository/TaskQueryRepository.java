@@ -45,7 +45,8 @@ public class TaskQueryRepository {
             + "AND (CAST(:state AS VARCHAR) IS NULL OR state = :state) "
             + "AND (CAST(:owner AS VARCHAR) IS NULL OR owner_actor_id = :owner) "
             + "AND (CAST(:milestoneId AS VARCHAR) IS NULL OR id IN (SELECT item_id FROM milestone_item "
-            + "WHERE project_id = :project AND item_kind = 'task' AND milestone_id = :milestoneId)) "
+            + "WHERE project_id = :project AND item_kind = " + StateParameters.token(HistoryEntity.TASK)
+            + " AND milestone_id = :milestoneId)) "
             + "AND (CAST(:createdFrom AS TIMESTAMP) IS NULL OR created_at >= :createdFrom) "
             + "AND (CAST(:createdUntil AS TIMESTAMP) IS NULL OR created_at < :createdUntil) "
             + "AND (CAST(:updatedFrom AS TIMESTAMP) IS NULL OR updated_at >= :updatedFrom) "
@@ -104,7 +105,7 @@ public class TaskQueryRepository {
     private final SqlBuilder sqlBuilder;
 
     public TaskQueryRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
+        this.jdbc = StateParameters.binding(jdbc);
         this.sqlBuilder = sqlBuilder;
     }
 
@@ -199,7 +200,7 @@ public class TaskQueryRepository {
         }
         TaskState state = filter.state();
         AttentionKind attention = filter.attention();
-        return StateParameters.bind(spec.param("project", project.value()))
+        return spec.param("project", project.value())
                 .param("state", state == null ? null : state.name(), Types.VARCHAR)
                 .param("owner", filter.owner(), Types.VARCHAR)
                 .param("milestoneId", milestoneId, Types.VARCHAR)

@@ -325,7 +325,7 @@ class TimeZoneTest {
             expected.put("test_run.created_at", I.plusSeconds(35));
             expected.put("test_run.published_at", I.plusSeconds(36));
             expected.put("test_run_shard.created_at", I.plusSeconds(37));
-            expected.put("test_case_state.result_at", I.plusSeconds(38));
+            expected.put("test_case_state.result_at", I.plusSeconds(61));
             expected.put("test_case_state.non_ci_result_at", I.plusSeconds(38));
             expected.put("test_selector.created_at", I.plusSeconds(39));
             expected.put("test_case_waiver.requested_at", I.plusSeconds(40));
@@ -381,6 +381,12 @@ class TimeZoneTest {
             runs.insertResults(run, results);
             runs.publish(open, 1, 1, 0, 0, 0, 0, I.plusSeconds(36));
             runs.applyResults(p, milestone, open, results, 1, I.plusSeconds(38));
+            // a later result of CI moves the time of the last result and leaves that of the last result outside CI
+            TestRunRepository.Run ci = new TestRunRepository.Run(code + "-TR-0002", p, milestone, 2, "rk2", "c".repeat(64), null,
+                    TestRunSource.CI, "sub", "main", "abc", 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0, Seed.ALICE.value(),
+                    I.plusSeconds(35), null, 0);
+            runs.insertRun(ci);
+            runs.applyResults(p, milestone, ci, results, 2, I.plusSeconds(61));
             JdbcClient jdbc = ctx.bean(JdbcClient.class);
             jdbc.sql("INSERT INTO test_selector (project_id, owner_entity, owner_id, selector_no, milestone_id, sel_mode, "
                     + "pattern_kind, pattern, created_by, created_at) VALUES (:p, 'TASK', 'T', 1, :m, 'INCLUDE', 'KEY', 'k', "

@@ -31,11 +31,9 @@ import org.springframework.stereotype.Repository;
 public class GrantStateRepository {
 
     private final JdbcClient jdbc;
-    private final SqlBuilder sqlBuilder;
 
-    public GrantStateRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
+    public GrantStateRepository(JdbcClient jdbc) {
         this.jdbc = jdbc;
-        this.sqlBuilder = sqlBuilder;
     }
 
     /**
@@ -140,9 +138,9 @@ public class GrantStateRepository {
     public Set<ProjectId> liveReadProjectIds(AuthorId author, Instant now) {
         List<ReadGrantRow> rows = jdbc.sql(
                 "SELECT author_id, project_id FROM session_grant "
-                        + "WHERE author_id = :author AND grant_scope = 'READ' AND revoked_at IS NULL "
+                        + "WHERE author_id = :author AND grant_scope = :scope AND revoked_at IS NULL "
                         + "AND (expires_at IS NULL OR expires_at > :now) ORDER BY project_id")
-                .param("author", author.value())
+                .param("author", author.value()).param("scope", Scope.READ.name())
                 .param("now", UtcTime.toDb(now))
                 .query((rs, _) -> new ReadGrantRow(rs.getString("author_id"), ProjectId.of(rs.getString("project_id"))))
                 .list();
@@ -175,15 +173,14 @@ public class GrantStateRepository {
 
     /** Whether any author holds a live grant for {@code scope} on {@code project} at {@code now}. */
     public boolean hasLiveScopeOnProject(ProjectId project, Scope scope, Instant now) {
-        return !jdbc.sql(sqlBuilder.applyLimit("SELECT 1 FROM session_grant "
+        return jdbc.sql("SELECT EXISTS (SELECT 1 FROM session_grant "
                 + "WHERE project_id = :project AND grant_scope = :scope AND revoked_at IS NULL "
-                + "AND (expires_at IS NULL OR expires_at > :now) ORDER BY author_id", "1"))
+                + "AND (expires_at IS NULL OR expires_at > :now))")
                 .param("project", project.value())
                 .param("scope", scope.name())
                 .param("now", UtcTime.toDb(now))
-                .query(Integer.class)
-                .list()
-                .isEmpty();
+                .query(Boolean.class)
+                .single();
     }
 
     /** The live grants of an author at {@code now}, ordered by project and scope. */

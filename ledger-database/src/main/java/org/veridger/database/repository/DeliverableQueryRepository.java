@@ -12,6 +12,7 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.CheckResult;
 import org.veridger.domain.rule.DeliverableTarget;
+import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.ProjectId;
@@ -58,14 +59,16 @@ public class DeliverableQueryRepository {
             + "COALESCE(i.title, s.title, t.title) AS target_title ";
 
     private static final String TARGETS = "FROM deliverable d "
-            + "LEFT JOIN issue i ON d.target_entity = 'ISSUE' AND i.id = d.target_id "
-            + "LEFT JOIN spec s ON d.target_entity = 'SPEC' AND s.id = d.target_id "
-            + "LEFT JOIN task t ON d.target_entity = 'TASK' AND t.id = d.target_id";
+            + "LEFT JOIN issue i ON d.target_entity = " + StateParameters.of(DeliverableTarget.ISSUE) + " AND i.id = d.target_id "
+            + "LEFT JOIN spec s ON d.target_entity = " + StateParameters.of(DeliverableTarget.SPEC) + " AND s.id = d.target_id "
+            + "LEFT JOIN task t ON d.target_entity = " + StateParameters.of(DeliverableTarget.TASK) + " AND t.id = d.target_id";
 
     /** The milestone holds the target of the deliverable (the kind of a milestone item is the token of the target). */
     private static final String IN_MILESTONE = "EXISTS (SELECT 1 FROM milestone_item mi WHERE mi.project_id = :project "
             + "AND mi.milestone_id = :milestoneId AND mi.item_id = d.target_id AND mi.item_kind = CASE d.target_entity "
-            + "WHEN 'ISSUE' THEN 'issue' WHEN 'SPEC' THEN 'spec' ELSE 'task' END)";
+            + "WHEN " + StateParameters.of(DeliverableTarget.ISSUE) + " THEN " + StateParameters.token(HistoryEntity.ISSUE)
+            + " WHEN " + StateParameters.of(DeliverableTarget.SPEC) + " THEN " + StateParameters.token(HistoryEntity.SPEC)
+            + " ELSE " + StateParameters.token(HistoryEntity.TASK) + " END)";
 
     private static final String MATCHING_WHERE = " WHERE "
             + "(CAST(:project AS VARCHAR) IS NULL OR COALESCE(i.project_id, s.project_id, t.project_id) = :project) "
@@ -89,7 +92,7 @@ public class DeliverableQueryRepository {
     private final SqlBuilder sqlBuilder;
 
     public DeliverableQueryRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
+        this.jdbc = StateParameters.binding(jdbc);
         this.sqlBuilder = sqlBuilder;
     }
 
@@ -111,7 +114,8 @@ public class DeliverableQueryRepository {
 
     /** One deliverable by its id. */
     public Optional<Row> find(long id) {
-        return jdbc.sql(COLUMNS + TARGETS + " WHERE d.id = :id").param("id", id).query((rs, _) -> row(rs)).optional();
+        return jdbc.sql(COLUMNS + TARGETS + " WHERE d.id = :id").param("id", id)
+                .query((rs, _) -> row(rs)).optional();
     }
 
     private static JdbcClient.StatementSpec bindMatching(JdbcClient.StatementSpec spec, Filter filter) {
@@ -125,8 +129,7 @@ public class DeliverableQueryRepository {
         String attachedMode = filterAttached == null ? "ANY" : filterAttached ? "YES" : "NO";
         DeliverableTarget filterTarget = filter.target();
         CodeValue filterKind = filter.kind();
-        return spec
-                .param("project", project, Types.VARCHAR)
+        return spec.param("project", project, Types.VARCHAR)
                 .param("milestoneId", milestoneId, Types.VARCHAR)
                 .param("target", filterTarget == null ? null : filterTarget.name(), Types.VARCHAR)
                 .param("targetId", filter.targetId(), Types.VARCHAR)

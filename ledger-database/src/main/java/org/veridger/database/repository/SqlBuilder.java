@@ -72,8 +72,18 @@ public class SqlBuilder {
         }
     }
 
-    /** The row-limit clause; the parameter is a JDBC placeholder, not the value. */
+    /** What {@link #generateLimit} joins into the clause: a named or positional parameter, or a fixed positive number of rows. */
+    private static final Pattern LIMIT_PARAMETER = Pattern.compile("\\?|:[a-z][a-z0-9_]*|[1-9]\\d{0,8}");
+
+    /**
+     * The row-limit clause; the parameter is a JDBC placeholder ({@code :name} or {@code ?}) or a number the code writes.
+     *
+     * @throws IllegalArgumentException a parameter of any other form
+     */
     public String generateLimit(String parameter) {
+        if (!LIMIT_PARAMETER.matcher(parameter).matches()) {
+            throw new IllegalArgumentException("the row limit is a parameter marker or a positive number: " + parameter);
+        }
         requirePostgreSql();
         // https://www.postgresql.org/docs/current/sql-select.html#SQL-LIMIT
         return "FETCH FIRST " + parameter + " ROWS ONLY";
@@ -116,21 +126,6 @@ public class SqlBuilder {
         return "SELECT CHAR_LENGTH(CAST(? AS VARCHAR(40))), CAST(? AS VARCHAR(40))";
     }
 
-    /**
-     * The statement that locks the table {@code table} against every write of another transaction until the transaction that runs
-     * it ends, while reads go on. The migrator takes it on the tables whose rows a schema file moves before it checks them, so that
-     * no row can be written between the check and the file. The table name is one of the fixed names of the migrator, never a value
-     * from outside.
-     */
-    public String generateWriteLock(String table) {
-        checkNames("table", List.of(table));
-        requirePostgreSql();
-        // EXCLUSIVE conflicts with ROW EXCLUSIVE (INSERT, UPDATE, DELETE) and allows ACCESS SHARE (SELECT), held to the end of the
-        //   transaction: https://www.postgresql.org/docs/current/sql-lock.html
-        //   https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-TABLES
-        return "LOCK TABLE " + table + " IN EXCLUSIVE MODE";
-    }
-
     /** Tables locked by migration pre-checks before moving rows. */
     enum LockTable {
         TEST_CASE("test_case", "LOCK TABLE test_case IN EXCLUSIVE MODE"),
@@ -149,9 +144,16 @@ public class SqlBuilder {
         }
     }
 
-    /** Locks a closed-set migration table against writes from other transactions until the caller's transaction ends. */
+    /**
+     * Locks a table of the closed set against every write of another transaction until the transaction of the caller ends, while
+     * reads go on. The migrator takes it on the tables whose rows a schema file moves before it checks them, so that no row can be
+     * written between the check and the file.
+     */
     void lockTable(JdbcClient jdbc, LockTable table) {
         requirePostgreSql();
+        // EXCLUSIVE conflicts with ROW EXCLUSIVE (INSERT, UPDATE, DELETE) and allows ACCESS SHARE (SELECT), held to the end of the
+        //   transaction: https://www.postgresql.org/docs/current/sql-lock.html
+        //   https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-TABLES
         jdbc.sql(table.lockSql).update();
     }
 
@@ -286,12 +288,37 @@ public class SqlBuilder {
 
     private static final Pattern ORDER_BY_CLAUSE = Pattern.compile("(?is)\\bORDER\\s+BY\\b");
 
-    /** Appends the row limit to an otherwise complete query; it must end with an ORDER BY, so the rows it keeps are always the same. */
+    /**
+     * Appends the row limit to an otherwise complete query; the query itself must have an ORDER BY, so the rows it keeps are always
+     * the same (one inside parentheses, of a subquery or a window, or inside a text literal does not order the rows of the query).
+     */
     public String applyLimit(String statement, String parameter) {
-        if (!ORDER_BY_CLAUSE.matcher(statement).find()) {
+        if (!ORDER_BY_CLAUSE.matcher(outermost(statement)).find()) {
             throw new IllegalArgumentException("applyLimit requires an ORDER BY clause, so the rows it keeps are always the same");
         }
         return statement + " " + generateLimit(parameter);
+    }
+
+    /** The text of {@code statement} outside every parenthesis and text literal. */
+    private static String outermost(String statement) {
+        StringBuilder text = new StringBuilder(statement.length());
+        int depth = 0;
+        boolean literal = false;
+        for (char c : statement.toCharArray()) {
+            if (c == '\'') {
+                literal = !literal;
+            } else if (!literal) {
+                if (c == '(') {
+                    depth++;
+                } else if (c == ')') {
+                    depth--;
+                    text.append(' ');
+                } else if (depth == 0) {
+                    text.append(c);
+                }
+            }
+        }
+        return text.toString();
     }
 
     /** Wraps a fixed lateral subquery carrying an {@code ORDER BY} clause with the row limit and enclosing fixed SQL. */

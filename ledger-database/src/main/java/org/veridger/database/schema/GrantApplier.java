@@ -21,9 +21,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Applies the grant template {@code db-templates/dml-grants.sql} to the application account: the account of the MCP server,
- * the admin web and the owner commands of the command line tool (they share one). The file holds ANSI {@code GRANT}
- * statements only (no DDL right, no {@code UPDATE} or {@code DELETE} on the history); creating the account is a statement
- * of the DBMS and stays an operator step done with the DBMS's own tools before the installation. It is run by the
+ * the admin web and the owner commands of the command line tool (they share one). The file holds plain {@code GRANT}
+ * statements only (no DDL right, no {@code UPDATE} or {@code DELETE} on the history); creating the account stays an operator
+ * step done with the tools of PostgreSQL before the installation. It is run by the
  * operator's {@code migrate} command through the DDL account (the one that may grant), after the schema is applied and
  * again after every upgrade, so that a table a later schema file adds is granted too. Granting a right twice changes nothing.
  *
@@ -35,18 +35,10 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>The grant step is one use case, so it is one transaction (principle 4.4): {@link #apply} is a {@code @Transactional}
  * method of a service, and the populator takes its connection from Spring's {@code DataSourceUtils}, so it joins that
- * transaction like the schema file of {@link SchemaFileApplier}. On a DBMS whose {@code GRANT} is transactional a statement that
- * fails takes the statements before it back (not checked here for any product: the DDL of the test PostgreSQL is transactional,
- * SCH-004, and that of its {@code GRANT} is assumed from it). Not every DBMS does that: MySQL lists {@code GRANT} among the statements that implicitly commit
- * (<a href="https://dev.mysql.com/doc/refman/8.4/en/implicit-commit.html">https://dev.mysql.com/doc/refman/8.4/en/implicit-commit.html</a>, "Statements that implicitly use or modify tables in the
- * mysql database") and Oracle commits the current transaction before and after every DDL statement, {@code GRANT} being one
- * (<a href="https://docs.oracle.com/en/database/oracle/oracle-database/23/sqlrf/Types-of-SQL-Statements.html">https://docs.oracle.com/en/database/oracle/oracle-database/23/sqlrf/Types-of-SQL-Statements.html</a>, "Data Definition
- * Language (DDL) Statements"). There a failure in the middle leaves part of the grants applied, however this class is
- * annotated; that is why the step is safe to run again: granting a privilege that the account has already adds it to those it
- * has (PostgreSQL: "These privileges are added to those already granted, if any",
- * <a href="https://www.postgresql.org/docs/current/sql-grant.html">https://www.postgresql.org/docs/current/sql-grant.html</a>; the other products are not checked here, INS-010 runs the step twice
- * on the test PostgreSQL), and {@code migrate} and {@code setup} run it on every call, so the next run finishes what a failed
- * one left.
+ * transaction like the schema file of {@link SchemaFileApplier}. {@code GRANT} is transactional in PostgreSQL, so a statement
+ * that fails takes the statements before it back. The step is safe to run again, and {@code migrate} and {@code setup} run it
+ * on every call: "These privileges are added to those already granted, if any"
+ * (<a href="https://www.postgresql.org/docs/current/sql-grant.html">https://www.postgresql.org/docs/current/sql-grant.html</a>).
  */
 @Service
 @Transactional
@@ -88,8 +80,7 @@ public class GrantApplier {
      * @throws IllegalArgumentException when the text is not an account name (nothing is run)
      * @throws InfrastructureException SCHEMA_GRANT_FAILED when the database refuses a statement, for example because the
      *         account does not exist or the connection may not grant; the transaction is rolled back, which takes the
-     *         statements before it back where the DBMS lets a grant be rolled back, and the next run repeats them where it
-     *         does not (see the class comment)
+     *         statements before it back
      */
     public void apply(String account) {
         if (!isAccountName(account)) {

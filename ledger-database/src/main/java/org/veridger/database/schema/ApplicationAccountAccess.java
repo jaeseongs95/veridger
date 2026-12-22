@@ -14,9 +14,9 @@ import org.springframework.dao.DataAccessException;
  * commands. {@code setup} runs as the owner account (the DDL account) and makes the schema, so it cannot tell by its own
  * connection whether the application account, which the servers connect as, may use it; this asks the application account
  * itself, over a connection of its own, the question the servers ask at their start ({@link SchemaVerifier}: the history table
- * must be visible and up to date). The right to use a schema is not part of the product SQL (it is not ANSI SQL, see
- * {@code db-templates/dml-grants.sql}) and is a step of the operator with the tools of the DBMS, so a "no" is the operator's
- * to fix and the answer is a plain boolean; the reason is in the log, never the password.
+ * must be visible and up to date). The account and its password are made by the operator, and its rights are given only when
+ * {@code setup} or {@code migrate} is told the account (see {@code db-templates/dml-grants.sql}), so a "no" is the operator's to
+ * fix and the answer is a plain boolean; the reason is in the log, never the password.
  */
 public final class ApplicationAccountAccess {
 

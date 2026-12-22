@@ -199,6 +199,34 @@ class TestDatabaseTest {
         }
     }
 
+    @Test
+    @DisplayName("TDB-005 the sweep does not wait for a session that holds a lock of an old schema which neither its statement nor a lock of a table shows: the schema stays, and a later sweep drops it")
+    void theSweepLeavesASchemaThatIsLockedMeanwhile(Databases databases) throws Exception {
+        TestDatabase database = databases.database();
+        Duration cutoff = TestDatabase.LEFTOVER_AGE;
+        try (TestSchema old = database.newSchema(Instant.now().minus(cutoff.plus(Duration.ofHours(1))));
+                Connection holder = database.pool().getConnection()) {
+            holder.setAutoCommit(false);
+            try (PreparedStatement name = holder.prepareStatement("SELECT set_config('ledger.held_schema', ?, true)");
+                    Statement statement = holder.createStatement()) {
+                name.setString(1, old.name());
+                name.execute();
+                statement.execute("DO $$ BEGIN EXECUTE format('COMMENT ON SCHEMA %I IS ''held''', "
+                        + "current_setting('ledger.held_schema')); END $$");
+                // the session now shows this statement, which does not name the schema whose lock it still holds
+                statement.execute("SELECT 1");
+            }
+
+            List<String> dropped = CompletableFuture.supplyAsync(() -> database.sweep(cutoff)).get(30, TimeUnit.SECONDS);
+
+            assertThat(dropped).doesNotContain(old.name());
+            assertThat(database.exists(old.name())).isTrue();
+            holder.rollback();
+            assertThat(database.sweep(cutoff)).contains(old.name());
+            assertThat(database.exists(old.name())).isFalse();
+        }
+    }
+
     /** Waits until a session waits for a lock in a drop of the schema (or the drop already ended, which the caller sees). */
     private static void awaitLockWait(TestDatabase database, String name, CompletableFuture<Void> drop) throws SQLException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);

@@ -74,7 +74,7 @@ public class SearchQueryRepository {
     private final SqlBuilder sqlBuilder;
 
     public SearchQueryRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
+        this.jdbc = StateParameters.binding(jdbc);
         this.sqlBuilder = sqlBuilder;
     }
 
@@ -184,7 +184,6 @@ public class SearchQueryRepository {
 
     private static JdbcClient.StatementSpec bindCommon(JdbcClient.StatementSpec spec, Filter filter,
             @Nullable String milestoneId, @Nullable List<String> allowedChunk) {
-        spec = StateParameters.bind(spec);
         if (filter.project() != null) {
             spec = spec.param("project", filter.project().value());
         } else if (allowedChunk != null) {

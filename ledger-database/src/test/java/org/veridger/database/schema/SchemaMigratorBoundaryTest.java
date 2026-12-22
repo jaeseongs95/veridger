@@ -161,6 +161,24 @@ class SchemaMigratorBoundaryTest {
     }
 
     @Test
+    @DisplayName("when the second placement fails too although the schema exists, its failure is thrown with the first one attached, and no file is applied")
+    void aPlacementThatFailsTwiceKeepsBothFailures(@TempDir Path dir) throws IOException {
+        writeV1(dir);
+        SchemaHistoryRepository repo = mock(SchemaHistoryRepository.class);
+        SchemaFileApplier applier = mock(SchemaFileApplier.class);
+        SchemaPlacement placement = mock(SchemaPlacement.class);
+        DataAccessResourceFailureException first = new DataAccessResourceFailureException("table exists");
+        DataAccessResourceFailureException second = new DataAccessResourceFailureException("table still exists");
+        doThrow(first).doThrow(second).when(placement).place(eq("ledger_s"), eq(Set.of("schema_history", "t_unit")));
+        when(repo.schemaExists("ledger_s")).thenReturn(true);
+
+        SchemaMigrator migrator = newMigrator(repo, applier, placement, dir, mockSqlBuilder(), mockUtf8Encodings());
+
+        assertThatThrownBy(migrator::migrate).isSameAs(second).hasSuppressedException(first);
+        verify(applier, never()).apply(any(), anyInt(), any(), any());
+    }
+
+    @Test
     @DisplayName("ensure table continues when peer created history table and throws when still missing")
     void ensureTableHandlesConcurrentCreationAndFailure(@TempDir Path dir) throws IOException {
         writeV1(dir);

@@ -28,7 +28,7 @@ final class ProjectScope {
 
     /**
      * The ids of the allow-list in sorted order, cut so that a statement binding them {@code occurrences} times stays
-     * within the portable limits of {@link InLists}.
+     * within the limits of {@link InLists}.
      */
     static <T> List<List<String>> chunks(Set<T> allowed, Function<T, String> id, int occurrences) {
         return InLists.chunks(allowed.stream().map(id).sorted().toList(), occurrences);

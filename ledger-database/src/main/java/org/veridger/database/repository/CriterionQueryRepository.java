@@ -19,6 +19,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.CriterionState;
+import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.ProjectId;
@@ -64,9 +66,12 @@ public class CriterionQueryRepository {
 
     private static final int MAX_IN_CLAUSE = 1000;
 
-    private static final String CRITERION_DATES = "(SELECT MIN(CASE WHEN h.op IN ('CREATE', 'IMPORT') "
-            + "THEN h.occurred_at END) FROM history h WHERE h.entity = 'CRITERION' AND h.entity_id = c.id) "
-            + "AS created_at, (SELECT MAX(h.occurred_at) FROM history h WHERE h.entity = 'CRITERION' "
+    private static final String CRITERION = StateParameters.of(HistoryEntity.CRITERION);
+    private static final String CREATIONS = StateParameters.of(HistoryOp.CREATE, HistoryOp.IMPORT);
+
+    private static final String CRITERION_DATES = "(SELECT MIN(CASE WHEN h.op IN (" + CREATIONS + ") "
+            + "THEN h.occurred_at END) FROM history h WHERE h.entity = " + CRITERION + " AND h.entity_id = c.id) "
+            + "AS created_at, (SELECT MAX(h.occurred_at) FROM history h WHERE h.entity = " + CRITERION + " "
             + "AND h.entity_id = c.id) AS updated_at ";
     /** The current name of the milestone of criterion {@code c}: the criterion keeps only the milestone id. */
     static final String MILESTONE_NAME = "(SELECT m.name FROM milestone m WHERE m.project_id = c.project_id "
@@ -79,8 +84,8 @@ public class CriterionQueryRepository {
             + " AS milestone_name, c.milestone_id, c.goal_label, c.code, c.criterion_text, c.state, c.version, "
             + "dates.created_at, dates.updated_at ";
     private static final String ARCHIVED_FILTER =
-            " AND (:archivedMode = 'ALL' OR (:archivedMode = 'ARCHIVED' AND " + MilestoneRepository.CRITERION_ARCHIVED
-                    + ") OR (:archivedMode = 'ACTIVE' AND " + MilestoneRepository.CRITERION_NOT_ARCHIVED + "))";
+            " AND (CAST(:archived AS INTEGER) IS NULL OR (:archived = 1 AND " + MilestoneRepository.CRITERION_ARCHIVED
+                    + ") OR (:archived = 0 AND " + MilestoneRepository.CRITERION_NOT_ARCHIVED + "))";
     private static final String DATE_RANGE =
             " AND (CAST(:createdFrom AS TIMESTAMP) IS NULL OR dates.created_at >= :createdFrom)"
                     + " AND (CAST(:createdUntil AS TIMESTAMP) IS NULL OR dates.created_at < :createdUntil)"
@@ -90,9 +95,9 @@ public class CriterionQueryRepository {
     private static String datedFrom(String filterCond) {
         return "FROM milestone_criterion c "
                 + "LEFT JOIN (SELECT h.entity_id, "
-                + "MIN(CASE WHEN h.op IN ('CREATE', 'IMPORT') THEN h.occurred_at END) AS created_at, "
+                + "MIN(CASE WHEN h.op IN (" + CREATIONS + ") THEN h.occurred_at END) AS created_at, "
                 + "MAX(h.occurred_at) AS updated_at "
-                + "FROM history h WHERE h.entity = 'CRITERION' AND h.entity_id IN "
+                + "FROM history h WHERE h.entity = " + CRITERION + " AND h.entity_id IN "
                 + "(SELECT c.id FROM milestone_criterion c WHERE c.project_id = :project" + filterCond
                 + ") GROUP BY h.entity_id) dates ON dates.entity_id = c.id "
                 + "WHERE c.project_id = :project" + filterCond + DATE_RANGE;
@@ -185,7 +190,7 @@ public class CriterionQueryRepository {
     private final SqlBuilder sqlBuilder;
 
     public CriterionQueryRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
+        this.jdbc = StateParameters.binding(jdbc);
         this.sqlBuilder = sqlBuilder;
     }
 
@@ -255,9 +260,8 @@ public class CriterionQueryRepository {
 
     private static JdbcClient.StatementSpec bindMatching(JdbcClient.StatementSpec spec, ProjectId project,
             Filter filter, DateQuery dates, boolean joinDates) {
-        String archivedMode = filter.archived() == null ? "ALL" : filter.archived() ? "ARCHIVED" : "ACTIVE";
-        spec = StateParameters.bind(spec.param("project", project.value()))
-                .param("archivedMode", archivedMode, Types.VARCHAR);
+        Integer archived = filter.archived() == null ? null : filter.archived() ? 1 : 0;
+        spec = spec.param("project", project.value()).param("archived", archived, Types.INTEGER);
         if (filter.state() != null) {
             spec = spec.param("state", filter.state().name());
         }
@@ -306,7 +310,7 @@ public class CriterionQueryRepository {
             sql.append(" AND c.milestone_id = :milestoneId");
         }
         sql.append(" GROUP BY c.milestone_id, ms.name, ms.sort_order, c.state ORDER BY ms.sort_order DESC, c.state");
-        JdbcClient.StatementSpec stmt = StateParameters.bind(jdbc.sql(sql.toString()).param("project", project.value()));
+        JdbcClient.StatementSpec stmt = jdbc.sql(sql.toString()).param("project", project.value());
         if (milestoneId != null) {
             stmt = stmt.param("milestoneId", milestoneId);
         }

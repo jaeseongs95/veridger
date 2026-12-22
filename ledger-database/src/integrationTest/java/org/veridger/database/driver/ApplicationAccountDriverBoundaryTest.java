@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -114,6 +115,13 @@ class ApplicationAccountDriverBoundaryTest {
                 .isInstanceOf(SQLException.class)
                 .hasMessageContaining("schema rejected");
         verify(failingConn).close();
+
+        SQLException closeFailed = new SQLException("connection lost");
+        doThrow(closeFailed).when(failingConn).close();
+        assertThatThrownBy(failingDs::getConnection).as("the refused schema is the reason, the failed close is attached")
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("schema rejected")
+                .hasSuppressedException(closeFailed);
     }
 
     @Test
@@ -151,6 +159,7 @@ class ApplicationAccountDriverBoundaryTest {
         when(driver.acceptsURL("jdbc:postgresql://127.0.0.1:5432/ledger")).thenReturn(true);
         when(driver.acceptsURL("jdbc:postgresql://127.0.0.1:5433/ledger")).thenReturn(true);
         when(driver.acceptsURL("jdbc:other://127.0.0.1/ledger")).thenReturn(false);
+        when(driver.acceptsURL("jdbc:mysql://127.0.0.1:3306/ledger")).thenReturn(true);
 
         try (RegisteredDriver registered = new RegisteredDriver(driver, new URLClassLoader(new URL[0]),
                 dir.resolve("copy-a.jar"))) {
@@ -169,6 +178,18 @@ class ApplicationAccountDriverBoundaryTest {
                         assertThat(e.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
                         assertThat(e.args().getFirst()).contains("does not accept");
                     });
+
+            // a URL of another product that the driver itself accepts is refused before a connection is made
+            LedgerJdbcProperties otherProductProps = new LedgerJdbcProperties("jdbc:mysql://127.0.0.1:3306/ledger", "app",
+                    "pw", 1, new DriverRegistration(null, null, null, null));
+            assertThatThrownBy(() -> DriverDataSources.applicationAccountDataSource(registered, otherProductProps, "ledger"))
+                    .isInstanceOfSatisfying(InfrastructureException.class,
+                            e -> assertThat(e.code()).isEqualTo(InfrastructureCode.DATABASE_PRODUCT_UNSUPPORTED));
+            assertThatThrownBy(() -> DriverDataSources.create(registered, otherProductProps, "ledger"))
+                    .isInstanceOfSatisfying(InfrastructureException.class,
+                            e -> assertThat(e.code()).isEqualTo(InfrastructureCode.DATABASE_PRODUCT_UNSUPPORTED));
+            assertThat(mockingDetails(driver).getInvocations()).extracting(call -> call.getMethod().getName())
+                    .doesNotContain("connect");
 
             Connection validConn = mock(Connection.class);
             DatabaseMetaData pgMeta = mock(DatabaseMetaData.class);
@@ -189,11 +210,13 @@ class ApplicationAccountDriverBoundaryTest {
 
             // Schema folding connection failure in DriverDataSources.create wraps into DRIVER_INVALID
             when(driver.connect(eq("jdbc:postgresql://127.0.0.1:5432/ledger"), any(Properties.class)))
-                    .thenThrow(new SQLException("cannot connect"));
+                    .thenThrow(new SQLException("no login for app at 127.0.0.1"));
             assertThatThrownBy(() -> DriverDataSources.create(registered, okAppProps, "app_schema"))
                     .isInstanceOfSatisfying(InfrastructureException.class, e -> {
                         assertThat(e.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
-                        assertThat(e.args().getFirst()).contains("cannot connect with the registered driver");
+                        assertThat(e.args()).as("the text of the driver stays with the cause")
+                                .containsExactly("cannot connect with the registered driver");
+                        assertThat(e).hasRootCauseMessage("no login for app at 127.0.0.1");
                     });
 
             // a PostgreSQL URL whose connections report another product: the pool is closed, DATABASE_PRODUCT_MISMATCH

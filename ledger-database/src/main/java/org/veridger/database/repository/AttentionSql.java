@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.DeliverableTarget;
@@ -60,7 +61,8 @@ final class AttentionSql {
         String completedAt = "(SELECT MAX(tc.occurred_at) FROM history tc WHERE tc.entity = " + entity
                 + " AND tc.entity_id = " + table + ".id AND tc.to_state = " + completedState + ")";
         String ciGateOn = "EXISTS (SELECT 1 FROM project_attr pa WHERE pa.project_id = tm.project_id "
-                + "AND pa.attr_name = 'test_ci_gate' AND pa.val_text = 'Y')";
+                + "AND pa.attr_name = " + StateParameters.flag(ProjectAttrDef.TEST_CI_GATE) + " AND pa.val_text = "
+                + StateParameters.ON + ")";
         return "EXISTS (SELECT 1 FROM test_scope_member tm "
                 + "JOIN test_case_milestone tcm ON tcm.project_id = tm.project_id "
                 + "AND tcm.milestone_id = tm.milestone_id AND tcm.case_id = tm.case_id AND tcm.disabled_flag = 0 "
@@ -190,12 +192,8 @@ final class AttentionSql {
     private static String milestoneFilter(AttentionKind kind) {
         return switch (kind.entity()) {
             case CRITERION -> " AND milestone_id = :milestoneId";
-            case ISSUE -> " AND id IN (SELECT mi.item_id FROM milestone_item mi WHERE mi.project_id = :project"
-                    + " AND mi.item_kind = 'issue' AND mi.milestone_id = :milestoneId)";
-            case SPEC -> " AND id IN (SELECT mi.item_id FROM milestone_item mi WHERE mi.project_id = :project"
-                    + " AND mi.item_kind = 'spec' AND mi.milestone_id = :milestoneId)";
-            case TASK -> " AND id IN (SELECT mi.item_id FROM milestone_item mi WHERE mi.project_id = :project"
-                    + " AND mi.item_kind = 'task' AND mi.milestone_id = :milestoneId)";
+            case ISSUE, SPEC, TASK -> " AND id IN (SELECT mi.item_id FROM milestone_item mi WHERE mi.project_id = :project"
+                    + " AND mi.item_kind = " + StateParameters.token(kind.entity()) + " AND mi.milestone_id = :milestoneId)";
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                     ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
                     RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->

@@ -10,6 +10,7 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.AttentionKind;
+import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.CodeValue;
@@ -49,12 +50,14 @@ public class IssueQueryRepository {
     }
 
     private static final String LATEST_DELIVERABLE_OWNER = "(SELECT d.recorded_by FROM deliverable d WHERE d.id = "
-            + "(SELECT MAX(d2.id) FROM deliverable d2 WHERE d2.target_entity = 'ISSUE' AND d2.target_id = issue.id))";
+            + "(SELECT MAX(d2.id) FROM deliverable d2 WHERE d2.target_entity = " + StateParameters.of(DeliverableTarget.ISSUE)
+            + " AND d2.target_id = issue.id))";
 
     private static final String EFFECTIVE_OWNER = "COALESCE(owner_actor_id, " + LATEST_DELIVERABLE_OWNER + ")";
 
     private static final String OWNER_EQUALS = "(owner_actor_id = :owner OR (owner_actor_id IS NULL "
-            + "AND EXISTS (SELECT 1 FROM deliverable d3 WHERE d3.target_entity = 'ISSUE' "
+            + "AND EXISTS (SELECT 1 FROM deliverable d3 WHERE d3.target_entity = "
+            + StateParameters.of(DeliverableTarget.ISSUE) + " "
             + "AND d3.recorded_by = :owner AND d3.target_id = issue.id) "
             + "AND " + LATEST_DELIVERABLE_OWNER + " = :owner))";
 
@@ -70,7 +73,8 @@ public class IssueQueryRepository {
             + "AND (CAST(:taskId AS VARCHAR) IS NULL OR EXISTS (SELECT 1 FROM issue_task it "
             + "WHERE it.task_id = :taskId AND it.issue_id = issue.id)) "
             + "AND (CAST(:milestoneId AS VARCHAR) IS NULL OR id IN (SELECT item_id FROM milestone_item "
-            + "WHERE project_id = :project AND item_kind = 'issue' AND milestone_id = :milestoneId)) "
+            + "WHERE project_id = :project AND item_kind = " + StateParameters.token(HistoryEntity.ISSUE)
+            + " AND milestone_id = :milestoneId)) "
             + "AND (CAST(:createdFrom AS TIMESTAMP) IS NULL OR created_at >= :createdFrom) "
             + "AND (CAST(:createdUntil AS TIMESTAMP) IS NULL OR created_at < :createdUntil) "
             + "AND (CAST(:updatedFrom AS TIMESTAMP) IS NULL OR updated_at >= :updatedFrom) "
@@ -134,7 +138,7 @@ public class IssueQueryRepository {
     private final SqlBuilder sqlBuilder;
 
     public IssueQueryRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
+        this.jdbc = StateParameters.binding(jdbc);
         this.sqlBuilder = sqlBuilder;
     }
 
@@ -229,7 +233,7 @@ public class IssueQueryRepository {
         CodeValue category = filter.category();
         TaskId taskId = filter.taskId();
         AttentionKind attention = filter.attention();
-        return StateParameters.bind(spec.param("project", project.value()))
+        return spec.param("project", project.value())
                 .param("status", status == null ? null : status.name(), Types.VARCHAR)
                 .param("severity", severity == null ? null : severity.value(), Types.VARCHAR)
                 .param("category", category == null ? null : category.value(), Types.VARCHAR)

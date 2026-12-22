@@ -18,7 +18,6 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.database.repository.IdAllocator;
-import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerDatabaseExtension;
@@ -120,7 +119,7 @@ class ReadScopeMigrationTest {
         insertGrant(jdbc, nextId, "claude:bob", "P2", "READ", T0, null, null, 1);
 
         // Verify GrantStateRepository.liveReadProjectIds respects expiry and exact author case
-        GrantStateRepository repo = new GrantStateRepository(jdbc, new SqlBuilder(schema.dataSource()));
+        GrantStateRepository repo = new GrantStateRepository(jdbc);
         assertThat(repo.liveReadProjectIds(AuthorId.of("claude:alice"), T0))
                 .containsExactlyInAnyOrder(ProjectId.of("P1"), ProjectId.of("P2"));
         assertThat(repo.liveReadProjectIds(AuthorId.of("claude:alice"), future2))

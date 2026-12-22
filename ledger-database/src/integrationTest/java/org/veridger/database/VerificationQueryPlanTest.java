@@ -139,9 +139,7 @@ class VerificationQueryPlanTest {
                 .filter(s -> s.startsWith("SELECT v.id, v.project_id"))
                 .findFirst().orElseThrow();
 
-        List<String> pagePlan = jdbc.sql("EXPLAIN (ANALYZE, BUFFERS) " + globalPageSql)
-                .param(1, MaxRows.DEFAULT.value() + 1)
-                .query((rs, _) -> rs.getString(1)).list();
+        List<String> pagePlan = explain(ctx, globalPageSql);
         String pagePlanText = String.join("\n", pagePlan);
         LOG.info("EXPLAIN (ANALYZE, BUFFERS) global latestOnly page:\n{}", pagePlanText);
 
@@ -157,8 +155,7 @@ class VerificationQueryPlanTest {
                 .filter(s -> s.contains("FROM verification v LEFT JOIN verification_retraction vr"))
                 .findFirst().orElseThrow();
 
-        List<String> countPlan = jdbc.sql("EXPLAIN (ANALYZE, BUFFERS) " + globalCountSql)
-                .query((rs, _) -> rs.getString(1)).list();
+        List<String> countPlan = explain(ctx, globalCountSql);
         String countPlanText = String.join("\n", countPlan);
         LOG.info("EXPLAIN (ANALYZE, BUFFERS) global latestOnly counts:\n{}", countPlanText);
 
@@ -176,12 +173,7 @@ class VerificationQueryPlanTest {
         String singleTargetSql = ctx.spy().statements().stream()
                 .filter(s -> s.startsWith("SELECT v.id, v.project_id"))
                 .findFirst().orElseThrow();
-        List<String> singlePlan = jdbc.sql("EXPLAIN (ANALYZE, BUFFERS) " + singleTargetSql)
-                .param(1, firstTaskId)
-                .param(2, firstTaskId)
-                .param(3, firstTaskId)
-                .param(4, MaxRows.DEFAULT.value() + 1)
-                .query((rs, _) -> rs.getString(1)).list();
+        List<String> singlePlan = explain(ctx, singleTargetSql);
         String singlePlanText = String.join("\n", singlePlan);
         LOG.info("EXPLAIN (ANALYZE, BUFFERS) single-target latestOnly page:\n{}", singlePlanText);
         assertThat(singlePlanText).contains("ix_vt_task");
@@ -193,9 +185,7 @@ class VerificationQueryPlanTest {
         String unfilteredGlobalSql = ctx.spy().statements().stream()
                 .filter(s -> s.startsWith("SELECT v.id, v.project_id"))
                 .findFirst().orElseThrow();
-        List<String> unfilteredPlan = jdbc.sql("EXPLAIN (ANALYZE, BUFFERS) " + unfilteredGlobalSql)
-                .param(1, MaxRows.DEFAULT.value() + 1)
-                .query((rs, _) -> rs.getString(1)).list();
+        List<String> unfilteredPlan = explain(ctx, unfilteredGlobalSql);
         String unfilteredPlanText = String.join("\n", unfilteredPlan);
         LOG.info("EXPLAIN (ANALYZE, BUFFERS) global unfiltered page:\n{}", unfilteredPlanText);
         assertThat(unfilteredPlanText).contains("ix_verification_rec");
@@ -240,6 +230,16 @@ class VerificationQueryPlanTest {
         assertThat(page.rows()).extracting(Row::id).containsExactly(higherVerLowerId);
         assertThat(counts.passed()).isEqualTo(1L);
         assertThat(counts.failed()).isZero();
+    }
+
+    /** The plan of a statement that the repository ran last with these values. */
+    private static List<String> explain(LedgerTestContext ctx, String sql) {
+        org.springframework.jdbc.core.simple.JdbcClient.StatementSpec spec = ctx.bean(
+                org.springframework.jdbc.core.simple.JdbcClient.class).sql("EXPLAIN (ANALYZE, BUFFERS) " + sql);
+        for (var value : ctx.spy().valuesOf(sql).entrySet()) {
+            spec = spec.param(value.getKey(), value.getValue());
+        }
+        return spec.query((rs, _) -> rs.getString(1)).list();
     }
 
     private static void assertNoRepeatedTargetSeqScan(List<String> planLines, String label) {

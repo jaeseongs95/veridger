@@ -17,6 +17,8 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
+import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.OwnerAction;
 
 /**
@@ -65,9 +67,10 @@ public class CriterionVersionArchiveRepository {
      */
     public List<LinkHistoryRow> linkHistory(@Nullable String project) {
         String sql = "SELECT id, project_id, entity_id, op, changes FROM history "
-                + "WHERE entity = 'CRITERION' AND op IN ('LINK', 'UNLINK')"
+                + "WHERE entity = :entity AND op IN (:operations)"
                 + (project == null ? "" : " AND project_id = :project") + " ORDER BY id";
-        JdbcClient.StatementSpec statement = jdbc.sql(sql);
+        JdbcClient.StatementSpec statement = jdbc.sql(sql).param("entity", HistoryEntity.CRITERION.name())
+                .param("operations", List.of(HistoryOp.LINK.name(), HistoryOp.UNLINK.name()));
         if (project != null) {
             statement = statement.param("project", project);
         }

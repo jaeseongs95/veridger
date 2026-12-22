@@ -8,20 +8,27 @@ import static org.assertj.core.api.Assertions.tuple;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.repository.AdrRepository.Filter;
 import org.veridger.database.repository.AdrRepository.LinkKind;
 import org.veridger.database.repository.AdrRepository.StatusCount;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
+import org.veridger.database.support.Parallel;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Adr;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.value.AdrId;
+import org.veridger.testing.database.LockWaits;
 
 /**
  * ADR-05 .. ADR-08: the repository of architecture decision records on the database: numbering, the conditional update,
@@ -160,5 +167,46 @@ class AdrRepositoryTest {
                 .containsExactly(LinkKind.ISSUE, LinkKind.TASK);
         assertThat(LinkKind.ISSUE.key(adr.id(), "X-I-0001")).isEqualTo(adr.id().value() + "|issue:X-I-0001");
         assertThat(LinkKind.TASK.token()).isEqualTo("task");
+    }
+
+    @Test
+    @DisplayName("ADR-08: of two transactions that add the same link at the same time one adds it; the other waits for it and answers that it was there, without a duplicate key")
+    void theSameLinkAddedTwiceAtTheSameTimeIsAddedOnce() throws Exception {
+        Project project = seed.project();
+        var issue = seed.issue(project, 1, "An issue", T0);
+        Adr adr = insert(project, "Linked", AdrStatus.PROPOSED, null);
+        JdbcClient jdbc = ctx.bean(JdbcClient.class);
+        CountDownLatch added = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger holder = new AtomicInteger();
+        Future<Boolean> first = Parallel.start(() -> ctx.tx(() -> {
+            boolean linked = adrs.link(adr.id(), LinkKind.ISSUE, issue.id().value(), "claude:alice");
+            holder.set(LockWaits.backendPid(jdbc));
+            added.countDown();
+            awaitRelease(release);
+            return linked;
+        }));
+        assertThat(added.await(10, TimeUnit.SECONDS)).isTrue();
+        Future<Boolean> second = Parallel.start(() -> ctx.tx(() -> {
+            boolean linked = adrs.link(adr.id(), LinkKind.ISSUE, issue.id().value(), "claude:bob");
+            // the transaction goes on after the link that was there already
+            assertThat(adrs.links(adr.id())).hasSize(1);
+            return linked;
+        }));
+        LockWaits.awaitWaitingFor(jdbc, holder.get());
+        release.countDown();
+
+        assertThat(first.get(10, TimeUnit.SECONDS)).isTrue();
+        assertThat(second.get(10, TimeUnit.SECONDS)).isFalse();
+        assertThat(jdbc.sql("SELECT created_by FROM adr_link WHERE adr_id = :adr").param("adr", adr.id().value())
+                .query(String.class).list()).containsExactly("claude:alice");
+    }
+
+    private static void awaitRelease(CountDownLatch latch) {
+        try {
+            assertThat(latch.await(30, TimeUnit.SECONDS)).as("released by the test within 30 seconds").isTrue();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

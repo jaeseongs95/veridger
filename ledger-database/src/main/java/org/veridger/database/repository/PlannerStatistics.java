@@ -10,6 +10,11 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  * the reads of the same transaction took the rows of the new project for a handful and read the whole project again for each
  * chunk of ids. {@code ANALYZE} in the transaction samples its own new rows too, so the reads after it plan by the table as it
  * is. Its lock lets every row write of other transactions go on and only waits for another analysis of the same table.
+ *
+ * <p>{@code ANALYZE} needs the right {@code MAINTAIN} on the table; without it PostgreSQL answers a warning and skips the table. The
+ * grant template ({@code db-templates/dml-grants.sql}) gives it to the application account on the tables of {@link Table} and on
+ * no other. A table is named without its schema, as in every statement of the repositories: the connection is in the schema of
+ * the ledger.
  */
 final class PlannerStatistics {
 
