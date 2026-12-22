@@ -26,6 +26,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
@@ -39,7 +41,10 @@ import org.junit.jupiter.params.provider.EnumSource;
  * of its own under the temporary folder. Without a daemon the launcher still starts a single-use build process (and that one the
  * test JVMs of the fixture), which ends a moment after the launcher and holds the native libraries of the Gradle user home until
  * then; the test waits for every process that the build started, so nothing outlives the test and holds its files.
+ *
+ * <p>The tests share nothing that changes, so they run at the same time; the build script of the module limits how many.
  */
+@Execution(ExecutionMode.CONCURRENT)
 class GradleScriptsDiscoveryTest {
 
     private static final Path REPOSITORY = Path.of(System.getProperty("veridger.repo.root"));
