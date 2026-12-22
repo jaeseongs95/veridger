@@ -39,8 +39,8 @@ public class TestCaseRepository {
             String purpose, @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
             @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
             @Nullable TestCasePriority priority, @Nullable String testRef, @Nullable String testRefHash,
-            String testRefKey, @Nullable String framework, @Nullable String sourcePath, @Nullable String tags,
-            @Nullable String priorId, TestCaseState state, long version, String createdBy, Instant createdAt,
+            String testRefKey, @Nullable String framework, @Nullable String sourcePath, @Nullable String priorId,
+            TestCaseState state, long version, String createdBy, Instant createdAt,
             String updatedBy, Instant updatedAt) {
     }
 
@@ -49,8 +49,8 @@ public class TestCaseRepository {
             String linkedBy, Instant linkedAt) {
     }
 
-    /** What the rules of a test scope see of a case. */
-    public record ScopeCandidate(String id, String kindCode, @Nullable String tags) {
+    /** What the rules of a test scope see of a case beside its tags ({@link TestTagRepository}). */
+    public record ScopeCandidate(String id, String kindCode) {
     }
 
     /** Projection of a milestone linked to one case. */
@@ -87,24 +87,31 @@ public class TestCaseRepository {
 
     static final String CASE_COLUMNS = "id, project_id, kind_code, kind_seq, case_no, title, purpose, preconditions, "
             + "inputs, steps, expected_result, postconditions, environment, priority, test_ref, test_ref_hash, "
-            + "test_ref_key, framework, source_path, case_tags, prior_id, state, version, created_by, created_at, "
+            + "test_ref_key, framework, source_path, prior_id, state, version, created_by, created_at, "
             + "updated_by, updated_at";
 
     private static final String TC_CASE_COLUMNS = "tc.id, tc.project_id, tc.kind_code, tc.kind_seq, tc.case_no, "
             + "tc.title, tc.purpose, tc.preconditions, tc.inputs, tc.steps, tc.expected_result, tc.postconditions, "
             + "tc.environment, tc.priority, tc.test_ref, tc.test_ref_hash, tc.test_ref_key, tc.framework, "
-            + "tc.source_path, tc.case_tags, tc.prior_id, tc.state, tc.version, tc.created_by, tc.created_at, "
+            + "tc.source_path, tc.prior_id, tc.state, tc.version, tc.created_by, tc.created_at, "
             + "tc.updated_by, tc.updated_at";
 
     private static final int BATCH = 1000;
 
     /** The enabled links of a milestone, as the first part of the statement that reads the scope candidates. */
-    private static final String CANDIDATE_LINKS = "SELECT m.case_id AS id, 1 AS linked, '' AS kind_code, '' AS case_tags "
+    private static final String CANDIDATE_LINKS = "SELECT m.case_id AS id, 1 AS linked, '' AS kind_code "
             + "FROM test_case_milestone m WHERE m.project_id = :project AND m.milestone_id = :milestone AND m.disabled_flag = 0";
 
     /** The active cases of the project with what the rules of a test scope see of them, as the second part. */
-    private static final String CANDIDATE_CASES = " UNION ALL SELECT c.id, 0, c.kind_code, c.case_tags FROM test_case c "
+    private static final String CANDIDATE_CASES = " UNION ALL SELECT c.id, 0, c.kind_code FROM test_case c "
             + "WHERE c.project_id = :project AND c.state = :activeState";
+
+    /**
+     * The active ones of some cases, as the second part when their ids are known. The id is the primary key, so the project is not
+     * named: with it the planner may read every case of a project whose rows the statistics do not know yet, once per list of ids.
+     */
+    private static final String CANDIDATES_BY_ID = " UNION ALL SELECT c.id, 0, c.kind_code FROM test_case c "
+            + "WHERE c.id IN (:ids) AND c.state = :activeState";
 
     private static final List<String> ALIAS_COLUMNS = List.of("project_id", "old_case_id", "new_case_id", "recorded_by",
             "recorded_at");
@@ -249,7 +256,7 @@ public class TestCaseRepository {
      */
     public void insertCases(List<Case> cases) {
         String sql = "INSERT INTO test_case (" + CASE_COLUMNS + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
-                + "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                + "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         batchJdbc.batchUpdate(sql, cases, BATCH, (ps, c) -> {
             ps.setString(1, c.id());
             ps.setString(2, c.projectId());
@@ -271,14 +278,13 @@ public class TestCaseRepository {
             ps.setString(17, c.testRefKey());
             ps.setString(18, c.framework());
             ps.setString(19, c.sourcePath());
-            ps.setString(20, c.tags());
-            ps.setString(21, c.priorId());
-            ps.setString(22, c.state().token());
-            ps.setLong(23, c.version());
-            ps.setString(24, c.createdBy());
-            ps.setObject(25, UtcTime.toDb(c.createdAt()));
-            ps.setString(26, c.updatedBy());
-            ps.setObject(27, UtcTime.toDb(c.updatedAt()));
+            ps.setString(20, c.priorId());
+            ps.setString(21, c.state().token());
+            ps.setLong(22, c.version());
+            ps.setString(23, c.createdBy());
+            ps.setObject(24, UtcTime.toDb(c.createdAt()));
+            ps.setString(25, c.updatedBy());
+            ps.setObject(26, UtcTime.toDb(c.updatedAt()));
         });
         PlannerStatistics.refreshAfter(jdbc, PlannerStatistics.Table.TEST_CASE, cases.size());
     }
@@ -294,7 +300,7 @@ public class TestCaseRepository {
                 + "inputs = :inputs, steps = :steps, expected_result = :expectedResult, "
                 + "postconditions = :postconditions, environment = :environment, priority = :priority, "
                 + "test_ref = :testRef, test_ref_hash = :testRefHash, test_ref_key = :testRefKey, framework = :framework, "
-                + "source_path = :sourcePath, case_tags = :tags, state = :state, updated_by = :updatedBy, "
+                + "source_path = :sourcePath, state = :state, updated_by = :updatedBy, "
                 + "updated_at = :updatedAt, version = version + 1 "
                 + "WHERE id = :id AND CASE WHEN project_id = :project THEN version END = :expected")
                 .param("title", updated.title())
@@ -311,7 +317,6 @@ public class TestCaseRepository {
                 .param("testRefKey", updated.testRefKey())
                 .param("framework", updated.framework(), java.sql.Types.VARCHAR)
                 .param("sourcePath", updated.sourcePath(), java.sql.Types.VARCHAR)
-                .param("tags", updated.tags(), java.sql.Types.VARCHAR)
                 .param("state", updated.state().token())
                 .param("updatedBy", updated.updatedBy())
                 .param("updatedAt", UtcTime.toDb(updated.updatedAt()))
@@ -389,7 +394,8 @@ public class TestCaseRepository {
 
     /**
      * Those of {@link #scopeCandidatesOfMilestone} that a rule of a test scope may match: the one case of a CASE rule and the
-     * cases of the kind of a KIND rule. The tags of a case are one text, so a TAG rule gets every case and looks itself.
+     * cases of the kind of a KIND rule. For a TAG rule the cases that carry the tag are read first, and then only their links and
+     * themselves by id; the caller holds the row of the project, so the tags do not change in between.
      */
     public List<ScopeCandidate> scopeCandidatesOfRule(String project, String milestoneId, TestPatternKind kind,
             String pattern) {
@@ -398,7 +404,11 @@ public class TestCaseRepository {
                     + " AND c.id = :pattern").param("pattern", pattern), project, milestoneId);
             case KIND -> candidates(jdbc.sql(CANDIDATE_LINKS + CANDIDATE_CASES + " AND c.kind_code = :pattern")
                     .param("pattern", pattern), project, milestoneId);
-            case TAG -> scopeCandidatesOfMilestone(project, milestoneId);
+            case TAG -> InLists.chunks(jdbc.sql("SELECT case_id FROM test_case_tag WHERE project_id = :project "
+                    + "AND tag_code = :pattern ORDER BY case_id").param("project", project).param("pattern", pattern)
+                    .query((rs, _) -> rs.getString(1)).list(), 2).stream()
+                    .flatMap(chunk -> candidates(jdbc.sql(CANDIDATE_LINKS + " AND m.case_id IN (:ids)" + CANDIDATES_BY_ID)
+                            .param("ids", chunk), project, milestoneId).stream()).toList();
         };
     }
 
@@ -410,7 +420,7 @@ public class TestCaseRepository {
                     if (rs.getInt(2) == 1) {
                         linked.add(rs.getString(1));
                     } else {
-                        active.add(new ScopeCandidate(rs.getString(1), rs.getString(3), rs.getString(4)));
+                        active.add(new ScopeCandidate(rs.getString(1), rs.getString(3)));
                     }
                 });
         return active.stream().filter(c -> linked.contains(c.id())).sorted(Comparator.comparing(ScopeCandidate::id)).toList();
@@ -584,8 +594,8 @@ public class TestCaseRepository {
                 rs.getString("preconditions"), rs.getString("inputs"), rs.getString("steps"),
                 rs.getString("expected_result"), rs.getString("postconditions"), rs.getString("environment"), priority,
                 rs.getString("test_ref"), rs.getString("test_ref_hash"), rs.getString("test_ref_key"),
-                rs.getString("framework"), rs.getString("source_path"), rs.getString("case_tags"),
-                rs.getString("prior_id"), TestCaseState.valueOf(rs.getString("state")), rs.getLong("version"),
+                rs.getString("framework"), rs.getString("source_path"), rs.getString("prior_id"),
+                TestCaseState.valueOf(rs.getString("state")), rs.getLong("version"),
                 rs.getString("created_by"), Objects.requireNonNull(UtcTime.read(rs, "created_at")),
                 rs.getString("updated_by"), Objects.requireNonNull(UtcTime.read(rs, "updated_at")));
     }

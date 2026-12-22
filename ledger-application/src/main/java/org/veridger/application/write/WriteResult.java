@@ -170,6 +170,11 @@ public sealed interface WriteResult {
             String state, long version, long historyId, String author, String login) implements WriteResult {
     }
 
+    /** A tag of the test cases of a project made or changed: its code, and its name, state and version after the call. */
+    record TestTagResult(WriteStatus status, String projectId, String code, String name, String state, long version,
+            long historyId, String author, String login) implements WriteResult {
+    }
+
     /**
      * The answer of a milestone operation; {@code sortOrder} is the place of the milestone in its project after the operation
      * (absent in an answer stored before 15.0.0 and replayed).

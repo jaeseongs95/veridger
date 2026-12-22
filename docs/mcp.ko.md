@@ -22,7 +22,7 @@
 | `ledger_record_verification` | author | 이슈·명세·작업을 어떻게 점검했는지 기록합니다: 방법, 번호 매긴 점검 항목, 결과, 환경, 증빙 첨부([검증 기록](#검증-기록) 참고) |
 | `ledger_link` | author | 이슈, 명세, 작업, 기준, 테스트 케이스 마일스톤을 연결(`issue_task`, `issue_spec`, `spec_task`, `criterion_task`, `criterion_issue`, `criterion_spec`, `test_case_milestone`, `issue_rule` 또는 이슈 `RELATION_KIND` 코드)하거나 연결을 제거합니다 |
 | `ledger_correct` | author | 이력 행이 잘못되었음을 표시합니다. 검증 기록의 `CREATE` 행에 쓰면 그 기록을 철회합니다 |
-| `ledger_batch` | author | 마일스톤 변경(`op=milestone`)과 테스트 케이스 단건 생성·수정(`op=test_case_save`), 이슈·작업 테스트 범위 선택자(`op=test_scope`), 케이스 면제(`op=test_waiver`, `request` 또는 `withdraw`)를 포함한 작성자 작업을 한 트랜잭션에서 최대 200개까지 처리합니다. 배치에 `operationKey` 하나를 주며 공통 `status`·`author`·`login`은 최상위에 한 번만 반환합니다 |
+| `ledger_batch` | author | 마일스톤 변경(`op=milestone`)과 테스트 케이스 단건 생성·수정(`op=test_case_save`), 이슈·작업 테스트 범위 선택자(`op=test_scope`), 케이스 면제(`op=test_waiver`, `request` 또는 `withdraw`), 프로젝트의 태그(`op=test_tag`, `create`, `rename`, `retire`, `restore`)를 포함한 작성자 작업을 한 트랜잭션에서 최대 200개까지 처리합니다. 배치에 `operationKey` 하나를 주며 공통 `status`·`author`·`login`은 최상위에 한 번만 반환합니다 |
 | `ledger_review` | reviewer | 확정된 `attachment_id`와 함께 독립 판정, 재작업 반려, 기존 판정 철회를 기록합니다. `test_review` 권한이 있으면 첨부 없이 테스트 케이스 면제(`test_waiver`)를 승인하거나 거절합니다. 같은 세션이 만든 것은 결정할 수 없습니다 |
 | `ledger_review_correct` | reviewer | 검수 행이 잘못되었음을 표시합니다 |
 | `ledger_adr_save` | author | 아키텍처 결정 기록을 만들거나 바꿉니다(`project_id`, `title`, `context`, `decision`, `alternatives`, `consequences`, `owner_actor_id`, `origin_ref`, `status`, `supersedes`, `superseded_by`, `links`, `id`, `expected_version`, `reason`). [아키텍처 결정 기록](#아키텍처-결정-기록)을 참고하세요 |
@@ -69,7 +69,7 @@
 | `ledger_adrs` | 프로젝트의 아키텍처 결정 기록을 번호 내림차순으로 조회합니다. `status`는 `valid`(기본: `PROPOSED`와 `ACCEPTED`), `all` 또는 상태 하나이며, `query`는 ID·제목과 일치합니다 |
 | `ledger_verifications` | 한 프로젝트(또는 전체 프로젝트)의 검증 기록과 생략 사유가 있는 완료를 최신 순으로 나열하고 종류별 건수를 셉니다. 대상, 대상 종류, `show`(`PASS`, `FAIL`, `RETRACTED`, `WAIVED`), 기록자, 기록 시각으로 거르며, `latest_only`는 대상마다 철회되지 않은 최신 기록만 남깁니다 |
 | `ledger_verification` | 검증 기록 하나의 대상, 번호 매긴 점검 항목, 증빙, 철회를 조회합니다 |
-| `ledger_tests` | 프로젝트의 테스트 케이스를 조회합니다(`project`, `view`): `catalog`(`kind`, `state`, `priority`, `milestone`, `contains` 필터와 선택 마일스톤 `tally`), `case`(`id`로 단건 QA 명세와 연결 마일스톤 조회), `runs`, `run`(실행 하나의 결과, `unmet_only`), `gaps`(마일스톤 연결 케이스 중 미충족 케이스와 면제), `scope`(이슈·작업의 선택자와 범위 안 케이스별 상태), `waivers`(마일스톤에서 요청됐거나 승인된 면제와 결정에 쓸 버전) |
+| `ledger_tests` | 프로젝트의 테스트 케이스를 조회합니다(`project`, `view`): `catalog`(`kind`, `state`, `priority`, `milestone`, `contains` 필터와 선택 마일스톤 `tally`), `case`(`id`로 단건 QA 명세와 연결 마일스톤 조회), `runs`, `run`(실행 하나의 결과, `unmet_only`), `gaps`(마일스톤 연결 케이스 중 미충족 케이스와 면제), `scope`(이슈·작업의 선택자와 범위 안 케이스별 상태), `waivers`(마일스톤에서 요청됐거나 승인된 면제와 결정에 쓸 버전), `tags`(프로젝트의 태그를 코드순으로, 각각의 이름·상태·버전과 함께) |
 | `ledger_rules` | 프로젝트에 적용 중인 게시된 작업 규칙을 조회합니다(`project`, `format` `json` 또는 `markdown`, `lang` `ko` 또는 `en`, 선택 `since_rev`, `phase`, `role`, `include_text`). 현재 `rules_rev`, 정규 `rules_sha256`, `rules_enforce`와 정렬된 규칙 목록을 돌려줍니다 |
 
 목록형 읽기 도구는 `max_rows`(1에서 1000, 기본 50)와 `cursor`를 받으며, 응답에 `truncated`와 `next_cursor`가 붙습니다. `ledger_search`의 `created_from`, `created_to`는 이슈, 명세, 작업에 적용됩니다. 기준은 생성 시각이 없으므로 둘 중 하나라도 주면 검색에서 빠집니다(범위와 함께 기준만 검색하면 결과가 없습니다). 보관 처리한 마일스톤의 기준은 `ledger_criteria`, `ledger_search`와 `ledger_stats`의 건수에서 빠지며, ID로는 `ledger_criterion`이나 `ledger_get`으로 조회합니다.
@@ -213,6 +213,8 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 충족되지도 검수자가 면제하지도 않은 활성 연결 케이스가 있는 마일스톤은 `BLOCKED`로 남고
 종료되지 않습니다. 면제는 특정 (마일스톤, 케이스) 연결에 적용되며, 케이스가 폐기·비활성화·연결 해제되거나 `test_ref`가 바뀌면 만료(`EXPIRED`)됩니다. 케이스가 마일스톤 집계에 다시 들어오거나(재활성화, 다시 활성화, 다시 연결) `test_ref`가 바뀌면 그 뒤에 게시된 결과만 셉니다. 면제는 만료되고, 새 결과가 올 때까지 미실행입니다. `path`(`source_path`)나 `tags`가 바뀌어도 가리키는 자동화 테스트는 같으므로 결과와 면제가 유지됩니다. `ledger_test_sync` 재동기화 시 선택 필드(`preconditions`, `steps`, `expected_result`, `priority`, `framework`, `path`, `tags`)를 생략하면 기존 저장 값이 유지되며, 선택 필드를 명시적으로 비우려면 `ledger_test_case_save`에 `""`(태그는 `[]`)를 전달합니다.
 
+테스트 케이스의 태그는 프로젝트에 속합니다. `ledger_batch`의 `op=test_tag`로 `code`(`^[A-Z][A-Z0-9_]{0,31}$`)와 `name`(쉼표 없이 200자 이하)을 주어 만들고, 이름을 바꾸고, 사용을 중지하고, 다시 사용합니다. 뒤의 세 가지에는 `ledger_tests(view=tags)`가 주는 `expected_version`이 필요합니다. 코드는 바뀌지 않으며, 같은 프로젝트에 이름이 같은 태그는 둘 수 없습니다. 케이스의 `tags`와 `TAG` 선택자의 `pattern`에는 코드를 씁니다. 프로젝트에 없는 코드나 사용 중지된 태그의 코드는 `CODE_INVALID`로 거절하고 쓸 수 있는 코드를 알려 줍니다. 사용 중지된 태그는 이미 붙어 있는 케이스와 선택자에 그대로 남습니다.
+
 ## 프로젝트 권한
 
 권한은 현재 호스트 세션과 프로젝트에 적용합니다. 생성과 수정에는 각각 권한을 부여합니다. 프로젝트 설정, 마일스톤 종료·보관·복원, 세션 권한 부여와 회수는 소유자 관리 기능입니다.
@@ -236,7 +238,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | `adr_create` | `ledger_adr_save`로 아키텍처 결정 기록을 제안합니다. |
 | `adr_update` | 제안된 기록을 수정하고, 결정(승인·반려)하고, 승인된 기록을 대체·폐기하며, 연결을 관리합니다. 바로 결정된 기록, 다른 기록을 대체하는 기록, 연결이 있는 기록을 만들 때도 `adr_update`가 필요합니다. |
 | `verify` | 독립 판정, 재작업 반려, 판정 철회나 검수 이력 정정을 기록합니다. 검증 기록(`verification_record`)은 점검한 사람이 어떻게 점검했는지 남기는 기록이며 판정이 아닙니다. |
-| `test_sync` | 테스트 케이스를 만들거나 고치고(`ledger_test_case_save`, `op=test_case_save`), 동기화하며(`ledger_test_sync`), 케이스와 마일스톤을 연결하거나 해제합니다(`ledger_link` `test_case_milestone`). 단독으로만 부여합니다. |
+| `test_sync` | 테스트 케이스를 만들거나 고치고(`ledger_test_case_save`, `op=test_case_save`), 동기화하며(`ledger_test_sync`), 케이스와 마일스톤을 연결하거나 해제하고(`ledger_link` `test_case_milestone`), 프로젝트의 태그를 관리합니다(`op=test_tag`). 단독으로만 부여합니다. |
 | `test_upload` | `ledger_test_results`로 테스트 결과 실행을 기록하고 게시합니다. 단독으로만 부여합니다. |
 | `test_scope` | 이슈·작업의 테스트 범위를 정하고(`op=test_scope`) 케이스 면제를 요청하거나 철회합니다(`op=test_waiver`). 단독으로만 부여합니다. |
 | `test_review` | `ledger_review`(`test_waiver`)로 테스트 케이스 면제를 승인하거나 거절합니다. 검토자에게 단독으로만 부여합니다. |

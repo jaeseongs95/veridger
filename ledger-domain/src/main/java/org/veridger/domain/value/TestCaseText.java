@@ -4,6 +4,7 @@ package org.veridger.domain.value;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -36,15 +37,13 @@ public final class TestCaseText {
     public static final int MAX_ENVIRONMENT = 1000;
     public static final int MAX_FRAMEWORK = 32;
     public static final int MAX_PATH = 1000;
-    /** The most characters of the tags of a case, joined with commas. */
-    public static final int MAX_TAGS = 1000;
-    /** The most tags of a case. */
-    public static final int MAX_TAG_COUNT = 100;
+    /** The width of the column {@code test_tag.name}. */
+    public static final int MAX_TAG_NAME = 200;
 
     /** Prefix for synthetic unique {@code test_ref_key} values of manual test cases without a {@code test_ref}. */
     public static final String MANUAL_REF_KEY_PREFIX = "manual:";
 
-    /** Uppercase-only code pattern enforced for {@code TEST_CASE_KIND} so IDs stay strictly canonical. */
+    /** Uppercase-only code pattern of {@code TEST_CASE_KIND}, so IDs stay strictly canonical, and of the tags of test cases. */
     public static final Pattern KIND_CODE_PATTERN = Pattern.compile("^[A-Z][A-Z0-9_]{0,31}$");
 
     private TestCaseText() {
@@ -98,39 +97,49 @@ public final class TestCaseText {
     }
 
     /**
-     * The tags of a case, sorted and unique: {@code null} when the caller gives none (a case keeps the tags it has), an empty list
-     * when the caller gives an empty one (a case loses its tags). Each tag is the text of a key ({@link TestCaseKey#check}: NFC,
-     * no control character, not blank, no ledger id) without a comma; there are at most {@value #MAX_TAG_COUNT} different ones,
-     * joined with commas in at most {@value #MAX_TAGS} characters (code points). The one rule of a save, a sync and a manifest
-     * file; {@link #joinedTags} is the text a case stores.
+     * The code of a tag that is made now: the form of a {@code TEST_CASE_KIND} code, under the one policy of human-entered text
+     * ({@link VisibleText#text}).
+     */
+    public static String requiredTagCode(@Nullable String raw, String field) {
+        String code = Objects.requireNonNull(checkSingleLine(raw, field, MAX_TAG_NAME, true));
+        if (!KIND_CODE_PATTERN.matcher(code).matches()) {
+            throw ValidationException.invalid(field, ValidationReason.MUST_MATCH, KIND_CODE_PATTERN.pattern());
+        }
+        return code;
+    }
+
+    /**
+     * The name of a tag: one line without a comma, as the history of a case joins the names of its tags with commas.
+     */
+    public static String requiredTagName(@Nullable String raw, String field) {
+        String name = Objects.requireNonNull(checkSingleLine(raw, field, MAX_TAG_NAME, true));
+        if (name.indexOf(',') >= 0) {
+            throw ValidationException.invalid(field, ValidationReason.MUST_MATCH, "[^,]+");
+        }
+        return name;
+    }
+
+    /**
+     * The codes of the tags that a caller names, sorted and unique: {@code null} when the caller gives none (a case keeps the tags
+     * it has), an empty set when the caller gives an empty list (a case loses its tags). A blank text and one with a control
+     * character are refused here; whether the project has a tag of the code is for the caller to look up.
      *
      * @param path the field of the tags, for the errors ({@code path[i]} names one tag)
      */
-    public static @Nullable List<String> tags(String path, @Nullable List<@Nullable String> input) {
+    public static @Nullable SortedSet<String> tagCodes(String path, @Nullable List<@Nullable String> input) {
         if (input == null) {
             return null;
         }
-        TreeSet<String> tags = new TreeSet<>();
+        SortedSet<String> codes = new TreeSet<>();
         for (int i = 0; i < input.size(); i++) {
-            String tag = TestCaseKey.check(input.get(i), path + "[" + i + "]");
-            if (tag.indexOf(',') >= 0) {
-                throw ValidationException.invalid(path + "[" + i + "]", ValidationReason.MUST_MATCH, "[^,]+");
-            }
-            tags.add(tag);
+            codes.add(tagCode(input.get(i), path + "[" + i + "]"));
         }
-        if (tags.size() > MAX_TAG_COUNT) {
-            throw ValidationException.invalid(path, ValidationReason.MUST_HOLD_ITEMS, "0", Integer.toString(MAX_TAG_COUNT));
-        }
-        String joined = String.join(",", tags);
-        if (joined.codePointCount(0, joined.length()) > MAX_TAGS) {
-            throw ValidationException.invalid(path, ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(MAX_TAGS));
-        }
-        return List.copyOf(tags);
+        return codes;
     }
 
-    /** The text a case stores for its {@link #tags}: joined with commas, {@code null} for a case without tags. */
-    public static @Nullable String joinedTags(@Nullable List<String> tags) {
-        return tags == null || tags.isEmpty() ? null : String.join(",", tags);
+    /** The code of one tag that a caller names, read as {@link #tagCodes} reads each. */
+    public static String tagCode(@Nullable String raw, String field) {
+        return Objects.requireNonNull(checkSingleLine(raw, field, MAX_TAG_NAME, true));
     }
 
     /** Validates an optional automated runner reference ({@code test_ref}); blank returns {@code null}. */

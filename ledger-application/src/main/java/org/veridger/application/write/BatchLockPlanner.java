@@ -283,7 +283,8 @@ class BatchLockPlanner {
                     });
                 }
             }
-            case BatchOpInput.RecordCase _, BatchOpInput.Correct _, BatchOpInput.RecordVerification _ -> {
+            case BatchOpInput.RecordCase _, BatchOpInput.Correct _, BatchOpInput.RecordVerification _,
+                    BatchOpInput.TestTag _ -> {
             }
         }
     }
@@ -378,9 +379,10 @@ class BatchLockPlanner {
                 discoverMilestoneItems(project, m, issueIds, specIds, taskIds);
             });
             case BatchOpInput.RecordVerification v -> discoverVerification(v, projectIds, issueIds, specIds, taskIds);
-            // a test scope, waiver, or case save writes under the row of its project
+            // a test scope, waiver, tag, or case save writes under the row of its project
             case BatchOpInput.TestScope t -> projectId(t.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
             case BatchOpInput.TestWaiver w -> projectId(w.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
+            case BatchOpInput.TestTag t -> projectId(t.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
             case BatchOpInput.TestCaseSave tc -> {
                 projectId(tc.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
                 specIds(tc).forEach(id -> addSpecIfPresent(id.strip(), specIds));
@@ -487,7 +489,7 @@ class BatchLockPlanner {
             case CRITERION -> addCriterionWithOptionalProject(s.id(), criterionIds, projectIds, discoveredCriteria,
                     true);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
+                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
                     RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
             }
         }
@@ -510,7 +512,7 @@ class BatchLockPlanner {
             case CRITERION -> addCriterionWithOptionalProject(t.id(), criterionIds, projectIds, discoveredCriteria,
                     true);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
+                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
                     RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
             }
         }
@@ -642,6 +644,8 @@ class BatchLockPlanner {
                         .ifPresent(p -> targets.add(new Target(p, Scope.TEST_SCOPE)));
                 case BatchOpInput.TestWaiver w -> projectId(w.projectId())
                         .ifPresent(p -> targets.add(new Target(p, Scope.TEST_SCOPE)));
+                case BatchOpInput.TestTag t -> projectId(t.projectId())
+                        .ifPresent(p -> targets.add(new Target(p, Scope.TEST_SYNC)));
                 case BatchOpInput.TestCaseSave tc -> projectId(tc.projectId())
                         .ifPresent(p -> {
                             targets.add(new Target(p, Scope.TEST_SYNC));
@@ -677,7 +681,7 @@ class BatchLockPlanner {
                         case CRITERION -> criterionProjects.put(s.id(), p);
                         case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK,
                                 ISSUE_CASE, MILESTONE, ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN,
-                                TEST_SCOPE, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
+                                TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
                         }
                     }
                 }
@@ -698,7 +702,7 @@ class BatchLockPlanner {
                 case CRITERION -> criterionProjects.put(s.id(), dest);
                 case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK,
                         ISSUE_CASE, MILESTONE, ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN,
-                        TEST_SCOPE, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
+                        TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
                 }
             }
         }
@@ -714,7 +718,7 @@ class BatchLockPlanner {
             case TASK -> resolveTaskProject(id, taskProjects);
             case CRITERION -> resolveCriterionProject(id, criterionProjects);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
+                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
                     RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
                 Optional.empty();
         };

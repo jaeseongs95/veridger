@@ -15,6 +15,7 @@ import org.veridger.database.repository.SchemaHistoryRepository.Row;
 import org.veridger.database.repository.SchemaPlacementRepository;
 import org.veridger.database.repository.SessionClockRepository;
 import org.veridger.database.repository.SqlBuilder;
+import org.veridger.database.repository.TestTagFillRepository;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaFileApplier;
@@ -85,7 +86,8 @@ public final class TestSchemaServices {
             SqlBuilder sqlBuilder) {
         SchemaHistoryRepository history = history(dataSource);
         ProxyFactory proxy = new ProxyFactory(new SchemaFileApplier(dataSource, history,
-                new MigrationDataCheckRepository(JdbcClient.create(dataSource), sqlBuilder), historyMilestoneFill(dataSource)));
+                new MigrationDataCheckRepository(JdbcClient.create(dataSource), sqlBuilder), historyMilestoneFill(dataSource),
+                testTagFill(dataSource)));
         proxy.setProxyTargetClass(true);
         // typed as TransactionManager on purpose: the overload for a PlatformTransactionManager is the deprecated one
         TransactionManager transactions = new DataSourceTransactionManager(dataSource);
@@ -112,6 +114,11 @@ public final class TestSchemaServices {
     public static HistoryMilestoneFillRepository historyMilestoneFill(DataSource dataSource) {
         JdbcClient jdbc = JdbcClient.create(dataSource);
         return new HistoryMilestoneFillRepository(jdbc, new HistoryMilestoneRepository(jdbc, new JdbcTemplate(dataSource)));
+    }
+
+    /** The step of the schema file that made the tables of the tags of the test cases. */
+    public static TestTagFillRepository testTagFill(DataSource dataSource) {
+        return new TestTagFillRepository(JdbcClient.create(dataSource), new JdbcTemplate(dataSource));
     }
 
     public static UtcSessionCheck utcCheck(DataSource dataSource, Clock clock) {

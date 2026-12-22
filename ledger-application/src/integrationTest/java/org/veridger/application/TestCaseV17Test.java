@@ -124,11 +124,11 @@ class TestCaseV17Test {
     }
 
     /** The stored tags of the case after a save that gives these tags and another title. */
-    private static @Nullable String savedTags(Scenario s, String id, @Nullable List<@Nullable String> tags) {
+    private static List<String> savedTags(Scenario s, String id, @Nullable List<@Nullable String> tags) {
         TestCaseRepository.Case before = stored(s, id);
         save(s, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), id, before.version(), null, before.title() + "+",
                 null, null, null, null, null, null, null, null, tags, null, null, null, null, Scenario.REASON));
-        return stored(s, id).tags();
+        return TestRuns.tagsOf(s, id);
     }
 
     private static TestReadService.CaseRow caseRow(Scenario s, String id) {
@@ -168,7 +168,7 @@ class TestCaseV17Test {
                 "Banner references " + specRef + " cleanly",
                 "The session of " + issueRef + " is closed",
                 "Staging with " + specRef,
-                "P1", List.of("qa", "manual"), null,
+                "P1", List.of(TestRuns.tag(s, "qa"), TestRuns.tag(s, "manual")), null,
                 null, List.of(MS1), null, Scenario.REASON));
         assertThat(manual.id()).isEqualTo(s.code() + "-TC-MANUAL-0001");
         assertThat(manual.kind()).isEqualTo("MANUAL");
@@ -185,7 +185,7 @@ class TestCaseV17Test {
         assertThat(manualRow.expectedResult()).isEqualTo("Banner references " + specRef + " cleanly");
         assertThat(manualRow.postconditions()).isEqualTo("The session of " + issueRef + " is closed");
         assertThat(manualRow.environment()).isEqualTo("Staging with " + specRef);
-        assertThat(manualRow.tags()).isEqualTo("manual,qa");
+        assertThat(TestRuns.tagsOf(s, manual.id())).containsExactly("MANUAL", "QA");
 
         // 2. Two cases may have the same title: the number tells them apart
         TestCaseSaveResult first = TestRuns.newCase(s, "auth::tokenRefresh");
@@ -230,7 +230,7 @@ class TestCaseV17Test {
         assertThat(afterManual.postconditions()).isNull();
         assertThat(afterManual.environment()).isNull();
         assertThat(afterManual.priority()).isNull();
-        assertThat(afterManual.tags()).isNull();
+        assertThat(TestRuns.tagsOf(s, manual.id())).isEmpty();
 
         // 5. Read via TestReadService (case and filtered catalog views)
         TestReadService.CaseRow single = caseRow(s, manual.id());
@@ -257,7 +257,7 @@ class TestCaseV17Test {
         BatchResult batchRes = s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
                 new BatchOpInput.TestCaseSave(s.projectId(), null, null, "E2E",
                         "Batched E2E case", "Created inside batch", null, null, null, null, null, null, "P2",
-                        List.of("e2e"), null, List.of(ms1Id), null, null, Scenario.REASON),
+                        List.of(TestRuns.tag(s, "e2e")), null, List.of(ms1Id), null, null, Scenario.REASON),
                 new BatchOpInput.Link("test_case_milestone", existing.id(), ms2Id, Scenario.REASON, false)));
         assertThat(batchRes.count()).isEqualTo(2);
         TestCaseSaveResult batchedCase = (TestCaseSaveResult) batchRes.results().get(0);
@@ -377,9 +377,9 @@ class TestCaseV17Test {
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                 List.of(TestRuns.rule(s, "task", taskIn(s, MS2), "INCLUDE", "TAG", "critical")));
         var crossMsTagDrop = Expect.failure(() -> save(s, change(s, failing.id(), failing.version(), null,
-                List.of("evaded"))), ValidationCode.VALIDATION_FAILED);
+                List.of(TestRuns.tag(s, "evaded")))), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(crossMsTagDrop).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
-        assertThat(stored(s, failing.id()).tags()).isEqualTo("critical");
+        assertThat(TestRuns.tagsOf(s, failing.id())).containsExactly("CRITICAL");
 
         // 2. Control/Bidi characters in the framework or the path of a test are refused
         for (TestInput bad : List.of(
@@ -411,18 +411,9 @@ class TestCaseV17Test {
                 Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(msOnEdit).path()).isEqualTo("milestone_ids");
 
-        var commaTag = Expect.failure(() -> save(s, unitCase(s, null, List.of("bad,tag"), null, null)),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(commaTag).reason()).isEqualTo(ValidationReason.MUST_MATCH);
-
         var tooManyMs = Expect.failure(() -> save(s, unitCase(s, null, null, null,
                 Collections.nCopies(TestCaseSaveCommand.MAX_MILESTONES + 1, ms1Id))), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(tooManyMs).reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS);
-
-        var tooLongTags = Expect.failure(() -> save(s, unitCase(s, null, List.of("t1" + "a".repeat(250),
-                "t2" + "b".repeat(250), "t3" + "c".repeat(250), "t4" + "d".repeat(250), "t5" + "e".repeat(250)), null,
-                null)), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(tooLongTags).reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
 
         // A blank tag is refused, never skipped
         var blankTag = Expect.failure(() -> save(s, unitCase(s, null, Arrays.asList(" ", "", null), null, null)),
@@ -430,7 +421,7 @@ class TestCaseV17Test {
         assertThat(Expect.firstIssue(blankTag).path()).isEqualTo("tags[0]");
         assertThat(Expect.firstIssue(blankTag).reason()).isEqualTo(ValidationReason.MUST_NOT_BE_BLANK);
         TestCaseSaveResult noTags = save(s, unitCase(s, null, List.of(), null, null));
-        assertThat(stored(s, noTags.id()).tags()).isNull();
+        assertThat(TestRuns.tagsOf(s, noTags.id())).isEmpty();
 
         // 4. ConsoleTestCaseOperation link boundary guards: NOTHING_CHANGES, RETIRED case, and CLOSED milestone
         Expect.fails(() -> console.changeCaseMilestone(TestOwners.OWNER, noTags.id(), ms1Id, true, Scenario.uuid()),
@@ -474,7 +465,7 @@ class TestCaseV17Test {
         TestCaseSaveResult c1 = TestRuns.newCase(s, "core::alpha", MS1);
         long histBeforeNoOp = s.historyCount();
         Expect.fails(() -> save(s, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), c1.id(), c1.version(), null,
-                "core::alpha", "Verify core::alpha", null, null, null, null, null, null, null, List.of("core"), "ACTIVE",
+                "core::alpha", "Verify core::alpha", null, null, null, null, null, null, null, List.of("CORE"), "ACTIVE",
                 null, null, null, Scenario.REASON)), TransitionCode.NOTHING_CHANGES);
         assertThat(stored(s, c1.id()).version()).isEqualTo(c1.version());
         assertThat(s.historyCount()).isEqualTo(histBeforeNoOp);
@@ -513,7 +504,7 @@ class TestCaseV17Test {
         Expect.fails(() -> TestRuns.unlink(s, "closed-tag::fails", ms2Id), TransitionCode.MILESTONE_NOT_ACTIVE);
         Expect.fails(() -> save(s, change(s, closedCase.id(), closedCase.version(), "RETIRED", null)),
                 TransitionCode.MILESTONE_NOT_ACTIVE);
-        Expect.fails(() -> save(s, change(s, closedCase.id(), closedCase.version(), null, List.of("other-tag"))),
+        Expect.fails(() -> save(s, change(s, closedCase.id(), closedCase.version(), null, List.of(TestRuns.tag(s, "other-tag")))),
                 TransitionCode.MILESTONE_NOT_ACTIVE);
         Expect.fails(() -> save(s, change(s, retiredInClosed.id(), retiredVersion, "ACTIVE", null)),
                 TransitionCode.MILESTONE_NOT_ACTIVE);
@@ -562,9 +553,9 @@ class TestCaseV17Test {
 
         // Tags that are not given stay, an empty list clears them and a list replaces them
         String tagged = TestRuns.newCase(s, "keep::retain").id();
-        assertThat(savedTags(s, tagged, null)).isEqualTo("keep");
-        assertThat(savedTags(s, tagged, List.of())).isNull();
-        assertThat(savedTags(s, tagged, List.of("d", "c", "d"))).isEqualTo("c,d");
+        assertThat(savedTags(s, tagged, null)).containsExactly("KEEP");
+        assertThat(savedTags(s, tagged, List.of())).isEmpty();
+        assertThat(savedTags(s, tagged, List.of(TestRuns.tag(s, "d"), TestRuns.tag(s, "c"), "D"))).containsExactly("C", "D");
 
         // Case-insensitive state parsing on saveCase (" retired " -> RETIRED)
         TestCaseSaveResult unlinked = TestRuns.newCase(s, "Retire case");
@@ -604,14 +595,14 @@ class TestCaseV17Test {
         // 1. neither the tags nor another name of the test change what the case checks: its result stays
         pass(s, "core::beta");
         assertThat(standings.of(s.projectId(), ms1Id).get(beta.id())).isEqualTo(TestStanding.MET);
-        console(s, beta.id(), "core,moved", "ACTIVE");
+        console(s, beta.id(), "CORE," + TestRuns.tag(s, "moved"), "ACTIVE");
         TestRuns.sync(s, MS1, TestRuns.tests(s, "core::beta"));
         TestRuns.sync(s, MS1, List.of(new TestInput("core::renamed", "UNIT", List.of(beta.id()), null, null, null)));
         assertThat(standings.of(s.projectId(), ms1Id).get(beta.id())).isEqualTo(TestStanding.MET);
 
         // 2. a reactivation in the console runs the case again
-        console(s, beta.id(), "core", "RETIRED");
-        console(s, beta.id(), "core", "ACTIVE");
+        console(s, beta.id(), "CORE", "RETIRED");
+        console(s, beta.id(), "CORE", "ACTIVE");
         assertThat(standings.of(s.projectId(), ms1Id).get(beta.id())).isEqualTo(TestStanding.NOT_RUN);
 
         // 3. an approved waiver ends when the case leaves and comes back, and neither the old result nor the waiver counts
@@ -642,7 +633,7 @@ class TestCaseV17Test {
         TestCaseRepository.Case before = stored(s, id);
 
         for (TestCaseSaveCommand save : List.of(change(s, id, version, "ACTIVE", null),
-                change(s, id, version, "ACTIVE", List.of("u")))) {
+                change(s, id, version, "ACTIVE", List.of(TestRuns.tag(s, "u"))))) {
             Expect.fails(() -> save(s, save), TransitionCode.MILESTONE_NOT_ACTIVE);
         }
         var synced = Expect.failure(() -> s.bean(TestSyncService.class).sync(Scenario.AUTHOR, new TestSyncCommand(
@@ -652,6 +643,6 @@ class TestCaseV17Test {
         assertThat(stored(s, id)).isEqualTo(before);
 
         // while the case stays retired, the milestone neither counts it nor gets it back
-        assertThat(save(s, change(s, id, version, null, List.of("u"))).state()).isEqualTo("RETIRED");
+        assertThat(save(s, change(s, id, version, null, List.of("U"))).state()).isEqualTo("RETIRED");
     }
 }

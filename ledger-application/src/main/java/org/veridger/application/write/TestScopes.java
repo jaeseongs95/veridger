@@ -4,9 +4,9 @@ package org.veridger.application.write;
 
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -20,10 +20,12 @@ import org.veridger.application.tests.TestStandings;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestScopeRepository;
+import org.veridger.database.repository.TestTagRepository;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.TestCaseState;
+import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestSelector;
 import org.veridger.domain.rule.TestStanding;
 
@@ -64,14 +66,16 @@ class TestScopes {
     }
 
     private final TestCaseRepository cases;
+    private final TestTagRepository tags;
     private final TestScopeRepository scopes;
     private final EntityLookupRepository lookup;
     private final TestGate testGate;
     private final TestStandings standings;
 
-    TestScopes(TestCaseRepository cases, TestScopeRepository scopes, EntityLookupRepository lookup,
-            TestGate testGate, TestStandings standings) {
+    TestScopes(TestCaseRepository cases, TestTagRepository tags, TestScopeRepository scopes,
+            EntityLookupRepository lookup, TestGate testGate, TestStandings standings) {
         this.cases = cases;
+        this.tags = tags;
         this.scopes = scopes;
         this.lookup = lookup;
         this.testGate = testGate;
@@ -83,25 +87,47 @@ class TestScopes {
         return selectors.stream().map(s -> new TestSelector(s.mode(), s.kind(), s.pattern())).toList();
     }
 
-    /** What the rules of a scope see of a case. */
+    /** What the rules of a scope see of a case beside its tags. */
     static TestCaseRepository.ScopeCandidate candidate(TestCaseRepository.Case c) {
-        return new TestCaseRepository.ScopeCandidate(c.id(), c.kindCode(), c.tags());
+        return new TestCaseRepository.ScopeCandidate(c.id(), c.kindCode());
     }
 
-    private static TestSelector.Candidate asSelected(TestCaseRepository.ScopeCandidate c) {
-        return new TestSelector.Candidate(c.id(), tags(c.tags()), c.kindCode());
+    /** The codes of the tags that the selectors name. */
+    private static Set<String> tagsNamed(Collection<TestSelector> selectors) {
+        return selectors.stream().filter(s -> s.kind() == TestPatternKind.TAG).map(TestSelector::pattern)
+                .collect(Collectors.toUnmodifiableSet());
     }
 
-    /** Selects matching case ids from {@code enabledCases} (caller guarantees cases are ACTIVE & enabled). */
-    Set<String> select(List<TestSelector> selectors, Collection<TestCaseRepository.ScopeCandidate> enabledCases) {
-        if (selectors.isEmpty() || enabledCases.isEmpty()) {
-            return Set.of();
+    /**
+     * The case ids that {@code selectors} pick from {@code candidates} (the caller guarantees that these are active and enabled).
+     * The tags of the candidates are read when a selector names one.
+     */
+    Set<String> select(String project, List<TestSelector> selectors,
+            Collection<TestCaseRepository.ScopeCandidate> candidates) {
+        Map<String, Set<String>> tagsOf = new HashMap<>();
+        if (!tagsNamed(selectors).isEmpty()) {
+            tags.tagsOfCases(project, candidates.stream().map(TestCaseRepository.ScopeCandidate::id).toList())
+                    .forEach((caseId, of) -> tagsOf.put(caseId, TestTags.codes(of)));
         }
-        List<TestCaseRepository.ScopeCandidate> picked = TestSelector.select(selectors, enabledCases,
-                TestScopes::asSelected);
-        Set<String> out = new LinkedHashSet<>(picked.size());
-        picked.forEach(c -> out.add(c.id()));
+        return select(selectors, candidates, tagsOf);
+    }
+
+    /** As {@link #select(String, List, Collection)}, with the tags of the candidates that the selectors name. */
+    static Set<String> select(List<TestSelector> selectors, Collection<TestCaseRepository.ScopeCandidate> candidates,
+            Map<String, Set<String>> tagsOf) {
+        Set<String> out = new LinkedHashSet<>();
+        TestSelector.select(selectors, candidates, c -> asSelected(c, tagsOf.getOrDefault(c.id(), Set.of())))
+                .forEach(c -> out.add(c.id()));
         return out;
+    }
+
+    private static TestSelector.Candidate asSelected(TestCaseRepository.ScopeCandidate c, Set<String> tags) {
+        return new TestSelector.Candidate(c.id(), tags, c.kindCode());
+    }
+
+    /** The cases of the project that carry a tag that one of the selectors names, each with those tags. */
+    private Map<String, Set<String>> tagged(String project, Collection<List<TestScopeRepository.Selector>> selectors) {
+        return tags.casesOfTags(project, tagsNamed(selectors.stream().flatMap(of -> rules(of).stream()).toList()));
     }
 
     /**
@@ -109,17 +135,14 @@ class TestScopes {
      * EXCLUDE does, so these are the only cases that adding or removing the selector can put in or take out.
      */
     List<TestCaseRepository.ScopeCandidate> matchedBy(TestScopeRepository.Selector selector) {
-        TestSelector rule = new TestSelector(selector.mode(), selector.kind(), selector.pattern());
         return cases.scopeCandidatesOfRule(selector.projectId(), selector.milestoneId(), selector.kind(),
-                selector.pattern()).stream().filter(c -> rule.matches(asSelected(c))).toList();
+                selector.pattern());
     }
 
-    /** Whether {@code selectors} match one single active enabled case. */
-    static boolean matchesSingle(List<TestSelector> selectors, TestCaseRepository.Case c) {
-        if (selectors.isEmpty() || c.state() != TestCaseState.ACTIVE) {
-            return false;
-        }
-        return !TestSelector.select(selectors, List.of(candidate(c)), TestScopes::asSelected).isEmpty();
+    /** Whether {@code selectors} match one single active enabled case that carries the tags of the codes {@code tags}. */
+    static boolean matchesSingle(List<TestSelector> selectors, TestCaseRepository.Case c, Set<String> tags) {
+        return c.state() == TestCaseState.ACTIVE
+                && !TestSelector.select(selectors, List.of(candidate(c)), of -> asSelected(of, tags)).isEmpty();
     }
 
     /** Recomputes scope membership for every owner targeting {@code milestone}. */
@@ -130,16 +153,18 @@ class TestScopes {
             return;
         }
         List<TestCaseRepository.ScopeCandidate> enabled = cases.scopeCandidatesOfMilestone(project, milestone);
+        Map<String, Set<String>> tagged = tagged(project, all.values());
         for (Map.Entry<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> e : all.entrySet()) {
-            scopes.replaceMembers(e.getKey(), project, milestone, select(rules(e.getValue()), enabled));
+            scopes.replaceMembers(e.getKey(), project, milestone, select(rules(e.getValue()), enabled, tagged));
         }
     }
 
     /**
-     * Incrementally updates membership of one single case across all owners targeting {@code milestone} in
-     * O(selectors) without loading every case of the milestone.
+     * Incrementally updates membership of one single case, which carries the tags of the codes {@code tags}, across all owners
+     * targeting {@code milestone} in O(selectors) without loading every case of the milestone.
      */
-    void updateCaseInMilestone(String project, String milestone, TestCaseRepository.Case c, boolean enabledInMilestone) {
+    void updateCaseInMilestone(String project, String milestone, TestCaseRepository.Case c, Set<String> tags,
+            boolean enabledInMilestone) {
         Map<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> all = scopes.selectorsOfMilestone(project,
                 milestone);
         if (all.isEmpty()) {
@@ -147,7 +172,7 @@ class TestScopes {
         }
         boolean activeAndEnabled = enabledInMilestone && c.state() == TestCaseState.ACTIVE;
         for (Map.Entry<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> e : all.entrySet()) {
-            if (activeAndEnabled && matchesSingle(rules(e.getValue()), c)) {
+            if (activeAndEnabled && matchesSingle(rules(e.getValue()), c, tags)) {
                 scopes.addMember(e.getKey(), project, milestone, c.id());
             } else {
                 scopes.removeMember(e.getKey(), c.id());
@@ -162,10 +187,11 @@ class TestScopes {
 
     /**
      * Checks whether removing or altering one case in {@code milestone} would drop an unmet case from, or empty, any
-     * open issue/task scope in that milestone.
+     * open issue/task scope in that milestone. {@code candidateAfter} is the case after the change and {@code tagsAfter} the
+     * codes of its tags then.
      */
     ScopeReduction checkSingleCaseReduction(String project, String milestone, TestCaseRepository.Case candidateAfter,
-            boolean stillEnabledInMilestone, @Nullable TestStanding currentStanding) {
+            Set<String> tagsAfter, boolean stillEnabledInMilestone, @Nullable TestStanding currentStanding) {
         List<TestScopeRepository.Owner> holders = scopes.ownersOfCaseInMilestone(project, milestone,
                 candidateAfter.id());
         if (holders.isEmpty()) {
@@ -187,7 +213,7 @@ class TestScopes {
                 continue;
             }
             List<TestScopeRepository.Selector> ownerSelectors = selectors.getOrDefault(owner, List.of());
-            if (stillEnabledInMilestone && matchesSingle(rules(ownerSelectors), candidateAfter)) {
+            if (stillEnabledInMilestone && matchesSingle(rules(ownerSelectors), candidateAfter, tagsAfter)) {
                 continue;
             }
             boolean ownerSatisfied = satisfied && satisfiedSinceReturn(project, milestone, owner, candidateAfter.id());
@@ -270,6 +296,7 @@ class TestScopes {
         }
         Map<TestScopeRepository.Owner, Set<String>> beforeByOwner = scopes.membersOfMilestone(milestone);
         Set<String> open = openOwners(selectors.keySet());
+        Map<String, Set<String>> tagged = tagged(project, selectors.values());
         List<String> blocked = new ArrayList<>();
         Set<String> allUnmetLost = new HashSet<>();
         int maxBefore = 0;
@@ -280,7 +307,7 @@ class TestScopes {
             if (!open.contains(owner.id()) || before.isEmpty()) {
                 continue;
             }
-            Set<String> after = select(rules(e.getValue()), afterEnabled);
+            Set<String> after = select(rules(e.getValue()), afterEnabled, tagged);
             List<String> lost = before.stream().filter(id -> !after.contains(id)).toList();
             List<String> unmetLost = List.of();
             if (!lost.isEmpty()) {
@@ -317,9 +344,5 @@ class TestScopes {
             }
         }
         return out;
-    }
-
-    private static Set<String> tags(@Nullable String joined) {
-        return joined == null || joined.isEmpty() ? Set.of() : new HashSet<>(Arrays.asList(joined.split(",")));
     }
 }

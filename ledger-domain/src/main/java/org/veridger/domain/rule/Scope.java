@@ -103,7 +103,7 @@ public enum Scope implements Token {
         return switch (entity) {
             case ISSUE, SPEC, TASK, CRITERION, ADR -> entity.updateScope();
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
+                    ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
                     RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
                 throw ValidationException.invalid("entity", ValidationReason.HAS_NO_STATE, entity.token());
         };

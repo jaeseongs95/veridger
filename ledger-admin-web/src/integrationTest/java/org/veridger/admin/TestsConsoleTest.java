@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.MatchResult;
@@ -47,6 +48,7 @@ import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestRunRepository;
+import org.veridger.database.repository.TestTagRepository;
 import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.HistoryEntity;
@@ -54,6 +56,7 @@ import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.domain.rule.TestIngestState;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
+import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.TestRunId;
@@ -93,6 +96,8 @@ class TestsConsoleTest {
     private RecordDeliverableService deliverables;
     @Autowired
     private TestCaseRepository cases;
+    @Autowired
+    private TestTagRepository tags;
     @Autowired
     private TestRunRepository runs;
     @Autowired
@@ -171,6 +176,11 @@ class TestsConsoleTest {
         String xssTitle = "Display <img src=x onerror=alert(2)>";
         String mdPurpose = "Verify **purpose** line 1\nline 2 with <script>alert(3)</script>";
 
+        for (String name : List.of("smoke", "security")) {
+            tags.insert(new TestTagRepository.Tag(project.project(), name.toUpperCase(Locale.ROOT), name, TestTagState.ACTIVE, 0,
+                    "user:owner", Instant.parse("2026-12-23T00:00:00Z")));
+        }
+
         String formCsrf = owner.csrfOf("/tests/new?project=" + project.project());
         var created = owner.perform(owner.form("/tests", Form.of(
                 "project", project.project(),
@@ -184,7 +194,7 @@ class TestsConsoleTest {
                 "postconditions", "The draft is gone",
                 "environment", "Desktop browser",
                 "priority", "P1",
-                "tags", "smoke, security",
+                "tags", "SMOKE, SECURITY",
                 "milestoneIds", ms1,
                 "operationKey", UUID.randomUUID().toString()), formCsrf))
                 .andExpect(status().is3xxRedirection()).andReturn();
@@ -217,7 +227,7 @@ class TestsConsoleTest {
         assertThat(detailHtml).contains("&lt;script&gt;alert(1)&lt;/script&gt;",
                 "&lt;img src=x onerror=alert(2)&gt;",
                 "<strong>purpose</strong>", "<br />", "&lt;script&gt;alert(3)&lt;/script&gt;",
-                "<strong>cleanly</strong>", "The draft is gone", "Desktop browser", MILESTONE)
+                "<strong>cleanly</strong>", "security", "The draft is gone", "Desktop browser", MILESTONE)
                 .doesNotContain("<script>alert(1)</script>", "<script>alert(3)</script>", "<img src=x");
         // the edit form, the unlink form of the linked milestone and the two link forms each carry an operation key
         assertThat(Pattern.compile("name=\"operationKey\" value=\"[0-9a-f-]{36}\"")
@@ -233,7 +243,7 @@ class TestsConsoleTest {
                 "priority", "P2",
                 "state", "ACTIVE",
                 "inputs", "amount = 3",
-                "tags", "smoke",
+                "tags", "SMOKE",
                 "operationKey", UUID.randomUUID().toString()), detailCsrf))
                 .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl(caseUrl));
 
@@ -248,6 +258,8 @@ class TestsConsoleTest {
             assertThat(edited.postconditions()).isNull();
             assertThat(edited.environment()).isNull();
         });
+        assertThat(tags.tagsOfCases(project.project(), List.of(caseId)).get(caseId)).extracting(TestTagRepository.Tag::code)
+                .containsExactly("SMOKE");
 
         owner.perform(owner.form(caseUrl + "/milestones", Form.of(
                 "milestoneId", ms2, "remove", "true", "operationKey", UUID.randomUUID().toString()), detailCsrf))

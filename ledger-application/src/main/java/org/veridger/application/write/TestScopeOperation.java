@@ -36,7 +36,6 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.TestPatternKind;
-import org.veridger.domain.rule.TestSelector;
 import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.value.CanonicalPayload;
@@ -44,7 +43,6 @@ import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TaskId;
 import org.veridger.domain.value.TestCaseId;
-import org.veridger.domain.value.TestCaseKey;
 import org.veridger.domain.value.TestCaseText;
 import org.veridger.domain.value.Token;
 import org.veridger.domain.value.Tokens;
@@ -72,6 +70,7 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
     private final TestMilestones milestones;
     private final MilestoneRepository milestoneRows;
     private final TestCaseRepository cases;
+    private final TestTags tags;
     private final TestScopeRepository scopes;
     private final TestScopes scoping;
     private final TestRunRepository runs;
@@ -82,8 +81,8 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
     private final Clock clock;
 
     TestScopeOperation(WriteGate gate, ReceiptService receipts, Rows rows, TestMilestones milestones,
-            MilestoneRepository milestoneRows, TestCaseRepository cases, TestScopeRepository scopes, TestScopes scoping,
-            TestRunRepository runs, TestMilestonePin milestonePin, TestStandings standings, TestGate testGate,
+            MilestoneRepository milestoneRows, TestCaseRepository cases, TestTags tags, TestScopeRepository scopes,
+            TestScopes scoping, TestRunRepository runs, TestMilestonePin milestonePin, TestStandings standings, TestGate testGate,
             HistoryWriter history, Clock clock) {
         super(gate, receipts, ReceiptOperation.BATCH, TestScopeResult.class);
         this.gate = gate;
@@ -91,6 +90,7 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
         this.milestones = milestones;
         this.milestoneRows = milestoneRows;
         this.cases = cases;
+        this.tags = tags;
         this.scopes = scopes;
         this.scoping = scoping;
         this.runs = runs;
@@ -168,6 +168,9 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
             if (change.kind() == TestPatternKind.CASE && cases.findCase(project.value(), pattern).isEmpty()) {
                 throw Rows.notFound("test_case", pattern);
             }
+            if (change.kind() == TestPatternKind.TAG) {
+                tags.requireForRule(project.value(), pattern);
+            }
             touched = new TestScopeRepository.Selector(project.value(), owner.entity(), owner.id(),
                     scopes.nextSelectorNo(owner), milestone.id(), Objects.requireNonNull(change.mode()),
                     Objects.requireNonNull(change.kind()), pattern,
@@ -184,7 +187,7 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
         runs.ensureSummary(project.value(), milestone.id());
         milestonePin.pin(project.value(), milestone.id());
         List<TestCaseRepository.ScopeCandidate> matched = scoping.matchedBy(touched);
-        Set<String> selected = scoping.select(TestScopes.rules(after), matched);
+        Set<String> selected = scoping.select(project.value(), TestScopes.rules(after), matched);
         Set<String> present = scopes.membersAmong(owner,
                 matched.stream().map(TestCaseRepository.ScopeCandidate::id).toList());
         List<String> gained = selected.stream().filter(id -> !present.contains(id)).toList();
@@ -277,7 +280,7 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
         };
     }
 
-    /** The pattern in the form of its kind: the number of a case, a tag, or a code of {@code TEST_CASE_KIND}. */
+    /** The pattern in the form of its kind: the number of a case, the code of a tag, or a code of {@code TEST_CASE_KIND}. */
     private static String pattern(TestPatternKind kind, @Nullable String raw) {
         return switch (kind) {
             case CASE -> {
@@ -287,14 +290,7 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
                 }
                 yield Objects.requireNonNull(number);
             }
-            case TAG -> {
-                String tag = TestCaseKey.check(raw, "pattern");
-                if (tag.codePointCount(0, tag.length()) > TestSelector.MAX_PATTERN) {
-                    throw ValidationException.invalid("pattern", ValidationReason.MUST_BE_AT_MOST_CHARS,
-                            Integer.toString(TestSelector.MAX_PATTERN));
-                }
-                yield tag;
-            }
+            case TAG -> TestCaseText.tagCode(raw, "pattern");
             case KIND -> TestCaseText.requiredKindCode(raw, "pattern");
         };
     }

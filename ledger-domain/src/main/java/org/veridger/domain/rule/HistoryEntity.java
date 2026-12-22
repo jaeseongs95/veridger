@@ -37,6 +37,8 @@ public enum HistoryEntity implements Token {
     TEST_RUN("test_run"),
     /** The selectors that pick the test cases of an issue or a task from the plan of its milestone. */
     TEST_SCOPE("test_scope"),
+    /** A tag of the test cases of a project: its creation, a change of its name, and its retirement and return. */
+    TEST_TAG("test_tag"),
     /** A published work rule of a project set. */
     RULE("rule"),
     /** A proposal to add, change or retire a work rule. */
@@ -67,8 +69,8 @@ public enum HistoryEntity implements Token {
             case MILESTONE -> Scope.MILESTONE_CREATE;
             case ADR -> Scope.ADR_CREATE;
             case VERIFICATION -> Scope.VERIFICATION_REC;
-            case TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION,
-                    CRITERION_LINK, ISSUE_CASE, ADR_LINK, ISSUE_RULE_LINK -> updateScope();
+            case TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK,
+                    ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, ADR_LINK, ISSUE_RULE_LINK -> updateScope();
             case RULE -> Scope.RULE_PUBLISH;
             case RULE_PROPOSAL, RULE_ACK -> Scope.RULE_PROPOSE;
         };
@@ -85,7 +87,7 @@ public enum HistoryEntity implements Token {
             case MILESTONE -> Scope.MILESTONE_UPDATE;
             case ADR, ADR_LINK -> Scope.ADR_UPDATE;
             case VERIFICATION -> Scope.VERIFICATION_REC;
-            case TEST_CASE, TEST_PLAN -> Scope.TEST_SYNC;
+            case TEST_CASE, TEST_PLAN, TEST_TAG -> Scope.TEST_SYNC;
             case TEST_RUN -> Scope.TEST_UPLOAD;
             case TEST_SCOPE -> Scope.TEST_SCOPE;
             case RULE, RULE_PROPOSAL -> Scope.RULE_PUBLISH;

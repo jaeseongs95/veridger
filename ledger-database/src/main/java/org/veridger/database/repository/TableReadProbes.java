@@ -33,6 +33,8 @@ final class TableReadProbes {
         TEST_CASE_ALIAS("test_case_alias", "SELECT COUNT(*) FROM test_case_alias WHERE 1 = 0"),
         TEST_CASE_TEST("test_case_test", "SELECT COUNT(*) FROM test_case_test WHERE 1 = 0"),
         TEST_CASE_SPEC("test_case_spec", "SELECT COUNT(*) FROM test_case_spec WHERE 1 = 0"),
+        TEST_TAG("test_tag", "SELECT COUNT(*) FROM test_tag WHERE 1 = 0"),
+        TEST_CASE_TAG("test_case_tag", "SELECT COUNT(*) FROM test_case_tag WHERE 1 = 0"),
         TEST_SELECTOR("test_selector", "SELECT COUNT(*) FROM test_selector WHERE 1 = 0"),
         TEST_SCOPE_MEMBER("test_scope_member", "SELECT COUNT(*) FROM test_scope_member WHERE 1 = 0"),
         TEST_RUN("test_run", "SELECT COUNT(*) FROM test_run WHERE 1 = 0"),

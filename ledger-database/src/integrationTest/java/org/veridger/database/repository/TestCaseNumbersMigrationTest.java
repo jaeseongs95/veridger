@@ -30,7 +30,8 @@ import org.veridger.testplatform.database.SchemaDataSource;
 
 /**
  * The upgrade over V61 on a database that holds test scopes: selectors by test name or source path become selectors by case number
- * that hold the same cases, the other selectors and every member stay, and the results of earlier runs stay as they are.
+ * that hold the same cases, the other selectors and every member stay (a later file writes a tag by its code), and the results of
+ * earlier runs stay as they are.
  */
 @ExtendWith(LedgerDatabaseExtension.class)
 class TestCaseNumbersMigrationTest {
@@ -114,7 +115,7 @@ class TestCaseNumbersMigrationTest {
                 "by-PREFIX 1 INCLUDE CASE a-1 claude:a a|1.0", "by-PREFIX 2 INCLUDE CASE a-3 claude:a a|1.0",
                 "by-GLOB 1 INCLUDE CASE a-1 claude:a a|1.0", "by-GLOB 2 INCLUDE CASE a-3 claude:a a|1.0",
                 "by-PATH 1 INCLUDE CASE a-1 claude:a a|1.0", "by-PATH 2 INCLUDE CASE a-3 claude:a a|1.0",
-                "by-tag 2 INCLUDE TAG smoke claude:a a|1.0", "by-tag 7 EXCLUDE KIND E2E claude:b a|1.0");
+                "by-tag 2 INCLUDE TAG SMOKE claude:a a|1.0", "by-tag 7 EXCLUDE KIND E2E claude:b a|1.0");
     }
 
     @Test

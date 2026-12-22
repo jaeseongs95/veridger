@@ -514,6 +514,7 @@ public class Labels {
             case TEST_PLAN -> "entity.test_plan";
             case TEST_RUN -> "entity.test_run";
             case TEST_SCOPE -> "entity.test_scope";
+            case TEST_TAG -> "entity.test_tag";
             case RULE -> "entity.rule";
             case RULE_PROPOSAL -> "entity.rule_proposal";
             case RULE_ACK -> "entity.rule_ack";

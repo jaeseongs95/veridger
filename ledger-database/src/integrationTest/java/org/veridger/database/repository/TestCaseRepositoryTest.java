@@ -28,6 +28,7 @@ import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestPatternKind;
+import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Sha256;
 
@@ -64,7 +65,7 @@ class TestCaseRepositoryTest {
         String ref = "pkg.Suite.case" + n + "()";
         String hash = Sha256.ofText(code + ref).hex();
         return new Case(code + "-TC-UNIT-" + String.format(Locale.ROOT, "%04d", n), project, "UNIT", n, n, "case " + n, "purpose " + n,
-                null, null, null, null, null, null, TestCasePriority.P2, ref, hash, hash, framework, "src/Suite.java", null, priorId, state, 0,
+                null, null, null, null, null, null, TestCasePriority.P2, ref, hash, hash, framework, "src/Suite.java", priorId, state, 0,
                 Seed.ALICE.value(), T0, Seed.ALICE.value(), T0);
     }
 
@@ -74,7 +75,7 @@ class TestCaseRepositoryTest {
     }
 
     private static ScopeCandidate candidate(Case c) {
-        return new ScopeCandidate(c.id(), c.kindCode(), c.tags());
+        return new ScopeCandidate(c.id(), c.kindCode());
     }
 
     private void link(String milestoneId, boolean disabled, Case... cases) {
@@ -119,7 +120,7 @@ class TestCaseRepositoryTest {
     void aCaseIsChangedUnderItsVersion() {
         Case stored = insert(testCase(1, "junit5", TestCaseState.ACTIVE, null)).getFirst();
         Case changed = new Case(stored.id(), project, "UNIT", 1, 1, "renamed", "a new purpose", "pre", "inputs", "steps", "expected",
-                "post", "environment", TestCasePriority.P1, null, null, "manual:" + stored.id(), null, null, "smoke", null, TestCaseState.RETIRED, 0,
+                "post", "environment", TestCasePriority.P1, null, null, "manual:" + stored.id(), null, null, null, TestCaseState.RETIRED, 0,
                 Seed.ALICE.value(), T0, Seed.BOB.value(), T0.plusSeconds(60));
 
         assertThat(ctx.tx(() -> catalog.updateCase(changed, 1))).isFalse();
@@ -137,7 +138,7 @@ class TestCaseRepositoryTest {
         Case stored = insert(testCase(1, "junit5", TestCaseState.ACTIVE, null)).getFirst();
         String other = new Seed(ctx).project().id().value();
         Case foreign = new Case(stored.id(), other, "UNIT", 1, 1, "renamed", "a new purpose", null, null, null, null, null, null,
-                TestCasePriority.P1, null, null, "manual:" + stored.id(), null, null, null, null, TestCaseState.RETIRED, 0,
+                TestCasePriority.P1, null, null, "manual:" + stored.id(), null, null, null, TestCaseState.RETIRED, 0,
                 Seed.ALICE.value(), T0, Seed.BOB.value(), T0.plusSeconds(60));
 
         assertThat(ctx.tx(() -> catalog.updateCase(foreign, 0))).isFalse();
@@ -149,7 +150,7 @@ class TestCaseRepositoryTest {
     void aCaseIsStoredWhole() {
         String id = code + "-TC-UNIT-0001";
         Case stored = insert(new Case(id, project, "UNIT", 1, 1, "a title", "a purpose", "pre", "inputs", "steps", "expected", "post",
-                "environment", TestCasePriority.P1, null, null, "manual:" + id, null, null, null, null, TestCaseState.ACTIVE, 0,
+                "environment", TestCasePriority.P1, null, null, "manual:" + id, null, null, null, TestCaseState.ACTIVE, 0,
                 Seed.ALICE.value(), T0, Seed.ALICE.value(), T0)).getFirst();
 
         assertThat(catalog.findCase(id)).contains(stored);
@@ -234,6 +235,16 @@ class TestCaseRepositoryTest {
         assertThat(catalog.scopeCandidatesOfRule(project, milestone, TestPatternKind.KIND, "UNIT"))
                 .containsExactly(candidate(stored.get(0)), candidate(stored.get(1)));
         assertThat(catalog.scopeCandidatesOfRule(project, milestone, TestPatternKind.KIND, "INT")).isEmpty();
+        assertThat(catalog.scopeCandidatesOfRule(project, milestone, TestPatternKind.TAG, "SMOKE")).isEmpty();
+        TestTagRepository tags = ctx.bean(TestTagRepository.class);
+        ctx.txVoid(() -> {
+            tags.insert(new TestTagRepository.Tag(project, "SMOKE", "smoke", TestTagState.RETIRED, 0, Seed.ALICE.value(), T0));
+            tags.attach(List.of(new TestTagRepository.CaseTag(project, stored.get(1).id(), "SMOKE"),
+                    new TestTagRepository.CaseTag(project, stored.get(2).id(), "SMOKE")));
+        });
+        assertThat(catalog.scopeCandidatesOfRule(project, milestone, TestPatternKind.TAG, "SMOKE"))
+                .as("the enabled active cases that carry the tag, whatever its state").containsExactly(candidate(stored.get(1)));
+        assertThat(catalog.scopeCandidatesOfRule(project, later, TestPatternKind.TAG, "SMOKE")).isEmpty();
         Map<String, List<CaseMilestone>> byCase = catalog.milestonesByCases(project, List.of(stored.get(0).id(), stored.get(1).id()));
         assertThat(byCase.get(stored.get(0).id())).extracting(CaseMilestone::milestoneId, CaseMilestone::disabled)
                 .containsExactly(tuple(milestone, false), tuple(later, true));

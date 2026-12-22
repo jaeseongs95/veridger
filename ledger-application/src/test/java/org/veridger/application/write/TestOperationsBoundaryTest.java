@@ -51,6 +51,7 @@ import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
+import org.veridger.database.repository.TestTagRepository;
 import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.ConflictCode;
@@ -424,8 +425,8 @@ class TestOperationsBoundaryTest {
         TestStandings standings = mock(TestStandings.class);
         TestGate testGate = mock(TestGate.class);
         HistoryWriter history = mock(HistoryWriter.class);
-        TestScopeOperation op = new TestScopeOperation(gate, receipts, rows, milestones, milestoneRows, catalog, scopes,
-                scoping, runs, milestonePin, standings, testGate, history, CLOCK);
+        TestScopeOperation op = new TestScopeOperation(gate, receipts, rows, milestones, milestoneRows, catalog,
+                new TestTags(mock(TestTagRepository.class)), scopes, scoping, runs, milestonePin, standings, testGate, history, CLOCK);
 
         // prepare() & owner() validation errors.
         record BadScope(TestScopeCommand cmd, String path, ValidationReason reason) {
@@ -451,7 +452,7 @@ class TestOperationsBoundaryTest {
                         "pattern", ValidationReason.TEST_ID_FORMAT),
                 new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "KIND", "unit", null, null),
                         "pattern", ValidationReason.TEST_CASE_KIND_FORMAT),
-                new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "TAG", "a".repeat(1001), null, null),
+                new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "TAG", "a".repeat(201), null, null),
                         "pattern", ValidationReason.MUST_BE_AT_MOST_CHARS),
                 new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, null, null, null, null, null),
                         "selector_no", ValidationReason.REQUIRED),
@@ -538,15 +539,15 @@ class TestOperationsBoundaryTest {
         TestCaseRepository realCases = mock(TestCaseRepository.class);
         TestScopeRepository realScopes = mock(TestScopeRepository.class);
         EntityLookupRepository realLookup = mock(EntityLookupRepository.class);
-        TestScopes ts = new TestScopes(realCases, realScopes, realLookup, testGate, standings);
+        TestScopes ts = new TestScopes(realCases, mock(TestTagRepository.class), realScopes, realLookup, testGate, standings);
 
         TestCaseRepository.Case activeC1 = TestCases.active("ACME-TC-UNIT-0001", "P1");
         TestCaseRepository.Case retiredC2 = TestCases.of("ACME-TC-UNIT-0002", "P1", TestCaseState.RETIRED);
         TestSelector unitRule = new TestSelector(TestSelectorMode.INCLUDE, TestPatternKind.KIND, "UNIT");
-        assertThat(ts.select(List.of(), TestCases.candidates(activeC1))).isEmpty();
-        assertThat(ts.select(List.of(unitRule), List.of())).isEmpty();
-        assertThat(TestScopes.matchesSingle(List.of(unitRule), retiredC2)).isFalse();
-        assertThat(TestScopes.matchesSingle(List.of(unitRule), activeC1)).isTrue();
+        assertThat(ts.select("P1", List.of(), TestCases.candidates(activeC1))).isEmpty();
+        assertThat(ts.select("P1", List.of(unitRule), List.of())).isEmpty();
+        assertThat(TestScopes.matchesSingle(List.of(unitRule), retiredC2, Set.of())).isFalse();
+        assertThat(TestScopes.matchesSingle(List.of(unitRule), activeC1, Set.of())).isTrue();
 
         TestScopeRepository.Owner closedOwner = new TestScopeRepository.Owner("ISSUE", "ACME-I-0002");
         TestScopeRepository.Owner emptyBeforeOwner = new TestScopeRepository.Owner("TASK", "ACME-T-0001");
@@ -567,24 +568,24 @@ class TestOperationsBoundaryTest {
         // losing a satisfied (MET) case does not block when beforeCount >= 2, but blocks when beforeCount == 1.
         when(realScopes.ownersOfCaseInMilestone("P1", "M1", "ACME-TC-UNIT-0001")).thenReturn(List.of(emptyBeforeOwner));
         when(realScopes.memberCount(emptyBeforeOwner)).thenReturn(2);
-        TestScopes.ScopeReduction failFromTwo = ts.checkSingleCaseReduction("P1", "M1", activeC1, false, TestStanding.FAIL);
+        TestScopes.ScopeReduction failFromTwo = ts.checkSingleCaseReduction("P1", "M1", activeC1, Set.of(), false, TestStanding.FAIL);
         assertThat(failFromTwo.blocks()).isTrue();
         assertThat(failFromTwo.unmetLost()).isEqualTo(1);
         assertThat(failFromTwo.beforeSize()).isEqualTo(2);
         assertThat(failFromTwo.afterSize()).isEqualTo(1);
-        TestScopes.ScopeReduction notRunFromTwo = ts.checkSingleCaseReduction("P1", "M1", activeC1, false, TestStanding.NOT_RUN);
+        TestScopes.ScopeReduction notRunFromTwo = ts.checkSingleCaseReduction("P1", "M1", activeC1, Set.of(), false, TestStanding.NOT_RUN);
         assertThat(notRunFromTwo.blocks()).isTrue();
         assertThat(notRunFromTwo.unmetLost()).isEqualTo(1);
-        assertThat(ts.checkSingleCaseReduction("P1", "M1", activeC1, false, TestStanding.MET).blocks()).isFalse();
+        assertThat(ts.checkSingleCaseReduction("P1", "M1", activeC1, Set.of(), false, TestStanding.MET).blocks()).isFalse();
 
         when(realScopes.memberCount(emptyBeforeOwner)).thenReturn(1);
-        assertThat(ts.checkSingleCaseReduction("P1", "M1", activeC1, false, TestStanding.MET).blocks()).isTrue();
-        assertThat(ts.checkSingleCaseReduction("P1", "M1", activeC1, false, TestStanding.FAIL).blocks()).isTrue();
+        assertThat(ts.checkSingleCaseReduction("P1", "M1", activeC1, Set.of(), false, TestStanding.MET).blocks()).isTrue();
+        assertThat(ts.checkSingleCaseReduction("P1", "M1", activeC1, Set.of(), false, TestStanding.FAIL).blocks()).isTrue();
 
         // updateCaseInMilestone adds when active & enabled & matching, removes when disabled.
-        ts.updateCaseInMilestone("P1", "M1", activeC1, true);
+        ts.updateCaseInMilestone("P1", "M1", activeC1, Set.of(), true);
         verify(realScopes).addMember(emptyBeforeOwner, "P1", "M1", "ACME-TC-UNIT-0001");
-        ts.updateCaseInMilestone("P1", "M1", activeC1, false);
+        ts.updateCaseInMilestone("P1", "M1", activeC1, Set.of(), false);
         verify(realScopes).removeMember(emptyBeforeOwner, "ACME-TC-UNIT-0001");
     }
 

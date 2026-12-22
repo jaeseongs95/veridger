@@ -75,6 +75,9 @@ final class BatchDigest {
                     .text("milestone", w.milestone()).text("case_id", w.caseId())
                     .text("kind", w.kind()).text("waiver_id", w.waiverId())
                     .text("expected_version", text(w.expectedVersion())).text("reason", w.reason());
+            case BatchOpInput.TestTag t -> CanonicalPayload.Fields.empty().text("op", "test_tag")
+                    .text("project_id", t.projectId()).text("action", t.action()).text("code", t.code())
+                    .text("name", t.name()).text("expected_version", text(t.expectedVersion())).text("reason", t.reason());
             case BatchOpInput.TestCaseSave tc -> CanonicalPayload.Fields.empty().text("op", "test_case_save")
                     .text("project_id", tc.projectId()).text("id", tc.id())
                     .text("expected_version", text(tc.expectedVersion())).text("kind", tc.kind())

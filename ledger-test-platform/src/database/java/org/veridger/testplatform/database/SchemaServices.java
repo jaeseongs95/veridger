@@ -19,6 +19,7 @@ import org.veridger.database.repository.MigrationDataCheckRepository;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SchemaPlacementRepository;
 import org.veridger.database.repository.SqlBuilder;
+import org.veridger.database.repository.TestTagFillRepository;
 import org.veridger.database.schema.SchemaFileApplier;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaPlacement;
@@ -41,7 +42,8 @@ public final class SchemaServices {
         JdbcClient jdbc = JdbcClient.create(dataSource);
         ProxyFactory proxy = new ProxyFactory(new SchemaFileApplier(dataSource, history,
                 new MigrationDataCheckRepository(jdbc, sqlBuilder), new HistoryMilestoneFillRepository(jdbc,
-                        new HistoryMilestoneRepository(jdbc, new JdbcTemplate(dataSource)))));
+                        new HistoryMilestoneRepository(jdbc, new JdbcTemplate(dataSource))),
+                new TestTagFillRepository(jdbc, new JdbcTemplate(dataSource))));
         proxy.setProxyTargetClass(true);
         // typed as TransactionManager on purpose: the overload for a PlatformTransactionManager is the deprecated one
         TransactionManager transactions = new DataSourceTransactionManager(dataSource);

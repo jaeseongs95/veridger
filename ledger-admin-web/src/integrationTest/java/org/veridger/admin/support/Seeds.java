@@ -220,7 +220,7 @@ public class Seeds {
     /** A test case of the milestone of this name (the author holds {@code test_sync} on the project); returns its number. */
     public String testCase(Seeded seeded, String kind, String title, String milestone) {
         return tests.saveCase(AUTHOR, new TestCaseSaveCommand(UUID.randomUUID().toString(), seeded.project(), null, null, kind,
-                title, "Verify: " + title, null, null, null, null, null, null, "P2", List.of("seeded"), null, null,
+                title, "Verify: " + title, null, null, null, null, null, null, "P2", null, null, null,
                 List.of(milestone), null, REASON)).id();
     }
 

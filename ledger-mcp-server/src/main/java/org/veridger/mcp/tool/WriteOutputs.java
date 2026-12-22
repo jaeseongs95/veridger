@@ -31,7 +31,7 @@ public final class WriteOutputs {
     /** What one write operation did; a batch lists one of these per operation. */
     public sealed interface Result permits Saved, Transitioned, DeliverableRecorded, CaseRecorded, Linked, Corrected,
             MilestoneChanged, VerificationRecorded, TestCaseSaved, TestSynced, TestResultsRecorded, TestScopeChanged,
-            TestWaiverChanged {
+            TestWaiverChanged, TestTagChanged {
     }
 
     /**
@@ -51,6 +51,14 @@ public final class WriteOutputs {
     public record TestWaiverChanged(@JsonProperty("project_id") String projectId,
             @JsonProperty("milestone_id") String milestoneId, @JsonProperty("waiver_id") String waiverId,
             @JsonProperty("case_id") String caseId, @JsonProperty("state") String state,
+            @JsonProperty("version") long version, @JsonProperty("history_id") @Nullable Long historyId)
+            implements Result {
+    }
+
+    /** A tag made or changed: its code, and its name, state and version for a later write. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record TestTagChanged(@JsonProperty("project_id") String projectId, @JsonProperty("code") String code,
+            @JsonProperty("name") String name, @JsonProperty("state") String state,
             @JsonProperty("version") long version, @JsonProperty("history_id") @Nullable Long historyId)
             implements Result {
     }
@@ -462,6 +470,8 @@ public final class WriteOutputs {
                     r.action(), r.selectorNo(), r.members(), r.left(), r.historyId());
             case WriteResult.TestWaiverResult r -> new TestWaiverChanged(r.projectId(), r.milestoneId(), r.waiverId(),
                     r.caseId(), r.state(), r.version(), r.historyId());
+            case WriteResult.TestTagResult r -> new TestTagChanged(r.projectId(), r.code(), r.name(), r.state(),
+                    r.version(), r.historyId());
             case WriteResult.RuleProposeResult r -> new Saved(null, "rule_proposal", r.proposalId(), 0L, r.historyId(),
                     null, null, null);
             case WriteResult.RulesAckResult r -> new Saved(null, "rule_ack", r.projectId(), r.ackedRev(),
@@ -493,6 +503,7 @@ public final class WriteOutputs {
             case WriteResult.TestResultsResult r -> new Attribution(r.author(), r.login());
             case WriteResult.TestScopeResult r -> new Attribution(r.author(), r.login());
             case WriteResult.TestWaiverResult r -> new Attribution(r.author(), r.login());
+            case WriteResult.TestTagResult r -> new Attribution(r.author(), r.login());
             case WriteResult.RuleProposeResult r -> new Attribution(r.author(), r.login());
             case WriteResult.RulesAckResult r -> new Attribution(r.author(), r.login());
             case WriteResult.RuleDecideResult r -> new Attribution(r.author(), r.login());

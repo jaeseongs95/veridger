@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -27,6 +28,7 @@ import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
+import org.veridger.database.repository.TestTagRepository;
 import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
@@ -68,6 +70,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
     private final MilestoneRepository milestoneRepo;
     private final TestCaseRepository cases;
     private final TestCaseSpecs specs;
+    private final TestTags testTags;
     private final TestRunRepository runs;
     private final TestWaiverRepository waivers;
     private final TestMilestonePin milestonePin;
@@ -78,9 +81,9 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
 
     TestCaseSaveOperation(WriteGate gate, ReceiptService receipts, Rows rows, IdAllocator ids,
             CommonCodeRepository codes, ProjectAttributeService attributes, TestMilestones milestones,
-            MilestoneRepository milestoneRepo, TestCaseRepository cases, TestCaseSpecs specs, TestRunRepository runs,
-            TestWaiverRepository waivers, TestMilestonePin milestonePin, TestScopes scopes, TestStandings standings,
-            HistoryWriter history, Clock clock) {
+            MilestoneRepository milestoneRepo, TestCaseRepository cases, TestCaseSpecs specs, TestTags testTags,
+            TestRunRepository runs, TestWaiverRepository waivers, TestMilestonePin milestonePin, TestScopes scopes,
+            TestStandings standings, HistoryWriter history, Clock clock) {
         super(gate, receipts, ReceiptOperation.TEST_CASE_SAVE, TestCaseSaveResult.class);
         this.gate = gate;
         this.rows = rows;
@@ -91,6 +94,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         this.milestoneRepo = milestoneRepo;
         this.cases = cases;
         this.specs = specs;
+        this.testTags = testTags;
         this.runs = runs;
         this.waivers = waivers;
         this.milestonePin = milestonePin;
@@ -178,7 +182,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
                 TestCaseText.MAX_POSTCONDITIONS);
         String environment = TestCaseText.optionalMultiLine(c.environment(), "environment", TestCaseText.MAX_ENVIRONMENT);
         TestCasePriority priority = TestCaseText.optionalPriority(c.priority(), "priority");
-        String tags = TestCaseText.joinedTags(TestCaseText.tags("tags", c.tags()));
+        Set<String> tagCodes = Objects.requireNonNullElse(TestCaseText.tagCodes("tags", c.tags()), Set.of());
         int msTotal = (c.milestoneIds() == null ? 0 : c.milestoneIds().size())
                 + (c.milestones() == null ? 0 : c.milestones().size());
         if (msTotal > TestCaseSaveCommand.MAX_MILESTONES) {
@@ -192,6 +196,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         Project row = rows.project(project);
         specs.pin(ctx, project, specIds);
         openForTestWrites(ctx, project, c);
+        List<TestTagRepository.Tag> tags = testTags.forCase(project.value(), tagCodes, List.of());
         List<TestMilestones.Milestone> targets = milestones.activeMilestones(project.value(), null, null,
                 c.milestoneIds(), c.milestones());
 
@@ -201,9 +206,10 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         String caseId = TestCaseId.of(row.code(), kind, kindSeq).value();
         TestCaseRepository.Case created = new TestCaseRepository.Case(caseId, project.value(), kind, kindSeq, caseNo,
                 title, purpose, preconditions, inputs, steps, expectedResult, postconditions, environment, priority,
-                null, null, TestCaseText.manualRefKey(caseId), null, null, tags,
-                null, TestCaseState.ACTIVE, 0L, ctx.author().value(), now, ctx.author().value(), now);
+                null, null, TestCaseText.manualRefKey(caseId), null, null, null,
+                TestCaseState.ACTIVE, 0L, ctx.author().value(), now, ctx.author().value(), now);
         cases.insertCases(List.of(created));
+        testTags.change(project.value(), caseId, List.of(), tags);
 
         List<String> linkedMilestoneIds = new ArrayList<>(targets.size());
         List<String> linkedMilestoneNames = new ArrayList<>(targets.size());
@@ -212,7 +218,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
             milestonePin.pin(project.value(), m.id());
             cases.linkCases(List.of(new TestCaseRepository.MilestoneLink(project.value(), caseId, m.id(), false,
                     summary.publishSeq(), ctx.author().value(), now)));
-            scopes.updateCaseInMilestone(project.value(), m.id(), created, true);
+            scopes.updateCaseInMilestone(project.value(), m.id(), created, tagCodes, true);
             standings.refreshSummary(project.value(), m.id());
             linkedMilestoneIds.add(m.id());
             linkedMilestoneNames.add(m.name());
@@ -229,7 +235,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
                 .withIfChanged("postconditions", null, postconditions)
                 .withIfChanged("environment", null, environment)
                 .withIfChanged("priority", null, priority == null ? null : priority.token())
-                .withIfChanged("tags", null, tags)
+                .withIfChanged("tags", null, TestTags.names(tags))
                 .withIfChanged("milestones", null,
                         linkedMilestoneNames.isEmpty() ? null : String.join(", ", linkedMilestoneNames));
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, caseId,
@@ -284,8 +290,11 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
                 TestCaseText.MAX_ENVIRONMENT);
         TestCasePriority priority = c.priority() == null ? existing.priority()
                 : TestCaseText.optionalPriority(c.priority(), "priority");
-        String tags = c.tags() == null ? existing.tags()
-                : TestCaseText.joinedTags(TestCaseText.tags("tags", c.tags()));
+        Set<String> tagCodes = TestCaseText.tagCodes("tags", c.tags());
+        List<TestTagRepository.Tag> tagsBefore = testTags.tagsOf(project.value(), caseId);
+        List<TestTagRepository.Tag> tags = tagCodes == null ? tagsBefore
+                : testTags.forCase(project.value(), tagCodes, tagsBefore);
+        boolean tagsChanged = !Objects.equals(TestTags.codes(tagsBefore), TestTags.codes(tags));
         TestCaseState state = c.state() == null || c.state().isBlank() ? existing.state()
                 : TestCaseState.parse("state", c.state());
 
@@ -293,7 +302,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         TestCaseRepository.Case updated = new TestCaseRepository.Case(existing.id(), existing.projectId(),
                 existing.kindCode(), existing.kindSeq(), existing.caseNo(), title, purpose, preconditions, inputs, steps,
                 expectedResult, postconditions, environment, priority, existing.testRef(), existing.testRefHash(),
-                existing.testRefKey(), existing.framework(), existing.sourcePath(), tags,
+                existing.testRefKey(), existing.framework(), existing.sourcePath(),
                 existing.priorId(), state, existing.version() + 1L, existing.createdBy(), existing.createdAt(),
                 ctx.author().value(), now);
 
@@ -308,7 +317,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
                 .withIfChanged("environment", existing.environment(), environment)
                 .withIfChanged("priority", existing.priority() == null ? null : existing.priority().token(),
                         priority == null ? null : priority.token())
-                .withIfChanged("tags", existing.tags(), tags)
+                .withIfChanged("tags", TestTags.names(tagsBefore), TestTags.names(tags))
                 .withIfChanged("state", existing.state().name(), state.name());
         if (changes.isEmpty()) {
             throw new TransitionException(TransitionCode.NOTHING_CHANGES, List.of());
@@ -316,7 +325,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
 
         boolean retiring = existing.state() == TestCaseState.ACTIVE && state == TestCaseState.RETIRED;
         boolean reactivating = existing.state() == TestCaseState.RETIRED && state == TestCaseState.ACTIVE;
-        boolean selectorFieldsChanged = !Objects.equals(existing.tags(), tags) || existing.state() != state;
+        boolean selectorFieldsChanged = tagsChanged || existing.state() != state;
 
         List<TestCaseRepository.CaseMilestone> linked = cases.caseMilestones(project.value(), caseId);
         Map<String, MilestoneRepository.Stored> msById = new LinkedHashMap<>(linked.size());
@@ -337,13 +346,14 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         // Anti-Gaming hard refuse for non-console channels (Channel.AUTHOR / CI)
         if (!ctx.session().console() && selectorFieldsChanged) {
             milestones.requireAccepting(project.value(), TestMilestones.recordsTouched(linked, reactivating));
-            enforceAntiGaming(project.value(), existing, updated, linked, msById, retiring);
+            enforceAntiGaming(project.value(), existing, updated, TestTags.codes(tags), linked, msById, retiring);
         }
 
         if (!cases.updateCase(updated, expectedVersion)) {
             long current = cases.findCase(project.value(), caseId).map(TestCaseRepository.Case::version).orElse(-1L);
             throw Rows.versionConflict("test_case", caseId, expectedVersion, current);
         }
+        testTags.change(project.value(), caseId, tagsBefore, tags);
 
         if (retiring) {
             for (TestCaseRepository.CaseMilestone lm : activeLinked) {
@@ -366,7 +376,8 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
             }
             if (selectorFieldsChanged) {
                 for (TestCaseRepository.CaseMilestone lm : activeLinked) {
-                    scopes.updateCaseInMilestone(project.value(), lm.milestoneId(), updated, !lm.disabled());
+                    scopes.updateCaseInMilestone(project.value(), lm.milestoneId(), updated, TestTags.codes(tags),
+                            !lm.disabled());
                 }
             }
         }
@@ -384,8 +395,8 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
     }
 
     private void enforceAntiGaming(String project, TestCaseRepository.Case existing, TestCaseRepository.Case updated,
-            List<TestCaseRepository.CaseMilestone> linked, Map<String, MilestoneRepository.Stored> msById,
-            boolean retiring) {
+            Set<String> tagsAfter, List<TestCaseRepository.CaseMilestone> linked,
+            Map<String, MilestoneRepository.Stored> msById, boolean retiring) {
         if (linked.isEmpty() || existing.state() == TestCaseState.RETIRED) {
             return;
         }
@@ -406,7 +417,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
                         ms.name());
             }
             TestScopes.ScopeReduction reduction = scopes.checkSingleCaseReduction(project, lm.milestoneId(), updated,
-                    updated.state() == TestCaseState.ACTIVE, standing);
+                    tagsAfter, updated.state() == TestCaseState.ACTIVE, standing);
             if (reduction.blocks()) {
                 throw ValidationException.invalid(retiring ? "state" : "tags",
                         ValidationReason.TEST_SCOPE_REDUCED, Integer.toString(reduction.unmetLost()),

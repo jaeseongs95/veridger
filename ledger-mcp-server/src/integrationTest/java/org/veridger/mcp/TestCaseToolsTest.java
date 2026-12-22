@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import org.assertj.core.groups.Tuple;
@@ -104,7 +105,7 @@ class TestCaseToolsTest {
         assertThat(tests.properties()).containsKeys("view", "milestone_id", "milestone", "id", "kind", "state",
                 "priority", "spec_id", "without_test", "contains", "unmet_only", "_hostAttestation");
         assertThat(tests.at("view").orElseThrow().allowed())
-                .containsExactly("catalog", "case", "runs", "run", "gaps", "scope", "waivers");
+                .containsExactly("catalog", "case", "runs", "run", "gaps", "scope", "waivers", "tags");
         assertThat(tests.at("state").orElseThrow().allowed()).containsExactly("ACTIVE", "RETIRED");
         assertThat(tests.at("priority").orElseThrow().allowed()).containsExactly("P1", "P2", "P3");
     }
@@ -270,7 +271,7 @@ class TestCaseToolsTest {
                 "steps", "1. Enter wrong password 5 times\n2. Attempt valid login",
                 "expected_result", "Account returns locked error on the 6th attempt",
                 "priority", "P1",
-                "tags", List.of("auth", "smoke"),
+                "tags", TestCaseCalls.tags(session, project, "SMOKE", "AUTH"),
                 "milestones", List.of(MILESTONE)),
                 WriteOutputs.TestCaseSaved.class);
         assertThat(created.status()).isEqualTo(WriteStatus.COMMITTED);
@@ -290,7 +291,14 @@ class TestCaseToolsTest {
         assertThat(detailCase.preconditions()).isEqualTo("A seeded user account exists");
         assertThat(detailCase.priority()).isEqualTo("P1");
         assertThat(detailCase.test()).isNull();
-        assertThat(detailCase.tags()).containsExactly("auth", "smoke");
+        assertThat(detailCase.tags()).containsExactly("AUTH", "SMOKE");
+        assertThat(session.ok("ledger_tests", read(project, "view", "tags"), TestOutputs.Tests.class).tags())
+                .containsExactly(new TestOutputs.Tag("AUTH", "auth", "ACTIVE", 0L),
+                        new TestOutputs.Tag("SMOKE", "smoke", "ACTIVE", 0L));
+        ToolError unknownTag = session.failed("ledger_test_case_save", call(Scenario.AUTHOR, "project_id", project,
+                "kind", "MANUAL", "title", "t", "purpose", "p", "tags", List.of("smoke")));
+        assertThat(unknownTag.code()).isEqualTo("CODE_INVALID");
+        assertThat(unknownTag.message()).contains("AUTH, SMOKE");
         assertThat(detailCase.version()).isZero();
 
         // 3. Record manual result by case_id
@@ -402,8 +410,9 @@ class TestCaseToolsTest {
         setTestGate(scenario, true);
 
         // Create two cases without linking them to any milestone yet
-        String caseA = TestCaseCalls.create(session, project, "UNIT", "Case A", "tags", List.of("guard"));
-        String caseB = TestCaseCalls.create(session, project, "UNIT", "Case B", "tags", List.of("guard"));
+        TestCaseCalls.tags(session, project, "GUARD", "OTHER");
+        String caseA = TestCaseCalls.create(session, project, "UNIT", "Case A", "tags", List.of("GUARD"));
+        String caseB = TestCaseCalls.create(session, project, "UNIT", "Case B", "tags", List.of("GUARD"));
 
         // Recording results on a milestone with zero linked cases fails TEST_MILESTONE_EMPTY
         ToolError emptyMs = session.failed("ledger_test_results", call(Scenario.AUTHOR,
@@ -458,7 +467,7 @@ class TestCaseToolsTest {
                 WriteOutputs.Saved.class).id();
         Map<String, Object> scopeBatch = call(Scenario.AUTHOR, "ops", List.of(
                 Map.of("op", "test_scope", "project_id", project, "entity", "task", "id", task, "action", "add",
-                        "kind", "TAG", "pattern", "guard", "reason", Scenario.REASON)));
+                        "kind", "TAG", "pattern", "GUARD", "reason", Scenario.REASON)));
         scopeBatch.remove("reason");
         session.ok("ledger_batch", scopeBatch, JsonNode.class);
 
@@ -467,7 +476,7 @@ class TestCaseToolsTest {
         assertThat(scopeReduced.code()).isEqualTo("VALIDATION_FAILED");
         assertThat(scopeReduced.issues().getFirst().reason()).contains("test scope of open work");
         ToolError untagged = session.failed("ledger_test_case_save", call(Scenario.AUTHOR,
-                "project_id", project, "id", caseA, "expected_version", 0L, "tags", List.of("other")));
+                "project_id", project, "id", caseA, "expected_version", 0L, "tags", List.of("OTHER")));
         assertThat(untagged.issues()).extracting(ToolError.Issue::path).containsExactly("tags");
         assertThat(untagged.issues().getFirst().reason()).contains("test scope of open work");
 
@@ -545,9 +554,14 @@ class TestCaseToolsTest {
         fields.put("postconditions", prefix + " postconditions");
         fields.put("environment", prefix + " environment");
         fields.put("priority", "P2");
-        fields.put("tags", List.of(prefix + "-b", prefix + "-a"));
+        fields.put("tags", List.of(code(prefix, "B"), code(prefix, "A")));
         fields.put("milestones", List.of(MILESTONE));
         return fields;
+    }
+
+    /** The code of a tag of the case with this prefix. */
+    private static String code(String prefix, String name) {
+        return prefix.toUpperCase(Locale.ROOT) + "_" + name;
     }
 
     private static void assertStored(TestOutputs.Case row, String prefix, String kind, String milestoneId) {
@@ -561,7 +575,7 @@ class TestCaseToolsTest {
         assertThat(row.postconditions()).isEqualTo(prefix + " postconditions");
         assertThat(row.environment()).isEqualTo(prefix + " environment");
         assertThat(row.priority()).isEqualTo("P2");
-        assertThat(row.tags()).containsExactly(prefix + "-a", prefix + "-b");
+        assertThat(row.tags()).containsExactly(code(prefix, "A"), code(prefix, "B"));
         assertThat(row.state()).isEqualTo("ACTIVE");
         assertThat(row.milestoneIds()).containsExactly(milestoneId);
     }
@@ -575,6 +589,7 @@ class TestCaseToolsTest {
         String m1Id = milestoneId(scenario, MILESTONE);
         enableTests(scenario);
 
+        TestCaseCalls.tags(session, project, "SAVE_A", "SAVE_B", "BATCH_A", "BATCH_B");
         Map<String, Object> saveArgs = call(Scenario.AUTHOR, "project_id", project);
         saveArgs.putAll(fullCase("save", "INT"));
         WriteOutputs.TestCaseSaved saved = session.ok("ledger_test_case_save", saveArgs, WriteOutputs.TestCaseSaved.class);

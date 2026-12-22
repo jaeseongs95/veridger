@@ -105,7 +105,7 @@ class MigrationDataCheckRepositoryTest {
     }
 
     @Test
-    @DisplayName("for every shipped schema file with data checks, each table that its checks read is locked before them (V57, V59)")
+    @DisplayName("for every shipped schema file with data checks, each table that its checks read is locked before them (V57, V59, V64)")
     void everyTableThatTheChecksOfAFileReadIsLocked() {
         Set<String> checked = new LinkedHashSet<>();
         for (MigrationFile file : MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION)) {
@@ -131,6 +131,7 @@ class MigrationDataCheckRepositoryTest {
             List<String> locked = lockedTables.getAllValues().stream().map(SqlBuilder.LockTable::tableName).toList();
             assertThat(locked).as(file.fileName()).containsAll(read);
         }
-        assertThat(checked).containsExactly("V57__oauth_pending_consent_state.sql", "V59__test_case_alias_project_keys.sql");
+        assertThat(checked).containsExactly("V57__oauth_pending_consent_state.sql", "V59__test_case_alias_project_keys.sql",
+                "V64__test_tags.sql");
     }
 }

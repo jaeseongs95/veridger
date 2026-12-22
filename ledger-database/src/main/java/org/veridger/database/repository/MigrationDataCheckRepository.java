@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.veridger.domain.value.TestCaseText;
 
 /**
  * The data checks that run before a schema file that moves rows from one shape into another: each counts the rows that the file
@@ -31,6 +32,8 @@ import org.springframework.stereotype.Repository;
  * <li>{@code V62__history_milestones.sql} reads the links of the milestones and the history to tell which milestones each history
  *     row is of. It refuses no row either. A link or a history row written in between would be left out, so the links are locked
  *     first and the history last, in the order in which a write reaches them.
+ * <li>{@code V64__test_tags.sql} turns the tags of each case and of the scope selectors into records of the project, whose names
+ *     hold {@value TestCaseText#MAX_TAG_NAME} characters. The checks count the cases and the selectors with a longer tag.
  * </ul>
  *
  * <p>The checks only hold when nothing writes the tables they read between the check and the statements of the file. So before
@@ -73,7 +76,12 @@ public class MigrationDataCheckRepository {
         TEST_CASE_BLANK_TEXT("test_case.blank_text", Refusal.ROWS_LOST, """
                 SELECT COUNT(*) FROM test_case tc
                 WHERE tc.kind_code SIMILAR TO '%1$s' OR tc.title SIMILAR TO '%1$s' OR tc.purpose SIMILAR TO '%1$s'
-                """.formatted(ONLY_BLANKS));
+                """.formatted(ONLY_BLANKS)),
+        TEST_CASE_LONG_TAG("test_case.long_tag", Refusal.ROWS_LOST,
+                "SELECT COUNT(*) FROM test_case WHERE case_tags SIMILAR TO '%[^,]{" + (TestCaseText.MAX_TAG_NAME + 1) + "}%'"),
+        TEST_SELECTOR_LONG_TAG("test_selector.long_tag", Refusal.ROWS_LOST,
+                "SELECT COUNT(*) FROM test_selector WHERE pattern_kind = 'TAG' AND CHAR_LENGTH(pattern) > "
+                        + TestCaseText.MAX_TAG_NAME);
 
         private final String checkName;
         private final Refusal refusal;
@@ -98,13 +106,15 @@ public class MigrationDataCheckRepository {
                     SqlBuilder.LockTable.TEST_SCOPE_MEMBER),
             "V62__history_milestones.sql", List.of(SqlBuilder.LockTable.MILESTONE,
                     SqlBuilder.LockTable.MILESTONE_CRITERION, SqlBuilder.LockTable.MILESTONE_ITEM,
-                    SqlBuilder.LockTable.TEST_CASE_MILESTONE, SqlBuilder.LockTable.HISTORY));
+                    SqlBuilder.LockTable.TEST_CASE_MILESTONE, SqlBuilder.LockTable.HISTORY),
+            "V64__test_tags.sql", List.of(SqlBuilder.LockTable.TEST_CASE, SqlBuilder.LockTable.TEST_SELECTOR));
 
     private static final Map<String, List<Check>> CHECKS = Map.of(
             "V57__oauth_pending_consent_state.sql", List.of(Check.TEST_CASE_NOT_NUMBERED),
             "V59__test_case_alias_project_keys.sql", List.of(
                     Check.ALIAS_OTHER_PROJECT,
-                    Check.TEST_CASE_BLANK_TEXT));
+                    Check.TEST_CASE_BLANK_TEXT),
+            "V64__test_tags.sql", List.of(Check.TEST_CASE_LONG_TAG, Check.TEST_SELECTOR_LONG_TAG));
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;

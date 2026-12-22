@@ -5,7 +5,6 @@ package org.veridger.application.admin;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -39,6 +38,7 @@ import org.veridger.database.repository.TestCaseSpecRepository;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
+import org.veridger.database.repository.TestTagRepository;
 import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
@@ -280,6 +280,7 @@ public class TestScreens {
     private final TestCaseRepository caseRepo;
     private final LinkedTestRepository linkedTests;
     private final TestCaseSpecRepository caseSpecs;
+    private final TestTagRepository testTags;
     private final SpecRepository specs;
     private final TestRunRepository runs;
     private final TestScopeRepository scopes;
@@ -292,9 +293,10 @@ public class TestScreens {
 
     public TestScreens(ChoiceLists choices, MilestoneService milestones, MilestoneRepository milestoneRepo,
             ProjectAttributeService attributes, TestCaseRepository caseRepo, LinkedTestRepository linkedTests,
-            TestCaseSpecRepository caseSpecs, SpecRepository specs, TestRunRepository runs,
-            TestScopeRepository scopes, TestWaiverRepository waivers, TestIngestRepository ingests,
-            TestStandings standings, Cursors cursors, PageSessions pageSessions, ConsoleTestService consoleTests) {
+            TestCaseSpecRepository caseSpecs, TestTagRepository testTags, SpecRepository specs,
+            TestRunRepository runs, TestScopeRepository scopes, TestWaiverRepository waivers,
+            TestIngestRepository ingests, TestStandings standings, Cursors cursors,
+            PageSessions pageSessions, ConsoleTestService consoleTests) {
         this.choices = choices;
         this.milestones = milestones;
         this.milestoneRepo = milestoneRepo;
@@ -302,6 +304,7 @@ public class TestScreens {
         this.caseRepo = caseRepo;
         this.linkedTests = linkedTests;
         this.caseSpecs = caseSpecs;
+        this.testTags = testTags;
         this.specs = specs;
         this.runs = runs;
         this.scopes = scopes;
@@ -340,8 +343,10 @@ public class TestScreens {
         List<String> ids = TestCaseRepository.ids(slice);
         Map<String, List<TestCaseRepository.CaseMilestone>> msByCase = caseRepo.milestonesByCases(project, ids);
         Map<String, LinkedTestRepository.LinkedTest> testByCase = linkedTests.ofCases(project, ids);
+        Map<String, List<TestTagRepository.Tag>> tagsByCase = testTags.tagsOfCases(project, ids);
         List<CaseItemView> items = slice.stream()
-                .map(c -> caseView(c, msByCase.getOrDefault(c.id(), List.of()), milestoneNames, testByCase.get(c.id())))
+                .map(c -> caseView(c, msByCase.getOrDefault(c.id(), List.of()), milestoneNames, testByCase.get(c.id()),
+                        tagsByCase.getOrDefault(c.id(), List.of())))
                 .toList();
         String next = truncated ? cursors.encode(PageCursor.Kind.TESTS, key, null,
                 Long.toString(slice.getLast().caseNo())) : null;
@@ -437,8 +442,10 @@ public class TestScreens {
         resultSlice.forEach(e -> milestoneIds.add(e.getKey().milestoneId()));
         Map<String, String> milestoneNames = milestoneIds.isEmpty() ? Map.of() : milestoneRepo.names(milestoneIds);
 
+        List<TestTagRepository.Tag> caseTags = testTags.tagsOfCases(project, List.of(canonical))
+                .getOrDefault(canonical, List.of());
         CaseItemView caseView = caseView(found, rawMilestones, milestoneNames,
-                linkedTests.ofCases(project, List.of(canonical)).get(canonical));
+                linkedTests.ofCases(project, List.of(canonical)).get(canonical), caseTags);
         List<CaseSpecView> specViews = specViews(project, canonical);
         Set<String> linkedIds = new LinkedHashSet<>();
         rawMilestones.forEach(m -> linkedIds.add(m.milestoneId()));
@@ -467,8 +474,9 @@ public class TestScreens {
                 : new EditCaseForm(project, found.id(), found.version(), found.title(), found.purpose(),
                         found.preconditions(), found.inputs(), found.steps(), found.expectedResult(),
                         found.postconditions(), found.environment(),
-                        found.priority() == null ? "" : found.priority().token(), found.tags(), found.state().token(),
-                        "", FormOperationKey.fresh());
+                        found.priority() == null ? "" : found.priority().token(),
+                        String.join(", ", caseTags.stream().map(TestTagRepository.Tag::code).sorted().toList()),
+                        found.state().token(), "", FormOperationKey.fresh());
         Map<String, String> unlinkKeys = new LinkedHashMap<>();
         rawMilestones.forEach(m -> unlinkKeys.put(m.milestoneId(), FormOperationKey.fresh()));
         Map<String, String> specUnlinkKeys = new LinkedHashMap<>();
@@ -815,9 +823,8 @@ public class TestScreens {
     }
 
     private static CaseItemView caseView(TestCaseRepository.Case c, List<TestCaseRepository.CaseMilestone> linked,
-            Map<String, String> milestoneNames, LinkedTestRepository.@Nullable LinkedTest test) {
-        List<String> tags = c.tags() == null || c.tags().isEmpty() ? List.of()
-                : List.copyOf(new ArrayList<>(Arrays.asList(c.tags().split(","))));
+            Map<String, String> milestoneNames, LinkedTestRepository.@Nullable LinkedTest test,
+            List<TestTagRepository.Tag> tags) {
         List<CaseMilestoneView> msViews = linked.stream()
                 .map(m -> new CaseMilestoneView(m.milestoneId(),
                         milestoneNames.getOrDefault(m.milestoneId(), m.milestoneId()), m.disabled(), m.linkedSeq()))
@@ -827,8 +834,8 @@ public class TestScreens {
                 c.priority() == null ? null : c.priority().token(),
                 test == null ? null : new CaseTestView(test.testName(), test.suite(), test.framework(),
                         test.sourcePath(), test.disabled()),
-                tags, c.priorId(), c.state().token(), c.version(), msViews, c.createdBy(), c.createdAt(),
-                c.updatedBy(), c.updatedAt());
+                tags.stream().map(TestTagRepository.Tag::name).toList(), c.priorId(), c.state().token(),
+                c.version(), msViews, c.createdBy(), c.createdAt(), c.updatedBy(), c.updatedAt());
     }
 
     /** The specifications that a case checks, in the order of their ids. */

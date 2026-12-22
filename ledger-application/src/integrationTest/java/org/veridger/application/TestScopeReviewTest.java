@@ -430,7 +430,7 @@ class TestScopeReviewTest {
         String milestoneId = Objects.requireNonNull(view(s, "catalog", null).milestoneId());
         var tagBlocked = Expect.failure(() -> s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR,
                 new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), caseTwoId, 0L, null, null, null, null, null,
-                        null, null, null, null, null, List.of("other"), null, null, null, null, Scenario.REASON)),
+                        null, null, null, null, null, List.of(TestRuns.tag(s, "other")), null, null, null, null, Scenario.REASON)),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(tagBlocked).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
 

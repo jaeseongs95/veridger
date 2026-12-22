@@ -183,9 +183,11 @@ class ClosedSetsTest {
     }
 
     @Test
-    @DisplayName("the views of the tests, the states of runs and waivers, the kinds of waivers and the ends of a relation have their tokens")
+    @DisplayName("the views of the tests, the states of runs, waivers and tags, the kinds of waivers and the ends of a relation have their tokens")
     void theTokensOfTheTestSets() {
-        assertThat(TestView.values()).extracting(TestView::token).containsExactly("catalog", "case", "runs", "run", "gaps", "scope", "waivers");
+        assertThat(TestView.values()).extracting(TestView::token).containsExactly("catalog", "case", "runs", "run", "gaps", "scope",
+                "waivers", "tags");
+        assertThat(TestTagState.values()).extracting(TestTagState::token).containsExactly("ACTIVE", "RETIRED");
         assertThat(TestRunState.values()).extracting(TestRunState::token).containsExactly("OPEN", "SEALED", "PUBLISHED", "FAILED_IMPORT",
                 "ABANDONED");
         assertThat(TestWaiverState.values()).extracting(TestWaiverState::token).containsExactly("REQUESTED", "APPROVED", "REJECTED",

@@ -30,6 +30,7 @@ import org.veridger.database.repository.TestCaseSpecRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
+import org.veridger.database.repository.TestTagRepository;
 import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -84,6 +85,7 @@ public class TestCaseMigration {
     private final TestCaseRepository cases;
     private final TestCaseSpecRepository specLinks;
     private final TestCaseSpecs specs;
+    private final TestTagRepository tags;
     private final TestScopeRepository scopeRows;
     private final TestScopes scopes;
     private final TestWaiverRepository waivers;
@@ -95,9 +97,9 @@ public class TestCaseMigration {
 
     TestCaseMigration(Rows rows, IdAllocator ids, CommonCodeRepository codes, TestMilestones testMilestones,
             MilestoneRepository milestones, TestCaseRepository cases, TestCaseSpecRepository specLinks,
-            TestCaseSpecs specs, TestScopeRepository scopeRows, TestScopes scopes, TestWaiverRepository waivers,
-            TestRunRepository runs, TestMilestonePin milestonePin, TestStandings standings, HistoryWriter history,
-            Clock clock) {
+            TestCaseSpecs specs, TestTagRepository tags, TestScopeRepository scopeRows, TestScopes scopes,
+            TestWaiverRepository waivers, TestRunRepository runs, TestMilestonePin milestonePin, TestStandings standings,
+            HistoryWriter history, Clock clock) {
         this.rows = rows;
         this.ids = ids;
         this.codes = codes;
@@ -106,6 +108,7 @@ public class TestCaseMigration {
         this.cases = cases;
         this.specLinks = specLinks;
         this.specs = specs;
+        this.tags = tags;
         this.scopeRows = scopeRows;
         this.scopes = scopes;
         this.waivers = waivers;
@@ -133,10 +136,10 @@ public class TestCaseMigration {
     }
 
     /**
-     * Gives each requested case a number of the requested kind, all of them or none. The new case takes the content, the test name
-     * and the specifications of the old one, and in the milestones that still accept work its link, the scopes that name it and its
-     * standing waiver; a closed milestone keeps the number it was closed with. Results stay with the number they were reported for,
-     * so the new case counts as not run until its next result.
+     * Gives each requested case a number of the requested kind, all of them or none. The new case takes the content, the tags, the
+     * test name and the specifications of the old one, and in the milestones that still accept work its link, the scopes that
+     * name it and its standing waiver; a closed milestone keeps the number it was closed with. Results stay with the
+     * number they were reported for, so the new case counts as not run until its next result.
      *
      * <p>A case that has the kind already, or was renumbered to it before, is left as it is, so the same request may be sent again.
      * The row of the project is held first: of two requests at the same time the second finds the cases of the first renumbered.
@@ -211,6 +214,9 @@ public class TestCaseMigration {
             }
         }
         cases.insertCases(renumbered.stream().map(Renumbered::after).toList());
+        Map<String, List<TestTagRepository.Tag>> tagsOf = tags.tagsOfCases(projectId, oldIds);
+        tags.attach(renumbered.stream().flatMap(r -> tagsOf.getOrDefault(r.before().id(), List.of()).stream()
+                .map(tag -> new TestTagRepository.CaseTag(projectId, r.after().id(), tag.code()))).toList());
         cases.insertAliases(projectId, renumbered.stream()
                 .map(r -> new TestCaseRepository.Alias(r.before().id(), r.after().id())).toList(),
                 AuthorId.OWNER.value(), now);
@@ -259,7 +265,7 @@ public class TestCaseMigration {
                 old.title(), old.purpose(), old.preconditions(), old.inputs(), old.steps(), old.expectedResult(),
                 old.postconditions(), old.environment(), old.priority(), old.testRef(), old.testRefHash(),
                 old.testRef() == null ? TestCaseText.manualRefKey(id) : old.testRefKey(), old.framework(),
-                old.sourcePath(), old.tags(), null, TestCaseState.ACTIVE, 0L, owner, now, owner, now);
+                old.sourcePath(), null, TestCaseState.ACTIVE, 0L, owner, now, owner, now);
     }
 
     /** The old case retired and without its test name. */
@@ -267,7 +273,7 @@ public class TestCaseMigration {
         return new TestCaseRepository.Case(old.id(), old.projectId(), old.kindCode(), old.kindSeq(), old.caseNo(),
                 old.title(), old.purpose(), old.preconditions(), old.inputs(), old.steps(), old.expectedResult(),
                 old.postconditions(), old.environment(), old.priority(), null, null, TestCaseText.manualRefKey(old.id()),
-                null, null, old.tags(), old.priorId(), TestCaseState.RETIRED, old.version() + 1L, old.createdBy(),
+                null, null, old.priorId(), TestCaseState.RETIRED, old.version() + 1L, old.createdBy(),
                 old.createdAt(), AuthorId.OWNER.value(), now);
     }
 

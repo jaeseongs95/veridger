@@ -25,22 +25,22 @@ public final class TestCases {
     }
 
     /** The case {@code id} of {@code project} at version 0, of the kind and with the number that its id names. */
-    public static Case of(String id, String project, TestCaseState state, String... tags) {
+    public static Case of(String id, String project, TestCaseState state) {
         long number = Long.parseLong(id.substring(id.lastIndexOf('-') + 1));
         return new Case(id, project, Objects.requireNonNull(TestCaseId.of(id).kindCode()), number, number, "Title " + id,
-                "Purpose " + id, null, null, null, null, null, null, TestCasePriority.P2, null, null, "case:" + id, null, null,
-                tags.length == 0 ? null : String.join(",", tags), null, state, 0L, AUTHOR, AT, AUTHOR, AT);
+                "Purpose " + id, null, null, null, null, null, null, TestCasePriority.P2, null, null, "case:" + id, null, null, null,
+                state, 0L, AUTHOR, AT, AUTHOR, AT);
     }
 
     /** The active case {@code id} of {@code project}. */
-    public static Case active(String id, String project, String... tags) {
-        return of(id, project, TestCaseState.ACTIVE, tags);
+    public static Case active(String id, String project) {
+        return of(id, project, TestCaseState.ACTIVE);
     }
 
-    /** What the rules of a test scope see of the cases. */
+    /** What the rules of a test scope see of the cases beside their tags. */
     public static List<TestCaseRepository.ScopeCandidate> candidates(Case... rows) {
         return Stream.of(rows)
-                .map(row -> new TestCaseRepository.ScopeCandidate(row.id(), row.kindCode(), row.tags())).toList();
+                .map(row -> new TestCaseRepository.ScopeCandidate(row.id(), row.kindCode())).toList();
     }
 
     /** The rows by their ids, as the repository answers them. */

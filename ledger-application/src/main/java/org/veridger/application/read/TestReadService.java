@@ -3,8 +3,6 @@
 package org.veridger.application.read;
 
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -25,6 +23,7 @@ import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestCaseSpecRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
+import org.veridger.database.repository.TestTagRepository;
 import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
@@ -49,7 +48,7 @@ import org.veridger.domain.value.Tokens;
 
 /**
  * Reads project-owned test cases, runs, gaps, scopes, and waivers for {@code ledger_tests}. Supported views:
- * {@code catalog}, {@code case}, {@code runs}, {@code run}, {@code gaps}, {@code scope}, and {@code waivers}.
+ * {@code catalog}, {@code case}, {@code runs}, {@code run}, {@code gaps}, {@code scope}, {@code waivers}, and {@code tags}.
  */
 @Service
 @Transactional(readOnly = true)
@@ -134,12 +133,16 @@ public class TestReadService {
             @Nullable Instant decidedAt, @Nullable String decideReason, long version) {
     }
 
+    /** One tag of the project; {@code version} is the version to pass to a change of it. */
+    public record TagRow(String code, String name, String state, long version) {
+    }
+
     /** Structured response for all {@code ledger_tests} views. */
     public record View(String view, String projectId, @Nullable String milestoneId, @Nullable TestTally tally,
             @Nullable CaseRow testCase, @Nullable RunRow run, @Nullable List<CaseRow> cases,
             @Nullable List<RunRow> runs, @Nullable List<ResultRow> results, @Nullable List<GapRow> gaps,
             boolean truncated, @Nullable String nextCursor, @Nullable ScopeRow scope,
-            @Nullable List<WaiverRow> waivers) {
+            @Nullable List<WaiverRow> waivers, @Nullable List<TagRow> tags) {
     }
 
     private record Filter(String project, @Nullable String milestone, String view, @Nullable String id,
@@ -156,6 +159,7 @@ public class TestReadService {
     private final TestCaseRepository caseRepo;
     private final LinkedTestRepository linkedTests;
     private final TestCaseSpecRepository specs;
+    private final TestTagRepository tags;
     private final TestRunRepository runs;
     private final TestStandings standings;
     private final TestScopeRepository scopes;
@@ -164,7 +168,7 @@ public class TestReadService {
     private final Cursors cursors;
 
     public TestReadService(ProjectRepository projects, TestMilestones milestones, TestCaseRepository caseRepo,
-            LinkedTestRepository linkedTests, TestCaseSpecRepository specs,
+            LinkedTestRepository linkedTests, TestCaseSpecRepository specs, TestTagRepository tags,
             TestRunRepository runs, TestStandings standings, TestScopeRepository scopes, TestWaiverRepository waivers,
             EntityLookupRepository lookup, Cursors cursors) {
         this.projects = projects;
@@ -172,6 +176,7 @@ public class TestReadService {
         this.caseRepo = caseRepo;
         this.linkedTests = linkedTests;
         this.specs = specs;
+        this.tags = tags;
         this.runs = runs;
         this.standings = standings;
         this.scopes = scopes;
@@ -201,6 +206,7 @@ public class TestReadService {
             case GAPS -> gaps(project, q, limit);
             case SCOPE -> scope(project, id, limit, q.cursor());
             case WAIVERS -> waiverList(project, q, limit);
+            case TAGS -> tagList(project, limit, q.cursor());
         };
     }
 
@@ -223,7 +229,7 @@ public class TestReadService {
         Page<CaseRow> page = page(rows, limit, filter, c -> caseRow(c, links), c -> Long.toString(c.caseNo()));
         TestTally tally = milestoneId == null ? null : TestTally.of(standings.of(project, milestoneId).values());
         return new View("catalog", project, milestoneId, tally, null, null, page.items(), null, null, null,
-                page.truncated(), page.nextCursor(), null, null);
+                page.truncated(), page.nextCursor(), null, null, null);
     }
 
     private View singleCase(String project, @Nullable String id) {
@@ -240,7 +246,7 @@ public class TestReadService {
                     .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_case", canonical)));
         }
         return new View("case", project, null, null, caseRow(found, links(project, List.of(found))), null, null, null,
-                null, null, false, null, null, null);
+                null, null, false, null, null, null, null);
     }
 
     private View runList(String project, Query q, int limit) {
@@ -251,7 +257,7 @@ public class TestReadService {
         List<TestRunRepository.Run> rows = runs.runPage(project, milestone.id(), before, limit + 1);
         Page<RunRow> page = page(rows, limit, filter, TestReadService::runRow, r -> Long.toString(r.runNo()));
         return new View("runs", project, milestone.id(), null, null, null, null, page.items(), null, null,
-                page.truncated(), page.nextCursor(), null, null);
+                page.truncated(), page.nextCursor(), null, null, null);
     }
 
     private View run(String project, @Nullable String id, boolean unmetOnly, int limit, @Nullable String cursor) {
@@ -272,7 +278,7 @@ public class TestReadService {
             return resultRow(r.caseId(), c, results.get(r.caseId()));
         }, TestRunRepository.Result::caseId);
         return new View("run", project, run.milestoneId(), null, null, runRow(run), null, null, page.items(),
-                null, page.truncated(), page.nextCursor(), null, null);
+                null, page.truncated(), page.nextCursor(), null, null, null);
     }
 
     private View gaps(String project, Query q, int limit) {
@@ -285,7 +291,7 @@ public class TestReadService {
                 .limit(limit + 1L).toList();
         Page<GapRow> page = page(unmet, limit, filter, gapRows(project, milestone.id(), unmet), Map.Entry::getKey);
         return new View("gaps", project, milestone.id(), TestTally.of(all.values()), null, null, null, null, null,
-                page.items(), page.truncated(), page.nextCursor(), null, null);
+                page.items(), page.truncated(), page.nextCursor(), null, null, null);
     }
 
     private View scope(String project, @Nullable String id, int limit, @Nullable String cursor) {
@@ -305,7 +311,7 @@ public class TestReadService {
                 .toList());
         if (milestoneId == null) {
             return new View("scope", project, null, TestTally.EMPTY, null, null, null, null, null, List.of(),
-                    false, null, row, null);
+                    false, null, row, null, null);
         }
         Map<String, TestStanding> all = standings.of(project, milestoneId);
         Set<String> members = scopes.members(key);
@@ -318,7 +324,7 @@ public class TestReadService {
         Page<GapRow> page = page(rows, limit, filter, gapRows(project, milestoneId, rows), Map.Entry::getKey);
         return new View("scope", project, milestoneId,
                 TestTally.of(inScope.stream().map(Map.Entry::getValue).toList()), null, null, null, null, null,
-                page.items(), page.truncated(), page.nextCursor(), row, null);
+                page.items(), page.truncated(), page.nextCursor(), row, null, null);
     }
 
     private View waiverList(String project, Query q, int limit) {
@@ -338,7 +344,16 @@ public class TestReadService {
                     w.decidedBy(), w.decidedAt(), w.decideReason(), w.version());
         }, TestWaiverRepository.Waiver::id);
         return new View("waivers", project, milestone.id(), null, null, null, null, null, null, null,
-                page.truncated(), page.nextCursor(), null, page.items());
+                page.truncated(), page.nextCursor(), null, page.items(), null);
+    }
+
+    private View tagList(String project, int limit, @Nullable String cursor) {
+        Filter filter = new Filter(project, null, "tags", null, TestCaseRepository.CaseFilter.ALL, false);
+        String after = cursors.decode(cursor, PageCursor.Kind.TESTS, filter).map(Cursors.Position::id).orElse("");
+        Page<TagRow> page = page(tags.page(project, after, limit + 1), limit, filter,
+                t -> new TagRow(t.code(), t.name(), t.state().token(), t.version()), TestTagRepository.Tag::code);
+        return new View("tags", project, null, null, null, null, null, null, null, null, page.truncated(),
+                page.nextCursor(), null, null, page.items());
     }
 
     private Map<String, TestWaiverRepository.Waiver> openWaivers(String project, String milestoneId) {
@@ -397,18 +412,19 @@ public class TestReadService {
 
     /** What the cases of a page are linked to, by case. */
     private record CaseLinks(Map<String, List<TestCaseRepository.CaseMilestone>> milestones,
-            Map<String, List<TestCaseSpecRepository.Link>> specs, Map<String, LinkedTestRepository.LinkedTest> tests) {
+            Map<String, List<TestCaseSpecRepository.Link>> specs, Map<String, LinkedTestRepository.LinkedTest> tests,
+            Map<String, List<TestTagRepository.Tag>> tags) {
     }
 
     private CaseLinks links(String project, List<TestCaseRepository.Case> cases) {
         List<String> ids = TestCaseRepository.ids(cases);
         return new CaseLinks(caseRepo.milestonesByCases(project, ids), specs.specsOfCases(project, ids),
-                linkedTests.ofCases(project, ids));
+                linkedTests.ofCases(project, ids), tags.tagsOfCases(project, ids));
     }
 
     private static CaseRow caseRow(TestCaseRepository.Case c, CaseLinks links) {
-        List<String> tags = c.tags() == null || c.tags().isEmpty() ? List.of()
-                : List.copyOf(new ArrayList<>(Arrays.asList(c.tags().split(","))));
+        List<String> tags = links.tags().getOrDefault(c.id(), List.of()).stream().map(TestTagRepository.Tag::code).sorted()
+                .toList();
         List<String> msIds = links.milestones().getOrDefault(c.id(), List.of()).stream()
                 .map(TestCaseRepository.CaseMilestone::milestoneId).toList();
         List<String> specIds = links.specs().getOrDefault(c.id(), List.of()).stream()

@@ -72,7 +72,7 @@ class TestRunRepositoryTest {
             String ref = "pkg.Suite.case" + (n + 1) + "()";
             String hash = Sha256.ofText(ref).hex();
             rows.add(new TestCaseRepository.Case(cases.get(n), project, "UNIT", n + 1, n + 1, titles[n], "purpose " + (n + 1), null, null,
-                    null, null, null, null, TestCasePriority.P2, ref, hash, hash, "junit5", "src/Suite.java", null, null, TestCaseState.ACTIVE, 0,
+                    null, null, null, null, TestCasePriority.P2, ref, hash, hash, "junit5", "src/Suite.java", null, TestCaseState.ACTIVE, 0,
                     Seed.ALICE.value(), T0, Seed.ALICE.value(), T0));
         }
         ctx.txVoid(() -> {

@@ -78,7 +78,8 @@ class ConsoleTestServiceTest {
     private static void changeState(Scenario s, String caseId, TestCaseState state) {
         TestCaseRepository.Case c = s.bean(TestCaseRepository.class).findCase(s.projectId(), caseId).orElseThrow();
         s.bean(ConsoleTestService.class).editCase(TestOwners.OWNER, new EditCaseCommand(s.projectId(), c.id(), c.version(),
-                c.title(), c.purpose(), null, null, null, null, null, null, null, c.tags(), state.name(), OWNER_REASON,
+                c.title(), c.purpose(), null, null, null, null, null, null, null,
+                String.join(",", TestRuns.tagsOf(s, caseId)), state.name(), OWNER_REASON,
                 Scenario.uuid()));
     }
 
@@ -102,14 +103,16 @@ class ConsoleTestServiceTest {
         TestCaseSaveResult catalogOnly = console.createCase(TestOwners.OWNER,
                 new CreateCaseCommand(s.projectId(), "UNIT", "Catalog Case", "Verify catalog registration",
                         "Precondition A", "Input A", "1. Step one", "Expected result", "Postcondition A",
-                        "Environment A", "P1", "regression, smoke, smoke", List.of(), null, Scenario.uuid()));
+                        "Environment A", "P1",
+                        TestRuns.tag(s, "smoke") + ", " + TestRuns.tag(s, "regression") + ", SMOKE", List.of(), null,
+                        Scenario.uuid()));
         assertThat(catalogOnly.id()).isEqualTo(s.code() + "-TC-UNIT-0001");
         assertThat(catalogOnly.milestoneIds()).isEmpty();
         TestCaseRepository.Case stored = caseRepo.findCase(catalogOnly.id()).orElseThrow();
         assertThat(stored.inputs()).isEqualTo("Input A");
         assertThat(stored.postconditions()).isEqualTo("Postcondition A");
         assertThat(stored.environment()).isEqualTo("Environment A");
-        assertThat(stored.tags()).isEqualTo("regression,smoke");
+        assertThat(TestRuns.tagsOf(s, catalogOnly.id())).containsExactly("REGRESSION", "SMOKE");
         assertThat(history.findByEntityAndEntityIdOrderById(HistoryEntity.TEST_CASE, catalogOnly.id())).hasSize(1);
 
         // Registration with active milestone links case and refreshes summary
@@ -132,7 +135,7 @@ class ConsoleTestServiceTest {
         TestCaseSaveResult edited = console.editCase(TestOwners.OWNER,
                 new EditCaseCommand(s.projectId(), planned.id(), planned.version(), "Updated Title",
                         "Updated purpose", null, null, "1. Revised step", "Banner hidden", null, null, "P2",
-                        "qa", "ACTIVE", OWNER_REASON, Scenario.uuid()));
+                        TestRuns.tag(s, "qa"), "ACTIVE", OWNER_REASON, Scenario.uuid()));
         assertThat(edited.version()).isEqualTo(planned.version() + 1);
         assertThat(caseRepo.findCase(planned.id()).orElseThrow().title()).isEqualTo("Updated Title");
 

@@ -359,6 +359,7 @@ class ConsoleFilterLinksAndSessionTest {
         linkless.put(HistoryEntity.MILESTONE, "M-1");
         linkless.put(HistoryEntity.TEST_PLAN, "P-TP-0001");
         linkless.put(HistoryEntity.TEST_SCOPE, "P-T-0001");
+        linkless.put(HistoryEntity.TEST_TAG, "p|SMOKE");
         linkless.put(HistoryEntity.RULE, "P-R-0001");
         linkless.put(HistoryEntity.RULE_PROPOSAL, "P-RP-0001");
         linkless.put(HistoryEntity.RULE_ACK, "P-R-0001|claude:s1");

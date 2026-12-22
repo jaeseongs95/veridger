@@ -13,13 +13,10 @@ import java.util.Set;
 import java.util.function.Function;
 
 /**
- * A selector of a test scope and its match: the number of a case ({@code CASE}), a tag ({@code TAG}) or a {@code TEST_CASE_KIND}
- * code ({@code KIND}). Each matches the whole text and is case-sensitive.
+ * A selector of a test scope and its match: the number of a case ({@code CASE}), the code of a tag ({@code TAG}) or a
+ * {@code TEST_CASE_KIND} code ({@code KIND}). Each matches the whole text and is case-sensitive.
  */
 public record TestSelector(TestSelectorMode mode, TestPatternKind kind, String pattern) {
-
-    /** The most characters of a pattern. */
-    public static final int MAX_PATTERN = 1000;
 
     public TestSelector {
         Objects.requireNonNull(mode, "mode");
@@ -27,7 +24,7 @@ public record TestSelector(TestSelectorMode mode, TestPatternKind kind, String p
         Objects.requireNonNull(pattern, "pattern");
     }
 
-    /** The facts of a case that a selector reads: its number, its tags and its kind. */
+    /** The facts of a case that a selector reads: its number, the codes of its tags and its kind. */
     public record Candidate(String caseId, Set<String> tags, String kind) {
     }
 

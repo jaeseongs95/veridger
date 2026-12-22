@@ -172,7 +172,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
             case MILESTONE -> parts.add(Resolution.unresolved(ValidationException.invalid("history_id",
                     ValidationReason.CANNOT_BE_SAVED, HistoryEntity.MILESTONE.token())));
             // a row about test cases or work rules is changed by a new operation rather than history correction
-            case TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
+            case TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
                 parts.add(Resolution.unresolved(ValidationException.invalid(
                         "history_id", ValidationReason.CANNOT_BE_SAVED, origin.entity().token())));
             case VERIFICATION -> addVerificationTargets(origin, scope, endpoints, parts);

@@ -70,7 +70,7 @@ public class Links {
             case CRITERION -> "/criteria/detail";
             case ADR -> "/adrs/{id}";
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK,
-                    ISSUE_CASE, MILESTONE, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
+                    ISSUE_CASE, MILESTONE, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
                     RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
                 throw new IllegalArgumentException("the attention list has no item of the kind " + entity);
         };
@@ -131,7 +131,7 @@ public class Links {
      */
     private static Optional<Owner> owner(HistoryEntity kind, String id, @Nullable String ownerKey) {
         return switch (kind) {
-            case ISSUE, SPEC, TASK, CRITERION, ADR, MILESTONE, TEST_SCOPE, RULE, RULE_PROPOSAL, RULE_ACK ->
+            case ISSUE, SPEC, TASK, CRITERION, ADR, MILESTONE, TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK ->
                 Optional.of(new Owner(kind, id));
             case ISSUE_CASE -> HistoryKey.issueCase(id, ownerKey).map(c -> issue(c.issue()));
             case ISSUE_TASK -> HistoryKey.issueTask(id, ownerKey).map(l -> issue(l.issueId()));

@@ -338,6 +338,8 @@ final class BatchBuffer {
             case WriteResult.TestWaiverResult r -> new WriteResult.TestWaiverResult(r.status(), r.projectId(),
                     r.milestoneId(), r.waiverId(), r.caseId(), r.state(), r.version(), resolve(r.historyId(), historyIds),
                     r.author(), r.login());
+            case WriteResult.TestTagResult r -> new WriteResult.TestTagResult(r.status(), r.projectId(), r.code(),
+                    r.name(), r.state(), r.version(), resolve(r.historyId(), historyIds), r.author(), r.login());
             case WriteResult.RecordVerificationResult r -> new WriteResult.RecordVerificationResult(r.status(), r.id(),
                     r.projectId(), r.result(), r.targets(), resolve(r.historyId(), historyIds), r.author(), r.login());
             case WriteResult.RuleProposeResult r -> r;

@@ -121,7 +121,7 @@ class DatabaseAuditRegressionTest {
         String refHash = Sha256.ofText(ref).hex();
         cases.insertCases(List.of(new TestCaseRepository.Case(caseId, pid, "UNIT", 1, 1, title,
                 purpose, null, null, null, null, null, null, null, ref, refHash, refHash,
-                "junit5", null, null, null, TestCaseState.ACTIVE, 0, Seed.ALICE.value(), T0,
+                "junit5", null, null, TestCaseState.ACTIVE, 0, Seed.ALICE.value(), T0,
                 Seed.ALICE.value(), T0)));
         TestRunRepository.Summary summary = runs.ensureSummary(pid, msId);
         cases.linkCases(List.of(new TestCaseRepository.MilestoneLink(pid, caseId, msId, false, summary.publishSeq(),

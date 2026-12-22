@@ -108,6 +108,11 @@ public final class TestOutputs {
             @JsonProperty("version") long version) {
     }
 
+    /** A tag of the project; {@code version} is the version that a change of it needs. */
+    public record Tag(@JsonProperty("code") String code, @JsonProperty("name") String name,
+            @JsonProperty("state") String state, @JsonProperty("version") long version) {
+    }
+
     /** The answer of {@code ledger_tests}: the rows of the view asked for, with the cursor of the next page. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Tests(@JsonProperty("view") String view, @JsonProperty("project_id") String projectId,
@@ -116,6 +121,7 @@ public final class TestOutputs {
             @JsonProperty("cases") @Nullable List<Case> cases, @JsonProperty("runs") @Nullable List<Run> runs,
             @JsonProperty("results") @Nullable List<Result> results, @JsonProperty("gaps") @Nullable List<Gap> gaps,
             @JsonProperty("scope") @Nullable Scope scope, @JsonProperty("waivers") @Nullable List<Waiver> waivers,
+            @JsonProperty("tags") @Nullable List<Tag> tags,
             @JsonProperty("truncated") boolean truncated, @JsonProperty("next_cursor") @Nullable String nextCursor) {
     }
 
@@ -133,6 +139,8 @@ public final class TestOutputs {
                 v.waivers() == null ? null : v.waivers().stream().map(w -> new Waiver(w.id(), w.caseId(), w.title(),
                         w.kind(), w.state(), w.reason(), w.requestedBy(), w.requestedAt(),
                         w.decidedBy(), w.decidedAt(), w.decideReason(), w.version())).toList(),
+                v.tags() == null ? null : v.tags().stream().map(t -> new Tag(t.code(), t.name(), t.state(), t.version()))
+                        .toList(),
                 v.truncated(), v.nextCursor());
     }
 

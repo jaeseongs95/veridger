@@ -87,6 +87,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE, MAINTAIN ON test_case_milestone TO ${dml_a
 GRANT SELECT, INSERT ON test_case_alias TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE, DELETE ON test_case_test TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON test_case_spec TO ${dml_account};
+GRANT SELECT, INSERT, UPDATE ON test_tag TO ${dml_account};
+GRANT SELECT, INSERT, DELETE ON test_case_tag TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON test_selector TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON test_scope_member TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON test_run TO ${dml_account};

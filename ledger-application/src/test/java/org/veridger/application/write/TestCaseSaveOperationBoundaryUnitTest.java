@@ -45,6 +45,7 @@ import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestCaseSpecRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
+import org.veridger.database.repository.TestTagRepository;
 import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
@@ -95,8 +96,9 @@ class TestCaseSaveOperationBoundaryUnitTest {
     private final TestCaseSpecs specs = new TestCaseSpecs(rows, specLinks, history);
 
     private final TestCaseSaveOperation op = new TestCaseSaveOperation(mock(WriteGate.class), mock(ReceiptService.class), rows,
-            ids, codes, attributes, new TestMilestones(attributes, milestoneRepo), milestoneRepo, cases, specs, runs,
-            mock(TestWaiverRepository.class), mock(TestMilestonePin.class), scopes, standings, history, CLOCK);
+            ids, codes, attributes, new TestMilestones(attributes, milestoneRepo), milestoneRepo, cases, specs,
+            new TestTags(mock(TestTagRepository.class)), runs, mock(TestWaiverRepository.class), mock(TestMilestonePin.class),
+            scopes, standings, history, CLOCK);
 
     @BeforeEach
     void aProjectWithTests() {
@@ -233,7 +235,7 @@ class TestCaseSaveOperationBoundaryUnitTest {
         TestCaseRepository.Case row = TestCases.active(CASE, "p1");
         return new TestCaseRepository.Case(row.id(), row.projectId(), row.kindCode(), row.kindSeq(), row.caseNo(),
                 row.title(), row.purpose(), null, inputs, null, null, "nothing is left", null, row.priority(), null, null,
-                row.testRefKey(), null, null, null, null, row.state(), 1L, row.createdBy(), row.createdAt(),
+                row.testRefKey(), null, null, null, row.state(), 1L, row.createdBy(), row.createdAt(),
                 row.updatedBy(), row.updatedAt());
     }
 
@@ -249,7 +251,8 @@ class TestCaseSaveOperationBoundaryUnitTest {
         when(runs.ensureSummary(eq("p1"), any()))
                 .thenReturn(new TestRunRepository.Summary("p1", "ms-act", 1, 1, 0, 0, 0, 1L, 0L));
         when(standings.ofScope("p1", "ms-act", List.of(CASE), null)).thenReturn(Map.of(CASE, TestStanding.MET));
-        when(scopes.checkSingleCaseReduction(eq("p1"), eq("ms-act"), any(), eq(false), eq(TestStanding.MET)))
+        when(scopes.checkSingleCaseReduction(eq("p1"), eq("ms-act"), any(), any(), eq(false),
+                eq(TestStanding.MET)))
                 .thenReturn(new TestScopes.ScopeReduction(0, 1, 0, List.of()));
         when(cases.updateCase(any(), eq(1L))).thenReturn(false);
         TestCaseSaveCommand retire = edit(null, "RETIRED", null, null, null);

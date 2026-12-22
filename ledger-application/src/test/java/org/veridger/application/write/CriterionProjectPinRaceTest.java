@@ -110,7 +110,7 @@ class CriterionProjectPinRaceTest {
                 mock(TestCaseRepository.class), mock(TestCaseSpecs.class), mock(TestRunRepository.class),
                 mock(TestWaiverRepository.class),
                 mock(TestMilestonePin.class), mock(TestMilestones.class), mock(TestScopes.class),
-                mock(TestStandings.class), mock(ProjectAttributeService.class),
+                mock(TestTags.class), mock(TestStandings.class), mock(ProjectAttributeService.class),
                 Clock.fixed(Instant.parse("2026-12-04T00:00:00Z"), ZoneOffset.UTC));
 
         var specPrepared = op.prepare(new LinkCommand(

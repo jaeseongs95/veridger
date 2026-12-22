@@ -29,6 +29,7 @@ import org.veridger.application.write.TestCaseSaveCommand;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.TestCaseRepository;
+import org.veridger.database.repository.TestTagRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationIssue;
@@ -106,6 +107,8 @@ class TestCaseMigrationTest {
         s.ensureMilestone(CLOSED);
         String testRef = "org.shop.CartTest.adds()";
         String old = earlierCase(s, testRef, MILESTONE, CLOSED);
+        s.bean(TestTagRepository.class).attach(List.of(
+                new TestTagRepository.CaseTag(s.projectId(), old, TestRuns.tag(s, "slow"))));
         String other = TestRuns.newCase(s, "other", MILESTONE).id();
         String specId = s.newSpec("the cart adds").id();
         s.ctx().jdbc().sql("INSERT INTO test_case_spec (project_id, case_id, spec_id, linked_by, linked_at) "
@@ -150,6 +153,9 @@ class TestCaseMigrationTest {
         assertThat(history(s, HistoryEntity.TEST_CASE, renumbered)).extracting(HistoryEntry::op)
                 .containsExactly(HistoryOp.CREATE, HistoryOp.LINK, HistoryOp.LINK);
         assertThat(history(s, HistoryEntity.TEST_SCOPE, task).getLast().op()).isEqualTo(HistoryOp.EDIT);
+        assertThat(before.tags()).containsExactly("SLOW");
+        assertThat(now.tags()).as("the new number carries the tags").isEqualTo(before.tags());
+        assertThat(retired.tags()).as("the old number keeps them").isEqualTo(before.tags());
     }
 
     @Test

@@ -231,7 +231,14 @@ class DmlAccountTest {
                 "DELETE FROM test_case_test WHERE 1 = 0",
                 "SELECT COUNT(*) FROM test_case_spec",
                 "INSERT INTO test_case_spec SELECT * FROM test_case_spec WHERE 1 = 0",
-                "DELETE FROM test_case_spec WHERE 1 = 0");
+                "DELETE FROM test_case_spec WHERE 1 = 0",
+                // the tags of a project are changed and never deleted; those of a case are given and taken away
+                "SELECT COUNT(*) FROM test_tag",
+                "INSERT INTO test_tag SELECT * FROM test_tag WHERE 1 = 0",
+                "UPDATE test_tag SET name = name WHERE 1 = 0",
+                "SELECT COUNT(*) FROM test_case_tag",
+                "INSERT INTO test_case_tag SELECT * FROM test_case_tag WHERE 1 = 0",
+                "DELETE FROM test_case_tag WHERE 1 = 0");
     }
 
     static Stream<String> statementsTheApplicationAccountMustNotRun() {
@@ -324,6 +331,10 @@ class DmlAccountTest {
                 "TRUNCATE TABLE test_case_test",
                 "UPDATE test_case_spec SET linked_by = 'changed by the application'",
                 "TRUNCATE TABLE test_case_spec",
+                "DELETE FROM test_tag",
+                "TRUNCATE TABLE test_tag",
+                "UPDATE test_case_tag SET tag_code = 'CHANGED'",
+                "TRUNCATE TABLE test_case_tag",
                 "UPDATE test_completion_waiver SET reason = reason",
                 "DELETE FROM test_completion_waiver",
                 "TRUNCATE TABLE test_completion_waiver",

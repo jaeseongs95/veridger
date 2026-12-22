@@ -22,6 +22,8 @@ import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.TestCaseState;
+import org.veridger.domain.rule.TestPatternKind;
+import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.value.Sha256;
 
 /**
@@ -69,7 +71,7 @@ class TestCaseBulkPlanTest {
                 String ref = "pkg.Bulk.t" + i + "()";
                 String hash = Sha256.ofText(ref).hex();
                 added.add(new TestCaseRepository.Case(id, pid, "UNIT", i, i, "Case " + i, "Verify case " + i, null,
-                        null, null, null, null, null, null, ref, hash, hash, "junit5", null, null, null, TestCaseState.ACTIVE, 0,
+                        null, null, null, null, null, null, ref, hash, hash, "junit5", null, null, TestCaseState.ACTIVE, 0,
                         Seed.ALICE.value(), T0, Seed.ALICE.value(), T0));
                 links.add(new TestCaseRepository.MilestoneLink(pid, id, msId, false, 0, Seed.ALICE.value(), T0));
             }
@@ -153,6 +155,50 @@ class TestCaseBulkPlanTest {
         }
     }
 
+    @Test
+    @DisplayName("the scope candidates of a tag are found by the cases that carry it and not by those of the project, in the transaction that inserted the cases, their links and their tags in writes too small to refresh the statistics")
+    void scopeCandidatesOfATagReadTheCasesOfTheTag() {
+        int size = PlannerStatistics.LARGE_WRITE / 5;
+        int writes = 10;
+        try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
+            Seed seed = new Seed(ctx);
+            TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
+            JdbcClient jdbc = ctx.bean(JdbcClient.class);
+            for (int other = 0; other < 3; other++) {
+                Project known = seed.project();
+                ctx.txVoid(() -> {
+                    addLinked(ctx, known, 1, 2 * PlannerStatistics.LARGE_WRITE);
+                    tag(ctx, known, 2 * PlannerStatistics.LARGE_WRITE, 1);
+                });
+            }
+            Project added = seed.project();
+            ctx.txVoid(() -> {
+                for (int write = 0; write < writes; write++) {
+                    addLinked(ctx, added, write * size + 1, size);
+                }
+                tag(ctx, added, size * writes, 10);
+                String project = added.id().value();
+                int tagged = size * writes / 10;
+                long before = readCases(jdbc);
+                assertThat(cases.scopeCandidatesOfRule(project, "ms-" + project, TestPatternKind.TAG, "BULK")).hasSize(tagged);
+                assertThat(readCases(jdbc) - before).as("rows of test_case read for %d cases of the tag among %d", tagged,
+                        size * writes).isLessThanOrEqualTo(2L * tagged);
+            });
+        }
+    }
+
+    /** Gives a new tag to every {@code step}th case of the project, from number 1 to the last one. */
+    private static void tag(LedgerTestContext ctx, Project project, int last, int step) {
+        String pid = project.id().value();
+        TestTagRepository tags = ctx.bean(TestTagRepository.class);
+        tags.insert(new TestTagRepository.Tag(pid, "BULK", "bulk", TestTagState.ACTIVE, 0, Seed.ALICE.value(), T0));
+        List<TestTagRepository.CaseTag> links = new ArrayList<>();
+        for (int i = 1; i <= last; i += step) {
+            links.add(new TestTagRepository.CaseTag(pid, project.code().value() + "-TC-UNIT-" + String.format("%06d", i), "BULK"));
+        }
+        tags.attach(links);
+    }
+
     /** Adds cases to the milestone of the project, which the first cases make. */
     private static void addLinked(LedgerTestContext ctx, Project project, int from, int count) {
         String pid = project.id().value();
@@ -177,7 +223,7 @@ class TestCaseBulkPlanTest {
         for (int i = from; i < from + count; i++) {
             String id = project.code().value() + "-TC-UNIT-" + String.format("%06d", i);
             out.add(new TestCaseRepository.Case(id, project.id().value(), "UNIT", i, i, "Case " + i, "Verify case " + i, null,
-                    null, null, null, null, null, null, null, null, "manual:" + id, null, null, null, null, TestCaseState.ACTIVE,
+                    null, null, null, null, null, null, null, null, "manual:" + id, null, null, null, TestCaseState.ACTIVE,
                     0, Seed.ALICE.value(), T0, Seed.ALICE.value(), T0));
         }
         return out;

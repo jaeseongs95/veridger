@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -202,7 +203,7 @@ class TestCaseTextTest {
     }
 
     @Test
-    @DisplayName("priority and tags follow one rule for every channel: the exact priority token, blank tags refused, at most 100 tags of at most 1000 characters (code points) joined")
+    @DisplayName("priority and the codes of the tags of a case follow one rule for every channel: the exact priority token, blank tags refused, any number of tags, sorted and once each")
     void priorityAndTagsRule() {
         assertThat(TestCaseText.optionalPriority("\u00A0P2\u3000", "priority")).isEqualTo(TestCasePriority.P2);
         assertThat(TestCaseText.optionalPriority(null, "priority")).isNull();
@@ -210,41 +211,36 @@ class TestCaseTextTest {
         assertThat(reasonOf(() -> TestCaseText.optionalPriority("P1\t", "priority")))
                 .isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
 
-        assertThat(TestCaseText.tags("tags", null)).isNull();
-        assertThat(TestCaseText.tags("tags", List.of())).isEmpty();
-        assertThat(TestCaseText.tags("tags", List.of("b", " a ", "b"))).containsExactly("a", "b");
-        assertThat(TestCaseText.tags("tags", List.of("Cafe\u0301", "Café"))).containsExactly("Café");
-        assertThat(TestCaseText.joinedTags(null)).isNull();
-        assertThat(TestCaseText.joinedTags(List.of())).isNull();
-        assertThat(TestCaseText.joinedTags(List.of("a", "b"))).isEqualTo("a,b");
+        assertThat(TestCaseText.tagCodes("tags", null)).isNull();
+        assertThat(TestCaseText.tagCodes("tags", List.of())).isEmpty();
+        assertThat(TestCaseText.tagCodes("tags", List.of("B", " A ", "B"))).containsExactly("A", "B");
         ValidationException blank = catchThrowableOfType(ValidationException.class,
-                () -> TestCaseText.tags("cases[0].tags", List.of("a", "   ")));
+                () -> TestCaseText.tagCodes("cases[0].tags", List.of("A", "   ")));
         assertThat(blank.issues().getFirst().path()).isEqualTo("cases[0].tags[1]");
         assertThat(blank.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_NOT_BE_BLANK);
-        assertThat(reasonOf(() -> TestCaseText.tags("tags", List.of("a,b")))).isEqualTo(ValidationReason.MUST_MATCH);
-        assertThat(reasonOf(() -> TestCaseText.tags("tags", List.of(Character.toString(0x3164)))))
-                .isEqualTo(ValidationReason.MUST_NOT_BE_BLANK);
-        for (String raw : List.of("\tsmoke", "\uFEFFsmoke", "\uFEFF", "smoke\u2028", "smo\u202Eke")) {
-            assertThat(reasonOf(() -> TestCaseText.tags("tags", List.of(raw)))).as(raw)
+        for (String raw : List.of("\tSMOKE", "\uFEFFSMOKE", "\uFEFF", "SMOKE\u2028", "SMO\u202EKE")) {
+            assertThat(reasonOf(() -> TestCaseText.tagCodes("tags", List.of(raw)))).as(raw)
                     .isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
         }
+        List<String> many = IntStream.range(0, 300).mapToObj(i -> "TAG_WITH_A_LONG_CODE_" + i).toList();
+        assertThat(TestCaseText.tagCodes("tags", many)).hasSize(300);
+    }
 
-        List<String> hundred = java.util.stream.IntStream.range(0, TestCaseText.MAX_TAG_COUNT).mapToObj(i -> "t" + i).toList();
-        assertThat(TestCaseText.tags("tags", hundred)).hasSize(TestCaseText.MAX_TAG_COUNT);
-        List<String> oneTwice = java.util.stream.Stream.concat(hundred.stream(), hundred.stream().limit(1)).toList();
-        assertThat(TestCaseText.tags("tags", oneTwice)).hasSize(TestCaseText.MAX_TAG_COUNT);
-        List<String> tooMany = java.util.stream.IntStream.rangeClosed(0, TestCaseText.MAX_TAG_COUNT).mapToObj(i -> "t" + i).toList();
-        ValidationException count = catchThrowableOfType(ValidationException.class, () -> TestCaseText.tags("tags", tooMany));
-        assertThat(count.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS);
-        assertThat(count.issues().getFirst().reasonArgs()).containsExactly("0", "100");
-
-        String astral = "\uD83D\uDE80";
-        String fullAstral = Objects.requireNonNull(TestCaseText.joinedTags(
-                TestCaseText.tags("tags", List.of(astral.repeat(500), "b".repeat(499)))));
-        assertThat(fullAstral.codePointCount(0, fullAstral.length())).isEqualTo(TestCaseText.MAX_TAGS);
-        ValidationException joined = catchThrowableOfType(ValidationException.class,
-                () -> TestCaseText.tags("tags", List.of("a".repeat(500), "b".repeat(500))));
-        assertThat(joined.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
-        assertThat(joined.issues().getFirst().reasonArgs()).containsExactly("1000");
+    @Test
+    @DisplayName("a new tag has a code of 1 to 32 upper-case letters, digits and underscores after a letter, and a name of one line of at most 200 characters without a comma")
+    void theCodeAndTheNameOfATag() {
+        for (String code : List.of("A", "SMOKE", "E2E_WEB", "A".repeat(32))) {
+            assertThat(TestCaseText.requiredTagCode(" " + code + " ", "code")).isEqualTo(code);
+        }
+        for (String code : List.of("smoke", "1ST", "_A", "A-B", "A B", "로그인", "A".repeat(33))) {
+            assertThat(reasonOf(() -> TestCaseText.requiredTagCode(code, "code"))).as(code).isEqualTo(ValidationReason.MUST_MATCH);
+        }
+        String longest = "\uD83D\uDE80".repeat(TestCaseText.MAX_TAG_NAME);
+        assertThat(TestCaseText.requiredTagName(" 느린 시험 ", "name")).isEqualTo("느린 시험");
+        assertThat(TestCaseText.requiredTagName(longest, "name")).isEqualTo(longest);
+        assertThat(reasonOf(() -> TestCaseText.requiredTagName(longest + "a", "name")))
+                .isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
+        assertThat(reasonOf(() -> TestCaseText.requiredTagName("a,b", "name"))).isEqualTo(ValidationReason.MUST_MATCH);
+        assertThat(reasonOf(() -> TestCaseText.requiredTagName("  ", "name"))).isEqualTo(ValidationReason.MUST_NOT_BE_BLANK);
     }
 }

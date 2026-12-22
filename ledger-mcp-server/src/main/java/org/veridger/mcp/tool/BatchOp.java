@@ -27,6 +27,7 @@ import org.veridger.domain.rule.VerificationVerdict;
     @JsonSubTypes.Type(value = BatchOp.RecordVerification.class, name = "record_verification"),
     @JsonSubTypes.Type(value = BatchOp.TestScope.class, name = "test_scope"),
     @JsonSubTypes.Type(value = BatchOp.TestWaiver.class, name = "test_waiver"),
+    @JsonSubTypes.Type(value = BatchOp.TestTag.class, name = "test_tag"),
     @JsonSubTypes.Type(value = BatchOp.TestCaseSave.class, name = "test_case_save")
 })
 public sealed interface BatchOp {
@@ -142,6 +143,18 @@ public sealed interface BatchOp {
         public BatchOpInput toInput(@Nullable String defaultReason) {
             return new BatchOpInput.TestWaiver(projectId, action, milestoneId, milestone, caseId, kind, waiverId,
                     expectedVersion, reasonOr(defaultReason));
+        }
+    }
+
+    /** A tag of the test cases of a project made, renamed, retired or brought back. */
+    record TestTag(@JsonProperty("project_id") String projectId, @JsonProperty("action") String action,
+            @JsonProperty("code") String code, @JsonProperty("name") @Nullable String name,
+            @JsonProperty("expected_version") @Nullable Long expectedVersion,
+            @JsonProperty("reason") @Nullable String reason) implements BatchOp {
+
+        @Override
+        public BatchOpInput toInput(@Nullable String defaultReason) {
+            return new BatchOpInput.TestTag(projectId, action, code, name, expectedVersion, reasonOr(defaultReason));
         }
     }
 

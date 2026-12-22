@@ -4,14 +4,17 @@ package org.veridger.mcp.support;
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Stream;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.mcp.tool.TestOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.testing.TestOwners;
+import tools.jackson.databind.JsonNode;
 
 /** Test cases, their tests and their results over MCP, as an agent writes them: the case first, then its number on the test. */
 public final class TestCaseCalls {
@@ -36,6 +39,16 @@ public final class TestCaseCalls {
         milestones.add(scenario.projectId(), name, null);
         return milestones.list(scenario.projectId(), true).stream().filter(m -> name.equals(m.name())).findFirst()
                 .orElseThrow().id();
+    }
+
+    /** Makes active tags of the project, each named as its code in lower case; the codes. */
+    public static List<String> tags(McpSession session, String project, String... codes) {
+        Map<String, Object> arguments = Calls.write(Scenario.AUTHOR, "ops", Stream.of(codes)
+                .map(code -> Map.of("op", "test_tag", "project_id", project, "action", "create", "code", code, "name",
+                        code.toLowerCase(Locale.ROOT), "reason", Scenario.REASON)).toList());
+        arguments.remove("reason");
+        session.ok("ledger_batch", arguments, JsonNode.class);
+        return List.of(codes);
     }
 
     /** Creates a test case with the further arguments given as names and values; the number the server gave it. */

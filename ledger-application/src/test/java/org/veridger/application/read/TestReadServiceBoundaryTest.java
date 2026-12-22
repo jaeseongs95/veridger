@@ -32,6 +32,7 @@ import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestCaseSpecRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
+import org.veridger.database.repository.TestTagRepository;
 import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
@@ -45,6 +46,7 @@ import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestStanding;
+import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.rule.TestWaiverKind;
 import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.ProjectId;
@@ -54,8 +56,8 @@ class TestReadServiceBoundaryTest {
     private static final Instant NOW = Instant.parse("2026-12-01T12:00:00Z");
 
     private record Harness(TestReadService service, ProjectRepository projects, TestMilestones milestones,
-            TestCaseRepository cases, LinkedTestRepository linkedTests, TestCaseSpecRepository specs, TestRunRepository runs,
-            TestStandings standings, TestScopeRepository scopes, TestWaiverRepository waivers,
+            TestCaseRepository cases, LinkedTestRepository linkedTests, TestCaseSpecRepository specs, TestTagRepository tags,
+            TestRunRepository runs, TestStandings standings, TestScopeRepository scopes, TestWaiverRepository waivers,
             EntityLookupRepository lookup) {
     }
 
@@ -65,6 +67,7 @@ class TestReadServiceBoundaryTest {
         TestCaseRepository cases = mock(TestCaseRepository.class);
         LinkedTestRepository linkedTests = mock(LinkedTestRepository.class);
         TestCaseSpecRepository specs = mock(TestCaseSpecRepository.class);
+        TestTagRepository tags = mock(TestTagRepository.class);
         TestRunRepository runs = mock(TestRunRepository.class);
         TestStandings standings = mock(TestStandings.class);
         TestScopeRepository scopes = mock(TestScopeRepository.class);
@@ -72,10 +75,14 @@ class TestReadServiceBoundaryTest {
         EntityLookupRepository lookup = mock(EntityLookupRepository.class);
         when(projects.existsById(ProjectId.of("P1"))).thenReturn(true);
         when(milestones.milestone(eq("P1"), any(), any())).thenReturn(new TestMilestones.Milestone("M1", "1.0"));
-        TestReadService service = new TestReadService(projects, milestones, cases, linkedTests, specs, runs, standings,
-                scopes, waivers, lookup, new Cursors());
-        return new Harness(service, projects, milestones, cases, linkedTests, specs, runs, standings, scopes, waivers,
-                lookup);
+        TestReadService service = new TestReadService(projects, milestones, cases, linkedTests, specs, tags, runs,
+                standings, scopes, waivers, lookup, new Cursors());
+        return new Harness(service, projects, milestones, cases, linkedTests, specs, tags, runs, standings, scopes,
+                waivers, lookup);
+    }
+
+    private static TestTagRepository.Tag tag(String code, String name) {
+        return new TestTagRepository.Tag("P1", code, name, TestTagState.ACTIVE, 0, "user:owner", NOW);
     }
 
     private static TestCaseRepository.CaseFilter containing(@Nullable String text) {
@@ -104,7 +111,7 @@ class TestReadServiceBoundaryTest {
                 .isInstanceOfSatisfying(LookupException.class,
                         e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
 
-        // Catalog contains > 200 chars rejected; blank contains becomes null; null tags handled.
+        // Catalog contains > 200 chars rejected; blank contains becomes null; a case without tags has none.
         assertThatThrownBy(() -> h.service.read(
                 new Query("P1", null, null, "catalog", null, "a".repeat(201), null, 10, null)))
                 .isInstanceOfSatisfying(ValidationException.class,
@@ -119,7 +126,9 @@ class TestReadServiceBoundaryTest {
         assertThatThrownBy(() -> h.service.read(
                 new Query("P1", null, null, "catalog", null, astral.repeat(201), null, 10, null)))
                 .satisfies(refusal("contains", ValidationReason.MUST_BE_AT_MOST_CHARS, "200"));
-        TestCaseRepository.Case cMultiTag = TestCases.active("ACME-TC-UNIT-0002", "P1", "alpha", "beta", "gamma");
+        TestCaseRepository.Case cMultiTag = TestCases.active("ACME-TC-UNIT-0002", "P1");
+        when(h.tags.tagsOfCases(eq("P1"), any())).thenReturn(Map.of("ACME-TC-UNIT-0002",
+                List.of(tag("GAMMA", "a gamma"), tag("ALPHA", "b alpha"), tag("BETA", "c beta"))));
         when(h.cases.casePage("P1", TestCaseRepository.CaseFilter.ALL, 0L, 11)).thenReturn(List.of(c1, cMultiTag));
         when(h.cases.milestonesByCases("P1", List.of("ACME-TC-UNIT-0001", "ACME-TC-UNIT-0002"))).thenReturn(Map.of());
         View catBlankContains = h.service.read(new Query("P1", null, null, null, "   ", "   ", null, 10, null));
@@ -127,7 +136,7 @@ class TestReadServiceBoundaryTest {
         assertThat(catBlankContains.tally()).isNull();
         var blankContainsCases = Objects.requireNonNull(catBlankContains.cases());
         assertThat(blankContainsCases.get(0).tags()).isEmpty();
-        assertThat(blankContainsCases.get(1).tags()).containsExactly("alpha", "beta", "gamma");
+        assertThat(blankContainsCases.get(1).tags()).containsExactly("ALPHA", "BETA", "GAMMA");
 
         // Default view selects RUN when id is a TR- run ID and CASE when id is a TC- case ID.
         TestRunRepository.Run rDefault = new TestRunRepository.Run("ACME-TR-0001", "P1", "M1", 1, "rk-1", "sha", "ci",
@@ -148,7 +157,7 @@ class TestReadServiceBoundaryTest {
                     assertThat(e.issues().getFirst().path()).isEqualTo("case_id");
                     assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_ID_FORMAT);
                 });
-        assertThat(Objects.requireNonNull(caseByDefault.testCase()).tags()).containsExactly("alpha", "beta", "gamma");
+        assertThat(Objects.requireNonNull(caseByDefault.testCase()).tags()).containsExactly("ALPHA", "BETA", "GAMMA");
 
         // Catalog filtered by milestone + kind/state/priority computes tally and returns linked milestone ids.
         when(h.cases.casePage("P1", new TestCaseRepository.CaseFilter("M1", "UNIT", TestCaseState.ACTIVE,

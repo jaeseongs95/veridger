@@ -30,6 +30,7 @@ import org.veridger.database.repository.MigrationDataCheckRepository;
 import org.veridger.database.repository.MigrationDataCheckRepository.Conflict;
 import org.veridger.database.repository.MigrationDataCheckRepository.Refusal;
 import org.veridger.database.repository.SchemaHistoryRepository;
+import org.veridger.database.repository.TestTagFillRepository;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
 import org.veridger.database.repository.SchemaHistoryRepository.Row;
 import org.veridger.domain.error.InfrastructureCode;
@@ -71,15 +72,16 @@ class SchemaFileApplierTest {
         when(checks.conflictsBefore(FILE)).thenReturn(List.of(new Conflict("a.check", 2, Refusal.ROWS_LOST),
                 new Conflict("b.check", 3, Refusal.ROWS_LOST)));
         HistoryMilestoneFillRepository after = mock(HistoryMilestoneFillRepository.class);
+        TestTagFillRepository tags = mock(TestTagFillRepository.class);
 
         InfrastructureException refused = catchThrowableOfType(InfrastructureException.class,
-                () -> new SchemaFileApplier(dataSource, history, checks, after).apply(file, 1, T0));
+                () -> new SchemaFileApplier(dataSource, history, checks, after, tags).apply(file, 1, T0));
 
         assertThat(refused).as("the attempt is refused").isNotNull();
         assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_DATA_CONFLICT);
         assertThat(refused.args()).containsExactly("7", FILE, "a.check=2, b.check=3", "5");
         assertStoppedAtTheChecks(file, dataSource, history, checks);
-        verifyNoInteractions(after);
+        verifyNoInteractions(after, tags);
     }
 
     @Test
@@ -92,12 +94,13 @@ class SchemaFileApplierTest {
         DataAccessResourceFailureException failure = new DataAccessResourceFailureException("check failed");
         when(checks.conflictsBefore(FILE)).thenThrow(failure);
         HistoryMilestoneFillRepository after = mock(HistoryMilestoneFillRepository.class);
+        TestTagFillRepository tags = mock(TestTagFillRepository.class);
 
         Throwable thrown = catchThrowableOfType(DataAccessResourceFailureException.class,
-                () -> new SchemaFileApplier(dataSource, history, checks, after).apply(file, 1, T0));
+                () -> new SchemaFileApplier(dataSource, history, checks, after, tags).apply(file, 1, T0));
 
         assertThat(thrown).isSameAs(failure);
         assertStoppedAtTheChecks(file, dataSource, history, checks);
-        verifyNoInteractions(after);
+        verifyNoInteractions(after, tags);
     }
 }

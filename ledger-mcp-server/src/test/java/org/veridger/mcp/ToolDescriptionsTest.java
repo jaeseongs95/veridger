@@ -652,13 +652,11 @@ class ToolDescriptionsTest {
 
     @Test
     @DisplayName("MCC-029: the limits that the test case texts quote are the constants of the code in both languages: "
-            + "framework, path, tags, the number of tests, of their case numbers and of the parts of a result, the name of a "
+            + "framework, path, the number of tests, of their case numbers and of the parts of a result, the name of a "
             + "suite, the milestones of a sync, and the view chosen without one")
     void testCaseLimitsAreTheConstantsOfTheCode() {
         int framework = org.veridger.domain.value.TestCaseText.MAX_FRAMEWORK;
         int path = org.veridger.domain.value.TestCaseText.MAX_PATH;
-        int tags = org.veridger.domain.value.TestCaseText.MAX_TAGS;
-        int tagCount = org.veridger.domain.value.TestCaseText.MAX_TAG_COUNT;
         int tests = org.veridger.application.write.TestSyncOperation.MAX_TESTS;
         int caseIds = org.veridger.application.tests.ingest.TestNdjsonReader.MAX_CASE_IDS;
         int parts = org.veridger.domain.rule.TestCaseResult.MAX_PARTS;
@@ -666,8 +664,6 @@ class ToolDescriptionsTest {
         int suite = org.veridger.application.tests.ingest.TestNames.MAX_LABEL;
         int milestones = org.veridger.application.write.TestCaseSaveCommand.MAX_MILESTONES;
 
-        assertThat(en("param.tc_tags")).contains("0.." + tagCount + " tags", "<=" + tags + " chars joined");
-        assertThat(ko("param.tc_tags")).contains("0.." + tagCount + "개", tags + "자 이하");
         assertThat(en("param.sync_tests")).contains("1.." + tests, "checks, 0.." + caseIds,
                 "framework (<=" + framework + " chars)", "path (its source file, <=" + path + " chars)");
         assertThat(ko("param.sync_tests")).contains("1.." + tests + "개", "번호 0.." + caseIds + "개",

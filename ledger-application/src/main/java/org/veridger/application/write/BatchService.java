@@ -48,6 +48,7 @@ public class BatchService {
     private final RecordVerificationOperation recordVerification;
     private final TestScopeOperation testScope;
     private final TestWaiverOperation testWaiver;
+    private final TestTagOperation testTag;
     private final TestCaseSaveOperation testCaseSave;
     private final WriteGate gate;
     private final ReceiptService receipts;
@@ -60,9 +61,9 @@ public class BatchService {
     BatchService(SaveOperation save, TransitionOperation transition,
             RecordDeliverableOperation recordDeliverable, RecordCaseOperation recordCase, LinkOperation link,
             CorrectOperation correct, MilestoneBatchOperation milestone, RecordVerificationOperation recordVerification,
-            TestScopeOperation testScope, TestWaiverOperation testWaiver, TestCaseSaveOperation testCaseSave,
-            WriteGate gate, ReceiptService receipts, Validator validator, BatchLockPlanner lockPlanner,
-            IdAllocator ids, IssueCaseRepository cases, HistoryWriter history) {
+            TestScopeOperation testScope, TestWaiverOperation testWaiver, TestTagOperation testTag,
+            TestCaseSaveOperation testCaseSave, WriteGate gate, ReceiptService receipts, Validator validator,
+            BatchLockPlanner lockPlanner, IdAllocator ids, IssueCaseRepository cases, HistoryWriter history) {
         this.save = save;
         this.transition = transition;
         this.recordDeliverable = recordDeliverable;
@@ -73,6 +74,7 @@ public class BatchService {
         this.recordVerification = recordVerification;
         this.testScope = testScope;
         this.testWaiver = testWaiver;
+        this.testTag = testTag;
         this.testCaseSave = testCaseSave;
         this.gate = gate;
         this.receipts = receipts;
@@ -166,6 +168,7 @@ public class BatchService {
             case BatchOpInput.RecordVerification _ -> BatchOpKind.RECORD_VERIFICATION;
             case BatchOpInput.TestScope _ -> BatchOpKind.TEST_SCOPE;
             case BatchOpInput.TestWaiver _ -> BatchOpKind.TEST_WAIVER;
+            case BatchOpInput.TestTag _ -> BatchOpKind.TEST_TAG;
             case BatchOpInput.TestCaseSave _ -> BatchOpKind.TEST_CASE_SAVE;
         };
     }
@@ -202,6 +205,9 @@ public class BatchService {
             case BatchOpInput.TestWaiver w -> testWaiver.run(actor, boundKey, Channel.AUTHOR,
                     new TestWaiverCommand(id, w.projectId(), w.action(), w.milestoneId(), w.milestone(), w.caseId(),
                             w.kind(), w.waiverId(), w.expectedVersion(), w.reason()), batch);
+            case BatchOpInput.TestTag t -> testTag.run(actor, boundKey, Channel.AUTHOR,
+                    new TestTagCommand(id, t.projectId(), t.action(), t.code(), t.name(), t.expectedVersion(), t.reason()),
+                    batch);
             case BatchOpInput.TestCaseSave tc -> testCaseSave.run(actor, boundKey, Channel.AUTHOR,
                     new TestCaseSaveCommand(id, tc.projectId(), tc.id(), tc.expectedVersion(), tc.kind(), tc.title(),
                             tc.purpose(), tc.preconditions(), tc.inputs(), tc.steps(), tc.expectedResult(),

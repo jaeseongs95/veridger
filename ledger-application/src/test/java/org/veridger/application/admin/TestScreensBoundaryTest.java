@@ -56,6 +56,7 @@ import org.veridger.database.repository.TestCaseSpecRepository;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
+import org.veridger.database.repository.TestTagRepository;
 import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
@@ -127,7 +128,8 @@ class TestScreensBoundaryTest {
         when(attributes.of(anyString())).thenReturn(new ProjectAttributes("P1", List.of(testCasesDef, ciGateDef),
                 List.of(ProjectAttrValue.ofText(ProjectAttrDef.TEST_CASES, "Y"))));
         TestScreens screens = new TestScreens(choices, milestones, milestoneRepo, attributes, cases, linkedTests,
-                caseSpecs, specs, runs, scopes, waivers, ingests, standings, cursors, pageSessions, consoleTests);
+                caseSpecs, mock(TestTagRepository.class), specs, runs, scopes, waivers, ingests, standings, cursors,
+                pageSessions, consoleTests);
         return new Harness(screens, choices, milestones, milestoneRepo, attributes, cases, linkedTests, caseSpecs, specs,
                 runs, scopes, waivers, ingests, standings, cursors, pageSessions, consoleTests);
     }
@@ -178,7 +180,7 @@ class TestScreensBoundaryTest {
 
         // Every filter reaches the repository, the test of a case is shown, and a truncated page produces nextCursor.
         TestCaseRepository.Case c1 = TestCases.active("ACME-TC-MANUAL-0001", "P1");
-        TestCaseRepository.Case c2 = TestCases.of("ACME-TC-UNIT-0002", "P1", TestCaseState.RETIRED, "smoke", "fast");
+        TestCaseRepository.Case c2 = TestCases.of("ACME-TC-UNIT-0002", "P1", TestCaseState.RETIRED);
         when(h.cases.casePage("P1", new TestCaseRepository.CaseFilter("M1", "UNIT", TestCaseState.RETIRED,
                 TestCasePriority.P2, null, true, "pkg"), 0L, 2)).thenReturn(List.of(c1, c2));
         when(h.cases.milestonesByCases("P1", List.of("ACME-TC-MANUAL-0001"))).thenReturn(Map.of(
@@ -514,7 +516,7 @@ class TestScreensBoundaryTest {
         when(h.milestones.list("P1", true)).thenReturn(List.of(
                 new MilestoneService.Milestone("M1", "1.0", null, MilestoneStatus.ACTIVE, 1)));
 
-        // cases() with explicit blank-padded project, blank filters, untruncated slice with null tags.
+        // cases() with explicit blank-padded project, blank filters, untruncated slice without tags.
         TestCaseRepository.Case nullTagCase = TestCases.active("ACME-TC-UNIT-0010", "P1");
         when(h.cases.casePage("P1", TestCaseRepository.CaseFilter.ALL, 0L, 11)).thenReturn(List.of(nullTagCase));
         when(h.cases.milestonesByCases("P1", List.of("ACME-TC-UNIT-0010"))).thenReturn(Map.of());

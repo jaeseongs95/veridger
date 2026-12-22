@@ -69,7 +69,7 @@ public record HistoryKey(HistoryEntity entity, String id) {
     public String ownerId() {
         return switch (entity) {
             case ISSUE, SPEC, TASK, CRITERION, MILESTONE, ADR, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN,
-                    TEST_SCOPE, RULE, RULE_PROPOSAL, RULE_ACK -> id;
+                    TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK -> id;
             case DELIVERABLE -> deliverableTargetId(id);
             case ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, ISSUE_CASE, CRITERION_LINK, ADR_LINK,
                     ISSUE_RULE_LINK ->
@@ -114,6 +114,11 @@ public record HistoryKey(HistoryEntity entity, String id) {
     /** The {@code entity_id} of the history rows of an issue case; its {@code owner_key} is the issue. */
     public static String caseEntityId(String issueId, long caseId) {
         return pair(issueId, Long.toString(caseId));
+    }
+
+    /** The {@code entity_id} of the history rows of a tag of a project, which is also their {@code owner_key}. */
+    public static String tagEntityId(String projectId, String code) {
+        return pair(projectId, code);
     }
 
     /** The records that the history rows of a link are about: both ends, or the issue alone of a link to a work rule. */

@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
@@ -102,6 +103,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
     private final TestMilestonePin milestonePin;
     private final TestMilestones testMilestones;
     private final TestScopes testScopes;
+    private final TestTags testTags;
     private final TestStandings testStandings;
     private final ProjectAttributeService attributes;
     private final Clock clock;
@@ -112,7 +114,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             WorkRuleAckGate ackGate, HistoryRepository historyRows, HistoryWriter history,
             TestCaseRepository testCases, TestCaseSpecs testCaseSpecs, TestRunRepository testRuns,
             TestWaiverRepository testWaivers,
-            TestMilestonePin milestonePin, TestMilestones testMilestones, TestScopes testScopes,
+            TestMilestonePin milestonePin, TestMilestones testMilestones, TestScopes testScopes, TestTags testTags,
             TestStandings testStandings, ProjectAttributeService attributes, Clock clock) {
         super(gate, receipts, ReceiptOperation.LINK, LinkResult.class);
         this.gate = gate;
@@ -131,6 +133,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
         this.milestonePin = milestonePin;
         this.testMilestones = testMilestones;
         this.testScopes = testScopes;
+        this.testTags = testTags;
         this.testStandings = testStandings;
         this.attributes = attributes;
         this.clock = clock;
@@ -451,7 +454,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                                 ms.name());
                     }
                     TestScopes.ScopeReduction reduction = testScopes.checkSingleCaseReduction(project.value(), ms.id(),
-                            kase, false, standing);
+                            kase, Set.of(), false, standing);
                     if (reduction.blocks()) {
                         throw ValidationException.invalid("a", ValidationReason.TEST_SCOPE_REDUCED,
                                 Integer.toString(reduction.unmetLost()), Integer.toString(reduction.beforeSize()),
@@ -478,7 +481,8 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             }
             testCases.linkCases(List.of(new TestCaseRepository.MilestoneLink(project.value(), kase.id(), ms.id(), false,
                     summary.publishSeq(), ctx.author().value(), now)));
-            testScopes.updateCaseInMilestone(project.value(), ms.id(), kase, true);
+            testScopes.updateCaseInMilestone(project.value(), ms.id(), kase,
+                    testTags.codesOf(project.value(), kase.id()), true);
             testStandings.refreshSummary(project.value(), ms.id());
         }
         ChangeSet changes = ChangeSet.empty().with("milestone", remove ? ms.name() : null, remove ? null : ms.name());

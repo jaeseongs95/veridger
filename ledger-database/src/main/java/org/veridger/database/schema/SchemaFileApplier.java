@@ -14,6 +14,7 @@ import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
 import org.veridger.database.repository.SchemaHistoryRepository.Row;
 import org.veridger.database.repository.SqlBuilder;
+import org.veridger.database.repository.TestTagFillRepository;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.slf4j.Logger;
@@ -57,22 +58,25 @@ public class SchemaFileApplier {
     private final SchemaHistoryRepository history;
     private final MigrationDataCheckRepository dataChecks;
     private final HistoryMilestoneFillRepository historyMilestones;
+    private final TestTagFillRepository testTags;
 
     public SchemaFileApplier(DataSource dataSource, SchemaHistoryRepository history, MigrationDataCheckRepository dataChecks,
-            HistoryMilestoneFillRepository historyMilestones) {
+            HistoryMilestoneFillRepository historyMilestones, TestTagFillRepository testTags) {
         this.dataSource = dataSource;
         this.history = history;
         this.dataChecks = dataChecks;
         this.historyMilestones = historyMilestones;
+        this.testTags = testTags;
     }
 
     /**
-     * Claims the attempt, locks the tables of its data checks, runs the checks, the file and the step that belongs to it
-     * ({@link HistoryMilestoneFillRepository#fillAfter}, nothing for most files), and turns the claim to SUCCEEDED, in one
-     * transaction. The lock, the checks, the populator and the step get their connection from Spring's
-     * {@code DataSourceUtils}, so they run on the connection of the transaction, like the history statements. The file is applied
-     * with {@link SqlBuilder#LONG_TEXT_TYPE} in place of {@value SqlBuilder#LONG_TEXT_PLACEHOLDER}: a plain text replacement made
-     * before the file runs (the digest is of the file, so it does not depend on the type).
+     * Claims the attempt, locks the tables of its data checks, runs the checks, the file and the steps that belong to it
+     * ({@link HistoryMilestoneFillRepository#fillAfter}; {@link TestTagFillRepository}, which reads before the file what it writes
+     * after it; nothing for most files), and turns the claim to SUCCEEDED, in one transaction. The lock, the checks, the
+     * populator and the steps get their connection from Spring's {@code DataSourceUtils}, so they run on the connection of the
+     * transaction, like the history statements. The file is applied with {@link SqlBuilder#LONG_TEXT_TYPE} in place of
+     * {@value SqlBuilder#LONG_TEXT_PLACEHOLDER}: a plain text replacement made before the file runs (the digest is of the file, so
+     * it does not depend on the type).
      *
      * @param attempt   the number of this attempt of the version (1 for the first, then one more than the highest recorded)
      * @param appliedAt the time of the row
@@ -87,11 +91,13 @@ public class SchemaFileApplier {
         history.append(new Row(file.version(), attempt, file.fileName(), file.digest(), appliedAt, Outcome.FAILED));
         dataChecks.lockTablesOf(file.fileName());
         requireNoDataConflict(file);
+        TestTagFillRepository.Names tagNames = testTags.readBefore(file.fileName());
         String sql = file.text().replace(SqlBuilder.LONG_TEXT_PLACEHOLDER, SqlBuilder.LONG_TEXT_TYPE);
         ResourceDatabasePopulator populator = new ResourceDatabasePopulator(false, false, "UTF-8",
                 new ByteArrayResource(sql.getBytes(StandardCharsets.UTF_8)));
         DatabasePopulatorUtils.execute(populator, dataSource);
         historyMilestones.fillAfter(file.fileName());
+        testTags.writeAfter(tagNames, appliedAt);
         history.succeed(file.version(), attempt);
     }
 

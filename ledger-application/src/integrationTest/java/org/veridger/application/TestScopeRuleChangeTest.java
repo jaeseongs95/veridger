@@ -70,9 +70,10 @@ class TestScopeRuleChangeTest {
     /** Cases of two kinds with no, one or both of two tags, all of them met, and one that is not in the milestone. */
     private static List<Kase> metCases(Scenario s) {
         TestRuns.enable(s, MILESTONE);
-        List<Kase> cases = List.of(newCase(s, "UNIT", List.of("a"), true), newCase(s, "UNIT", List.of("a", "b"), true),
-                newCase(s, "UNIT", List.of(), true), newCase(s, "INT", List.of("b"), true),
-                newCase(s, "INT", List.of("a", "b"), true), newCase(s, "UNIT", List.of("a"), false));
+        List.of("a", "b", "none").forEach(name -> TestRuns.tag(s, name));
+        List<Kase> cases = List.of(newCase(s, "UNIT", List.of("A"), true), newCase(s, "UNIT", List.of("A", "B"), true),
+                newCase(s, "UNIT", List.of(), true), newCase(s, "INT", List.of("B"), true),
+                newCase(s, "INT", List.of("A", "B"), true), newCase(s, "UNIT", List.of("A"), false));
         List<ResultInput> passes = cases.stream().filter(Kase::linked)
                 .map(c -> new ResultInput(c.id(), "PASS", null, null, 1L, null, null)).toList();
         s.bean(TestSyncService.class).results(Scenario.AUTHOR, new TestResultsCommand(Scenario.uuid(), s.projectId(), null,
@@ -112,7 +113,7 @@ class TestScopeRuleChangeTest {
         TestSelectorMode mode = random.nextInt(3) == 0 ? TestSelectorMode.EXCLUDE : TestSelectorMode.INCLUDE;
         return switch (random.nextInt(3)) {
             case 0 -> new Rule(no, mode, TestPatternKind.CASE, cases.get(random.nextInt(cases.size())).id());
-            case 1 -> new Rule(no, mode, TestPatternKind.TAG, List.of("a", "b", "none").get(random.nextInt(3)));
+            case 1 -> new Rule(no, mode, TestPatternKind.TAG, List.of("A", "B", "NONE").get(random.nextInt(3)));
             default -> new Rule(no, mode, TestPatternKind.KIND, List.of("UNIT", "INT").get(random.nextInt(2)));
         };
     }
@@ -172,7 +173,7 @@ class TestScopeRuleChangeTest {
         assertThat(change(s, removal(s, task, 2)).left()).isZero();
         assertThat(stored(s, task)).containsExactlyInAnyOrder(keeps, both);
 
-        change(s, TestRuns.rule(s, "task", task, "EXCLUDE", "TAG", "a"));
+        change(s, TestRuns.rule(s, "task", task, "EXCLUDE", "TAG", "A"));
         change(s, TestRuns.rule(s, "task", task, "EXCLUDE", "KIND", "UNIT"));
         assertThat(stored(s, task)).containsExactly(keeps);
         change(s, removal(s, task, 4));
