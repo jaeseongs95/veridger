@@ -58,8 +58,10 @@
     </div>
     <p th:if="${#lists.isEmpty(passkeys)}" class="hint" th:text="#{passkeys.none}">None yet.</p>
     <p class="results-count" th:text="#{common.rowCount(${passkeys.size()})}">0 records</p>
-    <div th:if="${!#lists.isEmpty(passkeys)}" class="table-wrap">
+    <p th:if="${!enrolling and #lists.size(passkeys) == 1}" id="passkey-last" class="hint" th:text="#{passkeys.revoke.lastBlocked}">The last active passkey cannot be revoked here.</p>
+    <div th:if="${!#lists.isEmpty(passkeys)}" class="table-wrap" role="region" tabindex="0" th:attr="aria-label=#{passkeys.list}">
       <table class="adaptive-table" role="table">
+        <caption class="sr-only" th:text="#{passkeys.list}">Registered passkeys</caption>
         <thead role="rowgroup">
           <tr role="row">
             <th scope="col" role="columnheader" class="col-p1" th:text="#{passkeys.label}">Label</th>
@@ -86,8 +88,8 @@
                 <input type="hidden" name="credentialId" th:value="${passkey.credentialId()}">
                 <button type="submit" class="secondary btn-sm"
                         th:disabled="${#lists.size(passkeys) <= 1}"
-                        th:attr="title=${#lists.size(passkeys) <= 1} ? #{passkeys.revoke.lastBlocked} : null,aria-label=#{confirm.passkeyRevoke.actionNamed(${passkey.label()})}"
-                        th:text="#{passkeys.revoke}">Close</button>
+                        th:attr="aria-describedby=${#lists.size(passkeys) <= 1} ? 'passkey-last' : null,aria-label=#{confirm.passkeyRevoke.actionNamed(${passkey.label()})}"
+                        th:text="#{passkeys.revoke}">Revoke</button>
               </form>
             </td>
           </tr>

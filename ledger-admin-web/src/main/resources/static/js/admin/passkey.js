@@ -5,7 +5,7 @@
 // re-authentication of a sensitive action (reauth/passkey/options, reauth/passkey/verify), all inside the application
 // (appUrl). Every byte string travels as base64url.
 
-import { appUrl } from "./dom.js";
+import { appBase, appUrl, internalPath } from "./dom.js";
 
 const b64 = {
   encode(buffer) {
@@ -62,7 +62,8 @@ function friendlyMessage(failure) {
 
 async function post(path, body) {
   const headers = { "Content-Type": "application/json", "Accept": "application/json" };
-  if (meta("_csrf")) { headers[meta("_csrf_header")] = meta("_csrf"); }
+  const csrfHeader = meta("_csrf_header");
+  if (csrfHeader && meta("_csrf")) { headers[csrfHeader] = meta("_csrf"); }
   const response = await fetch(appUrl(path), {
     method: "POST",
     headers,
@@ -110,7 +111,8 @@ async function signIn() {
   const { credential, body } = await assertion("webauthn/authenticate/options");
   const result = await post("login/webauthn", { ...body, clientExtensionResults: credential.getClientExtensionResults() });
   if (!(result && result.authenticated && result.redirectUrl)) { throw new Error("Passkey sign-in was not accepted"); }
-  window.location.href = result.redirectUrl;
+  // the page asked for before the sign-in, when it is one of this origin
+  window.location.assign(internalPath(result.redirectUrl) ?? appBase());
 }
 
 async function register(label) {

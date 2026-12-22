@@ -645,13 +645,6 @@
     align-items: center;
   }
 
-  /* the link to the record is a target of at least 24px in height, though its text is smaller */
-  .history-table .cell-target > a {
-    display: inline-flex;
-    align-items: center;
-    min-height: 24px;
-  }
-
   .record-page {
     container-type: inline-size;
   }
@@ -940,8 +933,10 @@
     gap: var(--space-2);
   }
 
+  /* in a narrow column the id goes below its badge instead of out of the cell */
   .verification-target-item {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-1);
     max-width: 100%;
@@ -995,23 +990,18 @@
     overflow-wrap: anywhere;
   }
 
-  .verification-items tr.item-failed > *,
+  .verification-items tr.item-failed,
   .verification-items .tabulator-row.item-failed {
     background: var(--danger-bg);
+    box-shadow: inset 3px 0 0 var(--danger-dot);
   }
 
-  /* the row of a grid carries the color, its cells let it through: a translucent color laid twice would be darker */
+  /* the row carries the color and the bar at its start, as a table, a grid or a card, and its cells let them through: a
+     translucent color laid twice would be darker */
+  .verification-items tr.item-failed > *,
   .verification-items .tabulator-row.item-failed .tabulator-cell,
   .tabulator-row.session-row.is-selected .tabulator-cell {
     background: transparent;
-  }
-
-  .verification-items tr.item-failed > td:first-child {
-    border-left: 3px solid var(--danger-dot);
-  }
-
-  .verification-items .tabulator-row.item-failed {
-    box-shadow: inset 3px 0 0 var(--danger-dot);
   }
 
   .verification-card .verification-earlier {
@@ -1530,7 +1520,9 @@
     display: block;
     font-size: var(--text-xs);
     max-width: 12rem;
-    /* the whole note is shown, wrapped: a tooltip is out of reach of the keyboard and of touch */
+    /* the whole note is shown, wrapped (the cells of the matrix are not): a tooltip is out of reach of the keyboard and of
+       touch */
+    white-space: normal;
     overflow-wrap: anywhere;
   }
 
@@ -1762,10 +1754,6 @@
     margin: 0;
   }
 
-  .oauth-status-facts code {
-    overflow-wrap: anywhere;
-  }
-
   .oauth-howto {
     display: inline-block;
     margin-top: var(--space-1);
@@ -1798,8 +1786,6 @@
   }
 
   .oauth-howto pre {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
     font-size: var(--text-xs);
     margin: var(--space-2) 0;
   }
@@ -2533,10 +2519,17 @@
       border-color: Highlight;
     }
 
-    /* the shaded background and the inset bar of a failed check are dropped: a thick double edge marks the row */
-    .verification-items tr.item-failed > td:first-child,
+    /* the shaded background and the inset bar of a row are dropped: an edge all around marks the row, in a table, a grid and
+       a card, double for a failed check and dashed for an inactive project */
+    .verification-items tr.item-failed,
     .verification-items .tabulator-row.item-failed {
-      border-left: 4px double CanvasText;
+      outline: 4px double CanvasText;
+      outline-offset: -4px;
+    }
+
+    .project-row-inactive {
+      outline: 2px dashed CanvasText;
+      outline-offset: -2px;
     }
 
     .gate-progress {

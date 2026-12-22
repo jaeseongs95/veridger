@@ -52,13 +52,16 @@ public class OAuthClientsController {
             "accessTokenTtl", "accessTokenTtl",
             "refreshTokenTtl", "refreshTokenTtl");
     private static final Map<String, String> SETTING_INPUTS = Map.of(
+            "op_state", "opState",
             "opState", "opState",
+            "dcr_enabled", "dcrEnabled",
             "dcrEnabled", "dcrEnabled",
+            "dcr_max_clients", "dcrMaxClients",
             "dcrMaxClients", "dcrMaxClients",
-            "pruneRetention", "pruneRetention",
-            "dcrRedirectHosts", "dcrRedirectHostsText",
-            "dcrRedirectHostsText", "dcrRedirectHostsText");
+            "prune_retention", "pruneRetention",
+            "dcr_redirect_hosts", "dcrRedirectHostsText");
     private static final Map<String, String> RETIRE_KEY_INPUTS = Map.of("confirmKeyId", "confirmKeyId");
+    private static final Map<String, String> REVOKE_ALL_INPUTS = Map.of("reason", "revokeAllReason");
 
     /** A manual client registration form and the console page it was sent from. */
     public record ClientForm(@Nullable String clientName, @Nullable String redirectUrisText, @Nullable String authMethod, @Nullable String returnTo) {
@@ -233,7 +236,7 @@ public class OAuthClientsController {
             HttpServletRequest request, RedirectAttributes flash) {
         OAuthConsoleFilter shown = OAuthConsoleFilter.returnedTo(form.returnTo());
         screens.revokeAllFamilies(form.reason(), ceiling.current(), oauthProperties.mcpResourceUrl(), shown.query(),
-                actor, stepUp, failure(request, shown, null, "revokeAllForm", form));
+                actor, stepUp, failure(request, shown, REVOKE_ALL_INPUTS, "revokeAllForm", form));
         flash.addFlashAttribute("flashKey", "flash.oauthAllFamiliesRevoked");
         return redirect(shown);
     }

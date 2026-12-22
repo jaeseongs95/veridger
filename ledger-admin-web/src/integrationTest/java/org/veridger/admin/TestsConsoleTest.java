@@ -515,6 +515,36 @@ class TestsConsoleTest {
     }
 
     @Test
+    @DisplayName("the page of a task without a test scope tells what completion takes while the test gate is on: the tests "
+            + "card, the note of the status panel and the refusal; with the gate off the card says so")
+    void aTaskWithoutATestScopeTellsWhatCompletionTakes() throws Exception {
+        Seeded gated = testsProject(true);
+        String task = seeds.task(gated, "Task without a test scope");
+        Browser owner = Browser.signedIn(mvc);
+        String taskPage = "/tasks/detail?id=" + task;
+
+        String html = owner.perform(owner.get(taskPage)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("No test scope attached.",
+                "<p id=\"tests-card-needed\" class=\"hint\">This item can be completed only when it has a test scope whose cases "
+                        + "are all met or waived, or with a test waiver reason.</p>",
+                "This item has no test scope, or its scope matches no active test cases", "id=\"status-tests-waiver-field\"")
+                .doesNotContain("The test gate is off for this project.");
+
+        String refused = owner.perform(owner.form("/tasks/status", Form.of("id", task, "version", "1", "to", "COMPLETED",
+                "reason", REASON, "operationKey", UUID.randomUUID().toString()), owner.csrfOf(taskPage)))
+                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
+        assertThat(refused).contains("id=\"status-tests-refused\"",
+                "This item cannot be completed without a test scope whose cases are all met");
+
+        String open = seeds.task(testsProject(false), "Task of a project without the gate");
+        String openHtml = owner.perform(owner.get("/tasks/detail?id=" + open)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(openHtml).contains("No test scope attached.", "The test gate is off for this project.")
+                .doesNotContain("id=\"tests-card-needed\"", "id=\"status-tests-note\"");
+    }
+
+    @Test
     @DisplayName("Legacy prior_id redirects 302, historical test_plan renders non-link in /history, edit 409 recovers with refreshed version, tampered projectId and missing CSRF are refused, and bulk-link is idempotent")
     void legacyPriorIdRedirectHistoryNonLinkEditConflictBulkIdempotencyAndCsrf() throws Exception {
         Seeded project = testsProject(false);
@@ -588,7 +618,9 @@ class TestsConsoleTest {
                 .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
         assertThat(conflictHtml).contains("data-open-on-load=\"true\"")
                 .contains("Stale edit preserving user text")
-                .contains("name=\"expectedVersion\" value=\"1\"");
+                .contains("name=\"expectedVersion\" value=\"1\"")
+                .containsPattern("<a class=\"button secondary btn-sm\" href=\"" + Pattern.quote(caseLocation)
+                        + "\" data-spa-bypass=\"true\">Load latest</a>");
         // Retrying with the refreshed version succeeds
         owner.perform(owner.form(caseLocation + "/edit", Form.of(
                 "projectId", project.project(),

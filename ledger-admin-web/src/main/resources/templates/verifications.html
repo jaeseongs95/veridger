@@ -148,9 +148,9 @@
                 </span>
                 <button th:if="${extraCount > 0}" type="button" class="secondary btn-sm verification-targets-more"
                         data-open-verification-targets aria-haspopup="dialog" aria-controls="modal-verification-targets"
-                        th:attr="aria-label=#{verifications.targets.moreAria(${r.targets().size()})},
-                                 data-targets-meta=|${r.id() != null ? r.id() + ' · ' : ''}#{verifications.targets.modalMeta(${r.targets().size()})}|"
-                        th:text="#{verifications.targets.more(${extraCount})}">+1 more</button>
+                        th:attr="data-targets-meta=|${r.id() != null ? r.id() + ' · ' : ''}#{verifications.targets.modalMeta(${r.targets().size()})}|"><span
+                        th:text="#{verifications.targets.more(${extraCount})}">+1 more</span> <span class="sr-only"
+                        th:text="#{verifications.targets.showAll(${r.targets().size()})}">Show all 2 verification targets</span></button>
                 <ul th:if="${extraCount > 0}" class="verification-targets-full" hidden>
                   <li th:each="t : ${r.targets()}" class="verification-target-item">
                     <span class="badge" th:text="${@labels.entity(t.entity())}">Issue</span>

@@ -184,6 +184,15 @@ public final class HeadlessBrowser {
      */
     public static Dump dumpDom(Path dir, String page, @Nullable String windowSize, int virtualTimeMillis)
             throws IOException, InterruptedException {
+        return dumpDom(dir, page, windowSize, virtualTimeMillis, List.of());
+    }
+
+    /**
+     * {@link #dumpDom(Path, String, String, int)} with more {@code switches} for the browser, such as
+     * {@code --force-high-contrast}: the page is drawn in the forced colors of a high contrast theme.
+     */
+    public static Dump dumpDom(Path dir, String page, @Nullable String windowSize, int virtualTimeMillis,
+            List<String> switches) throws IOException, InterruptedException {
         Path out = dir.resolve("dom.html");
         Path err = dir.resolve("browser.log");
         Path profile = dir.resolve("profile");
@@ -193,6 +202,7 @@ public final class HeadlessBrowser {
         if (windowSize != null) {
             command.add("--window-size=" + windowSize);
         }
+        command.addAll(switches);
         command.addAll(List.of("--user-data-dir=" + profile, "--virtual-time-budget=" + virtualTimeMillis, "--dump-dom",
                 page));
         run(List.copyOf(command), out, err, profile, Duration.ofSeconds(120));

@@ -7,10 +7,10 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.veridger.admin.app.AdminMode;
 import org.veridger.admin.passkey.OwnerAccounts;
 import org.veridger.admin.web.AdminProblems;
+import org.veridger.admin.web.BrowserNavigation;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
 import org.veridger.domain.error.InfrastructureCode;
@@ -18,7 +18,6 @@ import org.veridger.domain.error.InfrastructureException;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -31,7 +30,6 @@ import org.springframework.security.web.RedirectStrategy;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 import org.springframework.security.web.csrf.CsrfException;
-import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
 import org.springframework.web.ErrorResponseException;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.springframework.web.servlet.LocaleResolver;
@@ -71,7 +69,6 @@ public final class SecurityFailures implements AuthenticationEntryPoint, Authent
     private final LocaleResolver locales;
     private final AdminProblems problems;
     private final AdminMode mode;
-    private final MediaTypeRequestMatcher browser = new MediaTypeRequestMatcher(MediaType.TEXT_HTML);
     private final RedirectStrategy redirects = new DefaultRedirectStrategy();
 
     public SecurityFailures(@Qualifier("handlerExceptionResolver") HandlerExceptionResolver resolver,
@@ -80,7 +77,6 @@ public final class SecurityFailures implements AuthenticationEntryPoint, Authent
         this.locales = locales;
         this.problems = problems;
         this.mode = mode;
-        this.browser.setIgnoredMediaTypes(Set.of(MediaType.ALL));
     }
 
     /** No credentials, for a client that wants a problem (the JSON endpoints): 401. */
@@ -100,7 +96,7 @@ public final class SecurityFailures implements AuthenticationEntryPoint, Authent
             AuthenticationException failure) throws IOException {
         if (failure instanceof OAuth2AuthenticationException oauth) {
             String token = oidcToken(oauth.getError().getErrorCode());
-            if (browser.matches(request)) {
+            if (BrowserNavigation.navigates(request)) {
                 redirects.sendRedirect(request, response, "/login?error=" + token);
                 return;
             }
@@ -109,7 +105,7 @@ public final class SecurityFailures implements AuthenticationEntryPoint, Authent
             return;
         }
         AdminException problem = exception(failure);
-        if (browser.matches(request)) {
+        if (BrowserNavigation.navigates(request)) {
             redirects.sendRedirect(request, response, "/login?error=" + problem.code().token());
             return;
         }
@@ -121,7 +117,7 @@ public final class SecurityFailures implements AuthenticationEntryPoint, Authent
     public void handle(HttpServletRequest request, HttpServletResponse response, AccessDeniedException failure)
             throws IOException {
         if (!(failure instanceof CsrfException) && mode == AdminMode.CONSOLE
-                && HttpMethod.GET.matches(request.getMethod()) && browser.matches(request)
+                && HttpMethod.GET.matches(request.getMethod()) && BrowserNavigation.navigates(request)
                 && OwnerAccounts.isEnrolmentOnly(SecurityContextHolder.getContext().getAuthentication())) {
             redirects.sendRedirect(request, response, "/passkeys");
             return;

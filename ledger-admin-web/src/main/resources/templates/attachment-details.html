@@ -11,7 +11,7 @@
       <h3 th:text="${f.fileName()}">report.txt</h3>
       <a class="button ghost attachment-action" download th:if="${f.isDownload()}"
          th:href="${a.files().size() == 1} ? @{/attachments/{id}/download(id=${a.id()})} : @{/attachments/{id}/download(id=${a.id()}, seq=${f.seq()})}"
-         th:attr="aria-label=#{history.attachment.download},title=#{history.attachment.download}">
+         th:attr="aria-label=|#{history.attachment.download}: ${f.fileName()}|,title=#{history.attachment.download}">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
         </svg>

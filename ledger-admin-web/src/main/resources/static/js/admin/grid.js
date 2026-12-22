@@ -298,7 +298,8 @@ function headerContentWidth(el) {
 /**
  * The upper limits of what one column asks for, as numbers of "0" widths of the cell font: --vg-word-max-ch (a word or a
  * badge), --vg-token-max-ch (an id) and --vg-actions-max-ch (a row of buttons) of the .table-wrap, and --vg-col-min-ch, the
- * narrowest a column gets on a desktop when even cut words do not make the columns fit.
+ * narrowest a column gets on a desktop when even cut words do not make the columns fit. --vg-wide-min-ch is what a column of
+ * long texts gets first out of the room left over.
  */
 function limitsOf(wrap) {
   const style = getComputedStyle(wrap);
@@ -307,14 +308,16 @@ function limitsOf(wrap) {
     word: ch("--vg-word-max-ch"),
     token: ch("--vg-token-max-ch"),
     actions: ch("--vg-actions-max-ch"),
-    column: ch("--vg-col-min-ch")
+    column: ch("--vg-col-min-ch"),
+    wide: ch("--vg-wide-min-ch")
   };
 }
 
 /**
  * The widths of one column on a desktop, from the widest to the narrowest step: {@code base} (an id on one line, the buttons
- * side by side), {@code wordSafe} (no word, badge or switch is cut), {@code buttonsWrap} (the buttons of a row may wrap) and
- * {@code last} (words may be cut; a switch and a row of buttons that does not wrap never are).
+ * side by side), {@code wordSafe} (no word, badge or switch is cut), {@code buttonsWrap} (the buttons of a row may wrap),
+ * {@code headerSafe} (a word of a cell may be broken onto two lines, one of the header, which would be cut off, not) and
+ * {@code last} (the header may be cut too; a switch and a row of buttons that does not wrap never are).
  */
 function columnWidths(spec, limits) {
   const { content, headerWord, chrome } = spec.measure;
@@ -332,10 +335,10 @@ function columnWidths(spec, limits) {
     base = Math.max(wordSafe, cell(cap(content.token, limits.token)));
   }
   if (spec.hasToggle) {
-    return { base, wordSafe: base, buttonsWrap: base, last: base };
+    return { base, wordSafe: base, buttonsWrap: base, headerSafe: base, last: base };
   }
   const last = Math.max(fixed, limits.column > 0 ? Math.min(buttonsWrap, cell(limits.column * content.zero)) : buttonsWrap);
-  return { base, wordSafe, buttonsWrap, last };
+  return { base, wordSafe, buttonsWrap, headerSafe: Math.max(header, last), last };
 }
 
 function classify(th, sampleCells) {
@@ -442,8 +445,11 @@ function detectColumnSpec(th, colIndex, sampleCells) {
  * the space Tabulator puts around a header title (padding, sort arrow, border) and inside a cell. A column that is not drawn
  * (a hidden grid) keeps what was measured before, and so does a collapsed column (its nodes are then in the collapse list
  * under the row, in the smaller font of that list) and a row that is not drawn (out of the document, a node has no font).
+ * Answers whether a header was drawn for the first time: until then its column has only the measure of the server's table,
+ * which has no sort arrow.
  */
 function remeasure(record) {
+  let firstDrawn = false;
   record.tabulator.getColumns().forEach((column) => {
     const spec = record.specs.find((s) => s.colDef.field === column.getField());
     if (!spec) { return; }
@@ -458,6 +464,8 @@ function remeasure(record) {
         ? sorter.getBoundingClientRect().width + px(getComputedStyle(holder).columnGap) : 0;
       spec.measure.chrome.header = colWidth - holder.getBoundingClientRect().width + sorterWidth;
       spec.measure.headerWord = headerContentWidth(titleEl);
+      firstDrawn ||= !spec.drawn;
+      spec.drawn = true;
     }
     const index = spec.colDef.field.slice(1);
     const drawn = column.getCells().map((cell) => ({ el: cell.getElement(), node: cell.getRow().getData()["__n_" + index] }))
@@ -469,6 +477,7 @@ function remeasure(record) {
       spec.measure.content = measureContent(holders, { action: spec.isAction, token: spec.isToken });
     }
   });
+  return firstDrawn;
 }
 
 const sumOf = (values) => values.reduce((sum, value) => sum + value, 0);
@@ -507,30 +516,47 @@ function shrink(widths, floors, excess) {
  * The layout of the columns of a grid {@code containerWidth} wide: the minimum width of each column, and on a desktop its
  * width. On a desktop the grid sets the widths itself, so that they fill it exactly and a column the owner widens takes the
  * room of its neighbours (resizableColumnFit) instead of being pushed back. When the content fits, the minimum width is what
- * the content asks for and the room left over is shared by {@link growOf}; that room is what a neighbour gives. When it does
- * not, the columns shrink step by step to the width of the grid and the minimum width is the narrowest step, the room a
- * neighbour gives down to it. Elsewhere, and when even the narrowest steps do not fit, Tabulator shares the room above the
- * minimum widths itself and collapses the columns that do not fit.
+ * the content asks for and the room left over goes first to the columns of long texts, up to a readable line
+ * (--vg-wide-min-ch), and then to all of them by {@link growOf}; that room is what a neighbour gives. When it does not, the
+ * columns shrink step by step to the width of the grid and the minimum width is the narrowest step, the room a neighbour
+ * gives down to it. Elsewhere, and when even the narrowest steps do not fit, Tabulator shares the room above the minimum
+ * widths itself and collapses the columns that do not fit.
+ *
+ * A column the owner resized keeps that width: the room left over goes to the other columns, and it gives room only in the
+ * last step, once the other columns have no more to give.
  */
 function columnLayout(record, containerWidth) {
   const limits = limitsOf(record.wrap);
-  const steps = record.specs.map((spec) => columnWidths(spec, limits));
-  const widths = steps.map((step) => step.base);
+  const content = record.specs.map((spec) => columnWidths(spec, limits));
   const flexible = (minWidths) => ({ minWidths, widths: minWidths.map(() => null) });
   if (!isDesktopLayout() || !Number.isFinite(containerWidth) || containerWidth <= 0) {
-    return flexible(widths);
+    return flexible(content.map((step) => step.base));
   }
+  const chosen = record.specs.map((spec) => record.ownerWidths.get(spec.colDef.field));
+  const steps = content.map((step, i) => {
+    if (chosen[i] === undefined) { return step; }
+    const width = Math.max(step.last, chosen[i]);
+    return { base: width, wordSafe: width, buttonsWrap: width, headerSafe: width, last: step.last };
+  });
+  const widths = steps.map((step) => step.base);
   let excess = sumOf(widths) - Math.floor(containerWidth);
   if (excess <= 0) {
-    const minWidths = widths.slice();
-    wholeShares(record.specs.map(growOf), -excess).forEach((extra, i) => { widths[i] += extra; });
+    const minWidths = widths.map((width, i) => Math.min(width, content[i].base));
+    const everyColumnChosen = chosen.every((width) => width !== undefined);
+    const weights = record.specs.map((spec, i) => (everyColumnChosen || chosen[i] === undefined ? growOf(spec) : 0));
+    const add = (shares) => shares.forEach((extra, i) => { widths[i] += extra; });
+    const readable = record.specs.map((spec, i) => (weights[i] > 0 && spec.isWide
+      ? Math.max(0, Math.ceil(limits.wide * spec.measure.content.zero + spec.measure.chrome.cell) - widths[i]) : 0));
+    const first = Math.min(-excess, sumOf(readable));
+    add(wholeShares(readable, first));
+    add(wholeShares(weights, -excess - first));
     return { minWidths, widths };
   }
-  for (const step of ["wordSafe", "buttonsWrap", "last"]) {
+  for (const step of ["wordSafe", "buttonsWrap", "headerSafe", "last"]) {
     excess = shrink(widths, steps.map((s) => s[step]), excess);
   }
   if (excess > 0) {
-    return flexible(widths);
+    return flexible(content.map((step) => step.last));
   }
   return { minWidths: steps.map((step, i) => Math.min(step.last, widths[i])), widths };
 }
@@ -611,12 +637,22 @@ function sameLayout(a, b) {
   return Boolean(a) && ["minWidths", "widths"].every((key) => a[key].every((value, i) => b[key][i] === value));
 }
 
+/**
+ * Lays the columns out for the width of the grid; answers whether that changed them. A column that is shown for the first time,
+ * by this layout or by Tabulator when the window got wider, is then measured with its sort arrow and all are laid out again.
+ */
 function applyColumnLayout(record) {
   if (record.destroyed || !record.built) { return false; }
   const width = hostWidth(record);
   if (width <= 0) { return false; }
   const layout = columnLayout(record, width);
-  if (sameLayout(record.appliedLayout, layout)) { return false; }
+  const changed = !sameLayout(record.appliedLayout, layout);
+  if (changed) { layOutColumns(record, layout); }
+  const measured = record.specs.some((s) => !s.drawn) && remeasure(record);
+  return (measured && applyColumnLayout(record)) || changed;
+}
+
+function layOutColumns(record, layout) {
   setLayout(record, layout);
   const specByField = new Map(record.specs.map((s) => [s.colDef.field, s.colDef]));
   const orderedDefs = [];
@@ -648,7 +684,6 @@ function applyColumnLayout(record) {
   record.enhanceSortableHeaders();
   syncGridAria(record.host);
   clearCellHeights(record.host);
-  return true;
 }
 
 function wrapCellDom(cellEl) {
@@ -717,16 +752,31 @@ function redrawRecord(record) {
 }
 
 /**
- * A column the owner widened takes the room of its neighbours only down to their minimum widths (resizableColumnFit): what
- * it took beyond that is given back, so that the columns still fill the grid without a row wrapping or the grid scrolling.
+ * Lays the columns out around the width the owner gave {@code column}, so that they still fill the grid without scrolling. On
+ * a desktop the other columns give room, or take it, as {@link columnLayout} says; the column elements stay, as the owner may
+ * hold or focus one. Elsewhere the neighbours gave what they had above their minimum widths (resizableColumnFit), and what
+ * the column took beyond that is given back.
  */
-function keepColumnsInGrid(record, column) {
+function fitAroundResized(record, column) {
   const width = hostWidth(record);
   if (width <= 0) { return; }
+  record.ownerWidths.set(column.getField(), column.getWidth());
+  const layout = columnLayout(record, width);
+  if (layout.widths.every((w) => w !== null)) {
+    setLayout(record, layout);
+    record.specs.forEach((spec, i) => {
+      const resized = record.tabulator.getColumn(spec.colDef.field);
+      // no public call changes the minimum width of a column that is there
+      resized._column.setMinWidth(layout.minWidths[i]);
+      resized.setWidth(layout.widths[i]);
+    });
+    return;
+  }
   const total = sumOf(record.tabulator.getColumns().filter((c) => c.isVisible()).map((c) => c.getWidth()));
   const over = Math.ceil(total - width);
   if (over > 0) {
     column.setWidth(column.getWidth() - over);
+    record.ownerWidths.set(column.getField(), column.getWidth());
   }
 }
 
@@ -747,6 +797,21 @@ function onGridResize(entries) {
       applyColumnLayout(record);
     }
   });
+}
+
+// The pager of the list in wrap: it follows the list, before the next list of the page. A page may hold several lists, and
+// a list without a pager shows all of its rows.
+function pagerOf(wrap) {
+  for (let next = wrap.nextElementSibling; next && !next.matches(".table-wrap"); next = next.nextElementSibling) {
+    if (next.matches(".pager")) { return next; }
+  }
+  return null;
+}
+
+function stopDescribing(host, noteId) {
+  const rest = (host.getAttribute("aria-describedby") || "").split(/\s+/).filter((id) => id && id !== noteId);
+  if (rest.length > 0) { host.setAttribute("aria-describedby", rest.join(" ")); }
+  else { host.removeAttribute("aria-describedby"); }
 }
 
 function upgradeTable(tableEl) {
@@ -813,6 +878,8 @@ function upgradeTable(tableEl) {
     wrap,
     tbodyId,
     specs,
+    // the widths of the columns the owner resized, by field: they outlive the layouts of the grid
+    ownerWidths: new Map(),
     appliedLayout: null,
     observedWidth: -1,
     rowsData,
@@ -951,7 +1018,7 @@ function upgradeTable(tableEl) {
   };
 
   const ensureSortScopeNotice = () => {
-    if (record.sortNote || !wrap.parentElement || !document.querySelector(".pager")) { return; }
+    if (record.sortNote || !wrap.parentElement || !pagerOf(wrap)) { return; }
     const hasSortable = tabulator.getColumns().some((col) => Boolean(col.getDefinition()?.headerSort));
     if (!hasSortable) { return; }
     const noteId = "vg-sort-scope-" + (++sortNoteSeq);
@@ -1026,11 +1093,13 @@ function upgradeTable(tableEl) {
     clearCellHeights(host);
   });
   tabulator.on("columnResized", (column) => {
-    keepColumnsInGrid(record, column);
+    fitAroundResized(record, column);
     clearCellHeights(host);
   });
   host.addEventListener("toggle", () => clearCellHeights(host), true);
   tabulator.on("columnVisibilityChanged", (column, visible) => {
+    // the collapse list of a row and the cells of a shown column are new elements: they get their roles too
+    syncGridAria(host);
     if (!visible) { return; }
     const field = column.getField();
     if (!field || !field.startsWith("c")) { return; }
@@ -1058,6 +1127,7 @@ function destroyAll() {
     if (record.built && !record.tabulator.destroyed) {
       record.tabulator.destroy();
     }
+    if (record.sortNote) { stopDescribing(record.host, record.sortNote.id); }
     record.sortNote?.remove();
     record.sortStatus?.remove();
     record.sortNote = null;

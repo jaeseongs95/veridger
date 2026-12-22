@@ -87,7 +87,7 @@ public class TasksController {
         FlashKeys.afterOwnerStatusChange(flash, details.changeTaskStatus(owner,
                 new StatusForm(HistoryEntity.TASK, id, version, to, reason, operationKey, verificationWaivedReason,
                         testsWaivedReason),
-                pages.failure(request, "task")));
+                pages.failure(request, "task", Pages.REASON_INPUTS)));
         flash.addAttribute("id", id);
         return "redirect:/tasks/detail";
     }
@@ -127,7 +127,7 @@ public class TasksController {
             RedirectAttributes flash) {
         details.changeCriterionStatus(owner, new StatusForm(HistoryEntity.CRITERION, id, version, to, reason,
                 operationKey),
-                pages.failure(request, "criterion"));
+                pages.failure(request, "criterion", Pages.REASON_INPUTS));
         flash.addFlashAttribute("flashKey", "status.changed");
         flash.addAttribute("id", id);
         return "redirect:/criteria/detail";

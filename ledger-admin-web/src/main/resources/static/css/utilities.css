@@ -56,8 +56,8 @@
     grid-column: 1 / -1;
   }
 
-  .form-field-muted {
-    opacity: 0.6;
+  .form-field-muted > label {
+    color: var(--text-muted);
   }
 
   /* Table cell semantic helpers */

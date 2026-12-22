@@ -27,7 +27,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.util.unit.DataSize;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
-import org.veridger.admin.support.TestRestClient;
+import org.veridger.admin.support.TestHttpClient;
 import org.veridger.release.SemVer;
 import org.veridger.testing.files.FaultFileSystem;
 import org.veridger.testing.files.FaultFileSystem.Operation;
@@ -121,7 +121,7 @@ class GitHubReleaseAndQueueUnitTest {
 
         String base = "http://127.0.0.1:" + server.getAddress().getPort();
         JsonMapper mapper = JsonMapper.builder().build();
-        GitHubReleaseClient client = new GitHubReleaseClient(props(base + "/", dir), TestRestClient.shared(), mapper);
+        GitHubReleaseClient client = new GitHubReleaseClient(props(base + "/", dir), TestHttpClient.shared(), mapper);
 
         // sanitizeHtmlUrl rejects javascript:
         ReleaseInfo info = client.fetchLatest();
@@ -166,7 +166,7 @@ class GitHubReleaseAndQueueUnitTest {
         assertThatThrownBy(() -> client.downloadBytes(URI.create("http://user:pass@127.0.0.1/file"), 64))
                 .isInstanceOf(IOException.class).hasMessageContaining("user information");
 
-        GitHubReleaseClient httpsClient = new GitHubReleaseClient(props("https://api.github.com", dir), TestRestClient.shared(), mapper);
+        GitHubReleaseClient httpsClient = new GitHubReleaseClient(props("https://api.github.com", dir), TestHttpClient.shared(), mapper);
         assertThatThrownBy(() -> httpsClient.downloadBytes(URI.create("https://api.github.com:8443/x"), 64))
                 .isInstanceOf(IOException.class).hasMessageContaining("port");
     }

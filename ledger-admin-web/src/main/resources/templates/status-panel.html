@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="formErrorCode" type="java.lang.Object"*/-->
 <!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
 <!--/*@thymesVar id="ruleCheckCompletion" type="java.lang.String"*/-->
@@ -21,6 +22,14 @@
     </div>
     <p th:if="${choices.reopen() != null}" class="hint" th:text="#{status.verified(${@labels.historyState(choices.entity(), choices.reopen())})}">Verified.</p>
     <p th:if="${#lists.isEmpty(choices.targets())}" class="hint" th:text="#{status.none}">No other state.</p>
+    <!--/* without a state to move to there is no dialog that could show why the move was refused */-->
+    <div th:if="${#lists.isEmpty(choices.targets()) and statusFormFailed != null and formErrorDetail != null}"
+         class="alert alert-danger" role="alert">
+      <p th:text="${formErrorDetail}">Could not change the state.</p>
+      <div class="form-actions">
+        <a class="button secondary btn-sm" th:href="${reloadHref}" data-spa-bypass="true" th:text="#{status.reloadLatest}">Load latest</a>
+      </div>
+    </div>
     <div th:unless="${#lists.isEmpty(choices.targets())}" class="status-summary-actions">
       <button type="button" id="status-open-sheet" data-modal-open="modal-status-change" th:text="#{status.openSheet}">Change state</button>
     </div>
@@ -106,24 +115,31 @@
           <label for="status-reason" th:text="#{status.reason}">Reason</label>
           <textarea id="status-reason" name="reason" required minlength="10" maxlength="1000" rows="3"
                     aria-describedby="status-reason-hint"
+                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('reason')} ? 'true'"
+                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('reason')} ? 'status-reason-hint status-reason-error' : 'status-reason-hint'"
                     th:text="${statusForm != null ? statusForm.reason() : ''}"></textarea>
           <p id="status-reason-hint" class="hint" th:text="#{status.hint}">The reason is recorded in the history with your sign-in.</p>
+          <p th:replace="~{fragments :: inputError('reason', 'status-reason-error')}">Not valid.</p>
         </div>
         <div th:if="${choices.verificationGap() != null}" id="status-waiver-field" class="form-field"
              th:hidden="${statusForm == null or statusForm.to() != choices.completion()}">
           <label for="status-waiver" th:text="#{status.waiver}">Verification waiver reason</label>
           <textarea id="status-waiver" name="verificationWaivedReason" maxlength="2000" rows="3"
-                    aria-describedby="status-waiver-hint status-verification-note"
+                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('verificationWaivedReason')} ? 'true'"
+                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('verificationWaivedReason')} ? 'status-waiver-hint status-verification-note status-waiver-error' : 'status-waiver-hint status-verification-note'"
                     th:text="${statusForm != null ? statusForm.verificationWaivedReason() : ''}"></textarea>
           <p id="status-waiver-hint" class="hint" th:text="#{status.waiver.hint}">Shown to the reviewer.</p>
+          <p th:replace="~{fragments :: inputError('verificationWaivedReason', 'status-waiver-error')}">Not valid.</p>
         </div>
         <div th:if="${choices.testsBlocked()}" id="status-tests-waiver-field" class="form-field"
              th:hidden="${statusForm == null or statusForm.to() != choices.completion()}">
           <label for="status-tests-waiver" th:text="#{status.tests.waiver}">Test waiver reason</label>
           <textarea id="status-tests-waiver" name="testsWaivedReason" maxlength="2000" rows="3"
-                    aria-describedby="status-tests-waiver-hint status-tests-note"
+                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('testsWaivedReason')} ? 'true'"
+                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('testsWaivedReason')} ? 'status-tests-waiver-hint status-tests-note status-tests-waiver-error' : 'status-tests-waiver-hint status-tests-note'"
                     th:text="${statusForm != null ? statusForm.testsWaivedReason() : ''}"></textarea>
           <p id="status-tests-waiver-hint" class="hint" th:text="#{status.tests.waiver.hint}">Shown to the reviewer and recorded with the unmet counts.</p>
+          <p th:replace="~{fragments :: inputError('testsWaivedReason', 'status-tests-waiver-error')}">Not valid.</p>
         </div>
         <div class="modal-footer">
           <span class="muted"></span>

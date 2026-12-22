@@ -4,15 +4,22 @@ package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.sun.net.httpserver.HttpServer;
+import com.sun.net.httpserver.SimpleFileServer;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.core.io.ClassPathResource;
 import org.veridger.admin.support.HeadlessBrowser;
 import org.veridger.admin.support.StaticAssets;
 import tools.jackson.databind.JsonNode;
@@ -115,6 +122,7 @@ class AdminPageScriptsTest {
         assertThat(result.at("/unreadable/role").asString()).isEqualTo("alert");
         assertThat(result.at("/unreadable/text").asString()).isEqualTo(UNREADABLE);
         assertThat(result.at("/unreadable/b").asBoolean()).as("the default is not filled in").isFalse();
+        assertThat(result.at("/unreadable/a").asBoolean()).as("the value of the project before is gone").isFalse();
         assertThat(result.at("/again/disabled").asBoolean()).isFalse();
         assertThat(result.at("/again/alert").asBoolean()).isFalse();
     }
@@ -517,13 +525,30 @@ class AdminPageScriptsTest {
         String scenario = """
                 await window.t.gridsReady();
                 const headers = [...document.querySelectorAll(".veridger-grid .tabulator-row [role='rowheader']")];
+                const grid = document.querySelector(".veridger-grid");
+                const count = (role) => grid.querySelectorAll("[role='" + role + "']").length;
+                // the elements between the table and a role that a table does not know break the table apart
+                const stray = [...grid.querySelectorAll("[role='row'], [role='cell'], [role='rowheader'], [role='columnheader']")]
+                  .flatMap((el) => { const between = [];
+                    for (let up = el.parentElement; up !== grid; up = up.parentElement) {
+                      const role = up.getAttribute("role");
+                      if (role && !["none", "rowgroup", "row"].includes(role)) { between.push(role); }
+                    }
+                    return between; });
                 window.t.done({ labels: headers.map((h) => h.getAttribute("aria-label")),
+                  table: grid.getAttribute("role"), rows: count("row"), groups: count("rowgroup"),
+                  columns: [...grid.querySelectorAll("[role='columnheader']")].map((c) => c.textContent.trim()), stray,
                   cells: document.querySelectorAll(".veridger-grid .tabulator-row .tabulator-cell[role='cell']").length });
                 """;
         JsonNode result = run(page(body, true), scenario, "1500,1000");
 
         assertThat(texts(result.get("labels"))).containsExactly("Check 1: Acknowledgment", "Check 2: Handoff");
         assertThat(result.get("cells").asInt()).as("the other cells of the two rows").isEqualTo(4);
+        assertThat(result.get("table").asString()).isEqualTo("table");
+        assertThat(result.get("rows").asInt()).as("the header row and the two rows").isEqualTo(3);
+        assertThat(result.get("groups").asInt()).as("the header and the body").isEqualTo(2);
+        assertThat(texts(result.get("columns"))).containsExactly("#", "What", "Outcome");
+        assertThat(texts(result.get("stray"))).isEmpty();
     }
 
     @Test
@@ -766,8 +791,686 @@ class AdminPageScriptsTest {
     }
 
     @Test
+    @DisplayName("a dialog form sent while another write is still being sent is refused, not locked: its buttons work, its "
+            + "edits count as unsaved again, it is sent once the first write is over, and a failure unlocks it too")
+    void aFormRefusedDuringAnotherWriteIsNotLocked() throws Exception {
+        String body = """
+                <script>
+                  window.requests = [];
+                  window.fetch = (url) => new Promise((done, fail) => window.requests.push({ url: String(url), fail }));
+                </script>
+                <p id="navigation-status" data-write-pending="A form is being sent." data-write-failed="Not saved." hidden></p>
+                <div class="global-alerts"></div>
+                <main id="main"><h1>Milestones</h1>
+                <form id="first" method="post" action="codes"><button type="submit" id="first-send">Save</button></form>
+                <button type="button" id="open" data-modal-open="modal-milestone-lifecycle">Open</button>
+                <dialog id="modal-milestone-lifecycle" class="modal-dialog">
+                  <form id="milestone-lifecycle-modal-form" method="post" action="milestones/status">
+                    <input id="reason" name="reason">
+                    <button type="button" id="cancel" data-modal-close>Cancel</button>
+                    <button type="submit" id="confirm" data-busy-text="Sending">Close milestones</button>
+                  </form>
+                </dialog>
+                </main>
+                """;
+        String scenario = """
+                const dialog = document.getElementById("modal-milestone-lifecycle");
+                const cancel = document.getElementById("cancel");
+                const confirm = document.getElementById("confirm");
+                const reason = document.getElementById("reason");
+                const logged = [];
+                console.error = (...parts) => logged.push(parts.map(String).join(" "));
+                const state = () => ({ open: dialog.open, confirm: confirm.disabled, label: confirm.textContent,
+                  cancel: cancel.disabled, locked: dialog.dataset.modalLocked === "true", dirty: dialog.dataset.dirty === "true",
+                  requests: window.requests.length });
+                document.getElementById("first-send").click();
+                document.getElementById("open").click();
+                reason.value = "typed";
+                reason.dispatchEvent(new Event("input", { bubbles: true }));
+                confirm.click();
+                const refused = state();
+                window.requests[0].fail(new Error("first write failed"));
+                await window.t.task();
+                confirm.click();
+                const sending = state();
+                window.requests[1]?.fail(new Error("second write failed"));
+                await window.t.task();
+                const failed = { ...state(), told: dialog.querySelector("[data-spa-write-error]")?.textContent };
+                delete dialog.dataset.dirty;
+                cancel.click();
+                await window.t.task();
+                const closed = !dialog.open;
+                // closed while it is sent, by the page itself, and opened again before the close event arrives
+                document.getElementById("open").click();
+                confirm.click();
+                dialog.close();
+                await window.t.task();
+                document.getElementById("open").click();
+                window.requests[2]?.fail(new Error("third write failed"));
+                await window.t.task();
+                window.t.done({ refused, sending, failed, closed, reopened: state(), logged });
+                """;
+        JsonNode result = run(page(body, false), scenario, "1280,900");
+
+        for (String moment : List.of("refused", "failed", "reopened")) {
+            JsonNode state = result.get(moment);
+            assertThat(state.get("open").asBoolean()).as("%s: open", moment).isTrue();
+            assertThat(state.get("confirm").asBoolean()).as("%s: the submit is disabled", moment).isFalse();
+            assertThat(state.get("label").asString()).as("%s: label of the submit", moment).isEqualTo("Close milestones");
+            assertThat(state.get("cancel").asBoolean()).as("%s: cancel is disabled", moment).isFalse();
+            assertThat(state.get("locked").asBoolean()).as("%s: locked", moment).isFalse();
+        }
+        assertThat(result.at("/refused/requests").asInt()).as("the refused form was not sent").isEqualTo(1);
+        assertThat(result.at("/refused/dirty").asBoolean()).as("the edits of the refused form are unsaved").isTrue();
+        assertThat(result.at("/sending/requests").asInt()).as("sent once the first write was over").isEqualTo(2);
+        assertThat(result.at("/sending/locked").asBoolean()).isTrue();
+        assertThat(result.at("/sending/confirm").asBoolean()).isTrue();
+        assertThat(result.at("/failed/dirty").asBoolean()).as("the edits of the failed write are unsaved").isTrue();
+        assertThat(result.at("/failed/told").asString()).isEqualTo("Not saved.");
+        assertThat(result.get("closed").asBoolean()).isTrue();
+        assertThat(texts(result.get("logged"))).as("every failure is logged").hasSize(3);
+    }
+
+    @Test
+    @DisplayName("a page that cannot be loaded says so and logs why, also when the failure carries no reason")
+    void aPageThatCannotBeLoadedIsLogged() throws Exception {
+        String body = """
+                <script>window.reasons = [new TypeError("connection lost"), null];
+                  window.fetch = () => Promise.reject(window.reasons.shift());</script>
+                <p id="navigation-status" data-load-failed="Could not load." hidden></p>
+                <div class="global-alerts"></div>
+                <main id="main"><h1>Codes</h1><a id="other" href="/codes">Codes</a></main>
+                """;
+        String scenario = """
+                const logged = [];
+                console.error = (...parts) => logged.push(parts.map(String).join(" "));
+                const told = [];
+                for (let i = 0; i < 2; i += 1) {
+                  document.getElementById("other").click();
+                  await window.t.task();
+                  told.push(document.querySelector("[data-spa-nav-error] span")?.textContent ?? "nothing");
+                }
+                window.t.done({ logged, told });
+                """;
+        JsonNode result = run(page(body, false), scenario, "1280,900");
+
+        assertThat(texts(result.get("told"))).containsExactly("Could not load.", "Could not load.");
+        assertThat(texts(result.get("logged"))).hasSize(2);
+        assertThat(texts(result.get("logged")).getFirst()).contains("connection lost");
+    }
+
+    @Test
+    @DisplayName("a code editor that the page opens by itself keeps the alert of stored attributes that cannot be read, and "
+            + "one opened from its button does not show the attributes of the code before")
+    void unreadableCodeAttributesAreToldHoweverTheEditorOpens() throws Exception {
+        String editor = """
+                <main id="main">
+                <button type="button" id="good" data-modal-open="modal-code-editor" data-code-action="edit"
+                        data-group="ISSUE_CATEGORY" data-code="GOOD" data-attrs='{"slot1": "stored"}'>Edit good</button>
+                <button type="button" id="bad" data-modal-open="modal-code-editor" data-code-action="edit"
+                        data-group="ISSUE_CATEGORY" data-code="BAD" data-attrs='{"slot1": "x"'>Edit bad</button>
+                <dialog id="modal-code-editor" class="modal-dialog" data-open-on-load="%s">
+                  <h2 id="modal-code-editor-title">Edit code</h2>
+                  <p class="alert alert-danger" role="alert" data-modal-status hidden></p>
+                  <form id="code-editor-form" method="post" action="codes" data-operational-slots="{}" data-code-action="edit"
+                        data-original-attrs='%s'>
+                    <select id="group" name="group"><option value="ISSUE_CATEGORY">Issue category</option></select>
+                    <input id="code" name="code">
+                    <div data-code-slot><input id="slot" name="slot1" data-slot-column="slot1"></div>
+                    <button type="submit" id="save">Save</button>
+                  </form>
+                </dialog>
+                </main>
+                """;
+        String shown = """
+                const dialog = document.getElementById("modal-code-editor");
+                const status = dialog.querySelector("[data-modal-status]");
+                const shown = () => ({ open: dialog.open, alert: status.hidden ? "" : status.textContent,
+                  disabled: document.getElementById("save").disabled, slot: document.getElementById("slot").value });
+                """;
+        JsonNode alone = run(page(editor.formatted("true", "{\"slot1\": \"x\""), false), shown + """
+                await window.t.task();
+                window.t.done(shown());
+                """, "1280,900");
+        assertThat(alone.get("open").asBoolean()).isTrue();
+        assertThat(alone.get("alert").asString()).isEqualTo(UNREADABLE);
+        assertThat(alone.get("disabled").asBoolean()).isTrue();
+
+        JsonNode clicked = run(page(editor.formatted("false", "{}"), false), shown + """
+                document.getElementById("good").click();
+                const good = shown();
+                dialog.close();
+                document.getElementById("bad").click();
+                await window.t.task();
+                window.t.done({ good, bad: shown() });
+                """, "1280,900");
+        assertThat(clicked.at("/good/slot").asString()).isEqualTo("stored");
+        assertThat(clicked.at("/bad/slot").asString()).as("the value of the code before").isEmpty();
+        assertThat(clicked.at("/bad/alert").asString()).as("the late close event keeps the alert").isEqualTo(UNREADABLE);
+    }
+
+    @Test
+    @DisplayName("the editor of a system attribute that opens again after a refused edit keeps its name, format and code "
+            + "group fixed and still sends them; a refused new attribute stays free")
+    void aRefusedEditOfASystemAttributeStaysLocked() throws Exception {
+        String editor = """
+                <main id="main">
+                <dialog id="modal-attr-def" class="modal-dialog" data-open-on-load="true">
+                  <h2 id="modal-attr-def-title" data-title-add="Add" data-title-edit="Edit">Add</h2>
+                  <form id="attr-def-form" method="post" action="project-attributes" data-attr-def-action="%s">
+                    %s
+                    <input id="attr-def-name" name="name" value="kinds">
+                    <select id="attr-def-type" name="type"><option value="TEXT">Text</option><option value="CODE" selected>Code</option></select>
+                    <select id="attr-def-codeGroup" name="codeGroup"><option value="">None</option><option value="PROJECT_KIND" selected>Kind</option></select>
+                    <button type="submit" id="save">Save</button>
+                  </form>
+                </dialog>
+                </main>
+                """;
+        String scenario = """
+                const form = document.getElementById("attr-def-form");
+                window.t.done({ open: document.getElementById("modal-attr-def").open,
+                  title: document.getElementById("modal-attr-def-title").textContent,
+                  name: document.getElementById("attr-def-name").readOnly,
+                  type: document.getElementById("attr-def-type").disabled,
+                  group: document.getElementById("attr-def-codeGroup").disabled,
+                  types: new FormData(form).getAll("type"), groups: new FormData(form).getAll("codeGroup") });
+                """;
+        JsonNode edited = run(page(editor.formatted("edit", "<span data-attr-def-system hidden></span>"), false), scenario,
+                "1280,900");
+        assertThat(edited.get("open").asBoolean()).isTrue();
+        assertThat(edited.get("title").asString()).isEqualTo("Edit");
+        assertThat(edited.get("name").asBoolean()).as("the name is fixed").isTrue();
+        assertThat(edited.get("type").asBoolean()).as("the format is fixed").isTrue();
+        assertThat(edited.get("group").asBoolean()).as("the code group is fixed").isTrue();
+        assertThat(texts(edited.get("types"))).containsExactly("CODE");
+        assertThat(texts(edited.get("groups"))).containsExactly("PROJECT_KIND");
+
+        JsonNode added = run(page(editor.formatted("add", ""), false), scenario, "1280,900");
+        assertThat(added.get("title").asString()).isEqualTo("Add");
+        assertThat(added.get("name").asBoolean() || added.get("type").asBoolean() || added.get("group").asBoolean())
+                .as("a new attribute is free").isFalse();
+        assertThat(texts(added.get("types"))).containsExactly("CODE");
+    }
+
+    @Test
+    @DisplayName("the back button of the error page goes back only while the entry before is of this origin; otherwise, and "
+            + "for a fallback of another site, it opens the start page")
+    void theBackButtonStaysInTheApplication() throws Exception {
+        String body = """
+                <meta name="veridger-base" content="#start">
+                <main id="main"><button type="button" id="back" data-go-back data-fallback="https://other.example/">Back</button></main>
+                """;
+        String scenario = """
+                let backs = 0;
+                window.history.back = () => { backs += 1; };
+                const press = (canGoBack) => {
+                  Object.defineProperty(window, "navigation", { value: { canGoBack }, configurable: true });
+                  document.getElementById("back").click();
+                  return { backs, hash: window.location.hash };
+                };
+                window.t.done({ inside: press(true), outside: press(false) });
+                """;
+        JsonNode result = run(page(body, false), scenario, "1280,900");
+
+        assertThat(result.at("/inside/backs").asInt()).isEqualTo(1);
+        assertThat(result.at("/inside/hash").asString()).isEmpty();
+        assertThat(result.at("/outside/backs").asInt()).as("no step back to another site").isEqualTo(1);
+        assertThat(result.at("/outside/hash").asString()).isEqualTo("#start");
+    }
+
+    @Test
+    @DisplayName("a search or a project changed in the filter sheet shows in the compact filter bar too")
+    void theCompactBarFollowsTheFilterSheet() throws Exception {
+        String filters = """
+                <main id="main"><form class="list-filters" method="get" action="tests/runs">
+                <div class="filter-field"><label for="field">Field</label>%s</div>
+                <button type="submit">Search</button></form></main>
+                """;
+        String scenario = """
+                const source = document.getElementById("field");
+                source.value = "p2";
+                source.dispatchEvent(new Event("%s", { bubbles: true }));
+                window.t.done({ bar: document.querySelector(".filter-compact-primary select, .filter-compact-primary input").value });
+                """;
+        JsonNode search = run(page(filters.formatted("<input type=\"search\" id=\"field\" name=\"q\" value=\"p1\">"), false),
+                scenario.formatted("input"), "390,844");
+        JsonNode project = run(page(filters.formatted("<select id=\"field\" name=\"project\"><option value=\"p1\" selected>P1"
+                + "</option><option value=\"p2\">P2</option></select>"), false), scenario.formatted("change"), "390,844");
+
+        assertThat(search.get("bar").asString()).isEqualTo("p2");
+        assertThat(project.get("bar").asString()).isEqualTo("p2");
+    }
+
+    @Test
+    @DisplayName("only a table with its own page links says that sorting covers the current page; once the grid is taken down "
+            + "nothing points at that sentence any more, and the cells of a column shown again have their roles")
+    void theSortNoticeBelongsToThePagedTable() throws Exception {
+        String body = "<main id=\"main\"><section id=\"alone\">" + table() + "</section><section id=\"paged\">" + table()
+                + "<nav class=\"pager\"><a rel=\"next\" href=\"#\">Next</a></nav></section></main>";
+        String scenario = """
+                await window.t.gridsReady();
+                const grid = (id) => document.querySelector("#" + id + " .veridger-grid");
+                const paged = grid("paged");
+                const described = paged.getAttribute("aria-describedby") || "";
+                const notice = { alone: document.querySelectorAll("#alone [data-vg-sort-note]").length,
+                  aloneDescribed: grid("alone").hasAttribute("aria-describedby"),
+                  paged: document.querySelectorAll("#paged [data-vg-sort-note]").length,
+                  resolved: Boolean(described && document.getElementById(described)) };
+                const column = window.Tabulator.findTable(paged)[0].getColumns()[4];
+                column.hide();
+                column.show();
+                const cells = [...paged.querySelectorAll(".tabulator-cell")];
+                const roleless = cells.filter((cell) => !cell.hasAttribute("role")).length;
+                document.dispatchEvent(new Event("veridger:before-page"));
+                window.t.done({ notice, cells: cells.length, roleless,
+                  left: paged.hasAttribute("aria-describedby"), notes: document.querySelectorAll("[data-vg-sort-note]").length });
+                """;
+        JsonNode result = run(page(body, true), scenario, "1500,1000");
+
+        assertThat(result.at("/notice/alone").asInt()).as("the table without page links").isZero();
+        assertThat(result.at("/notice/aloneDescribed").asBoolean()).isFalse();
+        assertThat(result.at("/notice/paged").asInt()).isEqualTo(1);
+        assertThat(result.at("/notice/resolved").asBoolean()).isTrue();
+        assertThat(result.get("cells").asInt()).isPositive();
+        assertThat(result.get("roleless").asInt()).isZero();
+        assertThat(result.get("left").asBoolean()).as("a description that points at nothing").isFalse();
+        assertThat(result.get("notes").asInt()).isZero();
+    }
+
+    @Test
+    @DisplayName("a column that did not fit when the grid was built gets the room its header needs with the sort arrow once "
+            + "the grid is wide enough for it")
+    void aColumnShownLaterHasRoomForItsHeader() throws Exception {
+        String body = """
+                <main id="main"><div id="box" style="width: 420px; max-width: 150px"><div class="table-wrap">
+                <table class="adaptive-table">
+                <thead><tr><th class="col-p1">Title</th><th class="col-p1">State</th><th class="col-p2">Milestone</th></tr></thead>
+                <tbody><tr><td class="cell-title">The title of a record that takes all of the room there is left in its row</td>
+                <td>Open</td><td>1.0</td></tr></tbody></table></div></div></main>
+                """;
+        String scenario = """
+                await window.t.gridsReady();
+                const shown = () => [...document.querySelectorAll("#box .tabulator-col")]
+                  .filter((c) => c.getClientRects().length > 0).map((c) => c.textContent.trim());
+                const before = shown();
+                document.getElementById("box").style.maxWidth = "none";
+                await window.t.frames();
+                const cut = [...document.querySelectorAll("#box .tabulator-col-title")]
+                  .filter((title) => title.firstElementChild.getBoundingClientRect().right > title.getBoundingClientRect().right + 1)
+                  .map((title) => title.textContent.trim());
+                window.t.done({ before, after: shown(), cut });
+                """;
+        JsonNode result = run(page(body, true), scenario, "1500,1000");
+
+        assertThat(texts(result.get("before"))).as("the columns that fit at first").doesNotContain("Milestone");
+        assertThat(texts(result.get("after"))).containsExactly("Title", "State", "Milestone");
+        assertThat(texts(result.get("cut"))).as("headers that reach out of their column").isEmpty();
+    }
+
+    @Test
+    @DisplayName("a column the owner resized keeps its width when the grid is laid out again, and the title column gets the "
+            + "free room before the short ones")
+    void theWidthTheOwnerChoseStays() throws Exception {
+        String body = "<main id=\"main\"><div id=\"box\">" + table() + "</div></main>";
+        String scenario = """
+                await window.t.gridsReady();
+                const grid = document.querySelector("#box .veridger-grid");
+                const widths = () => [...grid.querySelectorAll(".tabulator-col")].map((c) => c.getBoundingClientRect().width);
+                const laidOut = widths();
+                const tabulator = window.Tabulator.findTable(grid)[0];
+                const column = tabulator.getColumns()[1];
+                const chosen = column.getWidth() - 120;
+                column.setWidth(chosen);
+                tabulator.modules.resizeColumns.dispatchExternal("columnResized", column);
+                document.getElementById("box").style.width = (document.getElementById("box").clientWidth - 40) + "px";
+                await window.t.frames();
+                window.t.done({ laidOut, chosen, kept: widths()[1] });
+                """;
+        JsonNode result = run(page(body, true), scenario, "1500,1000");
+
+        List<Double> laidOut = numbers(result.get("laidOut"));
+        assertThat(laidOut.get(1)).as("the title is the widest column").isEqualTo(laidOut.stream()
+                .mapToDouble(Double::doubleValue).max().orElseThrow());
+        assertThat(result.get("kept").asDouble()).isBetween(result.get("chosen").asDouble() - 1,
+                result.get("chosen").asDouble() + 1);
+    }
+
+    @Test
+    @DisplayName("in a crowded grid the words of the cells are broken before a word of a header is cut off")
+    void aCrowdedGridKeepsItsHeadersWhole() throws Exception {
+        String body = """
+                <main id="main"><div style="width: 430px"><div class="table-wrap"><table class="adaptive-table">
+                <thead><tr><th class="col-p1">Name</th><th class="col-p1">Responsibilities</th><th class="col-p1">Note</th></tr></thead>
+                <tbody><tr><td>Acknowledgmentsandhandoffs</td><td>None</td><td>Communicationschecklist</td></tr></tbody>
+                </table></div></div></main>
+                """;
+        String scenario = """
+                await window.t.gridsReady();
+                const asked = [...document.querySelectorAll(".tabulator-cell")].map((cell) => {
+                  const range = document.createRange();
+                  range.selectNodeContents(cell);
+                  return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+                });
+                const cut = [...document.querySelectorAll(".tabulator-col-title")]
+                  .filter((title) => title.firstElementChild.getBoundingClientRect().right > title.getBoundingClientRect().right + 1)
+                  .map((title) => title.textContent.trim());
+                window.t.done({ broken: Math.max(...asked) > 1, cut,
+                  columns: [...document.querySelectorAll(".tabulator-col")].filter((c) => c.getClientRects().length > 0).length });
+                """;
+        JsonNode result = run(page(body, true), scenario, "1500,1000");
+
+        assertThat(result.get("columns").asInt()).as("no column collapses on a desktop").isEqualTo(3);
+        assertThat(result.get("broken").asBoolean()).as("the grid is too narrow for the words of the cells").isTrue();
+        assertThat(texts(result.get("cut"))).as("headers that are cut off").isEmpty();
+    }
+
+    @Test
+    @DisplayName("a header that needs more lines in a narrower column is shown to its end")
+    void aHeaderOfMoreLinesIsShownToItsEnd() throws Exception {
+        String body = """
+                <main id="main"><div class="table-wrap"><table class="adaptive-table">
+                <thead><tr><th class="col-p1">Session</th><th class="col-p1">Status</th><th class="col-p1">Last acknowledged rev</th>
+                <th class="col-p2">Acknowledged at</th></tr></thead>
+                <tbody><tr><td>example:admin-test-author</td><td><span class="badge">Current</span></td><td class="num">1</td>
+                <td class="cell-time"><time datetime="2026-11-06T11:20:15Z">2026-11-06T11:20:15Z</time></td></tr></tbody>
+                </table></div></main>
+                """;
+        String scenario = """
+                await window.t.gridsReady();
+                window.t.done({ cut: [...document.querySelectorAll(".tabulator-col")]
+                  .filter((col) => col.querySelector(".tabulator-col-title").getBoundingClientRect().bottom
+                    > col.getBoundingClientRect().bottom)
+                  .map((col) => col.textContent.trim()) });
+                """;
+        for (int width : List.of(700, 740, 768, 820)) {
+            JsonNode result = run(page(body, true), scenario, width + ",1000");
+            assertThat(texts(result.get("cut"))).as("headers cut off at %s", width).isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("a column the owner widens takes the room of the others also when each has only what its content asks for, and "
+            + "the grid does not scroll")
+    void aWidenedColumnTakesTheRoomOfTheOthers() throws Exception {
+        String body = "<main id=\"main\"><div id=\"box\">" + table() + "</div></main>";
+        String scenario = """
+                await window.t.gridsReady();
+                const grid = document.querySelector("#box .veridger-grid");
+                const tabulator = window.Tabulator.findTable(grid)[0];
+                const column = tabulator.getColumns()[1];
+                const before = column.getWidth();
+                column.setWidth(before + 36);
+                tabulator.modules.resizeColumns.dispatchExternal("columnResized", column);
+                const total = tabulator.getColumns().reduce((sum, c) => sum + c.getWidth(), 0);
+                window.t.done({ before, after: column.getWidth(), over: total - grid.clientWidth });
+                """;
+        JsonNode result = run(page(body, true), scenario, "1500,1000");
+
+        assertThat(result.get("after").asDouble()).isEqualTo(result.get("before").asDouble() + 36);
+        assertThat(result.get("over").asInt()).as("what the columns are wider than the grid").isLessThanOrEqualTo(0);
+    }
+
+    @Test
+    @DisplayName("in a narrow column the id of a verified record goes below its badge and stays inside the column")
+    void theTargetOfAVerificationStaysInANarrowColumn() throws Exception {
+        String body = """
+                <main id="main"><div id="cell" style="width: 72px"><div class="verification-targets">
+                <span class="verification-target-item verification-targets-primary"><span class="badge">Task</span>
+                <a class="code" href="#">DEMO-T-0001</a></span></div></div></main>
+                """;
+        String scenario = """
+                const range = document.createRange();
+                range.selectNodeContents(document.querySelector("a.code"));
+                window.t.done({ text: range.getBoundingClientRect().right,
+                  cell: document.getElementById("cell").getBoundingClientRect().right });
+                """;
+        JsonNode result = run(page(body, false), scenario, "1500,1000");
+
+        assertThat(result.get("text").asDouble()).isLessThanOrEqualTo(result.get("cell").asDouble() + 1);
+    }
+
+    @Test
+    @DisplayName("the current item of a row of links keeps its look under the pointer")
+    void theCurrentItemKeepsItsLookUnderThePointer() throws Exception {
+        String body = """
+                <style>* { transition: none !important; }</style>
+                <main id="main">
+                <a class="tab-btn" id="tab" aria-current="page" href="#">Tab</a>
+                <div class="view-switch"><a class="button secondary btn-sm" id="view" aria-current="page" href="#">View</a></div>
+                <nav class="version-kinds"><a class="button secondary" id="kind" aria-current="page" href="#">Kind</a></nav>
+                <a class="count-pill" id="pill" aria-current="true" href="#">Granted 3</a>
+                <a class="button secondary" id="other" href="#">Other</a>
+                </main>
+                """;
+        String scenario = """
+                // no pointer can rest on an element here: every :hover of the style sheets becomes a class of the same weight
+                for (const link of [...document.querySelectorAll("link[rel='stylesheet']")]) {
+                  const style = document.createElement("style");
+                  style.textContent = [...link.sheet.cssRules].map((rule) => rule.cssText).join("\\n").replaceAll(":hover", ".is-hovered");
+                  link.replaceWith(style);
+                }
+                const look = (id) => { const s = getComputedStyle(document.getElementById(id));
+                  return [s.backgroundColor, s.color, s.borderTopColor, s.boxShadow].join(" | "); };
+                const results = {};
+                for (const id of ["tab", "view", "kind", "pill", "other"]) {
+                  const before = look(id);
+                  document.getElementById(id).classList.add("is-hovered");
+                  results[id] = { before, hovered: look(id) };
+                }
+                window.t.done(results);
+                """;
+        JsonNode result = run(page(body, false), scenario, "1280,900");
+
+        for (String id : List.of("tab", "view", "kind", "pill")) {
+            assertThat(result.at("/" + id + "/hovered").asString()).as(id)
+                    .isEqualTo(result.at("/" + id + "/before").asString());
+        }
+        assertThat(result.at("/other/hovered").asString()).as("another link answers to the pointer")
+                .isNotEqualTo(result.at("/other/before").asString());
+    }
+
+    @Test
+    @DisplayName("in the forced colors of a high contrast theme, where backgrounds and shadows are gone, a selected chip, the "
+            + "steps of the setup, a chosen scope, a failed check and an inactive project still look different from the others")
+    void statesStayVisibleInForcedColors() throws Exception {
+        String body = """
+                <main id="main">
+                <a class="count-chip" id="chip" href="#">Open 3</a><a class="count-chip count-chip-selected" id="chip-selected" href="#">Open 3</a>
+                <ol class="stepper"><li class="step-done" id="step-done"><span class="step-num">1</span>Done</li>
+                  <li class="step-active" id="step-active"><span class="step-num">2</span>Now</li>
+                  <li id="step-next"><span class="step-num">3</span>Next</li></ol>
+                <label class="scope-chip" id="scope"><input type="checkbox">Read</label>
+                <label class="scope-chip" id="scope-checked"><input type="checkbox" checked>Read</label>
+                <table class="verification-items"><tbody><tr id="check"><td>1</td></tr><tr class="item-failed" id="check-failed"><td>2</td></tr></tbody></table>
+                <table><tbody><tr id="project"><td>P1</td></tr><tr class="project-row-inactive" id="project-inactive"><td>P2</td></tr></tbody></table>
+                </main>
+                """;
+        String scenario = """
+                const look = (id) => { const s = getComputedStyle(document.getElementById(id));
+                  return [s.outlineStyle, s.outlineWidth, s.borderTopStyle, s.borderTopWidth, s.borderTopColor].join(" "); };
+                window.t.done({ forced: matchMedia("(forced-colors: active)").matches,
+                  looks: [...document.querySelectorAll("#main [id]")].map((el) => [el.id, look(el.id)]) });
+                """;
+        JsonNode result = run(page(body, false), scenario, "1280,900", List.of("--force-high-contrast"));
+
+        assertThat(result.get("forced").asBoolean()).as("the browser draws in forced colors").isTrue();
+        Map<String, String> looks = new HashMap<>();
+        result.get("looks").forEach(entry -> looks.put(entry.get(0).asString(), entry.get(1).asString()));
+        assertThat(looks.get("chip-selected")).isNotEqualTo(looks.get("chip"));
+        assertThat(List.of(looks.get("step-done"), looks.get("step-active"), looks.get("step-next"))).doesNotHaveDuplicates();
+        assertThat(looks.get("scope-checked")).isNotEqualTo(looks.get("scope"));
+        assertThat(looks.get("check-failed")).isNotEqualTo(looks.get("check"));
+        assertThat(looks.get("project-inactive")).isNotEqualTo(looks.get("project"));
+    }
+
+    @Test
+    @DisplayName("a value of one long line (JSON, a key, an address) is broken to the width of its fold, row, path or legend and "
+            + "shown to its end")
+    void aValueOfOneLongLineIsShownToItsEnd() throws Exception {
+        String body = """
+                <main id="main"><div id="box">
+                <details class="disclosure" open><summary>Preview</summary><pre><code>VALUE</code></pre></details>
+                <nav class="breadcrumb"><a href="#">Specs</a><span class="code">VALUE</span></nav>
+                <div class="deliverable-card-badges"><span class="badge">Rule</span><code>VALUE</code></div>
+                <fieldset><legend>Project <code>VALUE</code></legend></fieldset>
+                </div></main>
+                """.replace("VALUE", "{&quot;kty&quot;:&quot;OKP&quot;,&quot;x&quot;:&quot;" + "a1B2c3D4".repeat(30) + "&quot;}");
+        String scenario = """
+                const box = document.getElementById("box");
+                const over = [];
+                for (const width of [940, 330]) {
+                  box.style.width = width + "px";
+                  const edge = box.getBoundingClientRect().right;
+                  for (const shown of box.querySelectorAll("code, .code")) {
+                    const range = document.createRange();
+                    range.selectNodeContents(shown);
+                    const right = Math.max(...[...range.getClientRects()].map((rect) => rect.right));
+                    if (right > edge) { over.push(shown.parentElement.localName + " " + width + ": " + Math.round(right - edge)); }
+                  }
+                }
+                window.t.done({ over, clipped: [...box.querySelectorAll("*")]
+                  .filter((el) => getComputedStyle(el).overflowX !== "visible").map((el) => el.localName) });
+                """;
+        JsonNode result = run(page(body, false), scenario, "1500,1000");
+
+        assertThat(texts(result.get("over"))).as("values wider than their box").isEmpty();
+        assertThat(texts(result.get("clipped"))).as("boxes that hide what does not fit").isEmpty();
+    }
+
+    @Test
+    @DisplayName("the navigation of the pages fits a window of 930px without a scroll bar, with its groups 12px apart")
+    void theNavigationFitsAWindowOf930Pixels() throws Exception {
+        // the attributes of the template for the server mean nothing to a browser
+        String fragments = new ClassPathResource("templates/fragments.html").getContentAsString(StandardCharsets.UTF_8);
+        int start = fragments.indexOf("<aside id=\"sidebar\"");
+        String sidebar = fragments.substring(start, fragments.indexOf("</aside>", start) + "</aside>".length());
+        String scenario = """
+                const sidebar = document.getElementById("sidebar");
+                sidebar.style.height = "930px";
+                window.t.done({ links: sidebar.querySelectorAll(".nav-list a").length,
+                  groupGap: parseFloat(getComputedStyle(sidebar.querySelector(".sidebar-nav")).rowGap),
+                  shown: sidebar.clientHeight, needed: sidebar.scrollHeight });
+                """;
+        JsonNode result = run(page(sidebar + "<main id=\"main\"></main>", false), scenario, "1920,1100");
+
+        assertThat(result.get("links").asInt()).as("links of the navigation").isGreaterThan(15);
+        assertThat(result.get("groupGap").asDouble()).as("the room between two groups").isGreaterThanOrEqualTo(12.0);
+        assertThat(result.get("shown").asInt()).as("the height of the navigation").isBetween(900, 930);
+        assertThat(result.get("needed").asInt()).as("the height the links need").isLessThanOrEqualTo(result.get("shown").asInt());
+    }
+
+    @Test
+    @DisplayName("a passkey sign-in opens the page asked for before it when that is a page of this origin, with or without the "
+            + "origin in its address, and the start page when it leads elsewhere")
+    void thePasskeySignInOpensOnlyAPageOfThisOrigin() throws Exception {
+        String target = "target.html?project=P1";
+        for (Map.Entry<String, String> sent : Map.of("ORIGIN/" + target, "/" + target, "/" + target, "/" + target,
+                "http://localhost:1/elsewhere", "/", "//localhost:1/elsewhere", "/", "javascript:void(0)", "/").entrySet()) {
+            assertThat(signedInTo(sent.getKey())).as(sent.getKey()).isEqualTo(sent.getValue());
+        }
+    }
+
+    /** The path the browser is at after a passkey sign-in that the server answers with {@code redirect}. */
+    private String signedInTo(String redirect) throws Exception {
+        Path dir = Files.createTempDirectory(work, "site");
+        StaticAssets.copy(dir, List.of(StaticAssets.GRIDS, StaticAssets.MODULES), StaticAssets.STYLES);
+        String arrived = "<!DOCTYPE html><html lang=\"en\"><head><title>Arrived</title></head><body><pre id=\"results\"></pre>"
+                + "<script>document.getElementById(\"results\").textContent = JSON.stringify(location.pathname + location.search);"
+                + "</script></body></html>";
+        Files.writeString(dir.resolve("index.html"), arrived, StandardCharsets.UTF_8);
+        Files.writeString(dir.resolve("target.html"), arrived, StandardCharsets.UTF_8);
+        Files.writeString(dir.resolve("before.js"), """
+                "use strict";
+                const bytes = new Uint8Array([1, 2, 3]).buffer;
+                window.PublicKeyCredential = function PublicKeyCredential() {};
+                Object.defineProperty(navigator, "credentials", { value: { get: async () => ({ id: "AQID", rawId: bytes,
+                  type: "public-key", authenticatorAttachment: "platform", getClientExtensionResults: () => ({}),
+                  response: { authenticatorData: bytes, clientDataJSON: bytes, signature: bytes, userHandle: null } }) } });
+                window.fetch = async (url) => ({ ok: true, status: 200, json: async () => String(url).endsWith("/options")
+                  ? { challenge: "AQID", allowCredentials: [] }
+                  : { authenticated: true, redirectUrl: "%s".replace("ORIGIN", location.origin) } });
+                """.formatted(redirect), StandardCharsets.UTF_8);
+        Files.writeString(dir.resolve("scenario.js"),
+                "window.addEventListener(\"load\", () => document.getElementById(\"passkey-signin\").click());",
+                StandardCharsets.UTF_8);
+        Files.writeString(dir.resolve("page.html"), page("""
+                <main id="main"><p id="passkey-status" data-failed="Failed" hidden></p>
+                <button type="button" id="passkey-signin">Sign in</button></main>
+                """, false), StandardCharsets.UTF_8);
+        HttpServer server = SimpleFileServer.createFileServer(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                dir.toRealPath(), SimpleFileServer.OutputLevel.NONE);
+        server.start();
+        try {
+            HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(dir, "http://localhost:" + server.getAddress().getPort()
+                    + "/page.html", "1280,900", 5000, List.of());
+            String raw = dump.results(RESULTS, "the page after the sign-in");
+            assertThat(raw).as("no page was opened; log: %s", dump.log()).isNotBlank();
+            return JSON.readTree(raw).asString();
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("a long note in the grant matrix wraps inside its own width, and the date range of a filter shows a marker "
+            + "that turns when it opens")
+    void longGrantNotesWrapAndTheDateRangeShowsItsState() throws Exception {
+        String body = """
+                <style>*, *::after { transition: none !important; }</style>
+                <main id="main">
+                <div class="table-wrap"><table class="grant-matrix"><tbody><tr><th scope="row"><span class="project-pill">Project</span>
+                  <span class="matrix-note muted" id="note">%s</span></th><td class="matrix-cell">All</td></tr></tbody></table></div>
+                <details class="filter-disclosure" id="range"><summary><span>Date range</span></summary><p>Dates</p></details>
+                </main>
+                """.formatted("a note of the owner about this grant ".repeat(6));
+        String scenario = """
+                const note = document.getElementById("note");
+                const range = document.getElementById("range");
+                const marker = () => { const style = getComputedStyle(range.querySelector("summary"), "::after");
+                  return [style.content, style.transform]; };
+                const closed = marker();
+                range.open = true;
+                window.t.done({ over: note.scrollWidth - note.clientWidth, closed, open: marker() });
+                """;
+        JsonNode result = run(page(body, false), scenario, "1280,900", List.of());
+
+        assertThat(result.get("over").asInt()).as("the room the note needs beyond its width").isLessThanOrEqualTo(1);
+        assertThat(result.get("closed").get(0).asString()).as("the marker").isEqualTo("\"\"");
+        assertThat(result.get("closed").get(1).asString()).as("the closed marker").isNotEqualTo("none")
+                .isNotEqualTo(result.get("open").get(1).asString());
+    }
+
+    @Test
+    @DisplayName("on a touch screen the links that look like buttons, the ids that are links and the page links are at least "
+            + "44px in both directions, however short their text is")
+    void shortLinksAreLargeEnoughToTouch() throws Exception {
+        String body = """
+                <main id="main">
+                <p><a class="button" href="#">A</a> <a class="button secondary btn-sm" href="#">B</a> <a class="code" href="#">T1</a></p>
+                <details><summary class="button secondary">C</summary><p>More</p></details>
+                <table class="history-table"><tbody><tr><td class="cell-target"><a class="code" href="#">I1</a></td></tr></tbody></table>
+                <nav class="pager"><a rel="prev" href="#">‹</a><a rel="next" href="#">›</a></nav>
+                </main>
+                """;
+        String scenario = """
+                window.t.done({ coarse: matchMedia("(pointer: coarse)").matches,
+                  sizes: [...document.querySelectorAll("#main a, #main summary")].map((el) => { const box = el.getBoundingClientRect();
+                    return [el.textContent, Math.min(box.width, box.height)]; }) });
+                """;
+        JsonNode result = run(page(body, false), scenario, "1280,900",
+                List.of("--touch-events=enabled", "--blink-settings=primaryPointerType=2,availablePointerTypes=2"));
+
+        assertThat(result.get("coarse").asBoolean()).as("the pointer is a finger").isTrue();
+        assertThat(result.get("sizes").size()).isEqualTo(7);
+        result.get("sizes").forEach(size -> assertThat(size.get(1).asDouble()).as(size.get(0).asString())
+                .isGreaterThanOrEqualTo(43.9));
+    }
+
+    @Test
     @DisplayName("the text of the real combinations of the pages (current links, badges, alerts, buttons, muted text on a "
-            + "selected row, the sidebar) has a contrast of at least 4.5:1 on what is drawn under it, light and dark")
+            + "selected row, an inactive project, the steps of the setup, the sidebar) has a contrast of at least 4.5:1 on what "
+            + "is drawn under it, light and dark, faded elements included; the thumb of a switch has 3:1 on its track")
     void theTextOfThePagesHasEnoughContrast() throws Exception {
         String body = """
                 <style>* { transition: none !important; }</style>
@@ -790,8 +1493,17 @@ class AdminPageScriptsTest {
                   <p class="alert alert-success" id="alert-success">Saved</p><p class="alert alert-info" id="alert-info">Info</p>
                   <button type="button" id="button">Primary</button><button type="button" class="secondary" id="secondary">Secondary</button>
                   <button type="button" class="danger" id="danger">Danger</button>
+                  <ol class="stepper"><li class="step-done" id="step-done"><span class="step-num" id="num-done">1</span>Done</li>
+                    <li class="step-active" id="step-active"><span class="step-num" id="num-active">2</span>Now</li>
+                    <li id="step-next"><span class="step-num" id="num-next">3</span>Next</li></ol>
+                  <div class="form-field form-field-muted"><label id="muted-label">Direction</label></div>
+                  <label class="scope-chip is-removing"><span class="scope-chip-title" id="scope-removing">Read</span></label>
+                  <span class="toggle-track"><span class="toggle-thumb" id="thumb-off"></span></span>
+                  <span class="toggle-track is-on"><span class="toggle-thumb" id="thumb-on"></span></span>
                 </section>
                 <table class="session-table"><tbody><tr class="session-row is-selected"><td><span class="muted" id="session-muted">host:alpha</span></td></tr></tbody></table>
+                <table><tbody><tr class="project-row-inactive"><td id="project-inactive">Archived</td>
+                  <td><span class="muted" id="project-inactive-muted">2 sessions</span></td></tr></tbody></table>
                 <table class="verification-items"><tbody><tr class="item-failed"><td id="failed">Acknowledgment missing</td></tr></tbody></table>
                 </main>
                 """;
@@ -806,15 +1518,24 @@ class AdminPageScriptsTest {
                 };
                 const over = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a),
                   b: top.b * top.a + under.b * (1 - top.a), a: 1 });
-                const under = (el) => {
-                  const layers = [];
-                  for (let node = el; node; node = node.parentElement) { layers.push(parse(getComputedStyle(node).backgroundColor)); }
-                  return layers.reverse().reduce((color, layer) => over(layer, color), { r: 255, g: 255, b: 255, a: 1 });
+                // the element and what is around it, from the page down: an opacity fades an element with all that is in it
+                const drawn = (el, own) => {
+                  const path = [];
+                  for (let node = el; node; node = node.parentElement) { path.unshift(getComputedStyle(node)); }
+                  const draw = (i, backdrop) => {
+                    if (i === path.length) { return own ? over(own, backdrop) : backdrop; }
+                    const inside = draw(i + 1, over(parse(path[i].backgroundColor), backdrop));
+                    return over({ ...inside, a: Number(path[i].opacity) }, backdrop);
+                  };
+                  return draw(0, { r: 255, g: 255, b: 255, a: 1 });
                 };
                 const luminance = (c) => [c.r, c.g, c.b].map((v) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); })
                   .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
-                const contrast = (el) => { const bg = under(el); const fg = over(parse(getComputedStyle(el).color), bg);
-                  const a = luminance(fg); const b = luminance(bg); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
+                const contrast = (el) => {
+                  const shape = el.matches(".toggle-thumb");
+                  const a = luminance(shape ? drawn(el) : drawn(el, parse(getComputedStyle(el).color)));
+                  const b = luminance(drawn(shape ? el.parentElement : el));
+                  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
                 const ids = [...document.querySelectorAll("[id]")].map((el) => el.id).filter((id) => id !== "results" && id !== "main" && id !== "ui-toast");
                 const ratios = [];
                 for (const theme of ["light", "dark"]) {
@@ -827,11 +1548,12 @@ class AdminPageScriptsTest {
 
         List<String> low = new ArrayList<>();
         result.get("ratios").forEach(entry -> {
-            if (entry.get("ratio").asDouble() < 4.5) {
+            double least = entry.get("name").asString().contains("thumb") ? 3.0 : 4.5;
+            if (entry.get("ratio").asDouble() < least) {
                 low.add(entry.get("name").asString() + " = " + entry.get("ratio").asDouble());
             }
         });
-        assertThat(result.get("ratios").size()).as("every combination in both themes").isEqualTo(2 * 27);
+        assertThat(result.get("ratios").size()).as("every combination in both themes").isEqualTo(2 * 39);
         assertThat(low).isEmpty();
     }
 
@@ -902,6 +1624,10 @@ class AdminPageScriptsTest {
     }
 
     private JsonNode run(String html, String scenario, String windowSize) throws Exception {
+        return run(html, scenario, windowSize, List.of());
+    }
+
+    private JsonNode run(String html, String scenario, String windowSize, List<String> switches) throws Exception {
         Path dir = Files.createTempDirectory(work, "page");
         StaticAssets.copy(dir, List.of(StaticAssets.GRIDS, StaticAssets.MODULES), StaticAssets.STYLES);
         Files.writeString(dir.resolve("before.js"), BEFORE, StandardCharsets.UTF_8);
@@ -914,7 +1640,7 @@ class AdminPageScriptsTest {
                 """, StandardCharsets.UTF_8);
         Path page = dir.resolve("page.html");
         Files.writeString(page, html, StandardCharsets.UTF_8);
-        HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(dir, page.toUri().toString(), windowSize, 5000);
+        HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(dir, page.toUri().toString(), windowSize, 5000, switches);
         String raw = dump.results(RESULTS, "the scenario");
         assertThat(raw).as("the scenario wrote no results; log: %s", dump.log()).isNotBlank();
         JsonNode result = JSON.readTree(raw);

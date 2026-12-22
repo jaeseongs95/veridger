@@ -17,6 +17,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Iterator;
 import java.util.List;
@@ -447,9 +448,32 @@ class AdminReauthBoundaryTest {
         String redirect = controller.beginOidc("/rules", oidcActor, request);
         assertThat(redirect).isEqualTo("redirect:/oauth2/authorization/corp-sso");
         HttpSession pending = Objects.requireNonNull(request.getSession(false));
-        assertThat(pending.getAttribute(ReauthSession.OIDC_PENDING_ATTR)).isEqualTo(Boolean.TRUE);
-        assertThat(pending.getAttribute(ReauthSession.OIDC_RETURN_ATTR)).isEqualTo("/rules");
-        assertThat(pending.getAttribute(ReauthSession.OIDC_ACTOR_ATTR)).isEqualTo("oidc:owner@example.com");
+        assertThat(pending.getAttribute(ReauthSession.OIDC_PENDING_ATTR))
+                .isEqualTo(new ReauthSession.PendingOidc("oidc:owner@example.com", "/rules"));
+    }
+
+    @Test
+    @DisplayName("every step-up state is stored in the session while its mutex is held, so a request that takes it out sees all "
+            + "of it or nothing")
+    void stepUpStateIsStoredUnderTheMutexOfTheSession() {
+        List<String> unguarded = new ArrayList<>();
+        MockHttpSession session = new MockHttpSession() {
+            @Override
+            public void setAttribute(String name, @Nullable Object value) {
+                if (!Thread.holdsLock(this)) {
+                    unguarded.add(name);
+                }
+                super.setAttribute(name, value);
+            }
+        };
+        OwnerIdentity actor = OwnerIdentity.of("oidc:owner@example.com");
+
+        ReauthSession.requestOidc(session, actor, "/rules");
+        ReauthSession.markVerified(session, StepUpState.METHOD_OIDC, FIXED_CLOCK.instant());
+
+        assertThat(unguarded).isEmpty();
+        assertThat(ReauthSession.takeOidc(session)).isEqualTo(new ReauthSession.PendingOidc(actor.value(), "/rules"));
+        assertThat(ReauthSession.takeOidc(session)).isNull();
     }
 
     @Test

@@ -52,7 +52,7 @@ public class NavigationErrorPages implements HandlerExceptionResolver {
     @Override
     public @Nullable ModelAndView resolveException(HttpServletRequest request, HttpServletResponse response,
             @Nullable Object handler, Exception failure) {
-        if (!AdminHttpExceptionAdvice.inDispatcher(request) || !AdminHttpExceptionAdvice.navigates(request)) {
+        if (!AdminHttpExceptionAdvice.inDispatcher(request) || !BrowserNavigation.navigates(request)) {
             return null;
         }
         return switch (failure) {

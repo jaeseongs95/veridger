@@ -229,7 +229,7 @@
 
     <div class="topbar-right">
       <button type="button" id="theme-toggle" class="secondary btn-sm"
-              th:attr="data-prefix=#{theme.label},data-system=#{theme.system},data-light=#{theme.light},data-dark=#{theme.dark},aria-label=#{theme.label}">
+              th:attr="data-prefix=#{theme.label},data-system=#{theme.system},data-light=#{theme.light},data-dark=#{theme.dark},aria-label=|#{theme.label}: #{theme.system}|">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
         </svg>
@@ -250,7 +250,9 @@
        th:text="${flashWarningArgs != null} ? ${#messages.msgWithParams(flashWarningKey, flashWarningArgs)} : #{${flashWarningKey}}">Warning.</p>
     <p th:if="${@ui.reauthErrorKey() != null}" class="alert alert-danger" role="alert" data-reauth-error
        th:text="#{${@ui.reauthErrorKey()}}">Re-authentication did not confirm a fresh sign-in.</p>
-    <div th:if="${formErrorDetail != null and projectForm == null and editForm == null and attrForm == null and codeForm == null and syncForm == null and authorGrantForm == null and revokeGrantForm == null and aliasForm == null and deleteSessionForm == null and presetForm == null and deletePresetForm == null and registerForm == null and editClientForm == null and revokeClientForm == null and revokeFamilyForm == null and revokeAllForm == null and retireKeyForm == null and failedWaiverId == null and !#bools.isTrue(editFormFailed) and !#bools.isTrue(retractFailed)}" class="alert alert-danger" role="alert">
+    <!--/* the one alert of a refused form that has no alert of its own: a dialog, the state panel (statusFormFailed) and the
+           milestones of an item (linkedMilestones) show theirs */-->
+    <div th:if="${formErrorDetail != null and projectForm == null and editForm == null and attrForm == null and codeForm == null and syncForm == null and authorGrantForm == null and revokeGrantForm == null and aliasForm == null and deleteSessionForm == null and presetForm == null and deletePresetForm == null and registerForm == null and editClientForm == null and revokeClientForm == null and revokeFamilyForm == null and revokeAllForm == null and retireKeyForm == null and failedWaiverId == null and statusFormFailed == null and linkedMilestones == null and !#bools.isTrue(editFormFailed) and !#bools.isTrue(retractFailed)}" class="alert alert-danger" role="alert">
       <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
       <p th:text="${formErrorDetail}">Validation failed.</p>
     </div>
@@ -266,7 +268,7 @@
                 data-dirty-message=#{modal.dirtyMessage},data-dirty-discard=#{modal.dirtyDiscard},data-dirty-keep=#{modal.dirtyKeep},
                 data-preset-applied=#{grants.presets.applied('{0}')},
                 data-preview-show-all=#{code.previewShowAll('{0}')},data-preview-collapse=#{code.previewCollapse},
-                data-sort-scope-note=#{grid.sortScopeNotice}"></div>
+                data-sort-scope-notice=#{grid.sortScopeNotice}"></div>
   <p id="navigation-status" class="sr-only" role="status"
      th:if="${@ui.console() and !#bools.isTrue(enrolling) and active != 'login' and active != 'oauth-entry' and active != 'oauth-flow' and active != 'public'}"
      th:attr="data-loading=#{navigation.loading},data-write-failed=#{navigation.writeFailed},
@@ -563,6 +565,13 @@
 
 <time th:fragment="time(instant)" th:if="${instant != null}" th:attr="datetime=${instant}" th:text="${instant}">2026-01-01T00:00:00Z</time>
 
+<!-- what is wrong with one input of the form that was refused; the input names the id of it in aria-describedby -->
+<!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="errorId" type="java.lang.String"*/-->
+<!--/*@thymesVar id="inputName" type="java.lang.String"*/-->
+<p th:fragment="inputError(inputName, errorId)" th:if="${fieldErrors != null and fieldErrors.containsKey(inputName)}"
+   th:id="${errorId}" class="field-error" th:text="${fieldErrors.get(inputName)}">Not valid.</p>
+
 <!-- a link for an evidence address: only http and https become links, anything else stays plain text -->
 <th:block th:fragment="evidence(address)">
   <a th:if="${@links.isHttp(address)}" th:href="${address}" th:title="${address}"
@@ -612,7 +621,8 @@
       <dd>
         <span class="deliverable-ref-row">
           <code th:text="${d.deliverableRef()}">ref</code>
-          <button type="button" class="secondary btn-sm" th:attr="data-copy=${d.deliverableRef()}" th:text="#{common.copy}">Copy</button>
+          <button type="button" class="secondary btn-sm"
+                  th:attr="data-copy=${d.deliverableRef()},aria-label=|#{common.copy}: ${d.deliverableRef()}|" th:text="#{common.copy}">Copy</button>
         </span>
       </dd>
       <dt th:text="#{deliverables.attachment}">Server attachment</dt>
@@ -628,6 +638,40 @@
     </dl>
   </article>
 </div>
+
+<!-- the last changes of one record, with the link to all of them -->
+<section th:fragment="recentChanges(changes, historyHref)" class="card">
+  <!--/*@thymesVar id="changes" type="java.util.List<org.veridger.application.read.DetailService.ChangeSummary>"*/-->
+  <!--/*@thymesVar id="historyHref" type="java.lang.String"*/-->
+  <div class="card-header">
+    <h2 th:text="#{item.recent}">Recent changes</h2>
+    <a class="button secondary btn-sm" th:href="${historyHref}" th:text="#{item.fullHistory}">Full history</a>
+  </div>
+  <div th:if="${!#lists.isEmpty(changes)}" class="table-wrap" role="region" tabindex="0" th:attr="aria-label=#{item.recent}">
+    <table class="adaptive-table" role="table">
+      <caption class="sr-only" th:text="#{item.recent}">Recent changes</caption>
+      <thead role="rowgroup">
+        <tr role="row">
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{history.op}">Operation</th>
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{history.reason}">Reason</th>
+          <th scope="col" role="columnheader" class="col-p2" th:text="#{history.author}">Author</th>
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{col.at}">At</th>
+          <th scope="col" role="columnheader" class="col-p3" th:text="#{col.id}">ID</th>
+        </tr>
+      </thead>
+      <tbody role="rowgroup">
+        <tr th:each="h : ${changes}" role="row">
+          <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{history.op}">Operation</span><th:block th:text="${@labels.historyOp(h.op())}">Create</th:block></td>
+          <td class="cell-reason col-p1" role="cell"><span class="cell-label" th:text="#{history.reason}">Reason</span><th:block th:replace="~{fragments :: textPreview(${h.reason()}, 96)}"></th:block></td>
+          <td class="cell-owner col-p2" role="cell"><span class="cell-label" th:text="#{history.author}">Author</span><th:block th:text="${@sessionNames.labelHistory(h.author(), h.id())}">author</th:block></td>
+          <td class="cell-time col-p1" role="cell"><span class="cell-label" th:text="#{col.at}">At</span><th:block th:replace="~{fragments :: time(${h.at()})}"></th:block></td>
+          <td class="num cell-nowrap col-p3" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><th:block th:text="${h.id()}">1</th:block></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <p th:if="${#lists.isEmpty(changes)}" class="hint" th:text="#{item.noChanges}">No recent changes.</p>
+</section>
 
 <!-- reusable empty state distinguishing no rows vs no filter matches -->
 <div th:fragment="emptyState(hasFilters, resetHref)" class="empty-state">

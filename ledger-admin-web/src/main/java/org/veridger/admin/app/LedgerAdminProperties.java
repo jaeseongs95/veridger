@@ -11,7 +11,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -19,6 +18,7 @@ import org.springframework.util.StringUtils;
 import org.springframework.util.unit.DataSize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.veridger.release.RepositorySlug;
 import org.veridger.web.RequestBodyLimit;
 
 /**
@@ -199,15 +199,13 @@ public record LedgerAdminProperties(@Nullable String token, @Nullable String age
             @DefaultValue("0.0.0") String currentVersion,
             @Nullable Path schemaMigrationMarker) {
 
-        private static final Pattern REPOSITORY_PATTERN = Pattern.compile("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$");
-
         public Update {
             allowedDownloadHosts = allowedDownloadHosts.stream().map(h -> h.toLowerCase(Locale.ROOT)).toList();
         }
 
         @AssertTrue(message = "ledger.admin.update.repository must be of the form owner/repo")
         public boolean isRepositoryUsable() {
-            return StringUtils.hasText(repository) && REPOSITORY_PATTERN.matcher(repository).matches();
+            return RepositorySlug.isValid(repository);
         }
 
         @AssertTrue(message = "ledger.admin.update.api-base-url must be an http or https URL with a host and without "

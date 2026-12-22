@@ -18,6 +18,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 
@@ -150,6 +151,38 @@ class MarkdownSecurityTest {
         } finally {
             LocaleContextHolder.resetLocaleContext();
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "- [ ] ![](https://example.test/a.png \"Title only\") | Title only",
+        "- [ ] Press <kbd>Enter</kbd> now | Press &lt;kbd&gt;Enter&lt;/kbd&gt; now",
+        "- [ ] <b></b> | &lt;b&gt;&lt;/b&gt;",
+        "- [ ] a&nbsp;&nbsp;b | a b"
+    })
+    @DisplayName("the box of a task is named by what a reader sees of its item: the title of an image without alternative text, "
+            + "raw HTML as the text it is shown as, and invisible characters as one space")
+    void theBoxOfATaskIsNamedByItsVisibleText(String item, String name) {
+        assertThat(markdown.render(item)).contains("aria-label=\"" + name + "\"");
+    }
+
+    @Test
+    @DisplayName("the box of a task whose item holds only invisible characters is named as a task without text")
+    void theBoxOfATaskWithoutAVisibleCharacterIsNamedAsUnnamed() {
+        try {
+            LocaleContextHolder.setLocale(Locale.ENGLISH);
+            assertThat(markdown.render("- [ ] &nbsp;")).contains("aria-label=\"Open task\"");
+            assertThat(markdown.render("- [x] ![&#x3164;](https://example.test/a.png \"&nbsp;\")"))
+                    .contains("aria-label=\"Completed task\"");
+        } finally {
+            LocaleContextHolder.resetLocaleContext();
+        }
+    }
+
+    @Test
+    @DisplayName("the alternative text of an image over two lines keeps the space between them")
+    void theLinesOfAnAlternativeTextStayApart() {
+        assertThat(markdown.render("![first\nsecond](https://example.test/a.png)")).contains("<p>first second</p>");
     }
 
     @ParameterizedTest
@@ -365,6 +398,33 @@ class MarkdownSecurityTest {
         String small = "|-|\n| A | B |\n|---|---|\n" + "| 1 | 2 |\n".repeat(20);
         assertThat(SafeMarkdown.exceedsTableCellBudget(small)).isFalse();
         assertThat(markdown.render(small)).contains("<table>");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0x3000, 0x2003, 0x2028, 0x1680})
+    @DisplayName("only spaces and tabs make a blank line: a line of another white space is a row of the table above it, so it "
+            + "does not end the cell estimate, and the text is rendered and previewed without the table")
+    void aLineOfOtherWhiteSpaceDoesNotEndTheTable(int whiteSpace) {
+        String head = "|" + "a|".repeat(500) + "\n|" + "-|".repeat(500) + "\n";
+        String table = head + Character.toString(whiteSpace) + "\n" + "|x|\n".repeat(2500);
+        assertThat(SafeMarkdown.exceedsTableCellBudget(table)).isTrue();
+        assertThat(markdown.render(table)).isNotEmpty().doesNotContain("<table>");
+        assertThat(SafeMarkdown.plainText(table)).startsWith("|a|a|");
+        String quoted = "> " + table.replace("\n", "\n> ");
+        assertThat(SafeMarkdown.exceedsTableCellBudget(quoted)).isTrue();
+
+        String ended = head + " \t\n" + "|x|\n".repeat(2500);
+        assertThat(SafeMarkdown.exceedsTableCellBudget(ended)).isFalse();
+    }
+
+    @Test
+    @DisplayName("a quote mark behind four spaces or a tab is a row of the table above it, and one behind fewer ends the table")
+    void anIndentedQuoteMarkDoesNotEndTheTable() {
+        String head = "|" + "a|".repeat(500) + "\n|" + "-|".repeat(500) + "\n";
+        String rows = "|x|\n".repeat(2500);
+        assertThat(SafeMarkdown.exceedsTableCellBudget(head + "    >\n" + rows)).isTrue();
+        assertThat(SafeMarkdown.exceedsTableCellBudget(head + "\t>\n" + rows)).isTrue();
+        assertThat(SafeMarkdown.exceedsTableCellBudget(head + "   >\n" + rows)).isFalse();
     }
 
     @Test

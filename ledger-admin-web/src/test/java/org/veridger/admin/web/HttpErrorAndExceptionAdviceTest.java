@@ -37,6 +37,8 @@ import org.springframework.web.servlet.DispatcherServlet;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.i18n.AcceptHeaderLocaleResolver;
 import org.thymeleaf.spring6.SpringTemplateEngine;
+import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LookupCode;
@@ -57,6 +59,7 @@ class HttpErrorAndExceptionAdviceTest {
         StaticMessageSource messages = new StaticMessageSource();
         messages.addMessage("form.error.summary", Locale.ENGLISH, "Check the highlighted fields.");
         messages.addMessage("form.error.code.REQUIRED", Locale.ENGLISH, "Enter a code.");
+        messages.addMessage("error.DUPLICATE_KEY", Locale.ENGLISH, "{0} is taken.");
         AdminProblems problems = new AdminProblems(messages, () -> FIXED_TRACE);
         AcceptHeaderLocaleResolver locales = new AcceptHeaderLocaleResolver();
         locales.setDefaultLocale(Locale.ENGLISH);
@@ -295,6 +298,20 @@ class HttpErrorAndExceptionAdviceTest {
                 ValidationException.invalid("otherField", ValidationReason.REQUIRED), unmappedPathReq);
         assertThat(unmappedPathView.getViewName()).isEqualTo("projects");
         assertThat(unmappedPathView.getModel()).doesNotContainKey("fieldErrors");
+
+        // a value that is taken marks the input that the form names for it, and only that conflict does
+        MockHttpServletRequest takenReq = dispatcherRequest(MediaType.TEXT_HTML_VALUE);
+        AdminHttpExceptionAdvice.recoverHtml(takenReq, "projects", Map::of,
+                Map.of(AdminHttpExceptionAdvice.TAKEN_VALUE, "projectCode"));
+        ModelAndView takenView = (ModelAndView) advice.ledger(
+                new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("demo")), takenReq);
+        assertThat(takenView.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(takenView.getModel()).containsEntry("firstErrorField", "projectCode")
+                .containsEntry("fieldErrors", Map.of("projectCode", "demo is taken."))
+                .containsEntry("formErrorDetail", "Check the highlighted fields.");
+        ModelAndView staleView = (ModelAndView) advice.ledger(
+                new ConflictException(ConflictCode.VERSION_CONFLICT, List.of("project", "demo", "1", "2")), takenReq);
+        assertThat(staleView.getModel()).doesNotContainKey("fieldErrors");
 
         // 5xx failure ignores registered 4xx HTML recovery and renders error view
         MockHttpServletRequest serverErrorWithRecovery = dispatcherRequest(MediaType.TEXT_HTML_VALUE);

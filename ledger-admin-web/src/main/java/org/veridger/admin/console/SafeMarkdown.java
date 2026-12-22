@@ -7,7 +7,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.ResourceBundle;
 import java.util.Set;
 import java.util.stream.IntStream;
@@ -18,15 +17,10 @@ import org.commonmark.ext.gfm.tables.TableCell;
 import org.commonmark.ext.gfm.tables.TablesExtension;
 import org.commonmark.ext.task.list.items.TaskListItemMarker;
 import org.commonmark.ext.task.list.items.TaskListItemsExtension;
-import org.commonmark.node.Code;
-import org.commonmark.node.HardLineBreak;
 import org.commonmark.node.Heading;
 import org.commonmark.node.Image;
 import org.commonmark.node.Link;
-import org.commonmark.node.ListBlock;
 import org.commonmark.node.Node;
-import org.commonmark.node.SoftLineBreak;
-import org.commonmark.node.Text;
 import org.commonmark.parser.Parser;
 import org.commonmark.renderer.NodeRenderer;
 import org.commonmark.renderer.html.AttributeProvider;
@@ -34,8 +28,11 @@ import org.commonmark.renderer.html.HtmlNodeRendererContext;
 import org.commonmark.renderer.html.HtmlRenderer;
 import org.commonmark.renderer.html.HtmlWriter;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Component;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Safe server-side CommonMark (GFM) renderer exposed to Thymeleaf via model attribute {@code markdown}
@@ -60,6 +57,8 @@ import org.springframework.stereotype.Component;
 @Component("markdown")
 public class SafeMarkdown {
 
+    private static final Logger LOG = LoggerFactory.getLogger(SafeMarkdown.class);
+
     /** Maximum raw input length accepted by the full Markdown parser before falling back to escaped plain text. */
     static final int MAX_INPUT_CHARS = 65_536;
 
@@ -68,6 +67,9 @@ public class SafeMarkdown {
 
     /** Hard ceiling on rendered HTML output characters for a single Markdown field. */
     static final int MAX_OUTPUT_CHARS = 131_072;
+
+    /** The indentation from which a mark at the start of a line is text and starts no block. */
+    private static final int CODE_INDENT = 4;
 
     /** Minimum output budget granted to short inputs (so normal tags/links never hit the multiplier cap). */
     private static final int MIN_OUTPUT_BUDGET = 16_384;
@@ -143,19 +145,52 @@ public class SafeMarkdown {
         if (text == null || text.isBlank()) {
             return "";
         }
-        String normalized = text.replace("\r\n", "\n").replace('\r', '\n');
-        if (normalized.length() > MAX_INPUT_CHARS) {
+        String normalized = withLineFeeds(text);
+        Node document = parse(normalized);
+        if (document == null) {
             return renderPlainText(normalized);
         }
-        int outputBudget = outputBudgetFor(normalized.length());
-        Parser parser = exceedsTableCellBudget(normalized) ? NO_TABLES_PARSER : PARSER;
         try {
-            Node document = parser.parse(normalized);
-            BoundedAppendable out = new BoundedAppendable(outputBudget);
+            BoundedAppendable out = new BoundedAppendable(outputBudgetFor(normalized.length()));
             RENDERERS.get(headingLevel - CARD_HEADING_LEVEL).render(document, out);
             return out.toString();
-        } catch (OutputBudgetExceededException | IllegalArgumentException ex) {
+        } catch (OutputBudgetExceededException _) {
+            LOG.debug("the rendered Markdown is over its output budget and is shown as plain text");
             return renderPlainText(normalized);
+        }
+    }
+
+    /**
+     * The text a reader sees of {@code text} once rendered, on one line ({@link MarkdownText}). A text that is not parsed (over
+     * a budget of the parser) or shows nothing but formatting is given as it is written, on one line.
+     */
+    static String plainText(String text) {
+        String normalized = withLineFeeds(text);
+        Node document = parse(normalized);
+        String shown = document == null ? "" : MarkdownText.of(document);
+        return shown.isEmpty()
+                ? VisibleText.collapseInvisibleRuns(normalized.substring(0, Math.min(normalized.length(), MAX_INPUT_CHARS)))
+                : shown;
+    }
+
+    private static String withLineFeeds(String text) {
+        return text.replace("\r\n", "\n").replace('\r', '\n');
+    }
+
+    /**
+     * The one way untrusted text gets to the Markdown parser: within the input budget, and without tables when their cells are
+     * over the cell budget. Null when the text is over the input budget or the parser refuses it.
+     */
+    private static @Nullable Node parse(String normalized) {
+        if (normalized.length() > MAX_INPUT_CHARS) {
+            return null;
+        }
+        try {
+            return (exceedsTableCellBudget(normalized) ? NO_TABLES_PARSER : PARSER).parse(normalized);
+        } catch (IllegalArgumentException refused) {
+            LOG.warn("the Markdown parser refused a text of {} characters, which is shown as plain text",
+                    normalized.length(), refused);
+            return null;
         }
     }
 
@@ -175,16 +210,16 @@ public class SafeMarkdown {
      * Linear-time pre-check that estimates total GFM table cells (columns x rows) across candidate tables. Prevents
      * CommonMark's table row-padding from amplifying small inputs into megabytes of HTML or throwing {@code maxCells}
      * exceptions. Every line that reads as a delimiter row counts, with the header above it and every following line of
-     * its block (up to the next blank line), each padded to its columns: no line is skipped, so a delimiter-like line
-     * cannot hide a larger table further down the same block. Blocks that overlap count more than once, which only makes
-     * the estimate safer.
+     * its block (up to the next line that {@link #endsBlock}), each padded to its columns: no line is skipped, so a
+     * delimiter-like line cannot hide a larger table further down the same block. Blocks that overlap count more than once,
+     * which only makes the estimate safer.
      */
     static boolean exceedsTableCellBudget(String normalized) {
         String[] lines = normalized.split("\n", -1);
         int[] blockEnd = new int[lines.length + 1];
         blockEnd[lines.length] = lines.length;
         for (int i = lines.length - 1; i >= 0; i--) {
-            blockEnd[i] = stripQuotePrefix(lines[i]).isBlank() ? i : blockEnd[i + 1];
+            blockEnd[i] = endsBlock(lines[i]) ? i : blockEnd[i + 1];
         }
         long estimatedCells = 0L;
         for (int i = 0; i < lines.length; i++) {
@@ -253,6 +288,30 @@ public class SafeMarkdown {
         for (int i = a; i < b; i++) {
             if (s.charAt(i) != '-') {
                 return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Whether {@code line} is blank to the parser, which ends a table: only spaces, tabs and quote marks. Any other white space
+     * is text, and so is a quote mark behind four spaces or a tab: such a line continues the table above it as a row.
+     */
+    private static boolean endsBlock(String line) {
+        int spaces = 0;
+        for (int i = 0; i < line.length(); i++) {
+            switch (line.charAt(i)) {
+                case ' ' -> spaces++;
+                case '\t' -> spaces += CODE_INDENT;
+                case '>' -> {
+                    if (spaces >= CODE_INDENT) {
+                        return false;
+                    }
+                    spaces = 0;
+                }
+                default -> {
+                    return false;
+                }
             }
         }
         return true;
@@ -439,7 +498,7 @@ public class SafeMarkdown {
         }
 
         private void renderTaskMarker(TaskListItemMarker marker) {
-            String label = itemText(marker);
+            String label = MarkdownText.ofItem(marker);
             if (label.isEmpty()) {
                 label = unnamedTaskLabel(marker.isChecked());
             }
@@ -452,35 +511,6 @@ public class SafeMarkdown {
             attrs.put("aria-label", label);
             html.tag("input", context.extendAttributes(marker, "input", attrs), true);
             html.raw(" ");
-        }
-
-        /**
-         * The text of the item of {@code marker}, which names its box: the lines of the item joined by a space, without the
-         * items of a list nested in it (each of them has a box of its own).
-         */
-        private static String itemText(TaskListItemMarker marker) {
-            StringBuilder out = new StringBuilder();
-            for (Node sib = marker.getNext(); sib != null; sib = sib.getNext()) {
-                if (!(sib instanceof ListBlock)) {
-                    collectPlainText(sib, out);
-                    out.append(' ');
-                }
-            }
-            return out.toString().replaceAll("\\s+", " ").strip();
-        }
-
-        private static void collectPlainText(Node node, StringBuilder out) {
-            if (node instanceof Text t) {
-                out.append(t.getLiteral());
-            } else if (node instanceof Code c) {
-                out.append(c.getLiteral());
-            } else if (node instanceof SoftLineBreak || node instanceof HardLineBreak) {
-                out.append(' ');
-            } else {
-                for (Node child = node.getFirstChild(); child != null; child = child.getNext()) {
-                    collectPlainText(child, out);
-                }
-            }
         }
 
         private void renderHeading(Heading heading) {
@@ -515,10 +545,8 @@ public class SafeMarkdown {
 
         private void renderImage(Image image) {
             // Never emit <img> or clickable remote image URLs (prevents remote tracking / CSP violations).
-            String alt = collectPlainText(image);
-            String label = !alt.isBlank() ? alt : (image.getTitle() != null && !image.getTitle().isBlank()
-                    ? image.getTitle().strip() : "");
-            if (!label.isBlank()) {
+            String label = MarkdownText.of(image);
+            if (!label.isEmpty()) {
                 html.text(label);
             }
         }
@@ -539,24 +567,6 @@ public class SafeMarkdown {
                 Node next = child.getNext();
                 context.render(child);
                 child = next;
-            }
-        }
-
-        private static String collectPlainText(Node parent) {
-            StringBuilder sb = new StringBuilder();
-            appendPlainText(parent, sb);
-            return sb.toString().strip();
-        }
-
-        private static void appendPlainText(Node node, StringBuilder out) {
-            for (Node child = node.getFirstChild(); child != null; child = child.getNext()) {
-                if (child instanceof org.commonmark.node.Text t) {
-                    out.append(t.getLiteral());
-                } else if (child instanceof org.commonmark.node.Code c) {
-                    out.append(c.getLiteral());
-                } else if (Objects.nonNull(child.getFirstChild())) {
-                    appendPlainText(child, out);
-                }
             }
         }
     }

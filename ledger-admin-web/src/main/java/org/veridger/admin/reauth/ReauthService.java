@@ -115,7 +115,9 @@ public class ReauthService {
         PublicKeyCredentialRequestOptions options = operations.createCredentialRequestOptions(
                 new ImmutablePublicKeyCredentialRequestOptionsRequest(null));
         HttpSession session = request.getSession(true);
-        session.setAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR, options);
+        synchronized (WebUtils.getSessionMutex(session)) {
+            session.setAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR, options);
+        }
         List<AllowCredential> allow = new ArrayList<>();
         for (PublicKeyCredentialDescriptor desc : options.getAllowCredentials()) {
             Bytes id = desc.getId();
@@ -203,10 +205,7 @@ public class ReauthService {
         if (registrationId == null) {
             throw ValidationException.invalid("reauth", ValidationReason.REAUTH_REQUIRED);
         }
-        HttpSession session = request.getSession(true);
-        session.setAttribute(ReauthSession.OIDC_PENDING_ATTR, Boolean.TRUE);
-        session.setAttribute(ReauthSession.OIDC_RETURN_ATTR, ReauthSession.safeReturnTo(returnTo));
-        session.setAttribute(ReauthSession.OIDC_ACTOR_ATTR, actor.value());
+        ReauthSession.requestOidc(request.getSession(true), actor, returnTo);
         return "/oauth2/authorization/" + registrationId;
     }
 

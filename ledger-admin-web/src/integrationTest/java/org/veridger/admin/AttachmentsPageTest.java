@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.CopyButton;
 import org.veridger.admin.support.MutableClock;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
@@ -170,9 +171,10 @@ class AttachmentsPageTest {
 
         assertThat(english).contains("<h1>Attachments</h1>", "href=\"/deliverables\"", ">View deliverables<",
                 "aria-labelledby=\"attachment-summary-heading\"", "id=\"attachment-current-path\">" + DIRECTORY + "<",
-                "class=\"secondary btn-sm\" data-copy=\"" + DIRECTORY + "\"", "aria-label=\"Copy the storage location path\"",
                 "id=\"attachment-current-limit\">" + limit + " KiB<")
                 .doesNotContain("<datalist", "Attachment check", "id=\"attachments-not-configured\"");
+        assertThat(CopyButton.of(english)).as("the copy button of the storage location")
+                .containsExactly(new CopyButton(CopyButton.LOOK, DIRECTORY.toString(), "Copy the storage location path", "Copy"));
         String storage = card(english, "attachment-storage");
         assertThat(storage).contains("aria-labelledby=\"attachment-storage-heading\"",
                 "id=\"attachment-storage-no-other\"", "There is no other prepared location. Create a new location below.",

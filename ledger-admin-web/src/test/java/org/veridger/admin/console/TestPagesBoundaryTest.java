@@ -145,7 +145,8 @@ class TestPagesBoundaryTest {
         Pages pages = new Pages(mock(SessionNames.class), new SafeMarkdown()) {
             @Override
             public <T> FailurePage<T> failureFrom(jakarta.servlet.http.HttpServletRequest req, String view,
-                    Function<T, PageModel> present) {
+                    Map<String, String> inputs, Function<T, PageModel> present) {
+                assertThat(inputs).containsEntry("reason", "reason");
                 return page -> recoveredPage.set(present.apply(page.get()));
             }
         };

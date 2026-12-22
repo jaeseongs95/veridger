@@ -83,6 +83,14 @@ export function isSafeInternalHref(href) {
   }
 }
 
+/** The path of {@code address} (sent by the server, with or without the origin) on this origin, or null when it leads elsewhere. */
+export function internalPath(address) {
+  if (typeof address !== "string" || !URL.canParse(address, window.location.href)) { return null; }
+  const url = new URL(address, window.location.href);
+  const path = url.pathname + url.search + url.hash;
+  return url.origin === window.location.origin && isSafeInternalHref(path) ? path : null;
+}
+
 /**
  * The root address of the application: the page names it in {@code <meta name="veridger-base">} (with the context path of
  * the server); a page without it is served at the root of its origin.

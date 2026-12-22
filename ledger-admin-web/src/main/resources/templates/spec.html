@@ -96,35 +96,7 @@
         </div>
       </details>
 
-      <section class="card">
-        <div class="card-header">
-          <h2 th:text="#{item.recent}">Recent changes</h2>
-          <a class="button secondary btn-sm" th:href="@{/history(project=${spec.projectId()}, entity='spec', entityId=${spec.id()})}" th:text="#{item.fullHistory}">Full history</a>
-        </div>
-        <div th:if="${!#lists.isEmpty(spec.recentChanges())}" class="table-wrap">
-          <table class="adaptive-table" role="table">
-            <thead role="rowgroup">
-              <tr role="row">
-                <th scope="col" role="columnheader" class="col-p1" th:text="#{history.op}">Operation</th>
-                <th scope="col" role="columnheader" class="col-p1" th:text="#{history.reason}">Reason</th>
-                <th scope="col" role="columnheader" class="col-p2" th:text="#{history.author}">Author</th>
-                <th scope="col" role="columnheader" class="col-p1" th:text="#{col.at}">At</th>
-                <th scope="col" role="columnheader" class="col-p3" th:text="#{col.id}">ID</th>
-              </tr>
-            </thead>
-            <tbody role="rowgroup">
-              <tr th:each="h : ${spec.recentChanges()}" role="row">
-                <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{history.op}">Operation</span><th:block th:text="${@labels.historyOp(h.op())}">Create</th:block></td>
-                <td class="cell-reason col-p1" role="cell"><span class="cell-label" th:text="#{history.reason}">Reason</span><th:block th:replace="~{fragments :: textPreview(${h.reason()}, 96)}"></th:block></td>
-                <td class="cell-owner col-p2" role="cell"><span class="cell-label" th:text="#{history.author}">Author</span><th:block th:text="${@sessionNames.labelHistory(h.author(), h.id())}">author</th:block></td>
-                <td class="cell-time col-p1" role="cell"><span class="cell-label" th:text="#{col.at}">At</span><time th:replace="~{fragments :: time(${h.at()})}">t</time></td>
-                <td class="num cell-nowrap col-p3" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><th:block th:text="${h.id()}">1</th:block></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p th:if="${#lists.isEmpty(spec.recentChanges())}" class="hint" th:text="#{item.noChanges}">No recent changes.</p>
-      </section>
+      <section th:replace="~{fragments :: recentChanges(${spec.recentChanges()}, @{/history(project=${spec.projectId()}, entity='spec', entityId=${spec.id()})})}"></section>
     </div>
   </div>
 </main>

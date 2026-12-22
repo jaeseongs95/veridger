@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
+import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LedgerException;
@@ -24,11 +26,9 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
-import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.server.ServletServerHttpRequest;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.InitBinder;
@@ -59,6 +59,8 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     private static final Logger LOG = LoggerFactory.getLogger(AdminHttpExceptionAdvice.class);
     private static final String RECOVERY_ATTRIBUTE = AdminHttpExceptionAdvice.class.getName() + ".htmlFormRecovery";
     static final String ERROR_VIEW = "error";
+    /** In the inputs of a form that marks them: the input whose value has to be free, marked when the value is taken. */
+    public static final String TAKEN_VALUE = ConflictCode.DUPLICATE_KEY.token();
     /**
      * The headers that a problem of a standard exception of Spring carries: the methods of a 405 ({@code Allow}) and the
      * media types of a 415 or a 406 ({@code Accept}, {@code Accept-Patch}). No other header of the base handler's response
@@ -97,6 +99,7 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
      * is not shown as the path and the pattern of the failure: the page gets {@code fieldErrors} (input name to a
      * sentence for a person, in the order of the failures), {@code firstErrorField} (the input to focus) and a banner
      * that points at the marked inputs. A failure with another path, or of another kind, keeps the banner of the failure.
+     * A value that is taken already has no path; its input is the one named for {@link #TAKEN_VALUE}.
      */
     public static void recoverHtml(HttpServletRequest request, String view,
             Supplier<Map<String, @Nullable Object>> model, Map<String, String> inputs) {
@@ -171,7 +174,7 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     }
 
     private Object render(ProblemDetail problem, HttpServletRequest request, LedgerException failure) {
-        if (inDispatcher(request) && navigates(request)) {
+        if (inDispatcher(request) && BrowserNavigation.navigates(request)) {
             int status = problem.getStatus();
             // the problem of a ledger failure always has its code, and its status is a client or a server error
             // (AdminProblems.problem)
@@ -183,8 +186,9 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
                 Map<String, @Nullable Object> page = new LinkedHashMap<>(model.get());
                 page.put("formErrorDetail", problem.getDetail());
                 page.put("formErrorCode", code);
-                if (failure instanceof ValidationException invalid && inputs != null) {
-                    markInputs(page, invalid, inputs, locales.resolveLocale(request));
+                if (inputs != null) {
+                    Locale locale = locales.resolveLocale(request);
+                    markInputs(page, inputSentences(failure, problem, locale), inputs, locale);
                 }
                 return new ModelAndView(view, page, HttpStatus.valueOf(status));
             }
@@ -209,13 +213,22 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
      * of {@link SecurityErrorPages}; a fetch of a page script ({@link SecurityErrorPages#wantsPage}) keeps the problem.
      */
     private boolean refusedBeforeDispatcher(HttpServletRequest request) {
-        return !inDispatcher(request) && navigates(request) && securityPages.wantsPage(request);
+        return !inDispatcher(request) && BrowserNavigation.navigates(request) && securityPages.wantsPage(request);
+    }
+
+    /** What is wrong with the inputs, by the path of the failure; nothing for a failure that is not about an input. */
+    private Map<String, String> inputSentences(LedgerException failure, ProblemDetail problem, Locale locale) {
+        if (failure instanceof ValidationException invalid) {
+            return problems.fieldMessages(invalid, locale);
+        }
+        String detail = problem.getDetail();
+        return failure instanceof ConflictException && failure.code() == ConflictCode.DUPLICATE_KEY && detail != null
+                ? Map.of(TAKEN_VALUE, detail) : Map.of();
     }
 
     /** Puts the sentences of the failed inputs on the page when every path of the failure is an input of the form. */
-    private void markInputs(Map<String, @Nullable Object> model, ValidationException failure, Map<String, String> inputs,
-            Locale locale) {
-        Map<String, String> sentences = problems.fieldMessages(failure, locale);
+    private void markInputs(Map<String, @Nullable Object> model, Map<String, String> sentences,
+            Map<String, String> inputs, Locale locale) {
         if (sentences.isEmpty()) {
             return;
         }
@@ -258,19 +271,5 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     /** A page can be rendered only inside the dispatcher, not for a failure that a filter hands over before it runs. */
     static boolean inDispatcher(HttpServletRequest request) {
         return request.getAttribute(DispatcherServlet.WEB_APPLICATION_CONTEXT_ATTRIBUTE) != null;
-    }
-
-    /**
-     * A browser navigation names {@code text/html} in its Accept header with a quality above zero; an API client does
-     * not ({@code text/html;q=0} says that HTML is not acceptable, RFC 9110 section 12.4.2).
-     */
-    static boolean navigates(HttpServletRequest request) {
-        try {
-            return new ServletServerHttpRequest(request).getHeaders().getAccept().stream()
-                    .anyMatch(type -> MediaType.TEXT_HTML.equalsTypeAndSubtype(type) && type.getQualityValue() > 0);
-        } catch (InvalidMediaTypeException invalid) {
-            LOG.debug("ignoring malformed Accept header when choosing error representation", invalid);
-            return false;
-        }
     }
 }

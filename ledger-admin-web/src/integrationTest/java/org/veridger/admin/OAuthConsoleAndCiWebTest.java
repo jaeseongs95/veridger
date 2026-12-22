@@ -33,6 +33,7 @@ import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.RefusedInput;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.ci.ProjectCiScreens.CreatedCiToken;
@@ -519,6 +520,34 @@ class OAuthConsoleAndCiWebTest {
                 .andReturn().getResponse().getContentAsString();
         assertThat(auditHtml).contains("CI_TOKEN_ISSUE").contains("CI_TOKEN_REVOKE").contains("OIDC_TRUST_SET")
                 .contains("TOKEN");
+    }
+
+    @Test
+    @DisplayName("a refused upload token, trust policy, runtime setting or key retirement comes back with the input to change "
+            + "marked and told what is wrong with it")
+    void refusedFormsMarkTheInputToChange() throws Exception {
+        String ciPage = "/projects/" + seeds.project().project() + "/ci";
+        Browser owner = Browser.signedIn(mvc);
+        String csrf = owner.csrfOf(ciPage);
+
+        assertThat(marked(owner, csrf, ciPage + "/tokens", "label", "Nightly", "ttlDays", "0")).containsExactly("ci-token-ttl");
+        assertThat(marked(owner, csrf, ciPage + "/tokens", "label", " ", "ttlDays", "14")).containsExactly("ci-token-label");
+        reauthenticate(owner, csrf, ciPage);
+        assertThat(marked(owner, csrf, ciPage + "/trust", "label", "Release", "issuer", "https://oidc.ci.example.test",
+                "audience", "veridger:test-server", "subjectPattern", "*")).containsExactly("ci-oidc-subject");
+        reauthenticate(owner, csrf, "/oauth?tab=settings");
+        assertThat(marked(owner, csrf, "/oauth/settings", "opState", "ON", "dcrMaxClients", "0", "returnTo",
+                "/oauth?tab=settings")).containsExactly("oauth-dcr-max");
+        assertThat(marked(owner, csrf, "/oauth/keys/retire", "keyId", "ok_one", "confirmKeyId", "ok_other", "returnTo",
+                "/oauth?tab=keys")).containsExactly("retire-key-confirm");
+    }
+
+    /** The ids of the inputs that the page of the refused form marks; each names the sentence of its error. */
+    private static List<String> marked(Browser owner, String csrf, String uri, String... fields) throws Exception {
+        List<RefusedInput> inputs = RefusedInput.of(owner.perform(owner.form(uri, Form.of(fields), csrf))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString());
+        assertThat(inputs).extracting(RefusedInput::sentence).doesNotContain("");
+        return inputs.stream().map(RefusedInput::id).toList();
     }
 
     /** Re-authenticates {@code owner} with the admin token: one proof for the next step-up action. */

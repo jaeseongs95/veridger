@@ -28,6 +28,7 @@ import org.thymeleaf.spring6.view.ThymeleafViewResolver;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.RefusedInput;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
@@ -268,6 +269,7 @@ class VerificationPagesTest {
                 .contains("data-open-on-load=\"true\"")
                 .contains("role=\"alert\"")
                 .contains(">short</textarea>");
+        assertThat(RefusedInput.of(refused)).extracting(RefusedInput::id).containsExactly("retract-reason");
         assertThat(verifications.retraction(recorded.id())).isEmpty();
         post(browser, uri, uri + "/retract", "reason", "Recorded against the wrong task by mistake.",
                 "operationKey", UUID.randomUUID().toString())

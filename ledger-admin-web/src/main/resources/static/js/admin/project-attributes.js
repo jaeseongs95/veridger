@@ -7,19 +7,19 @@
 import { parseJsonObject, setField } from "./dom.js";
 import { onModalOpen, setUnreadable } from "./modal.js";
 
-// Stored attributes that cannot be read must not be replaced by defaults: the dialog says so and cannot be sent.
+// Stored attributes that cannot be read must not be replaced by defaults: the dialog says so and cannot be sent, and its
+// fields are empty instead of showing the values of the project opened before.
 function fillProjectAttributes(dialog, attrsJson) {
   const parsed = parseJsonObject(attrsJson, "the attributes of a project");
   setUnreadable(dialog, !parsed.ok);
-  if (!parsed.ok) { return; }
-  const values = parsed.value;
+  const values = parsed.ok ? parsed.value : {};
   dialog.querySelectorAll("[data-attr-name]").forEach((field) => {
     const name = field.dataset.attrName;
-    const fallback = field.dataset.attrDefault ? [field.dataset.attrDefault] : [];
+    const fallback = parsed.ok && field.dataset.attrDefault ? [field.dataset.attrDefault] : [];
     const list = Array.isArray(values[name]) ? values[name] : fallback;
     field.querySelectorAll("input[type=checkbox]").forEach((box) => { box.checked = list.includes(box.value); });
     field.querySelectorAll("select:not([data-attr-main]), input:not([type=checkbox]):not([type=hidden])").forEach((input) => {
-      if (input.tagName === "SELECT" && input.hasAttribute("data-attr-flag")) {
+      if (parsed.ok && input.tagName === "SELECT" && input.hasAttribute("data-attr-flag")) {
         input.value = list.includes("Y") ? "Y" : "N";
       } else {
         input.value = list.length > 0 ? list[0] : "";
@@ -50,7 +50,7 @@ function syncRulesEnforceInfo(set) {
   const summary = info.querySelector("[data-rules-enforce-summary]");
   if (summary && info.dataset.msgPattern) {
     summary.textContent = info.dataset.msgPattern
-      .replace("{0}", info.dataset.minHook || "17.0.0")
+      .replace("{0}", info.dataset.minHook)
       .replace("{1}", unacked);
   }
   info.hidden = select.value !== "ACK" && select.value !== "CHECK" && verifyRequired;

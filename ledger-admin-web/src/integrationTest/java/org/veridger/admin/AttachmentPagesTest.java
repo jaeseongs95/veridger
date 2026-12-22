@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.CopyButton;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.BundleFile;
 import org.veridger.admin.support.Seeds.Seeded;
@@ -190,8 +191,9 @@ class AttachmentPagesTest {
     void dlm15_deliverableAttachmentInline() throws Exception {
         String issue = seeds.issue(seeds.project(), "Evidence on the deliverable page");
         byte[] summary = "Verification <summary>".getBytes(StandardCharsets.UTF_8);
+        byte[] report = {2, 4, 6};
         String attachment = seeds.bundle(List.of(new BundleFile("summary.txt", "text/plain", summary),
-                new BundleFile("report.bin", "application/octet-stream", new byte[] {2, 4, 6})));
+                new BundleFile("report.bin", "application/octet-stream", report)));
         long id = deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(),
                 "issue", issue, "document", "inline-evidence", Seeds.REASON, null, "Inline bundle",
                 null, null, null, false, attachment)).deliverableId();
@@ -206,11 +208,12 @@ class AttachmentPagesTest {
         assertThat(page).contains("id=\"deliverable-attachment\"", "data-attachment-content", "<h3>summary.txt</h3>",
                 "<h3>report.bin</h3>", "Verification &lt;summary&gt;", "File information", download + "0", download + "1");
         assertNoPlaces(page, attachment);
-        String sha256 = Sha256.ofBytes(summary).hex();
-        assertThat(page).as("the copy buttons of the reference and of the SHA-256 look like the other copy buttons")
-                .contains("class=\"secondary btn-sm\" data-copy=\"inline-evidence\"",
-                        "class=\"secondary btn-sm\" data-copy=\"" + sha256 + "\"")
-                .doesNotContain("class=\"ghost btn-sm\" data-copy");
+        assertThat(CopyButton.of(page)).as("the copy buttons of the reference and of the SHA-256 look the same, and the name of "
+                        + "each tells what it copies")
+                .containsExactlyInAnyOrder(
+                        new CopyButton(CopyButton.LOOK, "inline-evidence", "Copy: inline-evidence", "Copy"),
+                        new CopyButton(CopyButton.LOOK, Sha256.ofBytes(summary).hex(), "Copy SHA-256 for summary.txt", "Copy"),
+                        new CopyButton(CopyButton.LOOK, Sha256.ofBytes(report).hex(), "Copy SHA-256 for report.bin", "Copy"));
         assertThat(list).contains("data-attachment-url=\"/attachments/" + attachment + "/details\"")
                 .doesNotContain("summary.txt", "report.bin", "data-attachment-content");
     }

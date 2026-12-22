@@ -66,6 +66,7 @@ public class AdminProblems {
 
     private static final Map<String, String> REASON_ERROR_KEYS = Map.of(
             "REQUIRED", "form.error.REQUIRED",
+            "MUST_NOT_BE_BLANK", "form.error.REQUIRED",
             "MUST_MATCH", "form.error.MUST_MATCH",
             "MUST_BE_AT_MOST_CHARS", "form.error.MUST_BE_AT_MOST_CHARS",
             "MUST_BE_CHARS_RANGE", "form.error.MUST_BE_CHARS_RANGE",

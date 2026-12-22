@@ -30,22 +30,22 @@ import org.veridger.domain.value.OwnerIdentity;
 @Controller
 public class ProjectCiController {
 
+    /** The inputs by the wire path of the failure; the page holds both forms, so the labels have names of their own. */
     private static final Map<String, String> TOKEN_INPUTS = Map.of(
-            "label", "label",
-            "milestoneId", "milestoneId",
+            "label", "tokenLabel",
+            "ttl_days", "ttlDays",
             "ttlDays", "ttlDays");
 
     private static final Map<String, String> TRUST_INPUTS = Map.of(
-            "label", "label",
+            "label", "policyLabel",
             "issuer", "issuer",
             "audience", "audience",
-            "subjectPattern", "subjectPattern",
+            "subject_pattern", "subjectPattern",
             "claimRulesText", "claimRulesText",
-            "claimRules", "claimRulesText",
-            "allowSync", "allowSync",
-            "refClaim", "refClaim",
-            "commitClaim", "commitClaim",
-            "state", "state");
+            "claim_rules", "claimRulesText",
+            "allow_sync", "allowSync",
+            "ref_claim", "refClaim",
+            "commit_claim", "commitClaim");
 
     /** Form payload for issuing a project CI upload token. */
     public record IssueTokenForm(@Nullable String label, @Nullable String milestoneId, @Nullable String ttlDays) {

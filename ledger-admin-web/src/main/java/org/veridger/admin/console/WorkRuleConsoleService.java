@@ -32,6 +32,9 @@ import org.veridger.domain.value.OwnerIdentity;
 @Service
 public class WorkRuleConsoleService {
 
+    /** The path of the list of the shared rule sets; the page of a set is below it. */
+    private static final String SETS = "/rule-sets";
+
     private final WorkRuleScreens screens;
     private final StepUpReauthResolver stepUps;
     private final ReauthService reauth;
@@ -48,14 +51,13 @@ public class WorkRuleConsoleService {
     }
 
     public PageModel sharedSetsPage(HttpServletRequest request) {
-        return withReauthModel(screens.sharedSetsPage(), request, "/rule-sets");
+        return withReauthModel(screens.sharedSetsPage(), request, SETS);
     }
 
     public PageModel sharedSetDetailPage(String setCode, @Nullable String tab, RuleFilter filter, @Nullable Long fromRev,
             @Nullable Long toRev,
             HttpServletRequest request) {
-        String safeReturn = "/rule-sets/" + setCode + (tab == null || tab.isBlank() ? "" : "?tab=" + tab);
-        return withReauthModel(screens.sharedSetDetailPage(setCode, tab, filter, fromRev, toRev), request, safeReturn);
+        return detailWithReauth(screens.sharedSetDetailPage(setCode, tab, filter, fromRev, toRev), request, setCode);
     }
 
     public void saveProjectDraft(String projectId, DraftForm form, OwnerIdentity actor,
@@ -101,26 +103,26 @@ public class WorkRuleConsoleService {
 
     public void createSharedSet(CreateSetForm form, OwnerIdentity actor, HttpServletRequest request,
             FailurePage<PageModel> failure) {
-        FailurePage<PageModel> wrapped = wrapReauth(failure, request, "/rule-sets");
+        FailurePage<PageModel> wrapped = wrapSets(failure, request);
         screens.createSharedSet(form, actor, wrapped);
     }
 
     public void renameSharedSet(String setCode, String name, OwnerIdentity actor, HttpServletRequest request,
             FailurePage<PageModel> failure) {
-        FailurePage<PageModel> wrapped = wrapReauth(failure, request, "/rule-sets/" + setCode);
+        FailurePage<PageModel> wrapped = wrapDetail(failure, request, setCode);
         screens.renameSharedSet(setCode, name, actor, wrapped);
     }
 
     public void retireSharedSet(String setCode, OwnerIdentity actor, HttpServletRequest request,
             FailurePage<PageModel> failure) {
-        FailurePage<PageModel> wrapped = wrapReauth(failure, request, "/rule-sets");
+        FailurePage<PageModel> wrapped = wrapSets(failure, request);
         screens.retireSharedSet(setCode, actor, wrapped);
     }
 
     /** Toggles {@code all_projects} on a shared set after spending one per-sign-in-method owner re-authentication. */
     public List<AffectedProjectRev> toggleAllProjects(String setCode, boolean allProjects, @Nullable String reason,
             @Nullable String reauthToken, OwnerIdentity actor, HttpServletRequest request, FailurePage<PageModel> failure) {
-        FailurePage<PageModel> wrapped = wrapReauth(failure, request, "/rule-sets/" + setCode);
+        FailurePage<PageModel> wrapped = wrapDetail(failure, request, setCode);
         wrapped.show(() -> screens.sharedSetDetailPage(setCode, "rules", RuleFilter.EMPTY, null, null));
         requireReauth(reauthToken, actor, request);
         return screens.toggleAllProjects(setCode, allProjects, reason, actor, wrapped);
@@ -128,13 +130,13 @@ public class WorkRuleConsoleService {
 
     public void saveSharedDraft(String setCode, DraftForm form, OwnerIdentity actor, HttpServletRequest request,
             FailurePage<PageModel> failure) {
-        FailurePage<PageModel> wrapped = wrapReauth(failure, request, "/rule-sets/" + setCode);
+        FailurePage<PageModel> wrapped = wrapDetail(failure, request, setCode);
         screens.saveSharedDraft(setCode, form, actor, wrapped);
     }
 
     public void deleteSharedDraft(String setCode, String ruleId, OwnerIdentity actor, HttpServletRequest request,
             FailurePage<PageModel> failure) {
-        FailurePage<PageModel> wrapped = wrapReauth(failure, request, "/rule-sets/" + setCode);
+        FailurePage<PageModel> wrapped = wrapDetail(failure, request, setCode);
         screens.deleteSharedDraft(setCode, ruleId, actor, wrapped);
     }
 
@@ -145,7 +147,7 @@ public class WorkRuleConsoleService {
     public PublishResult publishSharedSet(String setCode, @Nullable Long expectedDraftRev, @Nullable String reason,
             @Nullable String reauthToken,
             OwnerIdentity actor, HttpServletRequest request, FailurePage<PageModel> failure) {
-        FailurePage<PageModel> wrapped = wrapReauth(failure, request, "/rule-sets/" + setCode + "?tab=publish");
+        FailurePage<PageModel> wrapped = wrapDetail(failure, request, setCode);
         wrapped.show(() -> screens.sharedSetDetailPage(setCode, "publish", RuleFilter.EMPTY, null, null));
         StepUpState stepUp = prepareStepUp(reauthToken, actor, request);
         return screens.publishSharedSet(setCode, expectedDraftRev, reason, actor, wrapped, stepUp::requireAndConsume);
@@ -153,13 +155,13 @@ public class WorkRuleConsoleService {
 
     public RevertResult revertSharedDrafts(String setCode, long revNo, OwnerIdentity actor, HttpServletRequest request,
             FailurePage<PageModel> failure) {
-        FailurePage<PageModel> wrapped = wrapReauth(failure, request, "/rule-sets/" + setCode + "?tab=revisions");
+        FailurePage<PageModel> wrapped = wrapDetail(failure, request, setCode);
         return screens.revertSharedDrafts(setCode, revNo, actor, wrapped);
     }
 
     public void decideSharedProposal(String setCode, String proposalId, String decision, @Nullable String reason,
             long expectedVersion, OwnerIdentity actor, HttpServletRequest request, FailurePage<PageModel> failure) {
-        FailurePage<PageModel> wrapped = wrapReauth(failure, request, "/rule-sets/" + setCode + "?tab=proposals");
+        FailurePage<PageModel> wrapped = wrapDetail(failure, request, setCode);
         screens.decideSharedProposal(setCode, proposalId, decision, reason, expectedVersion, actor, wrapped);
     }
 
@@ -185,9 +187,20 @@ public class WorkRuleConsoleService {
         return stepUp;
     }
 
-    private FailurePage<PageModel> wrapReauth(FailurePage<PageModel> failure, HttpServletRequest request,
-            String returnTo) {
-        return supplier -> failure.show(() -> withReauthModel(supplier.get(), request, returnTo));
+    private FailurePage<PageModel> wrapSets(FailurePage<PageModel> failure, HttpServletRequest request) {
+        return supplier -> failure.show(() -> withReauthModel(supplier.get(), request, SETS));
+    }
+
+    private FailurePage<PageModel> wrapDetail(FailurePage<PageModel> failure, HttpServletRequest request, String setCode) {
+        return supplier -> failure.show(() -> detailWithReauth(supplier.get(), request, setCode));
+    }
+
+    /**
+     * The detail page of a set with the state of the re-authentication, which leads back to the tab that the page shows. The
+     * tab is the one the screen chose, never the text of the request.
+     */
+    private PageModel detailWithReauth(PageModel page, HttpServletRequest request, String setCode) {
+        return withReauthModel(page, request, SETS + "/" + setCode + "?tab=" + page.attributes().get("activeTab"));
     }
 
     private PageModel withReauthModel(PageModel base, HttpServletRequest request, String returnTo) {

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.CopyButton;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.write.RecordDeliverableCommand;
@@ -148,6 +149,9 @@ class DeliverablesPageTest {
                 "class=\"badge badge-passed\">Passed</span>",
                 "data-attachment-url=\"/attachments/", "/details?preview=false\"", "data-attachment-details",
                 "aria-controls=\"modal-history-attachment\"", Seeds.AUTHOR);
+        assertThat(issueRow).as("the buttons of each row have their own names")
+                .containsPattern("aria-label=\"[^\":]+: " + r.issue() + " / " + r.issueRow() + "\" title=\"")
+                .containsPattern("data-attachment-details[^>]*aria-label=\"[^\":]+: " + r.issue() + " / " + r.issueRow() + "\"");
         assertThat(issueRow).as("the kind badge stays on one line").contains(
                 "<td class=\"cell-nowrap col-p1\" role=\"cell\"><span class=\"cell-label\">Kind</span><span class=\"badge\" title=\"code_change\">Code change</span></td>");
         assertThat(issueRow).doesNotContain("<script>");
@@ -221,9 +225,9 @@ class DeliverablesPageTest {
                 "class=\"deliverable-card\"", "<code>doc-1</code>", "Spec document",
                 "<h2 id=\"deliverable-attachment-heading\">Attached files</h2>",
                 "<p class=\"hint\">No file archived on the server</p>", Seeds.AUTHOR);
-        assertThat(spec).as("the copy button of the reference looks like the other copy buttons of the attachments")
-                .contains("<button type=\"button\" class=\"secondary btn-sm\" data-copy=\"doc-1\">Copy</button>")
-                .doesNotContain("class=\"ghost btn-sm\" data-copy");
+        assertThat(CopyButton.of(spec)).as("the copy button of the reference looks like the other copy buttons of the attachments, "
+                        + "and its name tells what it copies")
+                .containsExactly(new CopyButton(CopyButton.LOOK, "doc-1", "Copy: doc-1", "Copy"));
         assertThat(spec).doesNotContain("data-attachment-content", "deliverable-target-missing");
         String korean = page(browser, "/deliverables/" + r.specRow(), "ko");
         assertThat(korean).contains("<h1>산출물 #" + r.specRow() + "</h1>", ">목록으로</a>", ">대상 열기</a>",

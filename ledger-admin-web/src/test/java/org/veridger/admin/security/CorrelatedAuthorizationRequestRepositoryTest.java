@@ -213,6 +213,20 @@ class CorrelatedAuthorizationRequestRepositoryTest {
     }
 
     @Test
+    @DisplayName("a second cookie of the same name that opens nothing does not hide the cookie of the sign-in, in either order")
+    void aSecondCookieOfTheNameDoesNotHideTheSignIn() {
+        String state = "state-twice";
+        CorrelatedAuthorizationRequestRepository repo = repository();
+        Cookie made = begin(repo, state);
+        Cookie foreign = new Cookie(made.getName(), "c".repeat(43));
+
+        for (MockHttpServletRequest callback : List.of(callback(state, foreign, made), callback(state, made, foreign))) {
+            assertSameRequest(repo.loadAuthorizationRequest(callback), request(state));
+            assertSameRequest(repo.removeAuthorizationRequest(callback, new MockHttpServletResponse()), request(state));
+        }
+    }
+
+    @Test
     @DisplayName("a request whose parameters or attributes are not all text, or that does not fit into one cookie, is "
             + "refused when it is saved instead of coming back changed")
     void whatACookieCannotCarryIsRefused() {

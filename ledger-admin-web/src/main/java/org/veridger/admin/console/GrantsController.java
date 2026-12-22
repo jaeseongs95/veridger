@@ -4,7 +4,9 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
+import org.veridger.admin.web.AdminHttpExceptionAdvice;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.GrantPresetService.CreateCommand;
 import org.veridger.application.admin.GrantPresetService.DeleteCommand;
@@ -102,6 +104,14 @@ public class GrantsController {
         }
     }
 
+    /** The inputs of the forms by the wire path of the failure; the page holds all forms, so each has input names of its own. */
+    private static final Map<String, String> AUTHOR_INPUTS = Map.of("session_alias", "authorAlias", "expires_at",
+            "authorExpiresAt", "grant_note", "authorNote");
+    private static final Map<String, String> SYNC_INPUTS = Map.of("expires_at", "syncExpiresAt", "grant_note", "syncNote");
+    private static final Map<String, String> ALIAS_INPUTS = Map.of("session_alias", "alias");
+    private static final Map<String, String> PRESET_INPUTS = Map.of("name", "presetName", "description",
+            "presetDescription", "defaultExpiryDays", "presetExpiryDays", AdminHttpExceptionAdvice.TAKEN_VALUE, "presetName");
+
     private final GrantScreens grants;
     private final GrantPages grantPages;
     private final Pages pages;
@@ -125,7 +135,7 @@ public class GrantsController {
         GrantsFilter shown = GrantsFilter.returnedTo(form.returnTo());
         String author = form.resolvedAuthor();
         grants.grant(new GrantCommand(author, form.project(), form.scopes(), form.expiresAt(), form.note()),
-                form.alias(), shown.narrowing(), actor, recovery(request, shown, "authorGrantForm", form));
+                form.alias(), shown.narrowing(), actor, recovery(request, shown, AUTHOR_INPUTS, "authorGrantForm", form));
         flash.addFlashAttribute("flashKey", "flash.grantIssued");
         flash.addFlashAttribute("focusTarget", GrantPages.editButton(form.project()));
         return redirect(shown.selecting(author));
@@ -135,7 +145,8 @@ public class GrantsController {
     String rename(@ModelAttribute AliasForm form, OwnerIdentity actor, HttpServletRequest request,
             RedirectAttributes flash) {
         GrantsFilter shown = GrantsFilter.returnedTo(form.returnTo());
-        grants.rename(form.author(), form.alias(), shown.narrowing(), actor, recovery(request, shown, "aliasForm", form));
+        grants.rename(form.author(), form.alias(), shown.narrowing(), actor,
+                recovery(request, shown, ALIAS_INPUTS, "aliasForm", form));
         flash.addFlashAttribute("flashKey", "flash.sessionAliasSaved");
         flash.addFlashAttribute("focusTarget", GrantPages.ALIAS_BUTTON);
         return redirect(shown);
@@ -147,7 +158,7 @@ public class GrantsController {
         GrantsFilter shown = GrantsFilter.returnedTo(form.returnTo());
         SyncResult result = grants.sync(
                 new SyncCommand(form.author(), form.project(), form.scopes(), form.expiresAt(), form.note()),
-                shown.narrowing(), actor, recovery(request, shown, "syncForm", form));
+                shown.narrowing(), actor, recovery(request, shown, SYNC_INPUTS, "syncForm", form));
         flash.addFlashAttribute("flashKey", FlashKeys.grantSync(result));
         flash.addFlashAttribute("focusTarget", GrantPages.editButton(form.project()));
         return redirect(shown);
@@ -158,7 +169,7 @@ public class GrantsController {
             RedirectAttributes flash) {
         GrantsFilter shown = GrantsFilter.returnedTo(form.returnTo());
         grants.revoke(new RevokeCommand(form.author(), form.project(), form.scope()), shown.narrowing(), actor,
-                recovery(request, shown, "revokeGrantForm", form));
+                recovery(request, shown, Map.of(), "revokeGrantForm", form));
         flash.addFlashAttribute("flashKey", "flash.grantRevoked");
         flash.addFlashAttribute("focusTarget", GrantPages.DETAIL_HEADING);
         return redirect(shown);
@@ -170,7 +181,7 @@ public class GrantsController {
             RedirectAttributes flash) {
         GrantsFilter shown = GrantsFilter.returnedTo(form.returnTo());
         grants.deleteSession(form.author(), form.sessionNo(), form.confirmName(), shown.narrowing(), actor,
-                recovery(request, shown, "deleteSessionForm", form));
+                recovery(request, shown, Map.of(), "deleteSessionForm", form));
         flash.addFlashAttribute("flashKey", "flash.sessionDeleted");
         flash.addFlashAttribute("focusTarget", GrantPages.LIST_HEADING);
         return redirect(shown.selecting(null));
@@ -183,7 +194,7 @@ public class GrantsController {
         GrantsFilter shown = GrantsFilter.returnedTo(form.returnTo());
         grants.createPreset(
                 new CreateCommand(form.name(), form.description(), form.scopes(), form.defaultExpiryDays()),
-                shown.narrowing(), actor, recovery(request, shown, "presetForm", form));
+                shown.narrowing(), actor, recovery(request, shown, PRESET_INPUTS, "presetForm", form));
         flash.addFlashAttribute("flashKey", "flash.presetCreated");
         flash.addFlashAttribute("focusTarget", GrantPages.PRESETS_BUTTON);
         return redirect(shown);
@@ -197,7 +208,7 @@ public class GrantsController {
         grants.updatePreset(
                 new UpdateCommand(form.presetId(), form.expectedVersion(), form.name(), form.description(),
                         form.scopes(), form.defaultExpiryDays()),
-                shown.narrowing(), actor, recovery(request, shown, "presetForm", form));
+                shown.narrowing(), actor, recovery(request, shown, PRESET_INPUTS, "presetForm", form));
         flash.addFlashAttribute("flashKey", "flash.presetUpdated");
         flash.addFlashAttribute("focusTarget", GrantPages.PRESETS_BUTTON);
         return redirect(shown);
@@ -209,7 +220,7 @@ public class GrantsController {
             RedirectAttributes flash) {
         GrantsFilter shown = GrantsFilter.returnedTo(form.returnTo());
         grants.deletePreset(new DeleteCommand(form.presetId(), form.expectedVersion()), shown.narrowing(), actor,
-                recovery(request, shown, "deletePresetForm", form));
+                recovery(request, shown, Map.of(), "deletePresetForm", form));
         flash.addFlashAttribute("flashKey", "flash.presetDeleted");
         flash.addFlashAttribute("focusTarget", GrantPages.PRESETS_BUTTON);
         return redirect(shown);
@@ -220,7 +231,8 @@ public class GrantsController {
     }
 
     /** The page a refusal shows again: the page the form was sent from, with the form as it was typed under its name. */
-    private FailurePage<Access> recovery(HttpServletRequest request, GrantsFilter shown, String formKey, Object form) {
-        return pages.failureFrom(request, "grants", access -> grantPages.recovery(shown, formKey, form, access));
+    private FailurePage<Access> recovery(HttpServletRequest request, GrantsFilter shown, Map<String, String> inputs,
+            String formKey, Object form) {
+        return pages.failureFrom(request, "grants", inputs, access -> grantPages.recovery(shown, formKey, form, access));
     }
 }

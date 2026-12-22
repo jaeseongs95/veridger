@@ -13,6 +13,7 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -128,8 +129,7 @@ public class CorrelatedAuthorizationRequestRepository implements AuthorizationRe
         if (state == null) {
             return null;
         }
-        String value = readCookie(request, state);
-        return value == null ? null : open(name(state), value, state);
+        return openFirst(name(state), readCookies(request, state), state);
     }
 
     @Override
@@ -158,12 +158,12 @@ public class CorrelatedAuthorizationRequestRepository implements AuthorizationRe
         if (state == null) {
             return null;
         }
-        String value = readCookie(request, state);
-        if (value == null) {
+        List<String> values = readCookies(request, state);
+        if (values.isEmpty()) {
             return null;
         }
         String name = name(state);
-        OAuth2AuthorizationRequest taken = open(name, value, state);
+        OAuth2AuthorizationRequest taken = openFirst(name, values, state);
         // the sign-in of this cookie is done: its cookie goes, the cookies of other login tabs stay
         response.addHeader(HttpHeaders.SET_COOKIE, cookie(request, name, "", Duration.ZERO).toString());
         if (taken != null) {
@@ -203,6 +203,21 @@ public class CorrelatedAuthorizationRequestRepository implements AuthorizationRe
         System.arraycopy(nonce, 0, out, 1, NONCE_BYTES);
         System.arraycopy(ciphertext, 0, out, HEADER_BYTES, ciphertext.length);
         return ENCODER.encodeToString(out);
+    }
+
+    /**
+     * The request of the first of {@code values} that opens. A browser sends every cookie of a name that fits the request, also
+     * one that was set for another path or domain, in an order this application does not choose; a value that was not sealed
+     * here does not hide the one that was.
+     */
+    private @Nullable OAuth2AuthorizationRequest openFirst(String name, List<String> values, String state) {
+        for (String value : values) {
+            OAuth2AuthorizationRequest opened = open(name, value, state);
+            if (opened != null) {
+                return opened;
+            }
+        }
+        return null;
     }
 
     /**
@@ -282,21 +297,22 @@ public class CorrelatedAuthorizationRequestRepository implements AuthorizationRe
         return state == null || state.isBlank() ? null : state;
     }
 
-    /** The value of the cookie of the sign-in with {@code state}, or null when the browser sent none. */
-    private @Nullable String readCookie(HttpServletRequest request, String state) {
+    /** The values of the cookies named after the sign-in with {@code state}, in the order the browser sent them. */
+    private List<String> readCookies(HttpServletRequest request, String state) {
         Cookie[] cookies = request.getCookies();
         if (cookies == null) {
-            return null;
+            return List.of();
         }
         byte[] expectedName = name(state).getBytes(StandardCharsets.UTF_8);
+        List<String> values = new ArrayList<>();
         for (Cookie cookie : cookies) {
             String name = cookie.getName();
             if (name != null && MessageDigest.isEqual(expectedName, name.getBytes(StandardCharsets.UTF_8))
                     && cookie.getValue() != null) {
-                return cookie.getValue();
+                values.add(cookie.getValue());
             }
         }
-        return null;
+        return values;
     }
 
     private static String cookiePath(HttpServletRequest request) {

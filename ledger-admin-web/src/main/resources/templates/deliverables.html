@@ -142,7 +142,7 @@
             <span class="attachment-actions" th:if="${d.attachmentId() != null}">
               <button type="button" class="ghost attachment-action"
                       th:attr="data-attachment-url=@{/attachments/{id}/details(id=${d.attachmentId()}, preview=false)},
-                               aria-label=#{history.attachment.download},title=#{history.attachment.download}">
+                               aria-label=|#{history.attachment.download}: ${d.targetId()} / ${d.id()}|,title=#{history.attachment.download}">
                 <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                   <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
                 </svg>
@@ -150,7 +150,7 @@
               <button type="button" class="ghost attachment-action" data-attachment-details
                       aria-haspopup="dialog" aria-controls="modal-history-attachment"
                       th:attr="data-attachment-url=@{/attachments/{id}/details(id=${d.attachmentId()})},
-                               aria-label=#{history.attachment.details},title=#{history.attachment.details}">
+                               aria-label=|#{history.attachment.details}: ${d.targetId()} / ${d.id()}|,title=#{history.attachment.details}">
                 <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                   <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/>
                   <circle cx="12" cy="12" r="2.5"/>

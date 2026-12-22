@@ -93,7 +93,9 @@
           <th:block th:replace="~{rule-fragments :: reauthPanel('toggle', ${reauthMethod}, ${reauthFresh}, ${reauthReturnTo})}"></th:block>
           <div class="form-field">
             <label for="toggle-reason" th:text="#{history.reason}">Reason</label>
-            <textarea id="toggle-reason" name="reason" required minlength="10" maxlength="1000" rows="2"></textarea>
+            <textarea id="toggle-reason" name="reason" required minlength="10" maxlength="1000" rows="2"
+                      aria-describedby="toggle-reason-hint"></textarea>
+            <p id="toggle-reason-hint" class="hint" th:text="#{form.error.MUST_BE_CHARS_RANGE('10', '1000')}">Use 10 to 1000 characters.</p>
           </div>
           <div class="form-actions">
             <button type="submit" class="danger"

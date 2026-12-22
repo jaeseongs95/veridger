@@ -715,6 +715,8 @@
     cursor: pointer;
     display: inline-flex;
     align-items: center;
+    gap: var(--space-2);
+    list-style: none;
   }
 
   .filter-disclosure[open] summary {
@@ -1024,6 +1026,7 @@
     --vg-token-max-ch: 20;
     --vg-actions-max-ch: 48;
     --vg-col-min-ch: 5;
+    --vg-wide-min-ch: 40;
     position: relative;
     width: 100%;
     min-width: 0;
@@ -1615,11 +1618,11 @@
     min-height: var(--control-h-sm);
   }
 
-  .disclosure summary::-webkit-details-marker {
+  :is(.disclosure, .filter-disclosure) summary::-webkit-details-marker {
     display: none;
   }
 
-  .disclosure summary::after {
+  :is(.disclosure, .filter-disclosure) summary::after {
     content: "";
     width: 0.5em;
     height: 0.5em;
@@ -1630,8 +1633,16 @@
     flex-shrink: 0;
   }
 
-  .disclosure[open] summary::after {
+  :is(.disclosure, .filter-disclosure)[open] summary::after {
     transform: translateY(20%) rotate(225deg);
+  }
+
+  /* A link that is only an id is a target of at least 24px in both directions, however short the id is */
+  a.code {
+    display: inline-block;
+    align-content: center;
+    min-width: 24px;
+    min-height: 24px;
   }
 
   .disclosure-body {
@@ -1801,7 +1812,6 @@
     border-style: dashed;
     border-color: var(--danger-border);
     background: var(--danger-bg);
-    opacity: 0.9;
   }
 
   .scope-chip.is-removing .scope-chip-title {
@@ -2083,7 +2093,8 @@
       text-decoration: none;
     }
 
-    button.secondary:not(:disabled):hover, a.button.secondary:hover, summary.button.secondary:hover {
+    /* the link of the current page keeps its look under the pointer */
+    button.secondary:not(:disabled):hover, a.button.secondary:not([aria-current="page"]):hover, summary.button.secondary:hover {
       background: var(--bg-surface-subtle);
       border-color: var(--border-strong);
       color: var(--text-primary);
@@ -2091,7 +2102,8 @@
 
     button.secondary.custom-preset-btn-sensitive:not(:disabled):hover {
       background: var(--warning-bg);
-      border-color: var(--warning-dot);
+      border-color: var(--warning-border);
+      box-shadow: inset 0 0 0 1px var(--warning-border);
       color: var(--warning-text);
     }
 
@@ -2112,7 +2124,7 @@
 
     .filter-disclosure summary:hover,
     .filter-pill:hover,
-    .count-pill:hover {
+    .count-pill:not([aria-current="true"]):hover {
       border-color: var(--accent-border);
       background: var(--accent-soft);
       color: var(--accent);
@@ -2163,8 +2175,6 @@
   /* Coarse pointer: guarantee >= 44x44px hit targets for all non-prose interactive elements */
   @media (pointer: coarse) {
     .filter-chip-remove,
-    .pager a[rel="prev"],
-    .pager a[rel="next"],
     .filter-pill,
     .count-pill,
     .scope-group-option,
@@ -2178,14 +2188,17 @@
       min-height: var(--touch-min);
     }
 
+    /* centered without a flex row, which would drop the marker that tells open from closed */
     details:not(.table-text-preview) > summary {
-      display: flex;
-      align-items: center;
+      align-content: center;
     }
 
     button,
     a.button,
+    a.code,
     summary.button,
+    .pager a[rel="prev"],
+    .pager a[rel="next"],
     .filter-chip-remove,
     .scope-chip-help summary,
     .verification-targets-more {
@@ -2419,6 +2432,12 @@
     display: inline-flex;
     align-items: stretch;
     width: 100%;
+  }
+
+  /* Tabulator sets the height of the headers before the widths of their columns: a title that then takes another line would
+     be cut off, so the highest title sets the height and the others are stretched to it */
+  .veridger-grid :is(.tabulator-headers, .tabulator-col) {
+    height: auto !important;
   }
 
   .veridger-grid .tabulator-col {
@@ -2921,6 +2940,7 @@
     border-radius: var(--radius-md);
     background: var(--bg-surface-subtle);
     border: 1px solid var(--border-subtle);
+    white-space: pre;
     overflow-x: auto;
   }
 
@@ -3028,6 +3048,25 @@
     .veridger-grid .tabulator-row.vg-row-selected {
       outline: 2px solid Highlight;
       outline-offset: -2px;
+    }
+
+    .count-chip-selected,
+    .scope-chip:has(input:checked),
+    .scope-chip.is-checked,
+    .stepper li.step-active {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+      border-color: Highlight;
+    }
+
+    /* the steps without their colors: a double edge for a finished one, a dashed edge for one to come */
+    .stepper li:not(.step-done, .step-active) {
+      border-style: dashed;
+    }
+
+    .stepper li.step-done,
+    .scope-chip.is-adding {
+      border: 4px double CanvasText;
     }
   }
 }

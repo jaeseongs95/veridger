@@ -78,7 +78,7 @@ public class IssuesController {
         FlashKeys.afterOwnerStatusChange(flash, details.changeIssueStatus(owner,
                 new StatusForm(HistoryEntity.ISSUE, id, version, to, reason, operationKey, verificationWaivedReason,
                         testsWaivedReason),
-                pages.failure(request, "issue")));
+                pages.failure(request, "issue", Pages.REASON_INPUTS)));
         return "redirect:/issues/{id}";
     }
 }

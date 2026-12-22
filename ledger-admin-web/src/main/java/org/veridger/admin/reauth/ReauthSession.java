@@ -30,9 +30,19 @@ public final class ReauthSession {
     /** The session attribute that holds the {@link Proof} of the latest completed re-authentication. */
     public static final String PROOF_ATTR = ReauthSession.class.getName() + ".proof";
     public static final String PASSKEY_OPTIONS_ATTR = ReauthSession.class.getName() + ".passkeyOptions";
-    public static final String OIDC_PENDING_ATTR = ReauthSession.class.getName() + ".oidcPending";
-    public static final String OIDC_RETURN_ATTR = ReauthSession.class.getName() + ".oidcReturnTo";
-    public static final String OIDC_ACTOR_ATTR = ReauthSession.class.getName() + ".oidcActor";
+    /** The session attribute that holds the {@link PendingOidc} the next authorization request of the session takes. */
+    static final String OIDC_PENDING_ATTR = ReauthSession.class.getName() + ".oidcPending";
+
+    /**
+     * An OpenID Connect step-up the owner asked for and the browser has not started yet: who asked and the page to return
+     * to. One value, so no request can read the owner of one step-up with the page of another. Serializable because it
+     * lives in the HTTP session.
+     */
+    record PendingOidc(String actor, String returnTo) implements Serializable {
+
+        @Serial
+        private static final long serialVersionUID = 1L;
+    }
 
     /**
      * A completed step-up re-authentication: the sign-in method it used and when it completed. Serializable because it
@@ -88,7 +98,27 @@ public final class ReauthSession {
 
     /** Stores a completed step-up re-authentication made with {@code method} at {@code now}, replacing an earlier one. */
     public static void markVerified(HttpSession session, String method, Instant now) {
-        session.setAttribute(PROOF_ATTR, new Proof(method, now));
+        synchronized (WebUtils.getSessionMutex(session)) {
+            session.setAttribute(PROOF_ATTR, new Proof(method, now));
+        }
+    }
+
+    /** Marks the session for an OpenID Connect step-up of {@code actor}, replacing one that was not started yet. */
+    static void requestOidc(HttpSession session, OwnerIdentity actor, @Nullable String returnTo) {
+        synchronized (WebUtils.getSessionMutex(session)) {
+            session.setAttribute(OIDC_PENDING_ATTR, new PendingOidc(actor.value(), safeReturnTo(returnTo)));
+        }
+    }
+
+    /** Takes the pending OpenID Connect step-up out of the session, so exactly one authorization request carries it. */
+    static @Nullable PendingOidc takeOidc(HttpSession session) {
+        synchronized (WebUtils.getSessionMutex(session)) {
+            if (!(session.getAttribute(OIDC_PENDING_ATTR) instanceof PendingOidc pending)) {
+                return null;
+            }
+            session.removeAttribute(OIDC_PENDING_ATTR);
+            return pending;
+        }
     }
 
     /** Removes a fresh proof atomically for the session, so two requests of one session cannot both spend it. */

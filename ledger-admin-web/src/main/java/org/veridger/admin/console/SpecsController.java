@@ -80,7 +80,7 @@ public class SpecsController {
             RedirectAttributes flash) {
         details.changeSpecStatus(owner, new StatusForm(HistoryEntity.SPEC, id, version, to, reason, operationKey,
                 verificationWaivedReason),
-                pages.failure(request, "spec"));
+                pages.failure(request, "spec", Pages.REASON_INPUTS));
         flash.addFlashAttribute("flashKey", "status.changed");
         flash.addAttribute("id", id);
         return "redirect:/specs/detail";

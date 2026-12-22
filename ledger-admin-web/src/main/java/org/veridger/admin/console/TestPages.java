@@ -3,33 +3,8 @@
 package org.veridger.admin.console;
 
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import org.commonmark.Extension;
-import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension;
-import org.commonmark.ext.gfm.tables.TableCell;
-import org.commonmark.ext.gfm.tables.TableRow;
-import org.commonmark.ext.gfm.tables.TablesExtension;
-import org.commonmark.ext.task.list.items.TaskListItemsExtension;
-import org.commonmark.node.AbstractVisitor;
-import org.commonmark.node.BlockQuote;
-import org.commonmark.node.Code;
-import org.commonmark.node.CustomNode;
-import org.commonmark.node.FencedCodeBlock;
-import org.commonmark.node.HardLineBreak;
-import org.commonmark.node.Heading;
-import org.commonmark.node.HtmlBlock;
-import org.commonmark.node.HtmlInline;
-import org.commonmark.node.Image;
-import org.commonmark.node.IndentedCodeBlock;
-import org.commonmark.node.ListItem;
-import org.commonmark.node.Node;
-import org.commonmark.node.Paragraph;
-import org.commonmark.node.SoftLineBreak;
-import org.commonmark.node.Text;
-import org.commonmark.node.ThematicBreak;
-import org.commonmark.parser.Parser;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.ui.Model;
@@ -66,15 +41,6 @@ public class TestPages {
     private static final String WAIVERS = "/tests/waivers";
     private static final String RUNS = "/tests/runs";
     private static final int PURPOSE_PREVIEW_MAX = 80;
-    private static final List<Extension> EXTENSIONS = List.of(
-            TablesExtension.create(),
-            StrikethroughExtension.builder().requireTwoTildes(true).build(),
-            TaskListItemsExtension.create());
-    private static final List<Extension> NON_TABLE_EXTENSIONS = List.of(
-            StrikethroughExtension.builder().requireTwoTildes(true).build(),
-            TaskListItemsExtension.create());
-    private static final Parser MARKDOWN_PARSER = Parser.builder().extensions(EXTENSIONS).build();
-    private static final Parser NO_TABLES_PARSER = Parser.builder().extensions(NON_TABLE_EXTENSIONS).build();
 
     /**
      * The badge of every token a test screen shows: the name of a constant of one of the test enums. Each enum chooses the
@@ -163,143 +129,12 @@ public class TestPages {
         if (!StringUtils.hasText(raw)) {
             return "";
         }
-        String collapsed = withoutMarkdown(raw);
+        String collapsed = SafeMarkdown.plainText(raw);
         if (collapsed.codePointCount(0, collapsed.length()) <= PURPOSE_PREVIEW_MAX) {
             return collapsed;
         }
         int end = collapsed.offsetByCodePoints(0, PURPOSE_PREVIEW_MAX);
         return collapsed.substring(0, end) + "…";
-    }
-
-    /**
-     * Extracts single-line plain text from {@code raw} via the CommonMark AST (falling back to collapsed raw text when
-     * input exceeds the safe parser budget or contains only formatting syntax).
-     */
-    private static String withoutMarkdown(String raw) {
-        String normalized = raw.replace("\r\n", "\n").replace('\r', '\n');
-        if (normalized.length() > SafeMarkdown.MAX_INPUT_CHARS) {
-            return collapseWhitespace(normalized.substring(0, SafeMarkdown.MAX_INPUT_CHARS));
-        }
-        Parser parser = SafeMarkdown.exceedsTableCellBudget(normalized) ? NO_TABLES_PARSER : MARKDOWN_PARSER;
-        Node document = parser.parse(normalized);
-        StringBuilder out = new StringBuilder(normalized.length());
-        document.accept(new PlainTextVisitor(out));
-        String collapsed = collapseWhitespace(out.toString());
-        return collapsed.isEmpty() ? collapseWhitespace(raw) : collapsed;
-    }
-
-    private static final class PlainTextVisitor extends AbstractVisitor {
-
-        private final StringBuilder out;
-
-        PlainTextVisitor(StringBuilder out) {
-            this.out = out;
-        }
-
-        @Override
-        public void visit(Text text) {
-            out.append(text.getLiteral());
-        }
-
-        @Override
-        public void visit(Code code) {
-            out.append(code.getLiteral());
-        }
-
-        @Override
-        public void visit(FencedCodeBlock fencedCodeBlock) {
-            out.append(fencedCodeBlock.getLiteral()).append(' ');
-        }
-
-        @Override
-        public void visit(IndentedCodeBlock indentedCodeBlock) {
-            out.append(indentedCodeBlock.getLiteral()).append(' ');
-        }
-
-        @Override
-        public void visit(HtmlInline htmlInline) {
-            out.append(htmlInline.getLiteral());
-        }
-
-        @Override
-        public void visit(HtmlBlock htmlBlock) {
-            out.append(htmlBlock.getLiteral()).append(' ');
-        }
-
-        @Override
-        public void visit(SoftLineBreak softLineBreak) {
-            out.append(' ');
-        }
-
-        @Override
-        public void visit(HardLineBreak hardLineBreak) {
-            out.append(' ');
-        }
-
-        @Override
-        public void visit(ThematicBreak thematicBreak) {
-            out.append(' ');
-        }
-
-        @Override
-        public void visit(Image image) {
-            int before = out.length();
-            visitChildren(image);
-            if (out.substring(before).isBlank() && StringUtils.hasText(image.getTitle())) {
-                out.append(image.getTitle().strip());
-            }
-        }
-
-        @Override
-        public void visit(Heading heading) {
-            visitChildren(heading);
-            out.append(' ');
-        }
-
-        @Override
-        public void visit(Paragraph paragraph) {
-            visitChildren(paragraph);
-            out.append(' ');
-        }
-
-        @Override
-        public void visit(BlockQuote blockQuote) {
-            visitChildren(blockQuote);
-            out.append(' ');
-        }
-
-        @Override
-        public void visit(ListItem listItem) {
-            visitChildren(listItem);
-            out.append(' ');
-        }
-
-        @Override
-        public void visit(CustomNode customNode) {
-            visitChildren(customNode);
-            if (customNode instanceof TableRow || customNode instanceof TableCell) {
-                out.append(' ');
-            }
-        }
-    }
-
-    private static String collapseWhitespace(String text) {
-        int n = text.length();
-        StringBuilder out = new StringBuilder(n);
-        boolean inSpace = true;
-        for (int i = 0; i < n; i++) {
-            char c = text.charAt(i);
-            if (Character.isWhitespace(c)) {
-                inSpace = true;
-            } else {
-                if (inSpace && !out.isEmpty()) {
-                    out.append(' ');
-                }
-                out.append(c);
-                inSpace = false;
-            }
-        }
-        return out.toString();
     }
 
     /** The model that every test list starts from: the data of the screen, its filter, project choice and page sizes. */

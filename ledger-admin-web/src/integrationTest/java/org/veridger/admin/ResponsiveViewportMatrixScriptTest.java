@@ -3,6 +3,7 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertAll;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -20,6 +21,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -89,12 +91,12 @@ import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Automated real-browser verification across thirteen responsive viewports (Compact 360/390/412, Medium 768/820,
- * Expanded 1024, Desktop 1280x720, 1280x800, 1366x768, 1440x900, 1536x864, 1920x1080, 2560x1440) and every admin
- * screen: horizontal overflow, non-matrix table scroll, desktop sidebar/topbar alignment, coarse-pointer 44px touch
- * targets, 16px form inputs, first-fold detail visibility, drawer/bottom-nav transitions, full-screen compact dialogs,
- * top-layer toasts, dirty-close & IME guards, 200% text zoom, focus non-obscuration, dark-theme first paint, strict
- * CSP violation detection, and Tabulator v6 interactive behavior.
+ * Automated real-browser verification across fourteen responsive viewports (Compact 360/390/412, Medium 768/820,
+ * Expanded 1024, Desktop 1280x720, 1280x800, 1366x768, 1440x900, 1536x864, 1920x930, 1920x1080, 2560x1440) and every
+ * admin screen: horizontal overflow, non-matrix table scroll, text cut off in table cells, desktop sidebar/topbar
+ * alignment, coarse-pointer 44px touch targets, 16px form inputs, first-fold detail visibility, drawer/bottom-nav
+ * transitions, full-screen compact dialogs, top-layer toasts, dirty-close & IME guards, 200% text zoom, focus
+ * non-obscuration, dark-theme first paint, strict CSP violation detection, and Tabulator v6 interactive behavior.
  */
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -124,10 +126,56 @@ class ResponsiveViewportMatrixScriptTest {
             new Viewport("1366x768", 1366, 768, false),
             new Viewport("1440x900", 1440, 900, false),
             new Viewport("1536x864", 1536, 864, false),
+            new Viewport("1920x930", 1920, 930, false),
             new Viewport("1920x1080", 1920, 1080, false),
             new Viewport("2560x1440", 2560, 1440, false));
 
-    private static final String AUDIT_SCRIPT = """
+    /**
+     * The function {@code cutText(root, right)}: the texts shown in {@code root} that a person cannot read to their end,
+     * because they reach past {@code right} or an element up to {@code root} cuts them off. A text that can be scrolled to is
+     * readable, and so is one shortened on purpose by an element inside {@code root} (an ellipsis or a number of lines).
+     */
+    private static final String CUT_TEXT = """
+            var cutText = (root, right) => {
+              const cut = [];
+              const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+              for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                const parent = node.parentElement;
+                if (!node.data.trim() || !parent.checkVisibility({ visibilityProperty: true })) continue;
+                if (parent.closest(".sr-only, script, style, template, option")) continue;
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+                if (rects.length === 0) continue;
+                const end = Math.max(...rects.map((r) => r.right));
+                const bottom = Math.max(...rects.map((r) => r.bottom));
+                let readable = false;
+                let over = 0;
+                for (let el = parent; el; el = el.parentElement) {
+                  const style = getComputedStyle(el);
+                  const box = el.getBoundingClientRect();
+                  const scrolls = [style.overflowX, style.overflowY].some((value) => value === "auto" || value === "scroll");
+                  const shortened = el !== root && style.display !== "inline"
+                      && (style.textOverflow === "ellipsis" || style.webkitLineClamp !== "none");
+                  if (scrolls || shortened) { readable = true; break; }
+                  if (style.display !== "inline" && ["hidden", "clip"].includes(style.overflowX)) {
+                    over = Math.max(over, end - box.right);
+                  }
+                  if (style.display !== "inline" && ["hidden", "clip"].includes(style.overflowY)) {
+                    over = Math.max(over, bottom - box.bottom - 3);
+                  }
+                  if (el === root) break;
+                }
+                if (!readable) { over = Math.max(over, end - right); }
+                if (over > 1.5) {
+                  cut.push(node.data.trim().slice(0, 40) + "(over=" + Math.round(over) + ")");
+                }
+              }
+              return cut;
+            };
+            """;
+
+    private static final String AUDIT_SCRIPT = CUT_TEXT + """
             ((mobile, isDetail, isOverview) => {
               const problems = [];
               const vw = window.innerWidth;
@@ -180,6 +228,14 @@ class ResponsiveViewportMatrixScriptTest {
                 }
               }
 
+              // Every text of a table cell can be read to its end, in a table, a grid and a card
+              for (const cell of document.querySelectorAll(".table-wrap :is(td, th, .tabulator-cell, .tabulator-col)")) {
+                if (!cell.checkVisibility({ visibilityProperty: true })) continue;
+                for (const text of cutText(cell, cell.getBoundingClientRect().right)) {
+                  problems.push("cell-text-cut: " + text);
+                }
+              }
+
               // All visible text/select/textarea controls must have computed font-size >= 16px
               for (const field of document.querySelectorAll("input, select, textarea")) {
                 if (field.type === "hidden" || field.type === "checkbox" || field.type === "radio") continue;
@@ -199,7 +255,8 @@ class ResponsiveViewportMatrixScriptTest {
                   problems.push("coarse-emulation-inactive");
                 }
                 const controls = document.querySelectorAll(
-                    "button, .btn, summary, .nav-list a, .bottom-nav-item, .filter-chip, .rollup-chip, "
+                    "button, a.button, .btn, summary, summary.button, a.code, .history-table .cell-target > a, "
+                    + ".pager a[rel], .nav-list a, .bottom-nav-item, .filter-chip, .rollup-chip, "
                     + "input:not([type=hidden]):not([type=checkbox]):not([type=radio]), select, textarea");
                 for (const el of controls) {
                   if (el.closest(".sr-only, [hidden], dialog:not([open]), .sidebar[data-open='false']")) continue;
@@ -283,8 +340,8 @@ class ResponsiveViewportMatrixScriptTest {
                       problems.push("sidebar-item-short: height=" + Math.round(navH));
                     }
                   }
-                  if (vh >= 1080 && sidebar.scrollHeight > sidebar.clientHeight + 2) {
-                    problems.push("sidebar-scrolls-at-1080p: scrollH=" + sidebar.scrollHeight + " clientH=" + sidebar.clientHeight);
+                  if (vh >= 930 && sidebar.scrollHeight > sidebar.clientHeight) {
+                    problems.push("sidebar-scrolls: scrollH=" + sidebar.scrollHeight + " clientH=" + sidebar.clientHeight);
                   }
                   const activeNav = sidebar.querySelector('.nav-list a[aria-current="page"]');
                   if (activeNav) {
@@ -614,32 +671,28 @@ class ResponsiveViewportMatrixScriptTest {
     private Clock clock;
 
     @Test
-    @DisplayName("all admin screens pass the thirteen-viewport responsive, CSP, accessibility, zoom, and Tabulator interaction checks")
+    @DisplayName("the sign-in page passes the fourteen-viewport checks for a visitor who is not signed in")
+    void theSignInPagePassesTheViewportMatrix(@TempDir Path work) throws Exception {
+        try (DevToolsBrowser browser = DevToolsBrowser.start(work, 1440, 900)) {
+            assertAll(step(browser, "/login",
+                    () -> auditScreen(browser, "http://127.0.0.1:" + port, "/login", false, false)));
+        }
+    }
+
+    @Test
+    @DisplayName("all admin screens pass the fourteen-viewport responsive, CSP, accessibility, zoom, and Tabulator interaction checks")
     void allScreensPassViewportMatrixCspAndInteractions(@TempDir Path work) throws Exception {
         SeededData data = seedAllScreens();
         String base = "http://127.0.0.1:" + port;
+        String project = data.project().project();
 
         try (DevToolsBrowser browser = DevToolsBrowser.start(work, 1440, 900)) {
-            // 1. Check /login across all 13 viewports BEFORE signing in
-            List<String> failures = new ArrayList<>();
-            auditPageAcrossViewports(browser, base, "/login", false, false, failures);
-            assertThat(browser.cspViolations()).as("/login CSP violations").isEmpty();
-            assertThat(browser.runtimeExceptions()).as("/login runtime exceptions").isEmpty();
-            assertThat(browser.consoleErrors()).as("/login console errors").isEmpty();
+            signInAsOwner(browser, base);
 
-            // Sign in as owner
-            browser.setViewport(1440, 900, false);
-            browser.open(base + "/login");
-            browser.submit("""
-                    (() => {
-                      const field = document.getElementById("token");
-                      field.value = %s;
-                      field.form.requestSubmit();
-                      return true;
-                    })()""".formatted(quoted(AdminTestSettings.TOKEN)));
-            assertThat(browser.evaluate("location.pathname").asString()).as("signed in").isNotEqualTo("/login");
+            // Every step opens its own pages, so one run tells what is wrong in all of them.
+            List<Executable> steps = new ArrayList<>();
 
-            // 2. Audit every authenticated screen across all 13 viewports (7 desktop + 6 mobile/tablet)
+            // 1. Audit every authenticated screen across all viewports
             Map<String, String> screens = new LinkedHashMap<>();
             screens.put("overview", "/?project=" + data.project().project());
             screens.put("issues", "/issues?project=" + data.project().project());
@@ -692,82 +745,183 @@ class ResponsiveViewportMatrixScriptTest {
             screens.put("sessions", "/sessions");
             screens.put("updates", "/updates");
 
-            for (Map.Entry<String, String> screen : screens.entrySet()) {
-                boolean isDetail = screen.getKey().endsWith("-detail")
-                        && !"deliverable-detail".equals(screen.getKey())
-                        && !"verification-detail".equals(screen.getKey())
-                        && !"grants-detail".equals(screen.getKey());
-                boolean isOverview = "overview".equals(screen.getKey());
-                auditPageAcrossViewports(browser, base, screen.getValue(), isDetail, isOverview, failures);
-            }
-            assertThat(browser.cspViolations()).as("authenticated screens CSP violations").isEmpty();
-            assertThat(browser.runtimeExceptions()).as("authenticated screens runtime exceptions").isEmpty();
-            assertThat(browser.consoleErrors()).as("authenticated screens console errors").isEmpty();
+            screens.forEach((name, path) -> {
+                boolean isDetail = name.endsWith("-detail")
+                        && !List.of("deliverable-detail", "verification-detail", "grants-detail").contains(name);
+                steps.add(step(browser, name, () -> auditScreen(browser, base, path, isDetail, "overview".equals(name))));
+            });
 
-            // Audit the 404 error page across all 13 viewports (network 404 log entry is expected on /no-such-admin-page)
-            auditPageAcrossViewports(browser, base, "/no-such-admin-page", false, false, failures);
-            assertThat(browser.cspViolations()).as("error page CSP violations").isEmpty();
-            assertThat(browser.runtimeExceptions()).as("error page runtime exceptions").isEmpty();
-            browser.clearObservedErrors();
-            assertThat(failures).as("13-viewport matrix layout/touch/input/alignment audit").isEmpty();
+            // 2. The 404 error page across all viewports (the log entry of its 404 answer is expected)
+            steps.add(refusedStep(browser, "error page",
+                    () -> auditScreen(browser, base, "/no-such-admin-page", false, false)));
 
-            // 2b. Verify live DOM invariants on /oauth (Step-Up), /projects (EN attributes), and /codes (impact confirm)
-            verifyLiveDomControlsOnOAuthProjectsAndCodes(browser, base);
+            // 2b. Live DOM invariants on /oauth (Step-Up), /projects (EN attributes), and /codes (impact confirm)
+            steps.add(step(browser, "live DOM controls", () -> verifyLiveDomControlsOnOAuthProjectsAndCodes(browser, base)));
 
             // 3. Drawer boundary (1199px drawer vs 1200px fixed rail) + inert + scroll-lock + focus restore + IME Escape
-            verifyDrawerBoundary(browser, base, data.project().project());
+            steps.add(step(browser, "drawer boundary", () -> verifyDrawerBoundary(browser, base, project)));
 
             // 4. Compact bottom tab bar (5 tabs >= 44px, aria-current, hidden when input focused, Menu opens drawer)
-            verifyCompactBottomNav(browser, base, data.project().project());
+            steps.add(step(browser, "compact bottom tab bar", () -> verifyCompactBottomNav(browser, base, project)));
 
             // 5. Compact full-screen/bottom-sheet dialog, top-layer toast, dirty-close confirmation, IME guards
-            verifyCompactDialogAndGuards(browser, base, data.issueId());
+            steps.add(step(browser, "compact dialog", () -> verifyCompactDialogAndGuards(browser, base, data.issueId())));
 
             // 6. Compact filter sheet + URL preservation + removable active filter chips + IME search Enter guard
-            verifyCompactFilterSheetAndChips(browser, base, data.project().project());
+            steps.add(step(browser, "compact filter sheet", () -> verifyCompactFilterSheetAndChips(browser, base, project)));
 
             // 7. 200% text zoom (root font-size 32px) at 1280x800 and 390x844
-            verify200PercentZoom(browser, base, data);
+            steps.add(step(browser, "200% text zoom", () -> verify200PercentZoom(browser, base, data)));
 
             // 8. WCAG 2.4.11 focus not obscured by sticky topbar or bottom tab bar
-            verifyFocusNotObscured(browser, base, data.issueId());
+            steps.add(step(browser, "focus not obscured", () -> verifyFocusNotObscured(browser, base, data.issueId())));
 
             // 9. Dark theme first-paint without white flash (localStorage and system prefers-color-scheme)
-            verifyDarkThemeFirstPaint(browser, base, data.project().project());
+            steps.add(step(browser, "dark theme", () -> verifyDarkThemeFirstPaint(browser, base, project)));
 
             // 10. History Tabulator grid stays free of horizontal scroll and cell clipping under wider Linux font metrics
             //     and opens the JSON diff modal from promoted cells
-            verifyHistoryWideFontFitsAt1280(browser, base, data.project().project());
+            steps.add(step(browser, "history with a wide font", () -> verifyHistoryWideFontFitsAt1280(browser, base, project)));
 
             // 11. Desktop 720p modal footer visibility, ultrawide topbar alignment, promoted project Work rules action,
             //     and custom Grant Preset interactive flows (/grants + OAuth consent)
-            verifyDesktop720pAndGrantPresets(browser, base, data);
+            steps.add(step(browser, "720p and grant presets", () -> verifyDesktop720pAndGrantPresets(browser, base, data)));
 
             // 12. Tabulator v6 interactions under strict CSP: sort row order & keyboard sort, column move & resize,
             //     responsive collapse/re-show preserving live CSRF forms, hidden-grid unhide redraw, default project
             //     selection, overview inline attention drilldown & error recovery, and safe internal href validation
-            verifyTabulatorDefaultProjectAndInlineAttention(browser, base, data);
+            steps.add(step(browser, "Tabulator and inline attention",
+                    () -> verifyTabulatorDefaultProjectAndInlineAttention(browser, base, data)));
 
             // 12b. Rendered WCAG 2.2 AA contrast checks across light and dark themes (including badges, selected rows,
             //      toggle tracks/thumbs, overview gradient, and enabled form control borders)
-            verifyRenderedContrastLightAndDark(browser, base, data);
+            steps.add(step(browser, "rendered contrast", () -> verifyRenderedContrastLightAndDark(browser, base, data)));
 
-            // 12c. Additional regression depth: SPA active nav scroll visibility, expanded <details> clipping,
-            //      seeded waiver decision row, 80+ char unbroken title wrapping at 390px/200% zoom, and keyboard
-            //      <select> navigation without auto-reloading
-            verifySpaActiveNavScrollVisibility(browser, base);
-            verifyExpandedDetailsNoClipping(browser, base, data);
-            verifyWaiverRowSeeded(browser, base, data);
-            verifyLongUnbrokenTitleWrapping(browser, base, data);
-            verifyKeyboardSelectNoAutoReload(browser, base, data);
+            // 12c. Additional regression depth: SPA active nav scroll visibility, expanded <details> clipping, the
+            //      decision of a waiver request with the mouse, 80+ char unbroken title wrapping at 390px/200% zoom, and
+            //      a <select> changed with the keyboard, which keeps its value and the typed values without reloading
+            steps.add(step(browser, "active link of the sidebar", () -> verifySpaActiveNavScrollVisibility(browser, base)));
+            steps.add(step(browser, "expanded details", () -> verifyExpandedDetailsNoClipping(browser, base, data)));
+            steps.add(step(browser, "waiver decision", () -> verifyWaiverDecision(browser, base, data)));
+            steps.add(step(browser, "long unbroken title", () -> verifyLongUnbrokenTitleWrapping(browser, base, data)));
+            steps.add(step(browser, "select changed with the keyboard", () -> {
+                attributes.set(seeds.project().project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null,
+                        TestOwners.OWNER);
+                verifyKeyboardSelectNoAutoReload(browser, base, data);
+            }));
 
-            assertThat(browser.cspViolations()).as("interaction phases CSP violations").isEmpty();
-            assertThat(browser.runtimeExceptions()).as("interaction phases runtime exceptions").isEmpty();
-            assertThat(browser.consoleErrors()).as("interaction phases console errors").isEmpty();
+            // 12d. A refused edit of a test case (the log entries of its 400 and 409 answers are expected)
+            steps.add(refusedStep(browser, "refused edit of a test case",
+                    () -> verifyRefusedCaseEditKeepsTheTypedValues(browser, base, data)));
 
             // 13. Positive control: prove the pre-load CSP violation detector catches an intentionally blocked inline script
-            verifyCspViolationDetectorCatchesBlockedScript(browser, base);
+            steps.add(step(browser, "CSP violation detector",
+                    () -> verifyCspViolationDetectorCatchesBlockedScript(browser, base)));
+
+            assertAll("admin screens", steps);
         }
+    }
+
+    /**
+     * A check that opens its own pages. What the browser reports meanwhile is a failure of this step and is not left to the
+     * next one, which runs whether or not this one passes.
+     */
+    private static Executable step(DevToolsBrowser browser, String name, Executable check) {
+        return refusedStep(browser, name, () -> assertAll(check,
+                () -> assertThat(browser.consoleErrors()).as("%s: console errors", name).isEmpty()));
+    }
+
+    /** A {@link #step} in which the server refuses a request, which the browser writes to its log as an error. */
+    private static Executable refusedStep(DevToolsBrowser browser, String name, Executable check) {
+        return () -> assertAll(name, check,
+                () -> assertThat(browser.cspViolations()).as("%s: CSP violations", name).isEmpty(),
+                () -> assertThat(browser.runtimeExceptions()).as("%s: runtime exceptions", name).isEmpty(),
+                browser::clearObservedErrors);
+    }
+
+    private void auditScreen(DevToolsBrowser browser, String base, String path, boolean isDetail, boolean isOverview) {
+        List<String> failures = new ArrayList<>();
+        auditPageAcrossViewports(browser, base, path, isDetail, isOverview, failures);
+        assertThat(failures).as("viewport matrix layout/touch/input/alignment audit of %s", path).isEmpty();
+    }
+
+    @Test
+    @DisplayName("the lists of a project with hundreds of records of mixed lengths and languages stay readable: full first pages "
+            + "with a next page, no overflow and no text cut off, on a phone, a laptop and a wide screen")
+    void listsOfAProjectOfRealisticSizeStayReadable(@TempDir Path work) throws Exception {
+        Seeded project = seedProjectOfRealisticSize();
+        String base = "http://127.0.0.1:" + port;
+        String query = "?project=" + project.project();
+        try (DevToolsBrowser browser = DevToolsBrowser.start(work, 1440, 900)) {
+            signInAsOwner(browser, base);
+            List<String> failures = new ArrayList<>();
+            for (Viewport vp : List.of(new Viewport("390x844", 390, 844, true), new Viewport("1280x800", 1280, 800, false),
+                    new Viewport("1920x930", 1920, 930, false))) {
+                browser.setViewport(vp.width(), vp.height(), vp.mobile());
+                for (String list : List.of("/issues", "/specs", "/tasks", "/criteria", "/history", "/tests")) {
+                    browser.open(base + list + query);
+                    String label = list + " @ " + vp.name();
+                    JsonNode size = browser.evaluate("""
+                            ({ rows: Math.max(document.querySelectorAll(".table-wrap tbody tr").length,
+                                 document.querySelectorAll(".table-wrap .tabulator-table > .tabulator-row").length),
+                               next: Boolean(document.querySelector('.pager a[rel="next"]')) })""");
+                    assertThat(size.path("rows").asInt()).as("%s: rows of the first page", label).isGreaterThanOrEqualTo(50);
+                    assertThat(size.path("next").asBoolean()).as("%s: a next page", label).isTrue();
+                    for (JsonNode problem : browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), false, false))) {
+                        failures.add(label + ": " + problem.asString());
+                    }
+                }
+                browser.open(base + "/" + query);
+                for (JsonNode problem : browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), false, true))) {
+                    failures.add("/ @ " + vp.name() + ": " + problem.asString());
+                }
+            }
+            assertThat(failures).as("layout of the lists of a full project").isEmpty();
+            assertThat(browser.runtimeExceptions()).as("runtime exceptions").isEmpty();
+            assertThat(browser.consoleErrors()).as("console errors").isEmpty();
+        }
+    }
+
+    /** A project with more records of each kind than a page holds, whose titles have the lengths and languages of real ones. */
+    private Seeded seedProjectOfRealisticSize() {
+        Seeded project = seeds.project();
+        attributes.set(project.project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null,
+                TestOwners.OWNER);
+        grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(), List.of("test_sync"), null, null), TestOwners.OWNER);
+        List<String> titles = List.of("Fix login", "검수 반려된 작업의 완료 조건을 다시 확인하고 산출물과 검증 기록을 연결한다",
+                "The nightly import stops after the first unreadable row and leaves the remaining rows of the file without a "
+                        + "result, so the person who started it cannot tell which ones to send again",
+                "org.example.ledger.application.write.ConcurrentTransitionServiceIntegrationTest#keepsTheFirstFailure",
+                "릴리스 노트 링크 오류", "Rename the export column");
+        seeds.milestone(project, "2026.12");
+        List<CaseInput> cases = new ArrayList<>();
+        for (int number = 1; number <= 120; number++) {
+            String title = titles.get(number % titles.size()) + " " + number;
+            seeds.issue(project, title);
+            if (number <= 60) {
+                seeds.spec(project, title);
+                seeds.task(project, title);
+                seeds.criterion(project, "%04d".formatted(number), "2026.12", "GATE-%03d".formatted(number));
+            }
+            cases.add(new CaseInput("UNIT", "org.example.SuiteOf" + number + "::case_" + number, title,
+                    "Verify: " + title, null, null, null, "P2", "junit", null, List.of("nightly"), false));
+        }
+        testSync.sync(Seeds.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), project.project(), null, null, null,
+                List.of("2026.12"), false, cases, List.of(), "rev-size", Seeds.REASON));
+        return project;
+    }
+
+    private static void signInAsOwner(DevToolsBrowser browser, String base) {
+        browser.setViewport(1440, 900, false);
+        browser.open(base + "/login");
+        browser.submit("""
+                (() => {
+                  const field = document.getElementById("token");
+                  field.value = %s;
+                  field.form.requestSubmit();
+                  return true;
+                })()""".formatted(quoted(AdminTestSettings.TOKEN)));
+        assertThat(browser.evaluate("location.pathname").asString()).as("signed in").isNotEqualTo("/login");
     }
 
     @Test
@@ -1484,15 +1638,14 @@ class ResponsiveViewportMatrixScriptTest {
         assertThat(result.path("jsonHasContent").asBoolean()).as("#modal-history-json displays formatted JSON payload").isTrue();
     }
 
+    /** Checks the page at each viewport; it is asked for again when the device changes, as the server picks the shell for it. */
     private void auditPageAcrossViewports(DevToolsBrowser browser, String base, String path, boolean isDetail,
             boolean isOverview, List<String> failures) {
-        Viewport first = VIEWPORTS.getFirst();
-        browser.setViewport(first.width(), first.height(), first.mobile());
-        browser.open(base + path);
         for (int i = 0; i < VIEWPORTS.size(); i++) {
             Viewport vp = VIEWPORTS.get(i);
-            if (i > 0) {
-                browser.setViewport(vp.width(), vp.height(), vp.mobile());
+            browser.setViewport(vp.width(), vp.height(), vp.mobile());
+            if (i == 0 || vp.mobile() != VIEWPORTS.get(i - 1).mobile()) {
+                browser.open(base + path);
             }
             JsonNode problems = browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), isDetail, isOverview));
             for (JsonNode problem : problems) {
@@ -1652,14 +1805,24 @@ class ResponsiveViewportMatrixScriptTest {
         List<String> paths = List.of(
                 "/projects/" + encode(data.project().project()) + "/rules?tab=rules",
                 "/rule-sets/" + encode(data.sharedRuleSetCode()),
-                "/issues/" + encode(data.issueId()));
+                "/issues/" + encode(data.issueId()),
+                "/?project=" + data.project().project(),
+                "/issues?project=" + data.project().project(),
+                "/milestones?project=" + data.project().project(),
+                "/milestones/workspace?milestoneId=" + encode(data.milestoneId()) + "&project=" + data.project().project(),
+                "/criteria?project=" + data.project().project(),
+                "/deliverables/" + data.deliverableId(),
+                "/grants?author=" + encode(Seeds.AUTHOR),
+                "/oauth",
+                "/oauth?tab=keys",
+                data.consentPath());
         List<String> failures = new ArrayList<>();
         for (String path : paths) {
             for (Viewport vp : List.of(new Viewport("1280x800", 1280, 800, false),
                     new Viewport("390x844", 390, 844, true))) {
                 browser.setViewport(vp.width(), vp.height(), vp.mobile());
                 browser.open(base + path);
-                JsonNode issues = browser.evaluate("""
+                JsonNode issues = browser.evaluate(CUT_TEXT + """
                         (() => {
                           const problems = [];
                           const main = document.querySelector("main");
@@ -1680,6 +1843,19 @@ class ResponsiveViewportMatrixScriptTest {
                               problems.push("details-outside-main=" + Math.round(dr.right) + ">" + Math.round(mr.right));
                             }
                           }
+                          // every fold of the page, one at a time: some open over the page and would cover each other
+                          for (const d of document.querySelectorAll("details")) {
+                            const wasOpen = d.open;
+                            d.open = true;
+                            const name = d.querySelector("summary").textContent.trim().replace(/\\s+/g, " ").slice(0, 40);
+                            if (document.documentElement.scrollWidth > window.innerWidth + 1) {
+                              problems.push("fold-overflow: " + name + " " + document.documentElement.scrollWidth);
+                            }
+                            for (const text of cutText(d, window.innerWidth)) {
+                              problems.push("fold-text-cut: " + name + ": " + text);
+                            }
+                            d.open = wasOpen;
+                          }
                           return problems;
                         })()""");
                 for (JsonNode p : issues) {
@@ -1690,17 +1866,127 @@ class ResponsiveViewportMatrixScriptTest {
         assertThat(failures).as("expanded <details> clipping checks").isEmpty();
     }
 
-    private void verifyWaiverRowSeeded(DevToolsBrowser browser, String base, SeededData data) {
-        browser.setViewport(1280, 800, false);
-        browser.open(base + "/tests/waivers?project=" + data.project().project()
-                + "&milestoneId=" + encode(data.milestoneId()));
-        JsonNode result = browser.evaluate("""
+    /** The Decide button of a waiver request opens its dialog with the mouse on a laptop and on a phone, where it is decided. */
+    private void verifyWaiverDecision(DevToolsBrowser browser, String base, SeededData data) {
+        String decide = "main [data-modal-open=\"modal-waiver-decide\"]";
+        for (Viewport vp : List.of(new Viewport("1280x800", 1280, 800, false), new Viewport("390x844", 390, 844, true))) {
+            browser.setViewport(vp.width(), vp.height(), vp.mobile());
+            browser.open(base + "/tests/waivers?project=" + data.project().project()
+                    + "&milestoneId=" + encode(data.milestoneId()));
+            clickOn(browser, decide);
+            JsonNode dialog = browser.evaluate("""
+                    (() => {
+                      const button = document.querySelector('[data-modal-open="modal-waiver-decide"]');
+                      const form = document.getElementById("waiver-decide-form");
+                      return {
+                        open: document.getElementById("modal-waiver-decide").open,
+                        case: button.dataset.waiverCase,
+                        subtitle: document.getElementById("modal-waiver-decide-subtitle").textContent,
+                        action: form.getAttribute("action") === button.dataset.waiverAction,
+                        version: document.getElementById("waiver-decide-version").value === button.dataset.waiverVersion
+                      };
+                    })()""");
+            assertThat(dialog.path("open").asBoolean()).as("Decide opens its dialog @ %s", vp.name()).isTrue();
+            assertThat(dialog.path("case").asString()).as("the case of the row").isNotBlank();
+            assertThat(dialog.path("subtitle").asString()).as("the dialog names the case").contains(dialog.path("case").asString());
+            assertThat(dialog.path("action").asBoolean()).as("the form is sent to the waiver of the row").isTrue();
+            assertThat(dialog.path("version").asBoolean()).as("the form holds the version of the row").isTrue();
+            if (!vp.mobile()) {
+                clickOn(browser, "#modal-waiver-decide .modal-footer [data-modal-close]");
+                assertThat(browser.evaluate("document.getElementById(\"modal-waiver-decide\").open").asBoolean())
+                        .as("Cancel closes the dialog").isFalse();
+            }
+        }
+        browser.evaluate("""
                 (() => {
-                  const decideBtn = document.querySelector('[data-modal-open="modal-waiver-decide"]');
-                  return { hasRow: Boolean(decideBtn), visible: Boolean(decideBtn && decideBtn.getBoundingClientRect().height > 0) };
+                  const reason = document.getElementById("waiver-decide-reason");
+                  reason.value = "Accepted for this release after a look at the failure.";
+                  reason.dispatchEvent(new Event("input", { bubbles: true }));
                 })()""");
-        assertThat(result.path("hasRow").asBoolean()).as("seeded waiver request row rendered").isTrue();
-        assertThat(result.path("visible").asBoolean()).as("seeded waiver Decide button visible").isTrue();
+        waitForPage(browser, () -> clickOn(browser, "#waiver-decide-form button[value=\"APPROVED\"]"));
+        JsonNode decided = browser.evaluate("""
+                ({ waiting: document.querySelectorAll('main [data-modal-open="modal-waiver-decide"]').length,
+                   reason: document.getElementById("waivers-section").textContent.includes("Accepted for this release") })""");
+        assertThat(decided.path("waiting").asInt()).as("requests that wait for a decision").isZero();
+        assertThat(decided.path("reason").asBoolean()).as("the decision is shown with its reason").isTrue();
+    }
+
+    /** An edit of a test case that is refused (400, then 409) opens its dialog again with the reason and the typed values. */
+    private void verifyRefusedCaseEditKeepsTheTypedValues(DevToolsBrowser browser, String base, SeededData data) {
+        browser.setViewport(1280, 800, false);
+        browser.open(base + "/tests/" + encode(data.testCaseId()));
+        clickOn(browser, "main [data-modal-open=\"modal-test-case-edit\"]");
+        String typed = "Purpose typed before the refusal.";
+        String send = """
+                (() => {
+                  const form = document.querySelector("#modal-test-case-edit form");
+                  form.elements.title.value = %s;
+                  form.elements.purpose.value = %s;
+                  form.elements.reason.value = "Edited in the browser by the owner.";
+                  form.requestSubmit();
+                })()""";
+        String shown = """
+                (() => {
+                  const dialog = document.getElementById("modal-test-case-edit");
+                  const form = dialog.querySelector("form");
+                  return {
+                    open: dialog.open,
+                    alert: [...dialog.querySelectorAll('[role="alert"]')].filter((el) => el.checkVisibility()).length,
+                    latest: Boolean(dialog.querySelector('[role="alert"] a[data-spa-bypass="true"]')),
+                    invalid: [...form.querySelectorAll('[aria-invalid="true"]')].map((el) => el.name).join(","),
+                    title: form.elements.title.value,
+                    purpose: form.elements.purpose.value,
+                    locked: [...form.querySelectorAll('button[type="submit"]')].some((el) => el.disabled)
+                  };
+                })()""";
+        waitForPage(browser, () -> browser.evaluate(send.formatted(quoted("   "), quoted(typed))));
+        JsonNode refused = browser.evaluate(shown);
+        assertThat(refused.path("invalid").asString()).as("the refused field").isEqualTo("title");
+        assertRefusedEdit(refused, typed);
+
+        jdbc.sql("UPDATE test_case SET version = version + 1 WHERE id = :id").param("id", data.testCaseId()).update();
+        waitForPage(browser, () -> browser.evaluate(send.formatted(quoted("Title typed before the conflict"), quoted(typed))));
+        JsonNode conflict = browser.evaluate(shown);
+        assertThat(conflict.path("title").asString()).as("the typed title").isEqualTo("Title typed before the conflict");
+        assertRefusedEdit(conflict, typed);
+    }
+
+    private static void assertRefusedEdit(JsonNode shown, String purpose) {
+        assertThat(shown.path("open").asBoolean()).as("the dialog is open again (%s)", shown).isTrue();
+        assertThat(shown.path("alert").asInt()).as("one alert tells the refusal").isEqualTo(1);
+        assertThat(shown.path("latest").asBoolean()).as("the alert offers the latest version").isTrue();
+        assertThat(shown.path("purpose").asString()).as("the typed purpose").isEqualTo(purpose);
+        assertThat(shown.path("locked").asBoolean()).as("the form can be sent again").isFalse();
+    }
+
+    /** Clicks the middle of the first element of {@code selector} with the mouse; fails when something else lies on top. */
+    private static void clickOn(DevToolsBrowser browser, String selector) {
+        JsonNode point = browser.evaluate("""
+                ((selector) => {
+                  const el = document.querySelector(selector);
+                  if (!el) { return { found: false }; }
+                  el.scrollIntoView({ block: "center" });
+                  const box = el.getBoundingClientRect();
+                  const x = box.left + box.width / 2;
+                  const y = box.top + box.height / 2;
+                  const top = document.elementFromPoint(x, y);
+                  return { found: true, x, y, hit: Boolean(top && el.contains(top)), top: top ? top.outerHTML.slice(0, 80) : "" };
+                })(%s)""".formatted(quoted(selector)));
+        assertThat(point.path("found").asBoolean()).as("%s is on the page", selector).isTrue();
+        assertThat(point.path("hit").asBoolean()).as("%s gets the click, not %s", selector, point.path("top")).isTrue();
+        browser.click(point.path("x").asDouble(), point.path("y").asDouble());
+    }
+
+    /** Runs {@code action}, which sends a form, and waits for the page that answers it. */
+    private static void waitForPage(DevToolsBrowser browser, Runnable action) {
+        browser.evaluate("""
+                (() => { window.nextPage = new Promise((done) =>
+                  document.addEventListener("veridger:page", () => done(true), { once: true })); })()""");
+        action.run();
+        assertThat(browser.evaluate("""
+                Promise.race([window.nextPage, new Promise((done) => setTimeout(() => done(false), 20000))])""").asBoolean())
+                .as("the page that answers the form").isTrue();
+        browser.settle();
     }
 
     private void verifyLongUnbrokenTitleWrapping(DevToolsBrowser browser, String base, SeededData data) {
@@ -1753,36 +2039,48 @@ class ResponsiveViewportMatrixScriptTest {
         assertThat(failures).as("80+ char unbroken title wrapping").isEmpty();
     }
 
+    /** A project changed with the keyboard loads nothing by itself; the page needs a second project with test cases. */
     private void verifyKeyboardSelectNoAutoReload(DevToolsBrowser browser, String base, SeededData data) {
-        Seeded second = seeds.project();
-        attributes.set(second.project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)),
-                null, TestOwners.OWNER);
         browser.setViewport(1280, 800, false);
         for (String path : List.of("/tests?project=" + data.project().project(),
                 "/tests/new?project=" + data.project().project())) {
             browser.open(base + path);
-            JsonNode result = browser.evaluate("""
-                    (async (targetValue, isNew) => {
-                      const select = document.querySelector("select[data-project-reload]");
-                      if (!select) { return { ok: false, reason: "no-select" }; }
-                      const before = location.pathname + location.search;
+            boolean isNew = path.startsWith("/tests/new");
+            JsonNode before = browser.evaluate("""
+                    ((isNew) => {
+                      const select = document.querySelector("main select[data-project-reload]");
+                      if (isNew) { select.form.elements.title.value = "Title typed before the switch"; }
+                      window.samePage = true;
                       select.focus();
-                      select.value = targetValue;
-                      select.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
-                      select.dispatchEvent(new Event("change", { bubbles: true }));
-                      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-                      const after = location.pathname + location.search;
-                      return {
-                        ok: before === after && select.value === targetValue,
-                        hasReloadTrigger: !isNew || Boolean(document.querySelector("[data-project-reload-trigger]")),
-                        before,
-                        after
-                      };
-                    })(%s, %s)""".formatted(quoted(second.project()), path.startsWith("/tests/new")));
-            assertThat(result.path("ok").asBoolean())
-                    .as("keyboard select change on %s must not auto-navigate (%s)", path, result).isTrue();
-            assertThat(result.path("hasReloadTrigger").asBoolean())
-                    .as("/tests/new provides explicit project reload button").isTrue();
+                      return { value: select.value, last: select.selectedIndex === select.options.length - 1 };
+                    })(%s)""".formatted(isNew));
+            browser.press(before.path("last").asBoolean() ? DevToolsBrowser.Key.ARROW_UP : DevToolsBrowser.Key.ARROW_DOWN);
+            String read = """
+                    (() => {
+                      const select = document.querySelector("main select[data-project-reload]");
+                      return { value: select.value, focused: document.activeElement === select,
+                        same: window.samePage === true, address: location.pathname + location.search,
+                        title: select.form.elements.title ? select.form.elements.title.value : "" };
+                    })()""";
+            JsonNode changed = browser.evaluate(read);
+            assertThat(changed.path("value").asString()).as("the key changes the project on %s", path)
+                    .isNotBlank().isNotEqualTo(before.path("value").asString());
+            assertThat(changed.path("focused").asBoolean()).as("the select keeps the focus on %s", path).isTrue();
+            browser.press(DevToolsBrowser.Key.TAB);
+            JsonNode left = browser.evaluate(read);
+            assertThat(left.path("value").asString()).as("the project chosen with the keys stays on %s", path)
+                    .isEqualTo(changed.path("value").asString());
+            assertThat(left.path("focused").asBoolean()).as("Tab leaves the select on %s", path).isFalse();
+            assertThat(left.path("same").asBoolean()).as("nothing was loaded on %s", path).isTrue();
+            assertThat(left.path("address").asString()).isEqualTo(path);
+            if (isNew) {
+                browser.submit("document.querySelector(\"main [data-project-reload-trigger]\").click()");
+                JsonNode reloaded = browser.evaluate(read);
+                assertThat(reloaded.path("value").asString()).as("the project of the reloaded form")
+                        .isEqualTo(changed.path("value").asString());
+                assertThat(reloaded.path("title").asString()).as("the typed title after the switch")
+                        .isEqualTo("Title typed before the switch");
+            }
         }
     }
 
@@ -1978,15 +2276,15 @@ class ResponsiveViewportMatrixScriptTest {
                   theme: document.documentElement.getAttribute("data-theme"),
                   bg: getComputedStyle(document.body).backgroundColor
                 }))()""");
-        assertThat(stored.path("theme").asString()).as("stored dark theme applied before paint").isEqualTo("dark");
-        assertThat(stored.path("bg").asString()).as("dark canvas background").isEqualTo("rgb(11, 15, 23)");
-
         browser.evaluate("localStorage.removeItem('veridger.theme')");
         browser.setColorScheme("dark");
         browser.reload();
         JsonNode systemDark = browser.evaluate("document.documentElement.getAttribute('data-theme')");
-        assertThat(systemDark.asString()).as("OS dark color scheme applied synchronously").isEqualTo("dark");
         browser.setColorScheme("light");
+
+        assertThat(stored.path("theme").asString()).as("stored dark theme applied before paint").isEqualTo("dark");
+        assertThat(stored.path("bg").asString()).as("dark canvas background").isEqualTo("rgb(11, 15, 23)");
+        assertThat(systemDark.asString()).as("OS dark color scheme applied synchronously").isEqualTo("dark");
     }
 
     private void verifyLiveDomControlsOnOAuthProjectsAndCodes(DevToolsBrowser browser, String base) {
@@ -2115,7 +2413,8 @@ class ResponsiveViewportMatrixScriptTest {
                 List.of(new ItemInput("No horizontal overflow", "Inspect scrollWidth across 9 viewports",
                         "scrollWidth <= innerWidth", "0 overflow across all screens", "PASS")),
                 "PASS", Seeds.REASON, null, "Headless Chromium", null)).id();
-        attributes.define(new DefinitionCommand("deploy_env", "배포 환경", "Deploy environment", "TEXT", null,
+        // the tests of the class share a database, and a name is added once
+        attributes.define(new DefinitionCommand("deploy_env_" + project.project(), "배포 환경", "Deploy environment", "TEXT", null,
                 false, false, false, 1, null, null, 20, "ACTIVE", null), TestOwners.OWNER);
 
         // Seed 17.0.0 Test cases and test run

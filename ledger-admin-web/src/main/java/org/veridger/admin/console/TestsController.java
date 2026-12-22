@@ -5,14 +5,18 @@ package org.veridger.admin.console;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.propertyeditors.StringTrimmerEditor;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
+import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.InitBinder;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import org.veridger.admin.web.AdminHttpExceptionAdvice;
 import org.veridger.application.admin.TestScreens;
 import org.veridger.application.admin.TestScreens.BulkLinkView;
 import org.veridger.application.admin.TestScreens.CaseDetailResult;
@@ -106,7 +110,8 @@ public class TestsController {
             java.util.Map.entry("tags", "tags"),
             java.util.Map.entry("state", "state"),
             java.util.Map.entry("reason", "reason"),
-            java.util.Map.entry("milestone_ids", "milestoneIds"));
+            java.util.Map.entry("milestone_ids", "milestoneIds"),
+            java.util.Map.entry(AdminHttpExceptionAdvice.TAKEN_VALUE, "testRef"));
 
     private final TestScreens screens;
     private final TestPages testPages;
@@ -116,6 +121,15 @@ public class TestsController {
         this.screens = screens;
         this.testPages = testPages;
         this.pages = pages;
+    }
+
+    /**
+     * The service takes null as "keep the value", so a title or a purpose that the owner emptied must not become null here as it
+     * does in the other forms: it would be kept and the edit reported as saved.
+     */
+    @InitBinder("editForm")
+    void keepEmptyTexts(WebDataBinder binder) {
+        binder.registerCustomEditor(String.class, new StringTrimmerEditor(false));
     }
 
     @GetMapping("/tests")
@@ -186,7 +200,7 @@ public class TestsController {
                 new WaiverDecisionForm(id, decision, expectedVersion, reason, operationKey, returnProject,
                         returnMilestoneId),
                 Paging.limitOf(null),
-                pages.failureFrom(request, "tests-waivers",
+                pages.failureFrom(request, "tests-waivers", Pages.REASON_INPUTS,
                         view -> testPages.waivers(WaiversFilter.forReturn(returnProject, returnMilestoneId), view)));
         flash.addFlashAttribute("flashKey", testPages.waiverDecisionFlashKey(outcome.decision()));
         return testPages.waiversRedirect(outcome.projectId(), outcome.milestoneId(), true);

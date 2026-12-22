@@ -61,7 +61,8 @@ public class VerificationsController {
             @RequestParam(required = false) String operationKey, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
         screens.retract(owner, new VerificationScreens.RetractForm(id, reason, operationKey),
-                pages.failureFrom(request, "verification", page -> listPages.verification(page, null)));
+                pages.failureFrom(request, "verification", Pages.REASON_INPUTS,
+                        page -> listPages.verification(page, null)));
         flash.addFlashAttribute("flashKey", "verification.retract.done");
         return "redirect:/verifications/{id}";
     }

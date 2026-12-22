@@ -59,7 +59,8 @@ class AnonymousSessionTest {
 
     @Test
     @DisplayName("ANS-01: pages that need the sign-in, asked for by nobody signed in, make no session: a page of a browser is "
-            + "sent to /login, a request that asks for anything or for JSON is refused 401, a JSON endpoint is refused 401; the "
+            + "sent to /login, a request that asks for anything or for JSON, or says that HTML is not acceptable, is refused "
+            + "401, a JSON endpoint is refused 401; the "
             + "error page of an open page (an authorization entry of an unknown client, 404) makes none either")
     void ans01_protectedPagesMakeNoSession() throws Exception {
         assertNoSession(anonymous(get("/attachments").accept(MediaType.TEXT_HTML)), 302);
@@ -67,6 +68,10 @@ class AnonymousSessionTest {
         assertNoSession(anonymous(get("/issues?project=X").accept(MediaType.TEXT_HTML)), 302);
         assertNoSession(anonymous(get("/attachments").accept(MediaType.ALL)), 401);
         assertNoSession(anonymous(get("/attachments").accept(MediaType.APPLICATION_JSON)), 401);
+        assertNoSession(anonymous(get("/attachments").accept("text/html;q=0", "application/json")), 401);
+        assertNoSession(anonymous(get("/attachments").accept("text/html;q=0", "application/xhtml+xml;q=0", "*/*")), 401);
+        assertNoSession(anonymous(get("/attachments").accept(MediaType.TEXT_PLAIN)), 401);
+        assertNoSession(anonymous(get("/attachments").accept("image/avif", "image/webp", "*/*;q=0.8")), 401);
         assertNoSession(anonymous(get("/api/session").accept(MediaType.APPLICATION_JSON)), 401);
         MvcResult unknown = anonymous(get("/oauth/authorize?client_id=oc_missing&redirect_uri=https://client.example/cb"
                 + "&response_type=code&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256")

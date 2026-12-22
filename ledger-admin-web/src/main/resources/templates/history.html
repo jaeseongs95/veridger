@@ -106,7 +106,7 @@
                 <span class="attachment-actions" th:if="${h.attachmentId() != null}">
                   <button type="button" class="ghost attachment-action"
                           th:attr="data-attachment-url=@{/attachments/{id}/details(id=${h.attachmentId()}, preview=false)},
-                                   aria-label=#{history.attachment.download},title=#{history.attachment.download}">
+                                   aria-label=|#{history.attachment.download}: ${h.entityId()}|,title=#{history.attachment.download}">
                     <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                       <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
                     </svg>
@@ -114,7 +114,7 @@
                   <button type="button" class="ghost attachment-action" data-attachment-details
                           aria-haspopup="dialog" aria-controls="modal-history-attachment"
                           th:attr="data-attachment-url=@{/attachments/{id}/details(id=${h.attachmentId()})},
-                                   aria-label=#{history.attachment.details},title=#{history.attachment.details}">
+                                   aria-label=|#{history.attachment.details}: ${h.entityId()}|,title=#{history.attachment.details}">
                     <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                       <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/>
                       <circle cx="12" cy="12" r="2.5"/>
@@ -150,10 +150,12 @@
                 <a th:if="${pid != null}" th:href="@{/history(project=${pid})}"
                    th:text="${projectNames[pid] != null ? projectNames[pid] : pid}">Project</a>
                 <span th:unless="${pid != null}" class="muted" th:text="#{common.noneValue}">—</span>
-                <div class="version-tags" th:if="${itemMilestones[h.id()] != null and !#lists.isEmpty(itemMilestones[h.id()])}"
-                     th:title="#{history.milestone.help}" th:attr="aria-label=#{history.milestone.help}">
-                  <span th:each="m : ${itemMilestones[h.id()]}" class="version-tag" th:text="${m}">1.0.0</span>
-                </div>
+                <th:block th:if="${itemMilestones[h.id()] != null and !#lists.isEmpty(itemMilestones[h.id()])}">
+                  <span class="hint" th:text="#{history.milestone.current}">Milestones linked now</span>
+                  <div class="version-tags">
+                    <span th:each="m : ${itemMilestones[h.id()]}" class="version-tag" th:text="${m}">1.0.0</span>
+                  </div>
+                </th:block>
               </div>
             </td>
             <td class="cell-time col-p3" role="cell"><span class="cell-label" th:text="#{col.created}">Registered</span><time th:replace="~{fragments :: time(${h.at()})}">t</time></td>

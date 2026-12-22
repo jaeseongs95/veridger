@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.util.Date;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
@@ -239,30 +240,29 @@ class OidcTest {
     @Test
     @DisplayName("a failed sign-in of a client that is not a browser is a 403 problem with the code of the cause, and the login page shows the sentence of each cause")
     void aFailedSignInNamesItsCause() throws Exception {
-        Authorization authorization = start(new Browser(mvc));
-        PROVIDER.issue(authorization.nonce(), c -> c.claim("email_verified", false));
-        mvc.perform(get("/login/oauth2/code/mock").param("code", "a-code").param("state", authorization.state())
-                .cookie(authorization.correlation()).accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("OIDC_EMAIL_UNVERIFIED"));
+        // a client that says HTML is not acceptable is no browser either
+        for (String accept : List.of("application/json", "text/html;q=0, application/json", "text/html;q=0.0")) {
+            Authorization authorization = start(new Browser(mvc));
+            PROVIDER.issue(authorization.nonce(), c -> c.claim("email_verified", false));
+            mvc.perform(get("/login/oauth2/code/mock").param("code", "a-code").param("state", authorization.state())
+                    .cookie(authorization.correlation()).header(HttpHeaders.ACCEPT, accept))
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("OIDC_EMAIL_UNVERIFIED"));
+        }
 
         Browser browser = new Browser(mvc);
         assertThat(browser.perform(browser.get("/login").param("error", "OIDC_SIGN_IN_EXPIRED")).andReturn().getResponse()
                 .getContentAsString()).contains("was started in another browser");
-        assertThat(browser.perform(browser.get("/login").param("error", "OIDC_OTHER_ACCOUNT")).andReturn().getResponse()
-                .getContentAsString()).contains("signed in a different account");
     }
 
     @Test
     @DisplayName("a step-up started in the session survives the cross-site callback that brings no session: the provider's repeated auth_time of the sign-in is not a re-authentication, a later one is")
     void theStepUpCrossesTheCallbackAndNeedsANewAuthentication() throws Exception {
-        Browser browser = new Browser(mvc);
         Date signedInAt = Date.from(clock.instant().minusSeconds(30));
-        Authorization signIn = start(browser);
-        callback(browser, signIn.state(), c -> c.claim("auth_time", signedInAt), signIn).andExpect(status().isOk());
+        Browser browser = signedIn(signedInAt);
+        String family = familyOf(browser.session());
 
         // the provider keeps its own session and answers without asking again: the auth_time of the sign-in comes back
-        MockHttpSession silent = stepUp(browser, signedInAt, false);
-        assertThat(silent.getAttribute(ReauthSession.PROOF_ATTR)).as("a proof from a repeated auth_time").isNull();
+        refusedStepUp(browser, c -> c.claim("auth_time", signedInAt), "OIDC_AUTH_TIME_STALE");
         String errorPage = browser.perform(browser.get("/oauth").param("reauthError", "OIDC_AUTH_TIME_STALE"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(errorPage).contains("data-reauth-error", "did not confirm a fresh sign-in");
@@ -271,30 +271,96 @@ class OidcTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(errorPageKo).contains("data-reauth-error", "새 로그인 확인을 받지 못해");
 
-        MockHttpSession fresh = stepUp(browser, Date.from(clock.instant()), true);
+        MvcResult back = crossSite(stepUp(browser, c -> c.claim("auth_time", Date.from(clock.instant()))));
+        assertThat(back.getResponse().getContentAsString()).contains("content=\"0;url=/oauth\"");
+        MockHttpSession fresh = (MockHttpSession) Objects.requireNonNull(back.getRequest().getSession(false));
         assertThat(fresh.getAttribute(ReauthSession.PROOF_ATTR)).isInstanceOfSatisfying(ReauthSession.Proof.class,
                 proof -> assertThat(proof.method()).isEqualTo(StepUpState.METHOD_OIDC));
+        assertThat(revocationOf(family)).as("the family the step-up replaced").isEqualTo("LOGOUT");
+        assertThat(revocationOf(familyOf(fresh))).as("the family of the callback").isNull();
+    }
+
+    @Test
+    @DisplayName("a step-up that the provider answers with another account leaves the owner signed in as before and returns to "
+            + "the page with the reason, with a fresh auth_time and with a stale one")
+    void aStepUpOfAnotherAccountChangesNothing() throws Exception {
+        Browser browser = signedIn(Date.from(clock.instant().minusSeconds(30)));
+        for (Date authTime : List.of(Date.from(clock.instant()), Date.from(clock.instant().minusSeconds(7200)))) {
+            refusedStepUp(browser, c -> c.subject("subject-0002").claim("auth_time", authTime), "OIDC_OTHER_ACCOUNT");
+        }
+        assertThat(browser.perform(browser.get("/oauth").param("reauthError", "OIDC_OTHER_ACCOUNT"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
+                .contains("data-reauth-error", "signed in a different account");
+    }
+
+    /** A browser signed in with an {@code auth_time} of {@code signedInAt}. */
+    private Browser signedIn(Date signedInAt) throws Exception {
+        Browser browser = new Browser(mvc);
+        Authorization signIn = start(browser);
+        callback(browser, signIn.state(), c -> c.claim("auth_time", signedInAt), signIn).andExpect(status().isOk());
+        return browser;
+    }
+
+    private static String familyOf(MockHttpSession session) {
+        return Objects.requireNonNull((String) session.getAttribute(AdminSessionCookies.FAMILY_ID_ATTR));
+    }
+
+    private @Nullable String revocationOf(String family) {
+        return jdbc.sql("SELECT revocation_reason FROM admin_session_family WHERE family_id = :id").param("id", family)
+                .query((row, _) -> Optional.ofNullable(row.getString(1))).single().orElse(null);
+    }
+
+    private long families() {
+        return jdbc.sql("SELECT count(*) FROM admin_session_family").query(Long.class).single();
     }
 
     /**
-     * Starts a step-up from the browser's session, lets the provider answer with {@code authTime}, and brings the callback
-     * back without the session cookie, as a cross-site navigation does; returns the session the callback made.
+     * Lets the provider answer a step-up of the browser with a token changed by {@code tweak}, brings the callback back once
+     * without the session cookie (as a cross-site navigation does) and once with it, and asserts that both are refused with
+     * {@code reason} and leave everything as it was: no session, no cookie and no session family is made, and the browser is
+     * still signed in with its own family and without a proof.
      */
-    private MockHttpSession stepUp(Browser browser, Date authTime, boolean expectFresh) throws Exception {
+    private void refusedStepUp(Browser browser, Consumer<JWTClaimsSet.Builder> tweak, String reason) throws Exception {
+        String family = familyOf(browser.session());
+        long before = families();
+
+        MvcResult apart = crossSite(stepUp(browser, tweak));
+        assertThat(apart.getRequest().getSession(false)).as("a session made by the refused callback").isNull();
+        Authorization again = stepUp(browser, tweak);
+        MvcResult together = browser.perform(browser.get("/login/oauth2/code/mock").param("code", "a-code")
+                .param("state", again.state()).cookie(again.correlation()).accept(MediaType.TEXT_HTML)).andReturn();
+
+        for (MvcResult refused : List.of(apart, together)) {
+            assertThat(refused.getResponse().getStatus()).isEqualTo(200);
+            assertThat(refused.getResponse().getContentAsString())
+                    .contains("content=\"0;url=/oauth?reauthError=" + reason + "\"");
+            assertThat(refused.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                    .noneMatch(line -> line.startsWith(AdminSessionCookies.COOKIE_NAME + "="));
+        }
+        assertThat(families()).as("session families").isEqualTo(before);
+        assertThat(familyOf(browser.session())).isEqualTo(family);
+        assertThat(revocationOf(family)).isNull();
+        assertThat(browser.session().getAttribute(ReauthSession.PROOF_ATTR)).isNull();
+        browser.perform(browser.get("/api/session").accept(MediaType.APPLICATION_JSON)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.signIn").value("OIDC"));
+    }
+
+    /** Starts a step-up from the browser's session and lets the provider answer it with a token changed by {@code tweak}. */
+    private Authorization stepUp(Browser browser, Consumer<JWTClaimsSet.Builder> tweak) throws Exception {
         String begin = Objects.requireNonNull(browser.perform(browser.get("/reauth/oidc").param("returnTo", "/oauth"))
                 .andExpect(status().is3xxRedirection()).andReturn().getResponse().getRedirectedUrl());
         Authorization authorization = authorization(browser.perform(browser.get(begin)).andReturn());
         assertThat(authorization.query().getFirst("max_age")).isEqualTo("0");
         assertThat(authorization.query().getFirst("prompt")).isEqualTo("login");
-        PROVIDER.issue(authorization.nonce(), c -> c.claim("auth_time", authTime));
-        String expectedTarget = expectFresh ? "content=\"0;url=/oauth\""
-                : "content=\"0;url=/oauth?reauthError=OIDC_AUTH_TIME_STALE\"";
-        MvcResult back = mvc.perform(get("/login/oauth2/code/mock").param("code", "a-code")
+        PROVIDER.issue(authorization.nonce(), tweak);
+        return authorization;
+    }
+
+    /** The callback of {@code authorization} without the session cookie, as a cross-site navigation brings it back. */
+    private MvcResult crossSite(Authorization authorization) throws Exception {
+        return mvc.perform(get("/login/oauth2/code/mock").param("code", "a-code")
                 .param("state", authorization.state()).cookie(authorization.correlation()).accept(MediaType.TEXT_HTML))
-                .andExpect(status().isOk())
-                .andExpect(content().string(org.hamcrest.Matchers.containsString(expectedTarget)))
-                .andReturn();
-        return (MockHttpSession) Objects.requireNonNull(back.getRequest().getSession(false));
+                .andExpect(status().isOk()).andReturn();
     }
 
     @Test

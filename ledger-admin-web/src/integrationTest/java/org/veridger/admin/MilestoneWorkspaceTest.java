@@ -233,9 +233,10 @@ class MilestoneWorkspaceTest {
                 .contains(active.name());
 
         String blocked = seeds.issue(project, "Blocked by closed milestone");
-        browser.perform(browser.form("/issues/" + blocked + "/milestones", Form.of("name", active.name()),
+        String refused = browser.perform(browser.form("/issues/" + blocked + "/milestones", Form.of("name", active.name()),
                 browser.csrfOf("/issues/" + blocked)))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
+        assertThat(refused.split("role=\"alert\">", -1)).as("one alert tells the refused link").hasSize(2);
 
         // Detaching from a CLOSED milestone remains allowed
         browser.perform(browser.form("/tasks/milestones", Form.of("id", task, "name", active.name(), "remove", "true"),
@@ -324,7 +325,13 @@ class MilestoneWorkspaceTest {
         var browser = Browser.signedIn(mvc);
         String path = "/history?project=" + project.project() + "&entity=issue_case&milestone=" + MILESTONE;
         assertThat(html(browser, path)).contains(linked + "|", "1 shown · 1 matching")
-                .doesNotContain(unlinked + "|", outside + "|");
+                .doesNotContain(unlinked + "|", outside + "|")
+                .containsPattern("<a class=\"code\" href=\"/issues/" + linked + "\">" + linked + "\\|[^<]*</a>")
+                .containsPattern("<span class=\"hint\">Milestones linked now</span>\\s*<div class=\"version-tags\">\\s*"
+                        + "<span class=\"version-tag\">" + Pattern.quote(MILESTONE) + "</span>");
+        assertThat(html(browser, "/history?project=" + project.project() + "&entity=milestone"))
+                .containsPattern("<span class=\"cell-target\">\\s*<span class=\"badge\"[^>]*>[^<]+</span>\\s*"
+                        + "<(?:a|span) class=\"code[^\"]*\"[^>]*>" + Pattern.quote(milestone.id()) + "</(?:a|span)>");
         browser.perform(browser.get("/milestones/options").param("project", project.project())
                 .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk()).andExpect(jsonPath("$", contains(MILESTONE)));

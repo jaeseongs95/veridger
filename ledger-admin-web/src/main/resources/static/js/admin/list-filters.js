@@ -41,7 +41,8 @@ function activeFiltersOf(form) {
 }
 
 // A copy of the main field of the form in the bar: typing goes to the form, Enter (not while composing) sends it. A choice
-// list only takes the choice (the arrow keys of a closed list change it one step at a time): its own button sends it.
+// list only takes the choice (the arrow keys of a closed list change it one step at a time): its own button sends it. A
+// change of the field in the filter sheet shows in the bar too.
 function primaryProxy(form, primarySource) {
   const primaryWrap = document.createElement("div");
   primaryWrap.className = "filter-compact-primary";
@@ -53,6 +54,7 @@ function primaryProxy(form, primarySource) {
     proxy.setAttribute("aria-label", labelForControl(form, primarySource));
     proxy.setAttribute("enterkeyhint", "search");
     proxy.addEventListener("input", () => { primarySource.value = proxy.value; });
+    primarySource.addEventListener("input", () => { proxy.value = primarySource.value; });
     proxy.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && !isImeComposing() && !isComposingKey(event)) {
         event.preventDefault();
@@ -71,6 +73,7 @@ function primaryProxy(form, primarySource) {
       primarySource.value = proxy.value;
       primarySource.dispatchEvent(new Event("change", { bubbles: true }));
     });
+    primarySource.addEventListener("change", () => { proxy.value = primarySource.value; });
     const apply = document.createElement("button");
     apply.type = "button";
     apply.className = "secondary filter-compact-apply";

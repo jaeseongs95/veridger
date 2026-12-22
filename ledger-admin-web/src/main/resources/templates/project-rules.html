@@ -91,7 +91,7 @@
           </h3>
           <a th:unless="${grp.projectOwned()}" class="button secondary btn-sm"
              th:href="@{/rule-sets/{code}(code=${grp.setCode()})}"
-             th:text="#{rules.set.openShared}">Manage shared set</a>
+             th:attr="aria-label=|#{rules.set.openShared}: ${grp.setCode()}|" th:text="#{rules.set.openShared}">Manage shared set</a>
         </div>
 
         <div class="deliverable-list">

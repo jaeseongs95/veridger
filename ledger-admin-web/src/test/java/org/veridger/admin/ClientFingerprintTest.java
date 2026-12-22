@@ -4,10 +4,14 @@ package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.Cookie;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -145,6 +149,27 @@ class ClientFingerprintTest {
         insecure.clearSessionCookie(insecureResp);
         assertThat(insecureResp.getHeader(HttpHeaders.SET_COOKIE)).startsWith("CUSTOM_SESS=")
                 .doesNotContain("; Secure");
+    }
+
+    @Test
+    @DisplayName("a sign-in whose session family cannot be opened fails and leaves no signed-in session and no cookie")
+    void aSignInWithoutAFamilyLeavesNoSignedInSession() {
+        AdminSessionService service = mock(AdminSessionService.class);
+        IllegalStateException refused = new IllegalStateException("no family");
+        when(service.createSession(any(), any(), any(), any())).thenThrow(refused);
+        var provider = new StaticListableBeanFactory(Map.of("sessions", service)).getBeanProvider(AdminSessionService.class);
+        AdminSessionContextRepository repo = new AdminSessionContextRepository(provider, new OwnerActorResolver(),
+                new AdminSessionCookies(new ServerProperties()),
+                new SessionSignIn(SessionSignInTest.properties(SignInMethod.PASSKEY, null, null), provider));
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        var signedIn = new SecurityContextImpl(UsernamePasswordAuthenticationToken.authenticated("owner", null,
+                List.of(new SimpleGrantedAuthority("ROLE_OWNER"))));
+
+        assertThatThrownBy(() -> repo.saveContext(signedIn, request, response)).isSameAs(refused);
+
+        assertThat(repo.containsContext(request)).isFalse();
+        assertThat(response.getHeaders(HttpHeaders.SET_COOKIE)).isEmpty();
     }
 
     @Test

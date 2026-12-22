@@ -27,8 +27,11 @@
         <span th:if="${tc.waived() > 0}" class="badge badge-APPROVED" th:text="#{tests.summary.waived(${tc.waived()})}">0 waived</span>
         <span th:if="${tc.unmet() > 0}" class="badge badge-FAIL" th:text="#{tests.summary.unmet(${tc.unmet()})}">0 unmet</span>
       </div>
-      <p th:if="${tc.blocks()}" id="tests-card-needed" class="hint" th:text="#{testsCard.needed}">Completing this item requires all scoped test cases to be met or waived.</p>
-      <p th:if="${!tc.gateEnabled()}" class="hint" th:text="#{testsCard.gateOff}">The test gate is off for this project.</p>
+    </th:block>
+    <!--/* the gate holds an item without a test scope too */-->
+    <p th:if="${tc.blocks()}" id="tests-card-needed" class="hint" th:text="#{testsCard.needed}">Completing this item needs a met test scope.</p>
+    <p th:if="${!tc.gateEnabled()}" class="hint" th:text="#{testsCard.gateOff}">The test gate is off for this project.</p>
+    <th:block th:if="${tc.hasScope()}">
       <th:block th:if="${!#lists.isEmpty(tc.selectors())}">
         <h3 th:text="#{testsCard.selectors}">Scope selectors</h3>
         <ul class="plain-list">

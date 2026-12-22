@@ -24,6 +24,10 @@ import org.springframework.ui.Model;
 @Component
 public class Pages {
 
+    /** The inputs of a form that asks for a reason, by the wire path of the failure that names them. */
+    static final Map<String, String> REASON_INPUTS = Map.of("reason", "reason", "verification_waived_reason",
+            "verificationWaivedReason", "tests_waived_reason", "testsWaivedReason");
+
     /** The failure of the input that was found before the service was called: none. */
     private static final Runnable NO_PENDING_FAILURE = () -> {
     };

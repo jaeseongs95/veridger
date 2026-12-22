@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.springframework.util.StringUtils;
 import org.springframework.web.util.UriUtils;
@@ -23,6 +24,9 @@ final class ReturnTo {
 
     /** The longest return address that is read; a longer one is not a page of the list. */
     static final int MAX_LENGTH = 8192;
+
+    /** A page size as the links of a list write it. */
+    private static final Pattern PAGE_SIZE = Pattern.compile("[0-9]{1,9}");
 
     private ReturnTo() {
     }
@@ -79,17 +83,10 @@ final class ReturnTo {
         return values == null ? null : values.getFirst();
     }
 
-    /** The page size of the parameters ({@code limit}), or null when it is absent or not a number. */
+    /** The page size of the parameters ({@code limit}), or null (the page size of the list) when it is absent or no page size. */
     static @Nullable Integer limit(Map<String, List<String>> parameters) {
         String value = first(parameters, "limit");
-        if (value == null) {
-            return null;
-        }
-        try {
-            return Integer.valueOf(value);
-        } catch (NumberFormatException notANumber) {
-            return null;
-        }
+        return value != null && PAGE_SIZE.matcher(value).matches() ? Integer.valueOf(value) : null;
     }
 
     private static String decode(String text) {

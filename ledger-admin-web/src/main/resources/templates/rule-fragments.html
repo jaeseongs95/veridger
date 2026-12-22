@@ -228,7 +228,8 @@
           <td class="code cell-id col-p2" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><span th:text="${d.ruleId()}">RULE-1</span></td>
           <td class="cell-actions col-p1" role="cell">
             <span class="cell-label" th:text="#{projects.actions}">Actions</span>
-            <form method="post" th:action="${deleteAction}">
+            <form method="post" th:action="${deleteAction}"
+                  th:attr="data-confirm-title=#{rules.draft.discardTitle},data-confirm-body=#{rules.draft.discardConfirm(${d.ruleId()})},data-confirm-submit=#{rules.draft.discardConfirmBtn}">
               <input type="hidden" name="ruleId" th:value="${d.ruleId()}">
               <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{rules.draft.discard}: ${d.ruleId()}|"
                       th:text="#{rules.draft.discard}">Discard</button>
@@ -350,8 +351,9 @@
     <div class="form-field">
       <label for="publish-reason" th:text="#{rules.publish.reason}">Publish reason</label>
       <textarea id="publish-reason" name="reason" required minlength="10" maxlength="1000" rows="3"
+                aria-describedby="publish-reason-hint"
                 th:text="${publishReason != null ? publishReason : ''}"></textarea>
-      <p class="hint" th:text="#{rules.publish.reasonHint}">Recorded in owner audit and rule history (10 to 1000 characters).</p>
+      <p id="publish-reason-hint" class="hint" th:text="#{rules.publish.reasonHint}">Required (10 to 1000 characters). Recorded in owner audit and rule history.</p>
     </div>
     <div class="form-actions">
       <button type="submit" id="rules-publish-submit"
@@ -538,7 +540,7 @@
           <input type="hidden" name="decision" value="REJECT">
           <input type="hidden" name="expectedVersion" th:value="${p.version()}">
           <div class="form-field">
-            <label for="reject-reason" th:for="${'reject-reason-' + p.proposalId()}" th:text="#{rules.proposal.rejectReason}">Rejection reason (required)</label>
+            <label for="reject-reason" th:for="${'reject-reason-' + p.proposalId()}" th:text="#{rules.proposal.rejectReason}">Rejection reason (required, 10–1000 chars)</label>
             <input id="reject-reason" th:id="${'reject-reason-' + p.proposalId()}" name="reason" type="text" required minlength="10" maxlength="1000">
           </div>
           <button type="submit" class="danger btn-sm" th:attr="aria-label=|#{rules.proposal.reject}: ${p.proposalId()}|"

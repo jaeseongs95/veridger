@@ -32,7 +32,6 @@ public final class LoginPage {
             "OIDC_NOT_OWNER", "login.error.oidcNotOwner",
             "OIDC_SIGN_IN_EXPIRED", "login.error.oidcExpired",
             "OIDC_FAILED", "login.error.oidcFailed",
-            "OIDC_OTHER_ACCOUNT", "login.error.oidcOtherAccount",
             AdminCode.UNAUTHORIZED.token(), AdminCode.UNAUTHORIZED.messageKey(),
             AdminCode.AGENT_TOKEN_FORBIDDEN.token(), AdminCode.AGENT_TOKEN_FORBIDDEN.messageKey(),
             AdminCode.TOO_MANY_AUTH_FAILURES.token(), AdminCode.TOO_MANY_AUTH_FAILURES.messageKey(), // shown only when an interrupted wait threw it

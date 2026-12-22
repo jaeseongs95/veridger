@@ -87,7 +87,13 @@
   code, .code {
     font-family: var(--font-mono);
     font-size: 0.875em;
-    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
+  }
+
+  /* A long line (JSON, a command) goes on in the next line and keeps its own line breaks. */
+  pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   code {

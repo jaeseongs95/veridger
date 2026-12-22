@@ -24,7 +24,7 @@
     </div>
   </div>
 
-  <div class="table-wrap" id="attr-defs-table-wrap">
+  <div class="table-wrap" id="attr-defs-table-wrap" role="region" tabindex="0" th:attr="aria-label=#{attrs.title}">
     <table class="adaptive-table" role="table">
       <caption class="sr-only" th:text="#{attrs.title}">Project attributes</caption>
       <thead role="rowgroup">
@@ -68,7 +68,7 @@
             <button type="button" class="secondary btn-sm"
                     data-modal-open="modal-attr-def" data-attr-def-action="edit"
                     th:attr="data-name=${d.name()},data-name-ko=${d.nameKo()},data-name-en=${d.nameEn()},data-type=${d.type().name()},data-code-group=${d.codeGroup() != null ? d.codeGroup().token() : ''},data-multi=${d.multi()},data-main=${d.marksMainCode()},data-required=${d.required()},data-max-count=${d.maxCount()},data-default-value=${d.defaultValue() != null ? d.defaultValue() : ''},data-show-when=${d.showWhen() != null ? d.showWhen() : ''},data-sort-order=${d.sortOrder()},data-state=${d.state().token()},data-version=${d.version()},data-system=${d.system()}"
-                    th:text="#{attrs.edit}">Edit</button>
+                    th:aria-label="|#{attrs.edit}: ${d.name()}|" th:text="#{attrs.edit}">Edit</button>
           </td>
         </tr>
       </tbody>
@@ -99,7 +99,11 @@
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
 
       <form id="attr-def-form" method="post" th:action="@{/project-attributes}" class="form-wide"
-            th:with="attrErrors=${attrForm != null ? fieldErrors : null}">
+            th:with="attrErrors=${attrForm != null ? fieldErrors : null}"
+            th:attr="data-attr-def-action=${attrForm != null and attrForm.version() != null ? 'edit' : 'add'}">
+        <th:block th:if="${attrForm != null and attrForm.version() != null}">
+          <span th:each="d : ${definitions}" th:if="${d.system() and d.name() == attrForm.name()}" data-attr-def-system hidden></span>
+        </th:block>
         <input type="hidden" id="attr-def-version" name="version" th:value="${attrForm != null} ? ${attrForm.version()}">
         <!--/*@thymesVar id="attrErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
         <div class="form-grid">

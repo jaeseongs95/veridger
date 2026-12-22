@@ -120,17 +120,13 @@ function promptDirtyClose(dialog) {
 }
 
 /**
- * Opens {@code dialog} as a modal and puts the focus inside it; the focus goes back to {@code triggerEl} on close. The
- * status line of the dialog is emptied first, unless {@code keepStatus}: a trigger empties it before the feature fills the
- * dialog, and what the feature wrote there (a record that cannot be read) must stay.
+ * Opens {@code dialog} as a modal and puts the focus inside it; the focus goes back to {@code triggerEl} on close. What the
+ * feature that owns the dialog wrote into its status line (a record that cannot be read) stays: the line of an earlier
+ * attempt was emptied when the dialog closed.
  */
-export function openModal(dialog, triggerEl, { keepStatus = false } = {}) {
+export function openModal(dialog, triggerEl) {
   if (!dialog) { return; }
-  if (keepStatus) {
-    dialog.querySelector(".modal-dirty-confirm")?.remove();
-  } else {
-    clearModalStatus(dialog);
-  }
+  dialog.querySelector(".modal-dirty-confirm")?.remove();
   delete dialog.dataset.dirty;
   dialogTriggers.set(dialog, triggerEl || null);
   if (!dialog.open) {
@@ -159,7 +155,8 @@ function isModalLocked(dialog) {
 /**
  * Sends {@code form} once: a second submit is dropped while it is sent, its submit button is disabled (showing its
  * data-busy-text), and the dialog that holds it is locked with its close buttons disabled, until the write fails or the
- * dialog closes. {@code onLock(locked)} shows more of the state (a status line).
+ * dialog closes. "veridger:write-failed" on the form says that nothing was written: the request failed, or the navigation
+ * refused it because another write was still being sent. {@code onLock(locked)} shows more of the state (a status line).
  */
 export function sendOnce(form, signal, onLock = () => {}) {
   const dialog = form.closest("dialog");
@@ -189,17 +186,17 @@ export function sendOnce(form, signal, onLock = () => {}) {
     setLocked(false);
   };
   form.addEventListener("veridger:write-failed", reset, { signal });
-  dialog?.addEventListener("close", reset, { signal });
+  // the close event comes after the close: a dialog that was opened again meanwhile keeps the lock of its new submit
+  dialog?.addEventListener("close", () => { if (!dialog.open) { reset(); } }, { signal });
   form.addEventListener("submit", (event) => {
-    if (form.dataset.submitting === "true") {
-      event.preventDefault();
-      return;
-    }
-    // a submit that a confirmation held back is not sent yet
+    if (form.dataset.submitting === "true") { event.preventDefault(); }
+  }, { capture: true, signal });
+  // the lock comes after the other listeners of the form: a submit that one of them held back is not sent
+  form.addEventListener("submit", (event) => {
     if (event.defaultPrevented) { return; }
     form.dataset.submitting = "true";
     setLocked(true);
-  }, { capture: true, signal });
+  }, { signal });
 }
 
 function isFocusableElement(el) {
@@ -238,6 +235,18 @@ function focusTrigger(dialog) {
   }
 }
 
+// What every closed dialog leaves behind, however it was closed: no status line, no unsaved edits, its form as the page sent
+// it (data-reset-on-close), the page scrollable again and the focus back on the trigger.
+function settleClosed(dialog) {
+  clearModalStatus(dialog);
+  delete dialog.dataset.dirty;
+  if (dialog.hasAttribute("data-reset-on-close")) {
+    dialog.querySelector("form")?.reset();
+  }
+  syncScrollLock();
+  focusTrigger(dialog);
+}
+
 /**
  * Closes {@code dialog} unless it is locked (submitting); unsaved edits are confirmed first unless {@code force}. The focus
  * goes back to the trigger in the same task as the close: the close event comes later (Chromium fires it with the next
@@ -249,18 +258,12 @@ export function closeModal(dialog, { force = false } = {}) {
     promptDirtyClose(dialog);
     return;
   }
-  clearModalStatus(dialog);
-  delete dialog.dataset.dirty;
-  if (dialog.hasAttribute("data-reset-on-close")) {
-    dialog.querySelector("form")?.reset();
-  }
   if (typeof dialog.close === "function") {
     dialog.close();
   } else {
     dialog.removeAttribute("open");
   }
-  syncScrollLock();
-  focusTrigger(dialog);
+  settleClosed(dialog);
 }
 
 /** Binds the dirty tracking, the Escape and backdrop handling and the focus return of {@code dialog} (once). */
@@ -274,15 +277,21 @@ export function bindDialogBehavior(dialog) {
   };
   dialog.addEventListener("input", markDirty);
   dialog.addEventListener("change", markDirty);
-  dialog.addEventListener("submit", () => {
+  // edits that are being sent are no unsaved edits, until the write turns out not to have been done
+  let sentEdits = false;
+  dialog.addEventListener("submit", (event) => {
+    if (event.defaultPrevented) { return; }
+    sentEdits = dialog.dataset.dirty === "true";
     delete dialog.dataset.dirty;
   });
-  // Restore focus to trigger when the browser closes the dialog by itself (Escape, a form of method dialog)
+  dialog.addEventListener("veridger:write-failed", () => {
+    if (sentEdits) { dialog.dataset.dirty = "true"; }
+    sentEdits = false;
+  });
+  // The browser closes a dialog by itself too (Escape, a form of method dialog). The event comes after the close: a dialog
+  // that was opened again meanwhile keeps what it was opened with.
   dialog.addEventListener("close", () => {
-    clearModalStatus(dialog);
-    delete dialog.dataset.dirty;
-    syncScrollLock();
-    focusTrigger(dialog);
+    if (!dialog.open) { settleClosed(dialog); }
   });
   // Protect Korean IME composition, submitting dialogs, and unsaved form edits from closing dialog on Escape
   dialog.addEventListener("cancel", (event) => {
@@ -384,8 +393,7 @@ function openFromTrigger(trigger) {
     closeModal(parentDialog, { force: true });
   }
   if (opener && opener.afterParent) { opener.fill(trigger, dialog); }
-  // clearPreviousErrors emptied the status line before the fill: what the fill wrote into it stays
-  openModal(dialog, effectiveTrigger, { keepStatus: true });
+  openModal(dialog, effectiveTrigger);
 }
 
 /**

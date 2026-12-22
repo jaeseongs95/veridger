@@ -55,7 +55,8 @@
     </div>
   </div>
 
-  <div th:if="${!#lists.isEmpty(codes)}" class="table-wrap" id="codes-table-wrap">
+  <div th:if="${!#lists.isEmpty(codes)}" class="table-wrap" id="codes-table-wrap" role="region" tabindex="0"
+       th:attr="aria-label=#{codes.title}">
     <table class="adaptive-table" role="table">
       <caption class="sr-only" th:text="#{codes.title}">Common codes</caption>
       <thead role="rowgroup">
@@ -162,6 +163,10 @@
                      editingRecovery=${codeForm != null and codeAttrJson.containsKey(formKey)},
                      recoveryAffected=${editingRecovery ? (codeAffectedProjects.get(formKey) ?: 0) : 0}"
             th:attr="data-operational-slots=${operationalSlotsJson},data-code-action=${editingRecovery ? 'edit' : 'add'},data-original-attrs=${editingRecovery ? codeAttrJson.get(formKey) : '{}'},data-affected-projects=${recoveryAffected}">
+        <th:block th:if="${editingRecovery}">
+          <span th:each="c : ${codes}" th:if="${c.group() + '/' + c.code() == formKey}" data-stored-state hidden
+                th:text="${c.state()}">ACTIVE</span>
+        </th:block>
         <div class="form-grid">
           <div class="form-field">
             <label for="group" th:text="#{codes.group}">Group</label>
@@ -172,11 +177,17 @@
           </div>
           <div class="form-field">
             <label for="code" th:text="#{codes.code}">Code</label>
-            <input id="code" name="code" type="text" required autocomplete="off" th:value="${codeForm != null} ? ${codeForm.code()}">
+            <input id="code" name="code" type="text" required autocomplete="off" th:value="${codeForm != null} ? ${codeForm.code()}"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('code')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('code')} ? 'code-error'">
+            <p th:replace="~{fragments :: inputError('code', 'code-error')}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="nameKo" th:text="#{codes.nameKo}">Name (ko)</label>
-            <input id="nameKo" name="nameKo" type="text" required maxlength="200" autocomplete="off" th:value="${codeForm != null} ? ${codeForm.nameKo()}">
+            <input id="nameKo" name="nameKo" type="text" required maxlength="200" autocomplete="off" th:value="${codeForm != null} ? ${codeForm.nameKo()}"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('nameKo')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('nameKo')} ? 'nameKo-error'">
+            <p th:replace="~{fragments :: inputError('nameKo', 'nameKo-error')}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="nameEn" th:text="#{codes.nameEn}">Name (en)</label>
@@ -192,7 +203,10 @@
           </div>
           <div class="form-field">
             <label for="sortOrder" th:text="#{codes.sort}">Order</label>
-            <input id="sortOrder" name="sortOrder" type="number" inputmode="numeric" min="0" max="100000" th:value="${codeForm != null} ? ${codeForm.sortOrder()}">
+            <input id="sortOrder" name="sortOrder" type="number" inputmode="numeric" min="0" max="100000" th:value="${codeForm != null} ? ${codeForm.sortOrder()}"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('sortOrder')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('sortOrder')} ? 'sortOrder-error'">
+            <p th:replace="~{fragments :: inputError('sortOrder', 'sortOrder-error')}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="state" th:text="#{common.state}">State</label>

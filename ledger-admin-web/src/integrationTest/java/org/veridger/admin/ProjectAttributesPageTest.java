@@ -15,11 +15,13 @@ import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.RefusedInput;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.util.MultiValueMap;
 
 /**
@@ -247,6 +249,89 @@ class ProjectAttributesPageTest {
                 "SELECT detail FROM owner_audit WHERE operation = 'CODE_SET' AND subject = :s ORDER BY id DESC LIMIT 1")
                 .param("s", "PROJECT_KIND/" + code).query(String.class).single();
         assertThat(auditDetail).contains("attributes=atrb01").contains("affected_projects=2");
+    }
+
+    @Test
+    @DisplayName("a refused edit of a system attribute opens its editor again marked as the edit of a system attribute; a "
+            + "refused new attribute is marked as new, also when it has the name of a system attribute")
+    void aRefusedEditOfASystemAttributeIsMarked() throws Exception {
+        Browser browser = Browser.signedIn(mvc);
+        String edited = refusedDefinition(browser, Form.of("name", "kind", "type", "CODE", "codeGroup", "PROJECT_KIND",
+                "nameKo", "   ", "version", versionOf("kind")), status().isBadRequest());
+        assertThat(edited).contains("data-open-on-load=\"true\"", "data-attr-def-action=\"edit\"", "data-attr-def-system");
+
+        String added = refusedDefinition(browser, Form.of("name", "kind", "type", "TEXT", "nameKo", "   "),
+                status().is4xxClientError());
+        assertThat(added).contains("data-open-on-load=\"true\"", "data-attr-def-action=\"add\"")
+                .doesNotContain("data-attr-def-system");
+    }
+
+    @Test
+    @DisplayName("an attribute added under a name that is taken is refused: the add form opens again with what was typed and "
+            + "tells that the name exists, and the attribute that has the name stays as it is")
+    void aTakenNameIsNotAddedAgain() throws Exception {
+        String name = "area_" + Long.toString(System.nanoTime(), 36).substring(0, 8);
+        Browser browser = Browser.signedIn(mvc);
+        browser.perform(browser.form("/project-attributes", Form.of("name", name, "type", "TEXT", "nameKo", "영역",
+                "nameEn", "Area", "defaultValue", "none"), browser.csrfOf("/project-attributes")))
+                .andExpect(redirectedUrl("/project-attributes"));
+        String version = versionOf(name);
+
+        String refused = refusedDefinition(browser, Form.of("name", name, "type", "TEXT", "nameKo", "구역", "nameEn", "Zone",
+                "defaultValue", "east"), status().isConflict());
+
+        assertThat(refused).contains("data-open-on-load=\"true\"", "data-attr-def-action=\"add\"",
+                "value=\"" + name + "\"", "value=\"구역\"", "value=\"Zone\"", "value=\"east\"", name + " already exists.");
+        assertThat(RefusedInput.of(refused)).extracting(RefusedInput::id).containsExactly("attr-def-name");
+        assertThat(textsOf(name)).isEqualTo("영역/Area/none");
+        assertThat(versionOf(name)).isEqualTo(version);
+    }
+
+    @Test
+    @DisplayName("an edit takes a text the owner emptied: the required Korean name is refused and nothing changes, the default "
+            + "is cleared and the English name is the Korean one again; a text the form did not send is kept")
+    void anEmptiedTextOfAnEditIsNotIgnored() throws Exception {
+        String name = "note_" + Long.toString(System.nanoTime(), 36).substring(0, 8);
+        Browser browser = Browser.signedIn(mvc);
+        browser.perform(browser.form("/project-attributes", Form.of("name", name, "type", "TEXT", "nameKo", "메모",
+                "nameEn", "Note", "defaultValue", "none"), browser.csrfOf("/project-attributes")))
+                .andExpect(redirectedUrl("/project-attributes"));
+
+        refusedDefinition(browser, Form.of("name", name, "nameKo", "", "nameEn", "Memo", "defaultValue", "", "version",
+                versionOf(name)), status().isBadRequest());
+        assertThat(textsOf(name)).isEqualTo("메모/Note/none");
+
+        browser.perform(browser.form("/project-attributes", Form.of("name", name, "nameKo", "비고", "version", versionOf(name)),
+                browser.csrfOf("/project-attributes"))).andExpect(redirectedUrl("/project-attributes"));
+        assertThat(textsOf(name)).isEqualTo("비고/Note/none");
+
+        browser.perform(browser.form("/project-attributes", Form.of("name", name, "nameKo", "비고", "nameEn", " ",
+                "defaultValue", "", "version", versionOf(name)), browser.csrfOf("/project-attributes")))
+                .andExpect(redirectedUrl("/project-attributes"));
+        assertThat(textsOf(name)).isEqualTo("비고/비고/-");
+    }
+
+    /** The Korean name, the English name and the default of a stored definition ({@code -} for no default). */
+    private String textsOf(String name) {
+        return jdbc.sql("SELECT name_ko || '/' || name_en || '/' || COALESCE(default_val, '-') FROM project_attr_def "
+                + "WHERE attr_name = :n").param("n", name).query(String.class).single();
+    }
+
+    /** The version of a stored definition, as the edit form of the page sends it. */
+    private String versionOf(String name) {
+        return jdbc.sql("SELECT version FROM project_attr_def WHERE attr_name = :n").param("n", name).query(Long.class)
+                .single().toString();
+    }
+
+    /** The editor of the page that shows a refused definition again. */
+    private static String refusedDefinition(Browser browser, MultiValueMap<String, String> form, ResultMatcher refusal)
+            throws Exception {
+        String html = browser.perform(browser.form("/project-attributes", form, browser.csrfOf("/project-attributes"))
+                        .header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
+                .andExpect(refusal).andReturn().getResponse().getContentAsString();
+        int start = html.indexOf("id=\"modal-attr-def\"");
+        assertThat(start).as("the editor").isNotNegative();
+        return html.substring(start, html.indexOf("</dialog>", start));
     }
 
     /** The part of {@code html} from {@code startMarker} to the end of its dialog. */

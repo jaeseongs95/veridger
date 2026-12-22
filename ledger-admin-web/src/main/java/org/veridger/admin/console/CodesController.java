@@ -4,10 +4,12 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import org.veridger.admin.web.AdminHttpExceptionAdvice;
 import org.veridger.admin.web.FormErrors;
 import org.veridger.application.admin.CodeScreens;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
@@ -38,7 +40,8 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 @Controller
 public class CodesController {
 
-    private static final Map<String, String> CODE_INPUTS = Map.of("confirm_impact", "confirmImpact");
+    private static final Map<String, String> CODE_INPUTS = Map.of("confirm_impact", "confirmImpact", "code", "code",
+            "name_ko", "nameKo", "sort_order", "sortOrder", AdminHttpExceptionAdvice.TAKEN_VALUE, "code");
 
     /**
      * The form; {@code confirmReactivation} is the checkbox that confirms making a retired code active again, and
@@ -46,7 +49,8 @@ public class CodesController {
      * is left empty is ACTIVE. The direction is for a code of the group RELATION_KIND; left empty, a new code is CANONICAL and
      * an existing code keeps the direction it has.
      */
-    public record CodeForm(@Nullable CodeGroup group, @Nullable String code, @Nullable String nameKo,
+    public record CodeForm(@Nullable CodeGroup group, @Nullable String code,
+            @NotBlank(message = "{reason.REQUIRED}") @Nullable String nameKo,
             @Nullable String nameEn, @Nullable String descriptionKo, @Nullable String descriptionEn,
             @Nullable Integer sortOrder, @Nullable CodeState state, @Nullable CodeDirection direction,
             @Nullable String confirmReactivation, @Nullable List<String> atrb, @Nullable String confirmImpact) {

@@ -12,6 +12,8 @@ dependencies {
     implementation(project(":ledger-web"))
     // Release signature/checksum verification and SemVer (JDK only, shared with ledger-cli).
     implementation(project(":ledger-release"))
+    // The update queue writes the staged files through the pinned directory of this module.
+    implementation(project(":ledger-files"))
     // Spring MVC with server-side rendering by Thymeleaf; the CSRF token is added to th:action forms by Spring Security.
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-thymeleaf")

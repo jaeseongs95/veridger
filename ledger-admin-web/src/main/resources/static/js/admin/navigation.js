@@ -67,6 +67,7 @@ export function startNavigation() {
     retryBtn.className = "secondary btn-sm";
     retryBtn.textContent = status.dataset.retry || "Retry";
     retryBtn.addEventListener("click", () => {
+      if (refusedWhileWriting()) { return; }
       clearNavError();
       void navigate(url, { entry });
     });
@@ -198,10 +199,25 @@ export function startNavigation() {
     resultToasts.clear();
   });
 
-  // A link, a form or the back button used while a write is being sent waits for it: the page says so instead of doing
-  // nothing.
-  function tellWritePending() {
+  // Whether a write is still being sent. A link, a form, the retry or the back button used meanwhile is refused, since it
+  // would abort that write: the page says so instead of doing nothing, and a refused form learns that it was not sent.
+  function refusedWhileWriting(form) {
+    if (!pending?.write) { return false; }
     showToast(status.dataset.writePending || "A form is being sent. Try again once it is done.");
+    form?.dispatchEvent(new CustomEvent("veridger:write-failed", { bubbles: true }));
+    return true;
+  }
+
+  // Loads destination from the server. An address that differs from the shown one by its fragment only would just scroll
+  // the page as it is, so that page is reloaded.
+  function loadDocument(destination) {
+    const shown = new URL(window.location.href);
+    if (destination.hash && destination.pathname === shown.pathname && destination.search === shown.search) {
+      window.history.replaceState(window.history.state, "", destination);
+      window.location.reload();
+    } else {
+      window.location.assign(destination);
+    }
   }
 
   // Shows the page a request came back with. The request itself succeeded (a write is done): a failure here is a fault of
@@ -229,7 +245,7 @@ export function startNavigation() {
       if (preservedScroll && response.redirected && !showedOutcome) { announceResult(); }
     } catch (fault) {
       console.error("Failed to show the loaded page", fault);
-      window.location.assign(destination);
+      loadDocument(destination);
     }
   }
 
@@ -292,7 +308,9 @@ export function startNavigation() {
 
       showLoaded(incoming, destination, { url, body, form, entry, response, preservedScroll });
     } catch (failure) {
-      if (pending !== request || failure.name === "AbortError") { return; }
+      // a request that a later one replaced has nothing to tell
+      if (pending !== request || request.controller.signal.aborted) { return; }
+      console.error("Failed to load the page", failure);
       reportFailure(undefined);
     } finally {
       if (pending === request) {
@@ -313,8 +331,7 @@ export function startNavigation() {
     const url = new URL(link.href, window.location.href);
     if (!isPage(url) || (url.hash && url.pathname === displayed.pathname && url.search === displayed.search)) { return; }
     event.preventDefault();
-    if (pending?.write) { tellWritePending(); }
-    else { void navigate(url); }
+    if (!refusedWhileWriting()) { void navigate(url); }
   });
 
   document.addEventListener("submit", (event) => {
@@ -329,10 +346,7 @@ export function startNavigation() {
         || !["get", "post"].includes(method) || encoding !== "application/x-www-form-urlencoded"
         || form.querySelector('input[type="file"]') || (method === "get" && !isPage(action))) { return; }
     event.preventDefault();
-    if (pending?.write) {
-      tellWritePending();
-      return;
-    }
+    if (refusedWhileWriting(form)) { return; }
     const fields = new URLSearchParams(new FormData(form, button));
     if (method === "get") {
       action.search = fields.toString();
@@ -345,7 +359,7 @@ export function startNavigation() {
   window.addEventListener("popstate", (event) => {
     if (pending?.write) {
       window.history.pushState({ veridgerEntry: currentEntry }, "", displayed);
-      tellWritePending();
+      refusedWhileWriting();
       return;
     }
     const url = new URL(window.location.href);

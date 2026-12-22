@@ -20,6 +20,7 @@ import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.FailureText;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
+import org.veridger.release.ReleaseOptionVectors;
 
 /**
  * Verifies {@link ManagementPortFailureAnalyzer} failure diagnostics and {@link LedgerAdminProperties} validation
@@ -47,7 +48,11 @@ class AppPropertiesAndFailureAnalyzerTest {
     }
 
     private static LedgerAdminProperties.Update validUpdate() {
-        return new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com",
+        return updateFrom("jaeseongs95/veridger");
+    }
+
+    private static LedgerAdminProperties.Update updateFrom(String repository) {
+        return new LedgerAdminProperties.Update(true, repository, "https://api.github.com",
                 List.of("GitHub.COM", "objects.githubusercontent.com"), Path.of("/etc/veridger/update"),
                 Duration.ofSeconds(10), "4.3.0", null);
     }
@@ -156,6 +161,12 @@ class AppPropertiesAndFailureAnalyzerTest {
                 "https://api.github.com", hosts, dir, Duration.ofSeconds(5), "4.3.0", null);
         assertThat(blankRepo.isRepositoryUsable()).isFalse();
         assertThat(invalidRepo.isRepositoryUsable()).isFalse();
+        for (String repository : ReleaseOptionVectors.VALID_REPOSITORIES) {
+            assertThat(updateFrom(repository).isRepositoryUsable()).as(repository).isTrue();
+        }
+        for (String repository : ReleaseOptionVectors.INVALID_REPOSITORIES) {
+            assertThat(updateFrom(repository).isRepositoryUsable()).as(repository).isFalse();
+        }
 
         LedgerAdminProperties.Update blankApiUrl = new LedgerAdminProperties.Update(true, "o/r",
                 "  ", hosts, dir, Duration.ofSeconds(5), "4.3.0", null);

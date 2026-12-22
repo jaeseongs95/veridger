@@ -9,6 +9,7 @@
 <!--/*@thymesVar id="filterHosts" type="java.util.List<java.lang.String>"*/-->
 <!--/*@thymesVar id="filterProjects" type="java.util.List<org.veridger.application.read.CatalogService.ProjectView>"*/-->
 <!--/*@thymesVar id="focusTarget" type="java.lang.String"*/-->
+<!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
 <!--/*@thymesVar id="grantedCount" type="java.lang.Integer"*/-->
 <!--/*@thymesVar id="grantedHref" type="java.lang.String"*/-->
@@ -448,7 +449,10 @@
           <div class="form-field">
             <label for="edit-scopes-expires" th:text="#{grants.expires.short}">Expires (UTC, empty: never)</label>
             <input id="edit-scopes-expires" name="expiresAt" type="text" autocomplete="off"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('syncExpiresAt')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('syncExpiresAt')} ? 'edit-scopes-expires-error'"
                    th:value="${syncForm != null} ? ${syncForm.expiresAt()}">
+            <p th:replace="~{fragments :: inputError('syncExpiresAt', 'edit-scopes-expires-error')}">Not valid.</p>
             <div class="preset-row">
               <button type="button" class="secondary btn-sm" data-expiry-target="edit-scopes-expires" data-expiry-days="7" th:text="#{grants.expiry.7d}">+7d</button>
               <button type="button" class="secondary btn-sm" data-expiry-target="edit-scopes-expires" data-expiry-days="30" th:text="#{grants.expiry.30d}">+30d</button>
@@ -459,7 +463,10 @@
           <div class="form-field">
             <label for="edit-scopes-note" th:text="#{grants.note}">Note</label>
             <input id="edit-scopes-note" name="note" type="text" maxlength="500" autocomplete="off"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('syncNote')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('syncNote')} ? 'edit-scopes-note-error'"
                    th:value="${syncForm != null} ? ${syncForm.note()}">
+            <p th:replace="~{fragments :: inputError('syncNote', 'edit-scopes-note-error')}">Not valid.</p>
           </div>
         </div>
 
@@ -531,9 +538,12 @@
           </div>
           <div class="form-field">
             <label for="enrolled-alias" th:text="#{grants.session.alias}">Session alias</label>
-            <input id="enrolled-alias" name="alias" type="text" maxlength="80" aria-describedby="enrolled-alias-hint"
+            <input id="enrolled-alias" name="alias" type="text" maxlength="80"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('authorAlias')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('authorAlias')} ? 'enrolled-alias-hint enrolled-alias-error' : 'enrolled-alias-hint'"
                    th:value="${authorGrantForm != null ? authorGrantForm.alias() : ''}">
             <p id="enrolled-alias-hint" class="hint" th:text="#{grants.session.aliasHint}">A new session needs one.</p>
+            <p th:replace="~{fragments :: inputError('authorAlias', 'enrolled-alias-error')}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="enrolled-project" th:text="#{common.project}">Project</label>
@@ -546,7 +556,10 @@
           <div class="form-field">
             <label for="enrolled-expires" th:text="#{grants.expires.short}">Expires (UTC, empty: never)</label>
             <input id="enrolled-expires" name="expiresAt" type="text" autocomplete="off"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('authorExpiresAt')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('authorExpiresAt')} ? 'enrolled-expires-error'"
                    th:value="${authorGrantForm != null} ? ${authorGrantForm.expiresAt()}">
+            <p th:replace="~{fragments :: inputError('authorExpiresAt', 'enrolled-expires-error')}">Not valid.</p>
             <div class="preset-row">
               <button type="button" class="secondary btn-sm" data-expiry-target="enrolled-expires" data-expiry-days="7" th:text="#{grants.expiry.7d}">+7d</button>
               <button type="button" class="secondary btn-sm" data-expiry-target="enrolled-expires" data-expiry-days="30" th:text="#{grants.expiry.30d}">+30d</button>
@@ -557,7 +570,10 @@
           <div class="form-field">
             <label for="enrolled-note" th:text="#{grants.note}">Note</label>
             <input id="enrolled-note" name="note" type="text" maxlength="500" autocomplete="off"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('authorNote')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('authorNote')} ? 'enrolled-note-error'"
                    th:value="${authorGrantForm != null} ? ${authorGrantForm.note()}">
+            <p th:replace="~{fragments :: inputError('authorNote', 'enrolled-note-error')}">Not valid.</p>
           </div>
         </div>
 
@@ -679,7 +695,10 @@
         <div class="form-field">
           <label for="session-alias-name" th:text="#{grants.session.alias}">Session alias</label>
           <input id="session-alias-name" name="alias" type="text" required maxlength="80"
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('alias')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('alias')} ? 'session-alias-name-error'"
                  th:value="${aliasForm != null ? aliasForm.alias() : ''}">
+          <p th:replace="~{fragments :: inputError('alias', 'session-alias-name-error')}">Not valid.</p>
         </div>
         <div class="modal-footer">
           <div class="modal-footer-actions">
@@ -793,10 +812,10 @@
           </div>
           <div class="preset-manager-actions">
             <button type="button" class="secondary btn-sm" data-modal-open="modal-preset-editor" data-preset-mode="edit"
-                    th:attr="data-preset-id=${preset.id()},data-preset-version=${preset.version()},data-preset-name=${preset.name()},data-preset-description=${preset.description() ?: ''},data-preset-scopes=${preset.scopeTokensCsv()},data-preset-expiry-days=${preset.defaultExpiryDays() != null ? preset.defaultExpiryDays() : ''}"
+                    th:attr="data-preset-id=${preset.id()},data-preset-version=${preset.version()},data-preset-name=${preset.name()},data-preset-description=${preset.description() ?: ''},data-preset-scopes=${preset.scopeTokensCsv()},data-preset-expiry-days=${preset.defaultExpiryDays() != null ? preset.defaultExpiryDays() : ''},aria-label=|#{projects.action.edit}: ${preset.name()}|"
                     th:text="#{projects.action.edit}">Edit</button>
             <button type="button" class="secondary danger-outline btn-sm" data-modal-open="modal-delete-preset"
-                    th:attr="data-preset-id=${preset.id()},data-preset-version=${preset.version()},data-preset-name=${preset.name()}"
+                    th:attr="data-preset-id=${preset.id()},data-preset-version=${preset.version()},data-preset-name=${preset.name()},aria-label=|#{grants.presets.action.delete}: ${preset.name()}|"
                     th:text="#{grants.presets.action.delete}">Delete</button>
           </div>
         </li>
@@ -846,13 +865,18 @@
             <label for="preset-editor-name" th:text="#{grants.presets.field.name}">Preset name</label>
             <input id="preset-editor-name" name="name" type="text" required maxlength="80" autocomplete="off"
                    th:placeholder="#{grants.presets.field.namePlaceholder}"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('presetName')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('presetName')} ? 'preset-editor-name-error'"
                    th:value="${presetForm != null ? presetForm.name() : ''}">
+            <p th:replace="~{fragments :: inputError('presetName', 'preset-editor-name-error')}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="preset-editor-expiry" th:text="#{grants.presets.field.defaultExpiryDays}">Default expiry days (optional, 1–3650)</label>
             <input id="preset-editor-expiry" name="defaultExpiryDays" type="number" min="1" max="3650" step="1"
-                   aria-describedby="preset-editor-expiry-hint"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('presetExpiryDays')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('presetExpiryDays')} ? 'preset-editor-expiry-hint preset-editor-expiry-error' : 'preset-editor-expiry-hint'"
                    th:value="${presetForm != null ? presetForm.defaultExpiryDays() : ''}">
+            <p th:replace="~{fragments :: inputError('presetExpiryDays', 'preset-editor-expiry-error')}">Not valid.</p>
             <div class="preset-row">
               <button type="button" class="secondary btn-sm" data-preset-days-target="preset-editor-expiry" data-preset-days="7" th:text="#{grants.expiry.7d}">+7d</button>
               <button type="button" class="secondary btn-sm" data-preset-days-target="preset-editor-expiry" data-preset-days="30" th:text="#{grants.expiry.30d}">+30d</button>
@@ -865,7 +889,10 @@
             <label for="preset-editor-description" th:text="#{grants.presets.field.description}">Description (optional)</label>
             <input id="preset-editor-description" name="description" type="text" maxlength="240" autocomplete="off"
                    th:placeholder="#{grants.presets.field.descriptionPlaceholder}"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('presetDescription')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('presetDescription')} ? 'preset-editor-description-error'"
                    th:value="${presetForm != null ? presetForm.description() : ''}">
+            <p th:replace="~{fragments :: inputError('presetDescription', 'preset-editor-description-error')}">Not valid.</p>
           </div>
         </div>
 

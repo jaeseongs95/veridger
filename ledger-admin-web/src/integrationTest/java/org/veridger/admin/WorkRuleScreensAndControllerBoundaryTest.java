@@ -4,10 +4,12 @@ package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -98,10 +100,15 @@ class WorkRuleScreensAndControllerBoundaryTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/rule-sets"));
 
-        // GET /rule-sets/{code} with no tab, blank tab, and explicit tab
-        owner.perform(owner.get("/rule-sets/" + code)).andExpect(status().isOk());
-        owner.perform(owner.get("/rule-sets/" + code + "?tab=%20")).andExpect(status().isOk());
-        owner.perform(owner.get("/rule-sets/" + code + "?tab=publish")).andExpect(status().isOk());
+        // GET /rule-sets/{code}: the re-authentication leads back to the tab that the page shows, not to the text of the request
+        owner.perform(owner.get("/rule-sets/" + code)).andExpect(status().isOk())
+                .andExpect(model().attribute("reauthReturnTo", "/rule-sets/" + code + "?tab=rules"));
+        Map<String, String> shownTabs = Map.of(" ", "rules", "publish", "publish", "Publish ", "publish",
+                "publish&fromRev=1", "rules");
+        for (Map.Entry<String, String> each : shownTabs.entrySet()) {
+            owner.perform(owner.get("/rule-sets/{code}?tab={tab}", code, each.getKey())).andExpect(status().isOk())
+                    .andExpect(model().attribute("reauthReturnTo", "/rule-sets/" + code + "?tab=" + each.getValue()));
+        }
 
         // Rename shared set
         csrf = owner.csrfOf("/rule-sets/" + code);

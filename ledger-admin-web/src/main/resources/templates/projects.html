@@ -265,7 +265,9 @@
     </div>
   </dialog>
   <dialog id="modal-project-edit" class="modal-dialog" aria-labelledby="modal-project-edit-title"
-          th:attr="data-open-on-load=${editForm != null}">
+          th:attr="data-open-on-load=${editForm != null},
+                   data-verify-required=${editForm != null and editForm.id() != null ? !verificationOff.contains(editForm.id()) : null},
+                   data-unacked-count=${editForm != null and editForm.id() != null ? projectUnackedCounts.getOrDefault(editForm.id(), 0) : null}">
     <div class="modal-header">
       <h2 id="modal-project-edit-title" th:text="#{projects.edit}">Edit project</h2>
       <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">

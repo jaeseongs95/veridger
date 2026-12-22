@@ -32,8 +32,8 @@ import org.veridger.domain.value.AdrId;
 
 /**
  * ADR-29 .. ADR-33: the decision records of the console: the menu entry under the specifications, the list (records in force
- * or proposed by default, newest number first, a superseded record muted with a link to its successor, a card list for small
- * screens, the empty states), the detail (safe Markdown with raw HTML escaped, read-only notice, the warning of a superseded
+ * or proposed by default, newest number first, a superseded record muted with a link to its successor, the time each record
+ * was registered, the empty states), the detail (safe Markdown with raw HTML escaped, read-only notice, the warning of a superseded
  * record, the chain, the links) and the decision of the owner, the one write of the console.
  */
 @AdminTest
