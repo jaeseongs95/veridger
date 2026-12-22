@@ -200,15 +200,14 @@ public class SchemaHistoryRepository {
         return jdbc.sql(FIRST_PROJECT).query((rs, _) -> rs.getString(1)).list().stream().anyMatch(Objects::nonNull);
     }
 
+    /**
+     * Whether the schema of the connection holds the history table. The database itself is asked for the schema: a pooled
+     * connection goes on answering {@code getSchema} with what it was before the transaction made the schema. A connection
+     * without a schema has no history table, whatever other schemas hold.
+     */
     public boolean tableExists() {
-        return inspect(dataSource, metaData -> {
-            Connection connection = metaData.getConnection();
-            try (ResultSet rs = metaData.getTables(connection.getCatalog(),
-                    exactPattern(metaData, connection.getSchema()),
-                    exactPattern(metaData, fold(metaData, HISTORY_TABLE)), new String[] {"TABLE"})) {
-                return rs.next();
-            }
-        });
+        return jdbc.sql("SELECT COUNT(*) FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'schema_history'")
+                .query(Long.class).single() > 0;
     }
 
     /**

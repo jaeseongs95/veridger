@@ -123,11 +123,9 @@ public class SchemaMigrator {
             // asked before anything is made: the schema becomes the default schema of the database, which only its owner can do
             placement.requireDatabaseOwner();
             // the data source of the application already names this schema for every connection (DriverDataSources); the tables
-            // of an earlier installation in public are moved into it here, before the upgrade path reads the history
+            // of an earlier installation in public are moved into it here, and the move is taken back when the database is not on
+            // the upgrade path of this release
             place(files);
-            // after the schema: before it exists the connection has no schema of its own, and the look for the history table
-            // would find the table of another schema; an existing database has its schema, so nothing has been changed yet
-            requireUpgradePath(files);
             ensureTable();
             List<Integer> applied = new ArrayList<>();
             for (MigrationFile file : files) {
@@ -165,9 +163,9 @@ public class SchemaMigrator {
     }
 
     /**
-     * The database is on the upgrade path of this release ({@link UpgradePath#CURRENT}); it is asked after the schema is
-     * made (a database that has a history already has its schema, so nothing is made for it) and before the history table and
-     * any file, so a refused database is not changed at all. No history table is a new installation.
+     * The database is on the upgrade path of this release ({@link UpgradePath#CURRENT}). It is asked inside the transaction of the
+     * placement: only there can the connection read the history of a database whose tables were in {@code public}, and a refusal
+     * takes the placement back, so a refused database is not changed at all. No history table is a new installation.
      */
     private void requireUpgradePath(List<MigrationFile> files) {
         if (UpgradePath.CURRENT.guards(files) && repository.tableExists()) {
@@ -196,8 +194,9 @@ public class SchemaMigrator {
      */
     private void place(List<MigrationFile> files) {
         Set<String> tables = ledgerTables(files);
+        Runnable acceptance = () -> requireUpgradePath(files);
         try {
-            placement.place(properties.name(), tables);
+            placement.place(properties.name(), tables, acceptance);
         } catch (DataAccessException e) {
             if (!repository.schemaExists(properties.name())) {
                 throw e;
@@ -205,7 +204,7 @@ public class SchemaMigrator {
             LOG.warn("the placement of the tables in the schema {} failed although the schema exists; it is tried once more",
                     properties.name(), e);
             try {
-                placement.place(properties.name(), tables);
+                placement.place(properties.name(), tables, acceptance);
             } catch (DataAccessException again) {
                 again.addSuppressed(e);
                 throw again;

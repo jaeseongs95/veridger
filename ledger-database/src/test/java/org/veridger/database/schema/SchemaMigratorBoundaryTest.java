@@ -131,7 +131,7 @@ class SchemaMigratorBoundaryTest {
         SchemaFileApplier applier = mock(SchemaFileApplier.class);
         SchemaPlacement peerCreated = mock(SchemaPlacement.class);
         doThrow(new DataAccessResourceFailureException("already exists")).doNothing()
-                .when(peerCreated).place(eq("ledger_s"), eq(Set.of("schema_history", "t_unit")));
+                .when(peerCreated).place(eq("ledger_s"), eq(Set.of("schema_history", "t_unit")), any());
         when(repoPeerCreated.schemaExists("ledger_s")).thenReturn(true);
         when(repoPeerCreated.tableExists()).thenReturn(true);
         when(repoPeerCreated.rows()).thenReturn(List.of());
@@ -144,7 +144,7 @@ class SchemaMigratorBoundaryTest {
         SchemaHistoryRepository repoMissing = mock(SchemaHistoryRepository.class);
         SchemaPlacement missing = mock(SchemaPlacement.class);
         doThrow(new DataAccessResourceFailureException("permission denied"))
-                .when(missing).place(eq("ledger_s"), eq(Set.of("schema_history", "t_unit")));
+                .when(missing).place(eq("ledger_s"), eq(Set.of("schema_history", "t_unit")), any());
         when(repoMissing.schemaExists("ledger_s")).thenReturn(false);
 
         SchemaMigrator failingMigrator = newMigrator(repoMissing, applier, missing, dir, mock(SqlBuilder.class),
@@ -163,7 +163,7 @@ class SchemaMigratorBoundaryTest {
         SchemaPlacement placement = mock(SchemaPlacement.class);
         DataAccessResourceFailureException first = new DataAccessResourceFailureException("table exists");
         DataAccessResourceFailureException second = new DataAccessResourceFailureException("table still exists");
-        doThrow(first).doThrow(second).when(placement).place(eq("ledger_s"), eq(Set.of("schema_history", "t_unit")));
+        doThrow(first).doThrow(second).when(placement).place(eq("ledger_s"), eq(Set.of("schema_history", "t_unit")), any());
         when(repo.schemaExists("ledger_s")).thenReturn(true);
 
         SchemaMigrator migrator = newMigrator(repo, applier, placement, dir, mock(SqlBuilder.class), mockUtf8Encodings());

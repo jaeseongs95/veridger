@@ -96,6 +96,11 @@ class SchemaPlacementTest {
     }
 
     private static int applyShippedV56InPublic(ClonedDatabase db) {
+        return applyShippedInPublic(db, RELEASE_17_0_2_VERSION);
+    }
+
+    /** Applies the shipped files up to {@code last} in the schema {@code public}, as the releases before 18.0 did by default. */
+    private static int applyShippedInPublic(ClonedDatabase db, int last) {
         DataSource publicDs = new SchemaDataSource(db.owner(), "public");
         SqlBuilder sqlBuilder = new SqlBuilder(publicDs);
         SchemaHistoryRepository history = TestSchemaServices.history(publicDs);
@@ -112,7 +117,7 @@ class SchemaPlacementTest {
                 SchemaProperties.DEFAULT_LOCATION);
         int applied = 0;
         for (MigrationFile file : files) {
-            if (file.version() <= RELEASE_17_0_2_VERSION) {
+            if (file.version() <= last) {
                 applier.apply(file, 1, T0.truncatedTo(ChronoUnit.MICROS));
                 applied++;
             }
@@ -186,6 +191,29 @@ class SchemaPlacementTest {
     }
 
     @Test
+    @DisplayName("a database in public that is not on the upgrade path is refused and keeps its tables in public, its rows and its default schema, so the earlier release that the refusal names still finds it")
+    void aRefusedDatabaseInPublicIsNotMoved() {
+        try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
+            applyShippedInPublic(db, RELEASE_17_0_2_VERSION - 1);
+            JdbcClient publicJdbc = publicJdbc(db);
+            seedLegacyProject(publicJdbc);
+            JdbcClient ownerJdbc = JdbcClient.create(db.owner());
+            List<String> tablesBefore = tablesIn(ownerJdbc, "public");
+
+            assertThatThrownBy(() -> migrator(db.owner(), SchemaProperties.DEFAULT_NAME).migrate())
+                    .isInstanceOfSatisfying(InfrastructureException.class, e -> {
+                        assertThat(e.code()).isEqualTo(InfrastructureCode.SCHEMA_UPGRADE_PATH);
+                        assertThat(e.args()).containsExactly("55", "17.0.2", "56");
+                    });
+
+            assertThat(tablesIn(ownerJdbc, "public")).isEqualTo(tablesBefore).contains("project", "schema_history");
+            assertThat(ledgerSchemaExists(ownerJdbc)).isFalse();
+            assertThat(databaseDefaultSearchPath(ownerJdbc)).isEmpty();
+            assertThat(publicJdbc.sql("SELECT title FROM project").query(String.class).list()).containsExactly("Legacy project");
+        }
+    }
+
+    @Test
     @ExtendWith(OutputCaptureExtension.class)
     @DisplayName("a ledger that stays in public is named in a warning, and its tables are left where they are")
     void aLedgerLeftInPublicIsAWarning(CapturedOutput output) {
@@ -193,7 +221,7 @@ class SchemaPlacementTest {
             JdbcClient ownerJdbc = JdbcClient.create(db.owner());
             ownerJdbc.sql("CREATE TABLE public.schema_history (version INTEGER)").update();
 
-            TestSchemaServices.placement(db.owner()).place("custom_ledger", Set.of("schema_history"));
+            TestSchemaServices.placement(db.owner()).place("custom_ledger", Set.of("schema_history"), () -> { });
 
             assertThat(tablesIn(ownerJdbc, "public")).containsExactly("schema_history");
             assertThat(tablesIn(ownerJdbc, "custom_ledger")).isEmpty();
@@ -208,11 +236,11 @@ class SchemaPlacementTest {
     void aReplacedDefaultSearchPathIsAWarning(CapturedOutput output) {
         try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
             JdbcClient ownerJdbc = JdbcClient.create(db.owner());
-            TestSchemaServices.placement(db.owner()).place("first_ledger", Set.of("schema_history"));
-            TestSchemaServices.placement(db.owner()).place("first_ledger", Set.of("schema_history"));
+            TestSchemaServices.placement(db.owner()).place("first_ledger", Set.of("schema_history"), () -> { });
+            TestSchemaServices.placement(db.owner()).place("first_ledger", Set.of("schema_history"), () -> { });
             assertThat(output.getAll()).doesNotContain("the default search_path of the database was");
 
-            TestSchemaServices.placement(db.owner()).place("second_ledger", Set.of("schema_history"));
+            TestSchemaServices.placement(db.owner()).place("second_ledger", Set.of("schema_history"), () -> { });
 
             assertThat(output.getAll())
                     .contains("the default search_path of the database was first_ledger and is now second_ledger");

@@ -57,9 +57,11 @@ public class SchemaPlacement {
      *
      * @param schema       the schema of the ledger
      * @param ledgerTables the names of the tables of the ledger (those of the schema files and the history table)
+     * @param acceptance   asked when the tables are in the schema, where the history can be read, and in the same transaction: when
+     *                     it throws, the schema, the move and the default schema are all taken back
      */
     @Transactional
-    public void place(String schema, Collection<String> ledgerTables) {
+    public void place(String schema, Collection<String> ledgerTables, Runnable acceptance) {
         repository.lock();
         repository.name(schema);
         repository.createNamedSchema();
@@ -72,6 +74,7 @@ public class SchemaPlacement {
                         + "the schema {} is migrated and used", schema);
             }
         }
+        acceptance.run();
         repository.databaseDefaultSearchPath().filter(previous -> !Objects.equals(previous, schema)).ifPresent(previous ->
                 LOG.warn("the default search_path of the database was {} and is now {}", previous, schema));
         repository.makeNamedSchemaTheDatabaseDefault();
