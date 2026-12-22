@@ -19,10 +19,10 @@ import org.jspecify.annotations.Nullable;
  * {@code Signature} of algorithm "Ed25519").
  *
  * <p>Text form (version 5): {@code ala5.<client version>.<author>.<tool>.<operation key>.<arguments digest>.<issued at>.<key
- * id>.<signature>}. Client version, author, tool and operation key are the UTF-8 bytes of the value in unpadded base64url
- * (so none of them can hold the separator and an empty value is an empty part), the arguments digest is 64 lower-case hex
- * characters, the issued-at time is decimal epoch seconds without leading zeros, the key id is the fingerprint of the host
- * key that signed (64 lower-case hex characters) and the signature is the 64 signature bytes in unpadded base64url. A text
+ * id>.<signature>}. Client version, author, tool and operation key are the UTF-8 bytes of the value in unpadded base64url,
+ * so none of them can hold the separator and an empty value is an empty part. The arguments digest is 64 lower-case hex
+ * characters. The issued-at time is decimal epoch seconds without leading zeros. The key id is the fingerprint of the host
+ * key that signed (64 lower-case hex characters). The signature is the 64 signature bytes in unpadded base64url. A text
  * is accepted only in exactly that canonical form, so one token has one text; every other text is
  * {@link AttestationException.Reason#MALFORMED}.
  *

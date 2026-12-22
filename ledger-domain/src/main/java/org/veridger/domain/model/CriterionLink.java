@@ -69,7 +69,6 @@ public record CriterionLink(@Id String linkKey, CriterionId criterionId, @Nullab
         return marker + ":" + critKey.length() + ":" + critKey + ":" + EntityId.key(targetId);
     }
 
-    @Override
     public LinkKind kind() {
         if (taskId != null) {
             return LinkKind.CRITERION_TASK;

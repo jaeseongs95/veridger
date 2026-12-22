@@ -9,7 +9,7 @@ import org.veridger.domain.value.CodeValue;
 
 /**
  * One stored value of a project attribute ({@code project_attr}). A code value names its code ({@code group} and {@code code}) and
- * is keyed by the code, so a multi-valued attribute holds one row per code; any other value is the text {@code text} under the key
+ * is keyed by the code, so a multivalued attribute holds one row per code; any other value is the text {@code text} under the key
  * {@link #SINGLE}. {@code mainFlag} (1) marks the main code of an attribute that has one.
  */
 public record ProjectAttrValue(String attr, String key, @Nullable CodeGroup group, @Nullable CodeValue code,

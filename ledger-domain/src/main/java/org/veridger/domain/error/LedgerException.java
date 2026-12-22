@@ -60,6 +60,6 @@ public abstract sealed class LedgerException extends RuntimeException
         return copy;
     }
 
-    /** A new exception of the same type with {@code newDetails} as its details. */
+    /** A new instance of the same exception type with {@code newDetails} as its details. */
     protected abstract LedgerException copyWith(Map<String, List<String>> newDetails);
 }

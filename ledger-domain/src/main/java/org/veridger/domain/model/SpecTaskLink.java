@@ -5,7 +5,6 @@ package org.veridger.domain.model;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.LinkKind;
 import org.veridger.domain.value.ActorId;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
@@ -25,11 +24,6 @@ public record SpecTaskLink(SpecId specId, TaskId taskId,
 
     public SpecTaskLink(SpecId specId, TaskId taskId) {
         this(specId, taskId, null);
-    }
-
-    @Override
-    public LinkKind kind() {
-        return LinkKind.SPEC_TASK;
     }
 
     @Override

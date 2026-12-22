@@ -2,7 +2,6 @@
 
 package org.veridger.domain.rule;
 
-import java.util.Objects;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.ProductVersion;
@@ -43,12 +42,11 @@ public record Deprecation(Kind kind, String name, String since, String replaceme
         }
     }
 
-    public Deprecation(Kind kind, @Nullable String name, String since, @Nullable String replacement) {
-        Objects.requireNonNull(kind, "kind");
+    public Deprecation(Kind kind, @Nullable String name, @Nullable String since, @Nullable String replacement) {
         if (name == null || !kind.names(name)) {
             throw new IllegalArgumentException("not the name of a " + kind + ": " + name);
         }
-        if (!ProductVersion.isVersion(since)) {
+        if (since == null || !ProductVersion.isVersion(since)) {
             throw new IllegalArgumentException("since must be a release MAJOR.MINOR.PATCH: " + since);
         }
         if (!VisibleText.hasVisibleGlyph(replacement)) {

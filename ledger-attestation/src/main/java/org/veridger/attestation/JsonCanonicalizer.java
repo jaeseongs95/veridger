@@ -28,8 +28,8 @@ import org.jspecify.annotations.Nullable;
  * <p>What the RFC makes an error is an error here, and, for integers, what the digest could not tell apart:
  * <ul>
  * <li>A decimal number ({@link Double}, {@link Float}, {@link java.math.BigDecimal}, the form a JSON number with a
- *     fraction or an exponent has) is canonicalised by its IEEE 754 double, as the RFC says (section 3.1 "JSON number
- *     data MUST be expressible as IEEE 754 double-precision values", section 3.2.2.3), so {@code 0.10} (whose decimal
+ *     fraction or an exponent has) is canonicalized by its IEEE 754 double. The RFC says so (section 3.1 "JSON number
+ *     data MUST be expressible as IEEE 754 double-precision values", section 3.2.2.3). So {@code 0.10} (whose decimal
  *     value is not exactly the double {@code 0.1}) and {@code 0.1} are one value. That is not ambiguous for the server,
  *     because a JSON number with a fraction or exponent reaches it as a double as well. The sender passes the original
  *     text on unchanged.</li>

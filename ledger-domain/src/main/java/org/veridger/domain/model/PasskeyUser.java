@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
  *
  * @param userId      the user handle (base64url)
  * @param name        the username
- * @param displayName what a passkey list shows (may be null)
+ * @param displayName what a passkey list shows, or null when there is none
  */
 public record PasskeyUser(String userId, String name, @Nullable String displayName) {
 }

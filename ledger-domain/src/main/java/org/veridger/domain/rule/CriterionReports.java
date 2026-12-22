@@ -9,8 +9,6 @@ import org.veridger.domain.value.SessionKey;
 /** History of transitions on one milestone criterion so self-completion cannot self-verify. */
 public record CriterionReports(List<CriterionTransition> transitions) {
 
-    public static final CriterionReports NONE = new CriterionReports(List.of());
-
     public CriterionReports {
         transitions = List.copyOf(transitions);
     }

@@ -13,7 +13,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.charset.UnsupportedCharsetException;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.InvalidMediaTypeException;
@@ -38,10 +37,10 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
  * ({@code IdentityInputFilter#end}, {@code ChunkedInputFilter#end}); it limits nothing that the handler reads.
  *
  * <p>The filter writes no answer itself: a refusal goes to the {@link HandlerExceptionResolver} of the dispatcher, whose one
- * HTTP error advice in each server renders it. A body over the limit is the exception of {@link #tooLarge()}, a {@code Content-Type}
- * or a charset that cannot be read is {@link HttpMediaTypeNotSupportedException} (415), and a form body sent without a length that is
- * not a valid form ({@link FormBody}), or that holds more parameters than the container takes ({@link #MAX_PARAMETERS}), is an
- * {@link ErrorResponseException} with 400, as the container answers the same body sent with a length.
+ * HTTP error advice in each server renders it. A body over the limit is refused with what {@link #tooLarge()} returns. A
+ * {@code Content-Type} or a charset that cannot be read is {@link HttpMediaTypeNotSupportedException} (415). A form body sent without
+ * a length is an {@link ErrorResponseException} with 400, as the container answers the same body sent with a length, when it is not a
+ * valid form ({@link FormBody}) or holds more parameters than the container takes ({@link #MAX_PARAMETERS}).
  */
 public abstract class BoundedBodyFilter extends OncePerRequestFilter {
 
@@ -62,7 +61,7 @@ public abstract class BoundedBodyFilter extends OncePerRequestFilter {
      */
     protected BoundedBodyFilter(long maxBytes, HandlerExceptionResolver errors) {
         this.maxBytes = RequestBodyLimit.require(maxBytes);
-        this.errors = Objects.requireNonNull(errors, "errors");
+        this.errors = errors;
     }
 
     /** The configured limit. */

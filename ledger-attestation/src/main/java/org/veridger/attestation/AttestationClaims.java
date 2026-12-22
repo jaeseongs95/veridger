@@ -15,10 +15,10 @@ import org.jspecify.annotations.Nullable;
  * signed it ({@code keyId}, the fingerprint of the host key: the key is the one of the PC, not of the author) and the
  * version of the hook that signed it ({@code clientVersion}, {@link ProductVersion}), which the server compares with its own.
  *
- * <p>Signed bytes (version 5): the domain line {@code veridger-mcp/attestation/v5}, a line feed, then for client version,
- * author, tool, operation key, arguments digest and key id one field each, written as {@code <UTF-8 byte length in
- * decimal>:<value bytes>} and a line feed, then the epoch seconds in decimal and a line feed. The length in front of each
- * value makes the encoding unambiguous whatever characters a value holds, and the domain line keeps a signature of this
+ * <p>Signed bytes (version 5): first the domain line {@code veridger-mcp/attestation/v5} and a line feed. Then follows one field
+ * each for client version, author, tool, operation key, arguments digest and key id, written as {@code <UTF-8 byte length in
+ * decimal>:<value bytes>} and a line feed. The epoch seconds in decimal and a line feed end the message. The length in front of
+ * each value makes the encoding unambiguous whatever characters a value holds. The domain line keeps a signature of this
  * protocol from being valid in another one (the versions before had no client version and are not accepted).
  */
 public record AttestationClaims(String author, String tool, String operationKey, String argumentsDigest,
@@ -27,7 +27,8 @@ public record AttestationClaims(String author, String tool, String operationKey,
     /** The first line of every signed message; a new format gets a new line and a new token prefix. */
     static final String DOMAIN = "veridger-mcp/attestation/v5";
 
-    public AttestationClaims {
+    public AttestationClaims(String author, String tool, @Nullable String operationKey, String argumentsDigest, long issuedAt,
+            @Nullable String keyId, @Nullable String clientVersion) {
         Objects.requireNonNull(author, "author");
         Objects.requireNonNull(tool, "tool");
         Objects.requireNonNull(operationKey, "operationKey");
@@ -40,14 +41,21 @@ public record AttestationClaims(String author, String tool, String operationKey,
         if (issuedAt < 0) {
             throw new IllegalArgumentException("issuedAt must not be negative");
         }
-        if (!ProductVersion.isVersion(clientVersion)) {
+        if (clientVersion == null || !ProductVersion.isVersion(clientVersion)) {
             throw new IllegalArgumentException("clientVersion must be a version MAJOR.MINOR.PATCH");
         }
+        this.author = author;
+        this.tool = tool;
+        this.operationKey = operationKey;
+        this.argumentsDigest = argumentsDigest;
+        this.issuedAt = issuedAt;
+        this.keyId = keyId;
+        this.clientVersion = clientVersion;
     }
 
     /** The claims of a hook of this build: the client version is the version of the build ({@link ProductVersion#current}). */
-    public AttestationClaims(String author, String tool, String operationKey, String argumentsDigest, long issuedAt,
-            String keyId) {
+    public AttestationClaims(String author, String tool, @Nullable String operationKey, String argumentsDigest, long issuedAt,
+            @Nullable String keyId) {
         this(author, tool, operationKey, argumentsDigest, issuedAt, keyId, ProductVersion.current().text());
     }
 

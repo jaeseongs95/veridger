@@ -3,7 +3,6 @@
 package org.veridger.domain.model;
 
 import org.jspecify.annotations.Nullable;
-import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.ProjectId;
@@ -30,11 +29,6 @@ public record SpecFields(Patch<ProjectId> projectId, Patch<SpecId> parentId, Pat
 
     private static @Nullable SpecId specId(@Nullable String raw) {
         return VisibleText.hasVisibleGlyph(raw) ? SpecId.of(raw) : null;
-    }
-
-    @Override
-    public HistoryEntity entity() {
-        return HistoryEntity.SPEC;
     }
 
     @Override

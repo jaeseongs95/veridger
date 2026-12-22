@@ -27,7 +27,6 @@ public record IssueRuleLink(IssueId issueId, WorkRuleId ruleId,
         this(issueId, ruleId, null);
     }
 
-    @Override
     public LinkKind kind() {
         return LinkKind.ISSUE_RULE;
     }

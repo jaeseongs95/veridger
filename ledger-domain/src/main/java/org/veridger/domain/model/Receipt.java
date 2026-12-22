@@ -13,7 +13,7 @@ import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.Sha256;
 
 /**
- * Idempotency record of a write. It is inserted first, in the transaction of the write, with no
+ * Idempotency record of a write operation. It is inserted first, in the transaction of that operation, with no
  * response; the response is filled in before commit, so a committed receipt always has one. The key of the table is the pair
  * (author, operation key), like the upload of {@code artifact-begin}: each author has the keys of its own, so a key that
  * another author wrote first is free for this one. The {@code @Id} names the operation key for the explicit insert only; a

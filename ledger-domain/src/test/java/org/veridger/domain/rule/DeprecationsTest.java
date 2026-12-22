@@ -33,7 +33,6 @@ class DeprecationsTest {
         assertThat(List.of(TOOL, PARAMETER, COMMAND, OPTION, SETTING)).allSatisfy(entry -> assertThat(entry.removedIn())
                 .isEqualTo(16));
         assertThat(new Deprecation(Kind.TOOL, "ledger_x", "9.4.2", "y").removedIn()).isEqualTo(10);
-        assertThatThrownBy(() -> new Deprecation(null, "ledger_x", "15.1.0", "y")).isInstanceOf(NullPointerException.class);
         for (@Nullable Object[] bad : new @Nullable Object[][] {{Kind.TOOL, "Ledger_X"}, {Kind.TOOL, "ledger.x"}, {Kind.TOOL, null},
                 {Kind.PARAMETER, "ledger_x"}, {Kind.PARAMETER, "ledger_x.a.b"}, {Kind.CLI_COMMAND, "--migrate"},
                 {Kind.CLI_OPTION, "migrate"}, {Kind.CLI_OPTION, "migrate -x"}, {Kind.SETTING, "ledger"},

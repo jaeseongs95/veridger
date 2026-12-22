@@ -19,7 +19,7 @@ public enum AdminCode implements ErrorCode {
     PASSKEY_NONE_REGISTERED("error.PASSKEY_NONE_REGISTERED"),
     /** The one-time registration code is missing, unknown, expired or used. */
     PASSKEY_CODE_INVALID("error.PASSKEY_CODE_INVALID"),
-    /** The relying party id or the origin of the assertion is not the one of this admin web. */
+    /** The RP ID or the origin of the assertion is not the one of this admin web. */
     PASSKEY_HOST_MISMATCH("error.PASSKEY_HOST_MISMATCH"),
     /** A passkey needs HTTPS (loopback excepted). */
     PASSKEY_HTTPS_REQUIRED("error.PASSKEY_HTTPS_REQUIRED"),

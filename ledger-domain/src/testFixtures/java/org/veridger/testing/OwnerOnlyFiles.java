@@ -25,7 +25,7 @@ import org.jspecify.annotations.Nullable;
  * Files and directories that only their owner may use, for the tests that hand a driver jar to the product. The product no
  * longer checks who may write a jar or its directory (the personal edition trusts the whole PC). These helpers are therefore
  * a test convenience, not a product condition: they create the state of a prepared host, while tests of the opposite state
- * use {@code BroadAccess}. On Windows a new file inherits the entries of its parent, and the parent of a
+ * use {@code BroadAccess}. On Windows a new file inherits the entries of its parent. The parent of a
  * test directory on a data volume (or the profile's temporary folder) has entries for other accounts, so a test that needs
  * the owner-only state sets it itself. The file system decides how: POSIX permissions
  * ({@code rwx------} for a directory, {@code rw-------} for a file) or an ACL with one entry that grants the owner

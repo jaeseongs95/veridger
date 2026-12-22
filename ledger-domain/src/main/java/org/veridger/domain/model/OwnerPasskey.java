@@ -18,7 +18,7 @@ import org.jspecify.annotations.Nullable;
  * @param uvInitialized     1 when the authenticator verified the user at registration
  * @param backupEligible    1 when the credential may be synced
  * @param backupState       1 when it is synced now
- * @param transports        the transports the authenticator reported, comma separated (may be empty)
+ * @param transports        the transports the authenticator reported, comma separated (empty when it reported none)
  * @param attestationObject the attestation object (base64url)
  * @param label             what the owner called it (at most {@value #LABEL_MAX_LENGTH} characters)
  * @param fingerprint       four groups of four upper-case hex digits (the first 8 bytes of the SHA-256 of the public key), which

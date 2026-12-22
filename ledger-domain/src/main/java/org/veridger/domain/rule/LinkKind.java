@@ -33,7 +33,7 @@ public enum LinkKind implements Token {
         return token;
     }
 
-    /** The structural kind of a wire token; every non-structural token is treated as a RELATION_KIND code. */
+    /** The structural link kind that a wire token names; every non-structural token is treated as a RELATION_KIND code. */
     public static LinkKind ofToken(@Nullable String wireToken) {
         return Arrays.stream(values())
                 .filter(kind -> kind != RELATION && Objects.equals(kind.token, wireToken))

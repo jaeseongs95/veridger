@@ -218,7 +218,7 @@ public enum ValidationReason {
     WORK_RULE_SET_NOT_APPLICABLE("reason.WORK_RULE_SET_NOT_APPLICABLE"),
     /** {0} = rule id: the target rule does not belong to the target set. */
     WORK_RULE_WRONG_SET("reason.WORK_RULE_WRONG_SET"),
-    /** {0} = rule id: overrides must target an existing published rule in a different set without forming a cycle. */
+    /** {0} = rule id: overrides must target a published rule in a different set without forming a cycle. */
     WORK_RULE_OVERRIDE_INVALID("reason.WORK_RULE_OVERRIDE_INVALID"),
     /** {0} = reason: the set operation is disallowed for this set kind or state. */
     WORK_RULE_SET_CONSTRAINT("reason.WORK_RULE_SET_CONSTRAINT"),

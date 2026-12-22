@@ -3,7 +3,6 @@
 package org.veridger.domain.model;
 
 import org.jspecify.annotations.Nullable;
-import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.Patch;
@@ -37,11 +36,6 @@ public record IssueFields(Patch<ProjectId> projectId, Patch<String> title, Patch
 
     static @Nullable AuthorId author(@Nullable String raw) {
         return VisibleText.hasVisibleGlyph(raw) ? AuthorId.of(raw) : null;
-    }
-
-    @Override
-    public HistoryEntity entity() {
-        return HistoryEntity.ISSUE;
     }
 
     @Override

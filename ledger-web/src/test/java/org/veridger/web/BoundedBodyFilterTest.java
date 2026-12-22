@@ -370,7 +370,7 @@ class BoundedBodyFilterTest {
     }
 
     @Test
-    @DisplayName("the smallest and the largest limit are accepted, and the filter refuses to be made without its resolver")
+    @DisplayName("the smallest and the largest limit are accepted")
     void theBoundsOfTheLimitAreAccepted() {
         assertThat(RequestBodyLimit.isUsable(RequestBodyLimit.MIN_BYTES)).isTrue();
         assertThat(RequestBodyLimit.isUsable(RequestBodyLimit.MAX_BYTES)).isTrue();
@@ -378,6 +378,5 @@ class BoundedBodyFilterTest {
         assertThat(new Limited(RequestBodyLimit.MIN_BYTES, RequestBodyLimit.MIN_BYTES, resolver).maxBytes()).isEqualTo(1L);
         assertThat(new Limited(RequestBodyLimit.MAX_BYTES, RequestBodyLimit.MAX_BYTES, resolver).maxBytes())
                 .isEqualTo(RequestBodyLimit.MAX_BYTES);
-        assertThatThrownBy(() -> new Limited(16, 16, null)).isInstanceOf(NullPointerException.class).hasMessage("errors");
     }
 }

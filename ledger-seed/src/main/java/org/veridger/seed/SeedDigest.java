@@ -6,12 +6,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Objects;
 import org.veridger.attestation.Sha256Hex;
 
 /**
  * The SHA-256 digest of a set of codes: the one way the seed and the database are compared (counts and digest). The codes are
- * put in the order of group and code first, so the digest does not depend on the order they come in, and every field is part of
+ * put in the order of group and code first, so the digest does not depend on the order they come in. Every field is part of
  * it, so a change of one character, the state or the sort order changes the digest. The hash itself is {@link Sha256Hex}, the
  * one SHA-256 helper of the product.
  */
@@ -29,15 +28,9 @@ public final class SeedDigest {
         List<SeedCode> ordered = codes.stream().sorted(ORDER).toList();
         StringBuilder lines = new StringBuilder();
         for (SeedCode code : ordered) {
-            lines.append(String.join(String.valueOf(FIELD), code.group(), code.code(), text(code.nameKo()),
-                    text(code.nameEn()), text(code.descriptionKo()), text(code.descriptionEn()),
-                    Integer.toString(code.sortOrder()), code.state())).append('\n');
+            lines.append(String.join(String.valueOf(FIELD), code.group(), code.code(), code.nameKo(), code.nameEn(),
+                    code.descriptionKo(), code.descriptionEn(), Integer.toString(code.sortOrder()), code.state())).append('\n');
         }
         return Sha256Hex.of(lines.toString().getBytes(StandardCharsets.UTF_8));
-    }
-
-    /** An absent text is the empty text. */
-    private static String text(String value) {
-        return Objects.toString(value, "");
     }
 }

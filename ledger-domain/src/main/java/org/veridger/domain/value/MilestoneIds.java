@@ -51,7 +51,7 @@ public final class MilestoneIds {
     }
 
     /**
-     * The id given as {@link #FIELD}, or {@code null} when none is given or it has no visible glyph; a character it may not hold
+     * The id given as {@link #FIELD}, or {@code null} when none with a visible glyph is given; a character it may not hold
      * is refused as by {@link #required(String)}.
      */
     public static @Nullable String optional(@Nullable String raw) {

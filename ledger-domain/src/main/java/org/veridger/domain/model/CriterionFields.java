@@ -2,7 +2,6 @@
 
 package org.veridger.domain.model;
 
-import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.MilestoneIds;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.ProjectId;
@@ -25,11 +24,6 @@ public record CriterionFields(Patch<ProjectId> projectId, Patch<String> mileston
     /** Whether the milestone is named, by name or by id. */
     public boolean milestoneMentioned() {
         return milestone.mentioned() || milestoneId.mentioned();
-    }
-
-    @Override
-    public HistoryEntity entity() {
-        return HistoryEntity.CRITERION;
     }
 
     @Override

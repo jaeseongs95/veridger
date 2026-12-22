@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 
 /**
- * Id of a task: free text ({@link EntityId#PATTERN}, any case); the server issues {@code <CODE>-T-NNNN}. The number of
+ * The id of a task: free text ({@link EntityId#PATTERN}, any case); the server issues {@code <CODE>-T-NNNN}. The number of
  * an issued id has at most 18 digits (as in {@link IssueId}), so it fits a {@code long}; a free id that does not have
  * that form has no number.
  */

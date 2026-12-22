@@ -11,7 +11,7 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
 /**
- * Position after the last row of a page: the sort key (may be absent) and the id, for one kind of list. The
+ * Position after the last row of a page: the sort key, if the row has one, and the id, for one kind of list. The
  * encoded form is opaque and carries a short checksum, so any damage is detected; it holds no more than a
  * position, so a hand-made cursor can only move the position of the reader who made it.
  */

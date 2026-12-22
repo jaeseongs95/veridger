@@ -10,7 +10,7 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
 /**
- * The idempotency key of a write: the {@code operationKey} the caller sends with every write tool. The format is the one of
+ * The idempotency key of a write call: the {@code operationKey} the caller sends with every write tool. The format is the one of
  * {@code artifact-begin}: 1 to 128 characters, not blank. Blank and the characters it may not hold follow the one policy of
  * human-entered text ({@link VisibleText}); the key is kept as it is given, never trimmed, as it is compared with the one of a
  * retry. The server never makes a key up; a missing key is refused. A key that a caller gives comes through {@link #parse} or

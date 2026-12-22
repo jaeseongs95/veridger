@@ -2,7 +2,7 @@
 
 package org.veridger.domain.rule;
 
-/** Through which tool family a write arrives; only the reviewer channel may record verifications. */
+/** Through which tool family a change arrives; only the reviewer channel may record verifications. */
 public enum Channel {
     AUTHOR("ledger_author"), REVIEWER("ledger_reviewer"), ADMIN("ledger_admin");
 
@@ -17,7 +17,7 @@ public enum Channel {
         return login;
     }
 
-    /** Whether a write through this channel may record a verification. */
+    /** Whether a change through this channel may record a verification. */
     public boolean mayVerify() {
         return this == REVIEWER;
     }

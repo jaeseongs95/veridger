@@ -24,7 +24,7 @@ public record OwnerIdentity(String value) {
      *         this is a programming error)
      */
     public OwnerIdentity(@Nullable String value) {
-        if (value == null || !VisibleText.hasVisibleGlyph(value) || value.codePointCount(0, value.length()) > MAX_LENGTH
+        if (!VisibleText.hasVisibleGlyph(value) || value.codePointCount(0, value.length()) > MAX_LENGTH
                 || VisibleText.firstDisallowed(value, false) >= 0) {
             throw new IllegalArgumentException("an owner identity is 1 to " + MAX_LENGTH
                     + " characters with a visible glyph and without control or format characters");

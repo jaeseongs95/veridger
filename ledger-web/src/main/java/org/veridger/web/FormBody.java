@@ -15,12 +15,12 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The parameters of an {@code application/x-www-form-urlencoded} body, decoded by the rules of the container (Tomcat 11,
- * {@code org.apache.tomcat.util.http.Parameters}), so that a form sent in chunks is read as the same form sent with a length:
- * pairs are split on {@code &} and {@code =} in the bytes, an empty pair ({@code &&}) is skipped, a name without {@code =} has the
- * empty value, {@code +} is a space and {@code %XY} the byte {@code XY}; the bytes are then decoded with the charset of the request,
- * and a malformed or unmappable sequence is an error. A broken escape ({@code %Z1}, a {@code %} at the end), an empty name with a
- * value ({@code =x}) or bytes that are not text in the charset make the whole body invalid, as the container refuses the whole body
- * with 400 rather than dropping a pair. So does a body with more pairs than the request may still have: the container counts every
+ * {@code org.apache.tomcat.util.http.Parameters}), so that a form sent in chunks is read as the same form sent with a length.
+ * Pairs are split on {@code &} and {@code =} in the bytes, an empty pair ({@code &&}) is skipped, and a name without {@code =} has
+ * the empty value. {@code +} is a space and {@code %XY} the byte {@code XY}. The bytes are then decoded with the charset of the
+ * request, and a malformed or unmappable sequence is an error. A broken escape ({@code %Z1}, a {@code %} at the end), an empty name
+ * with a value ({@code =x}) or bytes that are not text in the charset make the whole body invalid: the container refuses the whole
+ * body with 400 rather than dropping a pair. So does a body with more pairs than the request may still have. The container counts every
  * parameter of a request (of its query and of its body, {@code maxParameterCount}) and fails the request past that number, so a
  * body is read only up to it and never holds more values than the container would have taken.
  */

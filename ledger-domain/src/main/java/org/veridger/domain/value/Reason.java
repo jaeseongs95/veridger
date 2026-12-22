@@ -11,7 +11,7 @@ import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 
 /**
- * Why a write was made: at least 10 characters that a reader sees ({@link VisibleText#visibleLength}: a run of invisible
+ * Why a change was made: at least 10 characters that a reader sees ({@link VisibleText#visibleLength}: a run of invisible
  * characters counts as one gap, a combining mark not at all) and at most 1000 characters in all, after trimming (characters, not
  * bytes). Stored trimmed, in Unicode NFC with LF line ends, and under the one policy of human-entered text ({@link VisibleText}):
  * no control, format (bidirectional), unassigned or private-use character.

@@ -4,7 +4,6 @@ package org.veridger.domain.model;
 
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.ProjectId;
 
@@ -13,8 +12,6 @@ import org.veridger.domain.value.ProjectId;
  * to nothing. Creation must set every required field; an edit must mention at least one field.
  */
 public sealed interface EntityFields permits IssueFields, SpecFields, TaskFields, CriterionFields {
-
-    HistoryEntity entity();
 
     /** The project of the row: every kind of row has one, and a save may mention it. */
     Patch<ProjectId> projectId();

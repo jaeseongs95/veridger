@@ -9,7 +9,7 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
 /**
- * Id of an architecture decision record: the project code, {@code -ADR-} and a number of at least four digits
+ * The id of an architecture decision record: the project code, {@code -ADR-} and a number of at least four digits
  * ({@code <PROJECT_CODE>-ADR-NNNN}). Only the server issues it; the number orders the records of a project.
  */
 public record AdrId(String value) {

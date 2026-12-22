@@ -40,7 +40,7 @@ public record ProjectAttrDef(String name, String nameKo, String nameEn, Attribut
     public static final String TEST_CI_GATE = "test_ci_gate";
     /** Work-rule enforcement mode of the project ({@code NONE}, {@code ACK}, {@code CHECK}; default {@code NONE}). */
     public static final String RULES_ENFORCE = "rules_enforce";
-    /** The most values a multi-valued attribute can be defined to hold. */
+    /** The most values a multivalued attribute can be defined to hold. */
     public static final int MAX_COUNT_LIMIT = 50;
 
     private static final Pattern NAME_PATTERN = Pattern.compile("[a-z][a-z0-9_]{0,29}");
@@ -157,7 +157,7 @@ public record ProjectAttrDef(String name, String nameKo, String nameEn, Attribut
 
     /**
      * Whether {@code next} keeps everything of this definition that the program reads: the type, the code group, whether it is
-     * multi-valued and whether it has a main value. Only those must stay for a system attribute.
+     * multivalued and whether it has a main value. Only those must stay for a system attribute.
      */
     public boolean sameForm(ProjectAttrDef next) {
         return type == next.type && codeGroup == next.codeGroup && multiUse == next.multiUse && mainUse == next.mainUse

@@ -3,7 +3,6 @@
 package org.veridger.domain.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -112,9 +111,5 @@ class OAuthModelsTest {
                 "mcp:tools", "passkey:owner", created, refreshed, created.plus(Duration.ofDays(30)), refreshed,
                 "passkey:owner", OAuthRevocationReason.TOKEN_REVOKED);
         assertThat(revoked.isLiveAt(refreshed.plusSeconds(1), true, access)).isFalse();
-        assertThatThrownBy(() -> family.endsAt(true, null)).isInstanceOf(NullPointerException.class)
-                .hasMessage("accessTokenTtl");
-        assertThatThrownBy(() -> family.isLiveAt(null, true, access)).isInstanceOf(NullPointerException.class)
-                .hasMessage("now");
     }
 }

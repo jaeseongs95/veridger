@@ -42,7 +42,6 @@ public record OAuthTokenFamily(String familyId, String clientId, AuthorId author
      * ({@code refreshedAt + accessTokenTtl}) when that comes before the expiry.
      */
     public Instant endsAt(boolean refreshable, Duration accessTokenTtl) {
-        Objects.requireNonNull(accessTokenTtl, "accessTokenTtl");
         if (refreshable) {
             return expiresAt;
         }
@@ -52,7 +51,6 @@ public record OAuthTokenFamily(String familyId, String clientId, AuthorId author
 
     /** True when the family is not revoked and the connection can still authenticate at {@code now} ({@link #endsAt}). */
     public boolean isLiveAt(Instant now, boolean refreshable, Duration accessTokenTtl) {
-        Objects.requireNonNull(now, "now");
         return revokedAt == null && endsAt(refreshable, accessTokenTtl).isAfter(now);
     }
 }

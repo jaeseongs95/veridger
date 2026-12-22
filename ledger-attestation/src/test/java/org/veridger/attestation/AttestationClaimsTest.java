@@ -15,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.jspecify.annotations.Nullable;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.attestation.AttestationClaims.Field;
 
@@ -46,12 +47,11 @@ class AttestationClaimsTest {
     @VeridgerCase(testRef = "org.veridger.attestation.AttestationTokenTest.keyIdFormatIsChecked()")
     @DisplayName("ATT-007 claims with a key id that is not the 64 lower-case hex characters of a fingerprint cannot be made")
     void aKeyIdIs64LowerCaseHex() {
-        for (String keyId : List.of("", "abc", KEY_ID.toUpperCase(java.util.Locale.ROOT), KEY_ID.substring(1), KEY_ID + "0",
-                "g" + KEY_ID.substring(1))) {
+        for (String keyId : new @Nullable String[] {null, "", "abc", KEY_ID.toUpperCase(java.util.Locale.ROOT), KEY_ID.substring(1),
+                KEY_ID + "0", "g" + KEY_ID.substring(1)}) {
             assertThatThrownBy(() -> new AttestationClaims("a", "b", "c", EMPTY_ARGUMENTS, 1, keyId)).as(keyId)
                     .isInstanceOf(IllegalArgumentException.class);
         }
-        assertThatThrownBy(() -> new AttestationClaims("a", "b", "c", EMPTY_ARGUMENTS, 1, null)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -67,11 +67,10 @@ class AttestationClaimsTest {
     @VeridgerCase(testRef = "org.veridger.attestation.ProductVersionTest.claimsCarryAVersion()")
     @DisplayName("CMP-01 claims whose client version is no MAJOR.MINOR.PATCH cannot be made; the short form takes the version of the build")
     void theClientVersionIsAVersion() {
-        for (String bad : List.of("", "15.0", "v15.0.0", "15.0.0-rc.1")) {
+        for (String bad : new @Nullable String[] {null, "", "15.0", "v15.0.0", "15.0.0-rc.1"}) {
             assertThatThrownBy(() -> new AttestationClaims("a", "b", "c", DIGEST, 1, KEY_ID, bad)).as(bad)
                     .isInstanceOf(IllegalArgumentException.class);
         }
-        assertThatThrownBy(() -> new AttestationClaims("a", "b", "c", DIGEST, 1, KEY_ID, null)).isInstanceOf(IllegalArgumentException.class);
         assertThat(new AttestationClaims("a", "b", "c", DIGEST, 1, KEY_ID).clientVersion()).isEqualTo(ProductVersion.current().text());
         assertThat(new AttestationClaims("a", "b", "c", DIGEST, 1, KEY_ID, "16.0.1").clientVersion()).isEqualTo("16.0.1");
     }

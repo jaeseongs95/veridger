@@ -9,7 +9,7 @@ import org.veridger.attestation.Sha256Hex;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
-/** A SHA-256 digest as 64 lower-case hex characters (evidence, payload and file digests). */
+/** One SHA-256 digest as 64 lower-case hex characters (evidence, payload and file digests). */
 public record Sha256(String hex) {
 
     private static final Pattern FORMAT = Pattern.compile("[0-9a-f]{64}");

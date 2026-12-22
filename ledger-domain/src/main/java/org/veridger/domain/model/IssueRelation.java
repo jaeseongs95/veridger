@@ -9,7 +9,6 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.LinkKind;
-import org.veridger.domain.rule.RelationEnd;
 import org.veridger.domain.value.ActorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.IssueId;
@@ -45,14 +44,6 @@ public record IssueRelation(IssueId a, IssueId b, @Column("kind") CodeValue rela
         return between(a, b, relation, direction, null);
     }
 
-    public IssueId endOf(RelationEnd end) {
-        return switch (end) {
-            case A -> a;
-            case B -> b;
-        };
-    }
-
-    @Override
     public LinkKind kind() {
         return LinkKind.RELATION;
     }

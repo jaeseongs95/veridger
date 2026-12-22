@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 
 /**
- * Id of a specification ({@link EntityId#PATTERN}, any case); when omitted on creation, the server issues
+ * The id of a specification ({@link EntityId#PATTERN}, any case); when omitted on creation, the server issues
  * {@code <CODE>-S-NNNN}. {@link #key()} is case-folded to upper case for case-insensitive uniqueness.
  */
 public record SpecId(String value) {
