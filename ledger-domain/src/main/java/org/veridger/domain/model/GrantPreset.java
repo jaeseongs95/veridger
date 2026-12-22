@@ -11,6 +11,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.VisibleText;
 
@@ -49,31 +51,59 @@ public record GrantPreset(
 
     public GrantPreset {
         Objects.requireNonNull(id, "id");
-        Objects.requireNonNull(name, "name");
         Objects.requireNonNull(scopes, "scopes");
         Objects.requireNonNull(createdAt, "createdAt");
         Objects.requireNonNull(updatedAt, "updatedAt");
+        name = checkedName(name);
+        description = checkedDescription(description);
+        checkExpiryDays(defaultExpiryDays);
         // Canonicalize order to Scope.assignable() order and deduplicate
         Set<Scope> present = scopes.isEmpty() ? EnumSet.noneOf(Scope.class) : EnumSet.copyOf(scopes);
         scopes = Scope.assignable().stream().filter(present::contains).toList();
     }
 
+    /** The name of a preset as it is stored, under the one policy of human-entered text ({@link VisibleText#text}). */
+    public static String checkedName(@Nullable String raw) {
+        String name = VisibleText.text("name", raw, false, true, NAME_MAX);
+        if (name == null) {
+            throw ValidationException.invalid("name", ValidationReason.REQUIRED);
+        }
+        return name;
+    }
+
+    /** The description of a preset as it is stored, {@code null} when it has none. */
+    public static @Nullable String checkedDescription(@Nullable String raw) {
+        return VisibleText.text("description", raw, false, true, DESCRIPTION_MAX);
+    }
+
+    /** Refuses a default expiry horizon outside {@link #EXPIRY_DAYS_MIN}..{@link #EXPIRY_DAYS_MAX} days. */
+    public static void checkExpiryDays(@Nullable Integer days) {
+        if (days != null && (days < EXPIRY_DAYS_MIN || days > EXPIRY_DAYS_MAX)) {
+            throw ValidationException.invalid("defaultExpiryDays", ValidationReason.OUT_OF_RANGE,
+                    Integer.toString(EXPIRY_DAYS_MIN), Integer.toString(EXPIRY_DAYS_MAX));
+        }
+    }
+
     /**
-     * Normalized lookup key for case-, Unicode-NFC-, and whitespace-insensitive name uniqueness.
-     * Applies Unicode NFC normalization, collapses all Unicode whitespace (including fullwidth and non-breaking spaces)
-     * to single ASCII spaces, trims edges, and lowercases with {@link Locale#ROOT}. The name it is given has passed the one
-     * policy of human-entered text ({@link VisibleText#text}), so it holds no control or format character to collapse.
+     * Normalized lookup key for name uniqueness, insensitive to case, white space and Unicode compatibility forms.
+     * Applies Unicode NFKC normalization, so the forms of one letter (fullwidth and halfwidth letters and digits, ligatures) are
+     * one name; collapses all Unicode whitespace (including fullwidth and non-breaking spaces) to single ASCII spaces, trims
+     * edges, and lowercases with {@link Locale#ROOT}. Letters of different scripts that only look alike (the Latin and the Cyrillic
+     * small a) stay different names: they are different letters, and a name may be written in any script. The name it is given
+     * has passed the one policy of human-entered text ({@link VisibleText#text}), so it holds no control or format character.
      */
     public static String normalizeNameKey(@Nullable String rawName) {
         if (rawName == null) {
             return "";
         }
-        String nfc = Normalizer.normalize(rawName, Normalizer.Form.NFC);
-        String collapsed = VisibleText.collapseInvisibleRuns(nfc);
+        // the fillers go first: NFKC turns a Hangul filler into a letter that takes part in a syllable
+        String collapsed = VisibleText.collapseInvisibleRuns(
+                Normalizer.normalize(VisibleText.collapseInvisibleRuns(rawName), Normalizer.Form.NFKC));
         if (!VisibleText.hasVisibleGlyph(collapsed)) {
             return "";
         }
-        return collapsed.toLowerCase(Locale.ROOT);
+        // lower case may leave a sequence that has a composed form
+        return Normalizer.normalize(collapsed.toLowerCase(Locale.ROOT), Normalizer.Form.NFKC);
     }
 
     /** Assignable wire tokens in canonical display order. */

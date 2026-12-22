@@ -11,9 +11,10 @@ import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 
 /**
- * Why a write was made: 10..1000 characters after trimming (characters, not bytes). Stored trimmed, in Unicode NFC with LF line
- * ends, and under the one policy of human-entered text ({@link VisibleText}): no control, format (bidirectional), unassigned or
- * private-use character, and invisible characters do not count towards the length.
+ * Why a write was made: at least 10 characters that a reader sees ({@link VisibleText#visibleLength}: a run of invisible
+ * characters counts as one gap, a combining mark not at all) and at most 1000 characters in all, after trimming (characters, not
+ * bytes). Stored trimmed, in Unicode NFC with LF line ends, and under the one policy of human-entered text ({@link VisibleText}):
+ * no control, format (bidirectional), unassigned or private-use character.
  */
 public record Reason(String text) {
 
@@ -29,8 +30,7 @@ public record Reason(String text) {
     }
 
     /**
-     * The reason trimmed, when its length is within {@link #MIN}..{@link #MAX} characters: the one place that knows
-     * the bounds, for the value and for a stored history entry alike.
+     * The reason trimmed, when its length is within {@link #MIN}..{@link #MAX} characters.
      *
      * @throws ValidationException REASON_INVALID when the text is missing, too short or too long, or holds a character a reason
      *         may not hold
@@ -50,11 +50,24 @@ public record Reason(String text) {
             throw invalid(field, ValidationReason.CONTAINS_CONTROL_CHAR, VisibleText.codePointName(bad));
         }
         String trimmed = VisibleText.stripEdges(value);
-        int length = VisibleText.hasVisibleGlyph(trimmed) ? trimmed.codePointCount(0, trimmed.length()) : 0;
-        if (length < MIN || length > MAX) {
+        if (VisibleText.visibleLength(trimmed) < MIN || trimmed.codePointCount(0, trimmed.length()) > MAX) {
             throw invalid(field, ValidationReason.MUST_BE_CHARS_RANGE, String.valueOf(MIN), String.valueOf(MAX));
         }
         return trimmed;
+    }
+
+    /**
+     * Checks the reason of a history entry, new or stored: {@link #MIN}..{@link #MAX} characters after trimming, whatever they are.
+     * A new one is a {@link Reason} already; a stored one may be older than the rule on its characters and stays readable.
+     *
+     * @throws ValidationException REASON_INVALID when the text is too short or too long
+     */
+    public static void requireStoredLength(String text) {
+        String trimmed = VisibleText.stripEdges(text);
+        int length = trimmed.codePointCount(0, trimmed.length());
+        if (length < MIN || length > MAX) {
+            throw invalid("reason", ValidationReason.MUST_BE_CHARS_RANGE, String.valueOf(MIN), String.valueOf(MAX));
+        }
     }
 
     private static ValidationException invalid(String field, ValidationReason reason, String... reasonArgs) {

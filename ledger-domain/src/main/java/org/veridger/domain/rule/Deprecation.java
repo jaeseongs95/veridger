@@ -6,6 +6,7 @@ import java.util.Objects;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.ProductVersion;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * A part of the public contract that is to go (docs/compatibility.md, deprecation): it was marked deprecated in the minor
@@ -50,7 +51,7 @@ public record Deprecation(Kind kind, String name, String since, String replaceme
         if (!ProductVersion.isVersion(since)) {
             throw new IllegalArgumentException("since must be a release MAJOR.MINOR.PATCH: " + since);
         }
-        if (replacement == null || replacement.isBlank()) {
+        if (!VisibleText.hasVisibleGlyph(replacement)) {
             throw new IllegalArgumentException("a deprecation names its replacement");
         }
         this.kind = kind;

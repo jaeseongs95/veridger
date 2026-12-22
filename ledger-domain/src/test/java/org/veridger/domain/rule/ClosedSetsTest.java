@@ -129,8 +129,28 @@ class ClosedSetsTest {
     }
 
     @Test
+    @DisplayName("a token of a closed set is read without its invisible edges, invisible characters alone are blank, and a control or format "
+            + "character makes an unknown value")
+    void closedSetsFollowTheVisibleTextPolicy() {
+        String filler = Character.toString(0x3164);
+        assertThat(TestCaseState.parse("state", "\u00A0active" + filler)).isEqualTo(TestCaseState.ACTIVE);
+        assertThat(RuleProposalDecision.parse("decision", filler + "accept")).isEqualTo(RuleProposalDecision.ACCEPT);
+        assertThat(TestIngestKind.parseOrDefault("kind", filler)).isEqualTo(TestIngestKind.RESULTS);
+        assertThat(TestIngestKind.parseOrDefault("kind", "\u00A0manifest")).isEqualTo(TestIngestKind.MANIFEST);
+        assertThat(WorkRuleFormat.parseOrDefault("format", "\u00A0")).isEqualTo(WorkRuleFormat.JSON);
+        assertThat(AdminSignInMethod.parse("\u00A0oidc")).contains(AdminSignInMethod.OIDC);
+        assertThat(AdminSignInMethod.parse("\toidc")).isEmpty();
+        assertThat(AdminSessionTtlUnit.fromWireValue(filler + "days")).contains(AdminSessionTtlUnit.DAYS);
+        assertThat(AdminSessionTtlUnit.fromWireValue("days\n")).isEmpty();
+        assertThatThrownBy(() -> TestCaseState.parse("state", "\tactive")).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> RuleProposalDecision.parse("decision", "accept\n")).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> TestIngestKind.parseOrDefault("kind", "\u202Emanifest")).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> WorkRuleFormat.parseOrDefault("format", "json\t")).isInstanceOf(ValidationException.class);
+    }
+
+    @Test
     @VeridgerCase(testRef = "org.veridger.domain.rule.DomainEnumAndCauseTest.attributeParsersPreserveUnderlyingCause()")
-    @DisplayName("AttributeFormat, CodeAttributes, and ProjectAttrInput preserve underlying exception causes")
+    @DisplayName("AttributeFormat and CodeAttributes preserve underlying exception causes, and ProjectAttrInput names the attribute")
     void attributeParsersPreserveUnderlyingCause() {
         assertThatThrownBy(() -> AttributeFormat.INTEGER.normalize("atrb01", "not-a-number"))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {
@@ -157,7 +177,7 @@ class ClosedSetsTest {
         assertThatThrownBy(() -> ProjectAttrInput.single("notes", tooLongProjAttr).rows(textDef, null, List.of()))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {
                     assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
-                    assertThat(e.getCause()).isInstanceOf(ValidationException.class);
+                    assertThat(e.issues().getFirst().path()).isEqualTo("attributes.notes");
                 });
     }
 

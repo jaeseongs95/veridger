@@ -25,6 +25,7 @@ import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.Reason;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.Sha256;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * One row of the append-only history. {@code changes} is the diff of the changed fields, {@code beforeData} the
@@ -104,18 +105,18 @@ public record HistoryEntry(@Id @Nullable Long id, @Column("occurred_at") Instant
                 ValidationReason.REQUIRED_FOR_IMPORTED_OPERATIONS);
         require(beforeData == null || OPS_WITH_BEFORE_DATA.contains(op), "before_data",
                 ValidationReason.EXISTS_ONLY_FOR, OPS_WITH_BEFORE_DATA_TEXT);
-        require(entityId != null && !entityId.isBlank()
+        require(VisibleText.hasVisibleGlyph(entityId)
                 && entityId.codePointCount(0, entityId.length()) <= MAX_ENTITY_ID_LENGTH, "entity_id",
                 ValidationReason.MUST_BE_CHARS_RANGE, "1", Integer.toString(MAX_ENTITY_ID_LENGTH));
-        require(ownerKey == null || (!ownerKey.isBlank()
+        require(ownerKey == null || (VisibleText.hasVisibleGlyph(ownerKey)
                 && ownerKey.codePointCount(0, ownerKey.length()) <= MAX_ENTITY_ID_LENGTH), "owner_key",
                 ValidationReason.MUST_BE_CHARS_RANGE, "1", Integer.toString(MAX_ENTITY_ID_LENGTH));
-        require(projectId == null || (!projectId.isBlank()
+        require(projectId == null || (VisibleText.hasVisibleGlyph(projectId)
                 && projectId.codePointCount(0, projectId.length()) <= MAX_PROJECT_ID_LENGTH), "project_id",
                 ValidationReason.MUST_BE_CHARS_RANGE, "1", Integer.toString(MAX_PROJECT_ID_LENGTH));
-        require(reason != null && !reason.isBlank(), "reason", ValidationReason.REQUIRED);
+        require(VisibleText.hasVisibleGlyph(reason), "reason", ValidationReason.REQUIRED);
         if (sourceRef == null) {
-            Reason.validated(reason);
+            Reason.requireStoredLength(reason);
             require(actorAssurance == ActorAssurance.DECLARED && authorId instanceof AuthorId, "actor_assurance",
                     ValidationReason.NATIVE_ENTRY_NEEDS_DECLARED_AUTHOR);
             require(op != HistoryOp.TRANSITION || !LifecycleState.isVerification(entity, toState)

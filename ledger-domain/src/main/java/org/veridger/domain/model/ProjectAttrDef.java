@@ -13,6 +13,7 @@ import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.value.ActorId;
 import org.veridger.domain.value.TextRule;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * The definition of a project attribute ({@code project_attr_def}): a property that every project may have, shown on the create
@@ -56,8 +57,8 @@ public record ProjectAttrDef(String name, String nameKo, String nameEn, Attribut
         boolean main = mainUse == 1;
         String checkedAttrName = checkedName("attr_name", name);
         String checkedNameKo = TextRule.ATTRIBUTE_NAME.required("name_ko", nameKo);
-        String checkedNameEn = nameEn == null || nameEn.isBlank() ? checkedNameKo
-                : TextRule.ATTRIBUTE_NAME.required("name_en", nameEn);
+        String checkedNameEn = Objects.requireNonNullElse(TextRule.ATTRIBUTE_NAME.optional("name_en", nameEn),
+                checkedNameKo);
         Objects.requireNonNull(type, "type");
         if ((type == AttributeFormat.CODE) == (codeGroup == null)) {
             throw ValidationException.invalid("code_group", ValidationReason.EXISTS_ONLY_FOR, AttributeFormat.CODE.name());
@@ -76,7 +77,7 @@ public record ProjectAttrDef(String name, String nameKo, String nameEn, Attribut
         String resolvedDefault = type == AttributeFormat.CODE
                 ? TextRule.ATTRIBUTE_NAME.optional("default_val", defaultValue)
                 : type.normalize("default_val", TextRule.ATTRIBUTE_NAME.optional("default_val", defaultValue));
-        String resolvedShowWhen = showWhen == null || showWhen.isBlank() ? null : checkedName("show_when", showWhen);
+        String resolvedShowWhen = VisibleText.hasVisibleGlyph(showWhen) ? checkedName("show_when", showWhen) : null;
         if (Objects.equals(checkedAttrName, resolvedShowWhen)) {
             throw ValidationException.invalid("show_when", ValidationReason.MUST_DIFFER_FROM, "attr_name");
         }
@@ -140,8 +141,8 @@ public record ProjectAttrDef(String name, String nameKo, String nameEn, Attribut
 
     /** The name of an attribute as stored: a lowercase letter, then lowercase letters, digits and underscores, at most 30. */
     public static String checkedName(String field, @Nullable String name) {
-        String value = name == null ? null : name.strip();
-        if (value == null || value.isEmpty()) {
+        String value = VisibleText.text(field, name, false, true);
+        if (value == null) {
             throw ValidationException.invalid(field, ValidationReason.REQUIRED);
         }
         if (!NAME_PATTERN.matcher(value).matches()) {

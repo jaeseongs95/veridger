@@ -7,6 +7,7 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.Token;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * The format of an attribute value that a program reads: a common code slot ({@code atrb01}–{@code atrb10}) that a code group
@@ -44,7 +45,7 @@ public enum AttributeFormat implements Token {
         }
         return switch (this) {
             case FLAG -> {
-                String flag = value.strip().toUpperCase(Locale.ROOT);
+                String flag = VisibleText.token(value).toUpperCase(Locale.ROOT);
                 if (!YES.equals(flag) && !NO.equals(flag)) {
                     throw ValidationException.invalid(field, ValidationReason.MUST_BE_EXACTLY_ONE_OF, YES, NO);
                 }
@@ -52,14 +53,14 @@ public enum AttributeFormat implements Token {
             }
             case INTEGER -> {
                 try {
-                    yield Long.toString(Long.parseLong(value.strip()));
+                    yield Long.toString(Long.parseLong(VisibleText.token(value)));
                 } catch (NumberFormatException e) {
                     throw ValidationException.invalid(field, ValidationReason.NOT_AN_INTEGER, e);
                 }
             }
             case DATE -> {
                 try {
-                    yield java.time.LocalDate.parse(value.strip()).toString();
+                    yield java.time.LocalDate.parse(VisibleText.token(value)).toString();
                 } catch (java.time.format.DateTimeParseException e) {
                     throw ValidationException.invalid(field, ValidationReason.NOT_A_DATE, e);
                 }

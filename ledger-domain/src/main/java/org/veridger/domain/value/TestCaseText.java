@@ -2,7 +2,6 @@
 
 package org.veridger.domain.value;
 
-import java.text.Normalizer;
 import java.util.List;
 import java.util.Objects;
 import java.util.TreeSet;
@@ -45,19 +44,22 @@ public final class TestCaseText {
     private TestCaseText() {
     }
 
-    /** Validates a required uppercase {@code TEST_CASE_KIND} code. */
+    /**
+     * Validates a required uppercase {@code TEST_CASE_KIND} code under the one policy of human-entered text
+     * ({@link VisibleText#text}): a control or format character is refused as one, also at an edge.
+     */
     public static String requiredKindCode(@Nullable String raw, String field) {
         if (raw == null) {
             throw ValidationException.invalid(field, ValidationReason.REQUIRED);
         }
-        String trimmed = raw.strip();
-        if (trimmed.isEmpty()) {
+        String code = VisibleText.text(field, raw, false, true);
+        if (code == null) {
             throw ValidationException.invalid(field, ValidationReason.MUST_NOT_BE_BLANK);
         }
-        if (!KIND_CODE_PATTERN.matcher(trimmed).matches()) {
+        if (!KIND_CODE_PATTERN.matcher(code).matches()) {
             throw ValidationException.invalid(field, ValidationReason.TEST_CASE_KIND_FORMAT);
         }
-        return trimmed;
+        return code;
     }
 
     /** Validates a required single-line title (1..300 code points, NFC, no control/bidi/newline characters). */
@@ -90,19 +92,17 @@ public final class TestCaseText {
     }
 
     /**
-     * The tags of a case as they are stored, or {@code null} when none is given: at most {@value #MAX_TAG_COUNT} tags, each the
-     * text of a key ({@link TestCaseKey#check}: NFC, no control character, not blank, no ledger id) without a comma, sorted and
-     * unique, joined with commas in at most {@value #MAX_TAGS} characters (code points). The one rule of a save, a sync and a
-     * manifest file.
+     * The tags of a case, sorted and unique: {@code null} when the caller gives none (a case keeps the tags it has), an empty list
+     * when the caller gives an empty one (a case loses its tags). Each tag is the text of a key ({@link TestCaseKey#check}: NFC,
+     * no control character, not blank, no ledger id) without a comma; there are at most {@value #MAX_TAG_COUNT} different ones,
+     * joined with commas in at most {@value #MAX_TAGS} characters (code points). The one rule of a save, a sync and a manifest
+     * file; {@link #joinedTags} is the text a case stores.
      *
      * @param path the field of the tags, for the errors ({@code path[i]} names one tag)
      */
-    public static @Nullable String tags(String path, @Nullable List<@Nullable String> input) {
-        if (input == null || input.isEmpty()) {
+    public static @Nullable List<String> tags(String path, @Nullable List<@Nullable String> input) {
+        if (input == null) {
             return null;
-        }
-        if (input.size() > MAX_TAG_COUNT) {
-            throw ValidationException.invalid(path, ValidationReason.MUST_HOLD_ITEMS, "0", Integer.toString(MAX_TAG_COUNT));
         }
         TreeSet<String> tags = new TreeSet<>();
         for (int i = 0; i < input.size(); i++) {
@@ -112,11 +112,19 @@ public final class TestCaseText {
             }
             tags.add(tag);
         }
+        if (tags.size() > MAX_TAG_COUNT) {
+            throw ValidationException.invalid(path, ValidationReason.MUST_HOLD_ITEMS, "0", Integer.toString(MAX_TAG_COUNT));
+        }
         String joined = String.join(",", tags);
         if (joined.codePointCount(0, joined.length()) > MAX_TAGS) {
             throw ValidationException.invalid(path, ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(MAX_TAGS));
         }
-        return joined;
+        return List.copyOf(tags);
+    }
+
+    /** The text a case stores for its {@link #tags}: joined with commas, {@code null} for a case without tags. */
+    public static @Nullable String joinedTags(@Nullable List<String> tags) {
+        return tags == null || tags.isEmpty() ? null : String.join(",", tags);
     }
 
     /** Validates an optional automated runner reference ({@code test_ref}); blank returns {@code null}. */
@@ -139,49 +147,19 @@ public final class TestCaseText {
 
     /**
      * Produces a valid single-line title of at most {@value #MAX_TITLE} code points from arbitrary pre-v17 text
-     * (replacing line breaks/tabs with single spaces and stripping disallowed control characters).
+     * ({@link VisibleText#clipped}; a line break of either form becomes one space); empty when nothing visible is left.
      */
     public static String clipTitle(@Nullable String raw) {
-        if (raw == null) {
-            return "";
-        }
-        String normalized = Normalizer.normalize(raw.replace("\r\n", " ").replace('\r', ' ').replace('\n', ' ')
-                .replace('\t', ' '), Normalizer.Form.NFC);
-        StringBuilder out = new StringBuilder(Math.min(normalized.length(), MAX_TITLE));
-        int count = 0;
-        for (int i = 0; i < normalized.length() && count < MAX_TITLE; ) {
-            int cp = normalized.codePointAt(i);
-            if (!isDisallowedSingleLine(cp)) {
-                out.appendCodePoint(cp);
-                count++;
-            }
-            i += Character.charCount(cp);
-        }
-        String clipped = VisibleText.stripEdges(out.toString());
-        return VisibleText.hasVisibleGlyph(clipped) ? clipped : "";
+        String oneBreak = raw == null ? null : raw.replace("\r\n", "\n");
+        return Objects.requireNonNullElse(VisibleText.clipped(oneBreak, false, MAX_TITLE), "");
     }
 
     /**
      * Sanitizes pre-v17 text into a valid multi-line purpose of at most {@value #MAX_PURPOSE} code points
-     * (normalizing line endings and stripping disallowed control/bidi characters).
+     * ({@link VisibleText#clipped}); empty when nothing visible is left.
      */
     public static String clipPurpose(@Nullable String raw) {
-        if (raw == null) {
-            return "";
-        }
-        String normalized = Normalizer.normalize(raw.replace("\r\n", "\n").replace('\r', '\n'), Normalizer.Form.NFC);
-        StringBuilder out = new StringBuilder(Math.min(normalized.length(), MAX_PURPOSE));
-        int count = 0;
-        for (int i = 0; i < normalized.length() && count < MAX_PURPOSE; ) {
-            int cp = normalized.codePointAt(i);
-            if (!isDisallowedMultiLine(cp)) {
-                out.appendCodePoint(cp);
-                count++;
-            }
-            i += Character.charCount(cp);
-        }
-        String clipped = VisibleText.stripEdges(out.toString());
-        return VisibleText.hasVisibleGlyph(clipped) ? clipped : "";
+        return Objects.requireNonNullElse(VisibleText.clipped(raw, true, MAX_PURPOSE), "");
     }
 
     private static @Nullable String checkSingleLine(@Nullable String raw, String field, int max, boolean required) {
@@ -205,13 +183,5 @@ public final class TestCaseText {
             throw ValidationException.invalid(field, ValidationReason.MUST_NOT_BE_BLANK);
         }
         return text;
-    }
-
-    static boolean isDisallowedSingleLine(int cp) {
-        return VisibleText.isDisallowedSingleLine(cp);
-    }
-
-    static boolean isDisallowedMultiLine(int cp) {
-        return VisibleText.isDisallowedMultiLine(cp);
     }
 }

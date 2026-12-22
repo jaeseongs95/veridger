@@ -67,4 +67,42 @@ class VisibleTextTest {
         assertThat(tooLong.reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
         assertThat(tooLong.reasonArgs()).containsExactly("10");
     }
+
+    @Test
+    @DisplayName("a text is made to fit in the order: line breaks, dropped characters, NFC, edges, clip, edges; edges and dropped characters take no room")
+    void clippedKeepsTheVisibleText() {
+        assertThat(VisibleText.clipped(null, false, 5)).isNull();
+        assertThat(VisibleText.clipped("\u200B \u00A0" + Character.toString(0x3164), false, 5)).isNull();
+        assertThat(VisibleText.clipped(" ".repeat(9) + "abcdef", false, 5)).isEqualTo("abcde");
+        assertThat(VisibleText.clipped("\u0007".repeat(9) + "abc", false, 5)).isEqualTo("abc");
+        assertThat(VisibleText.clipped("abcd efg", false, 5)).isEqualTo("abcd");
+        assertThat(VisibleText.clipped("e\u0301".repeat(6), false, 5)).isEqualTo("é".repeat(5));
+        assertThat(VisibleText.clipped("e\u200B\u0301", false, 5)).isEqualTo("é");
+        assertThat(VisibleText.clipped("a\r\nb\tc", false, 9)).isEqualTo("a  b c");
+        assertThat(VisibleText.clipped("a\r\nb\rc\td\u0000", true, 9)).isEqualTo("a\nb\nc\td");
+        assertThat(VisibleText.clipped("\uD83D\uDE80".repeat(6), false, 5)).isEqualTo("\uD83D\uDE80".repeat(5));
+    }
+
+    @Test
+    @DisplayName("the visible length counts a run of invisible characters once and a combining mark not at all")
+    void visibleLengthCountsWhatIsSeen() {
+        String hangulFiller = Character.toString(0x3164);
+        assertThat(VisibleText.visibleLength("")).isZero();
+        assertThat(VisibleText.visibleLength(hangulFiller.repeat(5))).isZero();
+        assertThat(VisibleText.visibleLength("line one\nline two")).isEqualTo(17);
+        assertThat(VisibleText.visibleLength("a" + hangulFiller.repeat(20) + "b")).isEqualTo(3);
+        assertThat(VisibleText.visibleLength("a" + "\u0302\u0323".repeat(10))).isEqualTo(1);
+        assertThat(VisibleText.visibleLength("\uD83D\uDE80\uD83D\uDE80")).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("a token is looked up without its invisible edges; a text with a character that is not allowed stays as it is")
+    void tokenOfAClosedSet() {
+        String hangulFiller = Character.toString(0x3164);
+        assertThat(VisibleText.token(null)).isEmpty();
+        assertThat(VisibleText.token("\u00A0" + hangulFiller)).isEmpty();
+        assertThat(VisibleText.token("\u00A0ACTIVE" + hangulFiller)).isEqualTo("ACTIVE");
+        assertThat(VisibleText.token("\tACTIVE")).isEqualTo("\tACTIVE");
+        assertThat(VisibleText.token("\u202EACTIVE")).isEqualTo("\u202EACTIVE");
+    }
 }

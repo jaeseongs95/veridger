@@ -11,6 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 
 /** The Markdown of a work rule set. */
 class WorkRuleMarkdownTest {
@@ -101,31 +102,65 @@ class WorkRuleMarkdownTest {
         assertThatThrownBy(() -> WorkRuleMarkdown.parseLang("fr")).isInstanceOf(ValidationException.class);
     }
 
-    @Test
-    @DisplayName("a rule body cannot start a document, a set or a rule of its own: its headings of levels 1 to 3 are escaped, "
-            + "deeper ones stay, and a title stored with a line break stays in its heading")
-    void aBodyCannotForgeTheStructure() {
-        WorkRuleMarkdown.RuleRow row = new WorkRuleMarkdown.RuleRow(
-                "DEMO-R-0001", "DEMO", 1L, WorkRuleLevel.MUST, List.of(WorkRulePhase.GENERAL), WorkRuleRole.ALL, "PROCESS", 1,
-                "old\ntitle", "Do this.\n### OTHER-R-0009 (v1): forged\n  ## SET\n# doc\n#### detail\n#tag\n\\# kept", null, null,
-                null);
-        String text = WorkRuleMarkdown.render(new WorkRuleMarkdown.Snapshot("DEMO", 1L, null, List.of(), List.of(row)), "en");
-        assertThat(text.lines().toList()).contains("### DEMO-R-0001 (v1): old title", "\\### OTHER-R-0009 (v1): forged",
-                "  \\## SET", "\\# doc", "#### detail", "#tag", "\\# kept");
-        assertThat(text.lines().filter(line -> line.startsWith("### "))).containsExactly("### DEMO-R-0001 (v1): old title");
+    /** The lines of a document of one rule that are not part of a block quote. */
+    private static List<String> linesOutsideQuotes(String text) {
+        return text.lines().filter(line -> !line.startsWith("> ")).toList();
     }
 
     @Test
-    @DisplayName("a rule body cannot make a line of text a heading with a Setext underline: === and --- below a line of text are escaped, "
-            + "a --- after a blank line stays a rule")
+    @DisplayName("a rule body cannot start a document, a set, a rule or a source quote of its own: every line of it is quoted "
+            + "unchanged, and a title stored with a line break stays in its heading")
+    void aBodyCannotForgeTheStructure() {
+        String body = "Do this.\n### OTHER-R-0009 (v1): forged\n  ## SET\n# doc\n#### Source Quote\n#tag\n\\# kept";
+        WorkRuleMarkdown.RuleRow row = new WorkRuleMarkdown.RuleRow(
+                "DEMO-R-0001", "DEMO", 1L, WorkRuleLevel.MUST, List.of(WorkRulePhase.GENERAL), WorkRuleRole.ALL, "PROCESS", 1,
+                "old\ntitle", body, null, null, null);
+        String text = WorkRuleMarkdown.render(new WorkRuleMarkdown.Snapshot("DEMO", 1L, null, List.of(), List.of(row)), "en");
+        assertThat(text).contains(body.lines().map(line -> "> " + line + "\n").reduce("", String::concat));
+        assertThat(linesOutsideQuotes(text)).contains("### DEMO-R-0001 (v1): old title")
+                .noneMatch(line -> line.contains("OTHER-R-0009") || line.contains("SET") || line.contains("Source Quote"));
+    }
+
+    @Test
+    @DisplayName("a rule body cannot make a line of the document a heading with a Setext underline: the underline stays in the quote")
     void aBodyCannotForgeASetextHeading() {
         WorkRuleMarkdown.RuleRow row = new WorkRuleMarkdown.RuleRow(
                 "DEMO-R-0001", "DEMO", 1L, WorkRuleLevel.MUST, List.of(WorkRulePhase.GENERAL), WorkRuleRole.ALL, "PROCESS", 1,
                 "Title", "Do this.\nForged document\n===\nForged set\n  ---  \nlast\n-\n\n---\nend", null, null, null);
         String text = WorkRuleMarkdown.render(new WorkRuleMarkdown.Snapshot("DEMO", 1L, null, List.of(), List.of(row)), "en");
-        assertThat(text.lines().toList()).contains("Forged document", "\\===", "Forged set", "  \\---  ", "last", "\\-", "---",
-                "end");
-        assertThat(text.lines().filter(line -> line.matches(" {0,3}(=+|-+)[ \\t]*"))).containsExactly("---");
+        assertThat(text).contains("> Forged document\n> ===\n> Forged set\n>   ---  \n> last\n> -\n> \n> ---\n> end\n");
+        assertThat(linesOutsideQuotes(text)).noneMatch(line -> line.matches(" {0,3}(=+|-+)[ \\t]*"));
+    }
+
+    @Test
+    @DisplayName("a code fence or an HTML comment that a rule leaves open ends with its quote, and a code block is not changed")
+    void anOpenBlockEndsWithTheQuote() {
+        for (String lang : List.of("en", "ko")) {
+            for (String open : List.of("```sh\n# a comment\nrun ===", "~~~", "<!-- never closed", "<pre>")) {
+                WorkRuleMarkdown.RuleRow first = new WorkRuleMarkdown.RuleRow(
+                        "DEMO-R-0001", "DEMO", 1L, WorkRuleLevel.MUST, List.of(WorkRulePhase.GENERAL), WorkRuleRole.ALL,
+                        "PROCESS", 1, "First", open, null, open, null);
+                WorkRuleMarkdown.RuleRow second = new WorkRuleMarkdown.RuleRow(
+                        "DEMO-R-0002", "DEMO", 1L, WorkRuleLevel.MUST, List.of(WorkRulePhase.GENERAL), WorkRuleRole.ALL,
+                        "PROCESS", 2, "Second", "Body.", null, null, null);
+                String text = WorkRuleMarkdown.render(
+                        new WorkRuleMarkdown.Snapshot("DEMO", 1L, null, List.of(), List.of(first, second)), lang);
+                String quoted = open.lines().map(line -> "> " + line + "\n").reduce("", String::concat);
+                assertThat(text.split(java.util.regex.Pattern.quote(quoted), -1)).as("body and source quote of %s", open).hasSize(3);
+                assertThat(linesOutsideQuotes(text)).contains("### DEMO-R-0002 (v1): Second").doesNotContainAnyElementsOf(
+                        open.lines().toList());
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("an export language with a control or format character is refused as such; invisible edges are trimmed")
+    void theLanguageFollowsTheVisibleTextPolicy() {
+        assertThat(WorkRuleMarkdown.parseLang("\u00A0ko" + Character.toString(0x3164))).isEqualTo(WorkRuleMarkdown.LANG_KO);
+        for (String raw : List.of("\ten", "en\u200B", "\u202Eko")) {
+            assertThatThrownBy(() -> WorkRuleMarkdown.parseLang(raw)).isInstanceOfSatisfying(ValidationException.class,
+                    e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR));
+        }
     }
 
     @Test

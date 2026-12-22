@@ -6,6 +6,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
+import org.veridger.domain.value.VisibleText;
 
 /** Closed set of primary owner sign-in methods persisted for admin-web session families. */
 public enum AdminSignInMethod {
@@ -15,10 +16,7 @@ public enum AdminSignInMethod {
 
     /** Parses a persisted or trimmed sign-in method name case-insensitively without string switch bytecode. */
     public static Optional<AdminSignInMethod> parse(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
-            return Optional.empty();
-        }
-        String normalized = raw.strip().toUpperCase(Locale.ROOT);
+        String normalized = VisibleText.token(raw).toUpperCase(Locale.ROOT);
         for (AdminSignInMethod method : values()) {
             if (Objects.equals(method.name(), normalized)) {
                 return Optional.of(method);

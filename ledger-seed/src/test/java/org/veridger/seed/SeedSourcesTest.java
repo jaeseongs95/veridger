@@ -87,6 +87,8 @@ class SeedSourcesTest {
                 Arguments.of(HEADER + "\nAAA\t\uFEFF첫째\tFirst\t설명\tDescription", 2, "control character"),
                 Arguments.of(HEADER + "\nAAA\t첫\u2028째\tFirst\t설명\tDescription", 2, "control character"),
                 Arguments.of(HEADER + "\nAAA\t첫\u2029째\tFirst\t설명\tDescription", 2, "control character"),
+                Arguments.of(HEADER + "\n" + GOOD + "\n\u3000", 3, "found 1"),
+                Arguments.of(HEADER + "\n" + GOOD + "\n\u001C", 3, "found 1"),
                 Arguments.of(HEADER + "\n" + GOOD + "\n\n" + GOOD, 4, "twice"));
     }
 
@@ -134,6 +136,8 @@ class SeedSourcesTest {
                 Arguments.of("", 1, "no default"),
                 Arguments.of("\n   \n# only a comment\n", 1, "no default"),
                 Arguments.of("instance-name", 1, "name=value"),
+                Arguments.of("instance-name=demo\n\u3000", 2, "name=value"),
+                Arguments.of("instance-name=demo\n\u001F", 2, "name=value"),
                 Arguments.of("=demo", 1, "name must be"),
                 Arguments.of("instance name=demo", 1, "name must be"),
                 Arguments.of("Instance-name=demo", 1, "name must be"),

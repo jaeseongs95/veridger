@@ -10,15 +10,19 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Deterministic Markdown renderer for a project's effective published work rules, shared by both MCP
  * {@code ledger_rules(format=markdown)} and {@code ledger-cli rules-export} so both produce byte-for-byte identical
  * UTF-8 (no BOM, LF, single trailing newline) output with no generation timestamp.
+ *
+ * <p>The headings of the document are the renderer's own. What an author wrote (the body and the source quote of a rule) is a
+ * block quote, every line of it, so nothing in it reaches the structure around it: a heading stays inside the quote, and a code
+ * fence or an HTML comment that is never closed ends with it. The text itself is not changed.
  */
 public final class WorkRuleMarkdown {
 
@@ -52,44 +56,26 @@ public final class WorkRuleMarkdown {
 
     /** Validates and normalizes the export language ({@code en} default, or {@code ko}). */
     public static String parseLang(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
+        String trimmed = VisibleText.text("lang", raw, false, true);
+        if (trimmed == null) {
             return LANG_EN;
         }
-        String trimmed = raw.strip();
         if (LANG_EN.equals(trimmed) || LANG_KO.equals(trimmed)) {
             return trimmed;
         }
         throw ValidationException.invalid("lang", ValidationReason.UNKNOWN_VALUE, List.of(LANG_EN, LANG_KO), trimmed);
     }
 
-    /** A heading of the levels that give this document its structure (the document, a set, a rule): one to three {@code #}. */
-    private static final Pattern STRUCTURE_HEADING = Pattern.compile("(?m)^( {0,3})(#{1,3})(?=[ \\t]|$)");
-
-    /** The underline of a Setext heading: {@code =} makes the line above it a heading of level one, {@code -} of level two. */
-    private static final Pattern SETEXT_UNDERLINE = Pattern.compile("^( {0,3})(=+|-+)([ \\t]*)$");
-
     /** A title on one line: a title stored before titles had to be one line keeps its line breaks out of the heading. */
     private static String oneLine(String title) {
-        return normalizeNonNull(title).replace('\n', ' ');
+        return VisibleText.normalize(title, true).replace('\n', ' ');
     }
 
-    private static String normalizeNonNull(String raw) {
-        return Objects.requireNonNull(WorkRuleText.normalize(raw));
-    }
-
-    /**
-     * The body with its headings of the structure levels escaped, so that a body cannot start a rule, a set or a document of its
-     * own in the rendered text: an ATX heading of one to three {@code #} becomes {@code \\#}, and a Setext underline ({@code ===}
-     * or {@code ---}) below a line of text becomes {@code \\===} or {@code \\---}. Deeper ATX headings stay headings.
-     */
-    static String withoutStructureHeadings(String body) {
-        String[] lines = STRUCTURE_HEADING.matcher(body).replaceAll("$1\\\\$2").split("\n", -1);
-        for (int i = 1; i < lines.length; i++) {
-            if (!lines[i - 1].isBlank()) {
-                lines[i] = SETEXT_UNDERLINE.matcher(lines[i]).replaceFirst("$1\\\\$2$3");
-            }
+    /** Appends the text of an author as a block quote, each of its lines unchanged behind {@code "> "}. */
+    private static void appendQuoted(StringBuilder out, String text) {
+        for (String line : VisibleText.normalize(text, true).split("\n", -1)) {
+            out.append("> ").append(line).append('\n');
         }
-        return String.join("\n", lines);
     }
 
     /** Renders the effective rules snapshot to deterministic Markdown text (LF, single trailing newline). */
@@ -143,13 +129,11 @@ public final class WorkRuleMarkdown {
                         .append(rule.overridesRuleId()).append("`\n");
             }
             out.append('\n');
-            out.append(withoutStructureHeadings(normalizeNonNull(rule.body()))).append('\n');
+            appendQuoted(out, rule.body());
             if (rule.sourceQuote() != null) {
                 out.append('\n');
                 out.append(ko ? "#### 출처 인용\n\n" : "#### Source Quote\n\n");
-                for (String line : normalizeNonNull(rule.sourceQuote()).split("\n", -1)) {
-                    out.append("> ").append(line).append('\n');
-                }
+                appendQuoted(out, rule.sourceQuote());
             }
         }
         return out.toString();

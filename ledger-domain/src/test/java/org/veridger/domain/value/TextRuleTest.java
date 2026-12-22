@@ -148,6 +148,8 @@ class TextRuleTest {
         Evidence withAttachment = Evidence.of(null, null, "  att-42  ");
         assertThat(withAttachment.provided()).isTrue();
         assertThat(withAttachment.attachmentId()).isEqualTo("att-42");
+        assertThat(Evidence.of(null, null, Character.toString(0x3164))).isEqualTo(Evidence.NONE);
+        assertThat(onlyIssue(Expect.invalid(() -> Evidence.of(null, null, "\u202Eatt-42"))).path()).isEqualTo("attachment_id");
         assertThat(Evidence.of("https://x", "   ").sha256()).isNull();
         assertThat(Evidence.of("https://x", "a".repeat(64)).sha256()).isEqualTo(Sha256.of("a".repeat(64)));
         CommonCode code = new CommonCode(CodeGroup.ISSUE_CATEGORY, CodeValue.of("DESIGN"), "설계", null, "설명", " ",

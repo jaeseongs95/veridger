@@ -6,6 +6,7 @@ import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.Token;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 
 /** Closed set of CI test ingest kinds accepted by the CI HTTP ingest endpoint. */
 public enum TestIngestKind implements Token {
@@ -25,10 +26,7 @@ public enum TestIngestKind implements Token {
 
     /** Parses a case-insensitive ingest kind; {@code null} or blank defaults to {@link #RESULTS}. */
     public static TestIngestKind parseOrDefault(String field, @Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
-            return RESULTS;
-        }
-        String normalized = raw.strip().toLowerCase(Locale.ROOT);
-        return Tokens.parse(field, normalized, values());
+        String normalized = VisibleText.token(raw).toLowerCase(Locale.ROOT);
+        return normalized.isEmpty() ? RESULTS : Tokens.parse(field, normalized, values());
     }
 }

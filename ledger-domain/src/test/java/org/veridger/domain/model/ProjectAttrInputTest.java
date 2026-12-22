@@ -124,6 +124,22 @@ class ProjectAttrInputTest {
     }
 
     @Test
+    @DisplayName("a value of invisible characters is no value, and one with a control or format character is refused as such on its attribute")
+    void valuesFollowTheVisibleTextPolicy() {
+        String filler = Character.toString(0x3164);
+        ProjectAttrInput input = new ProjectAttrInput("kind", List.of(filler, "\u00A0WEB" + filler), "\u00A0");
+        assertThat(input.values()).containsExactly("WEB");
+        assertThat(input.main()).isNull();
+
+        ValidationIssue value = refusal(() -> ProjectAttrInput.single("memo", "a\u202Eb"));
+        assertThat(value.path()).isEqualTo("attributes.memo");
+        assertThat(value.reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
+        ValidationIssue main = refusal(() -> new ProjectAttrInput("kind", List.of("WEB"), "WEB\t"));
+        assertThat(main.path()).isEqualTo("attributes.kind.main");
+        assertThat(main.reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
+    }
+
+    @Test
     @DisplayName("codes become one row each in the order given; the main one is the one named, else the first, and only where the "
             + "definition has a main code")
     void codesBecomeRows() {

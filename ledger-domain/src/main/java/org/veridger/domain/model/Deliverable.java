@@ -12,6 +12,7 @@ import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.value.ActorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.TextRule;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.relational.core.mapping.InsertOnlyProperty;
 import org.springframework.data.relational.core.mapping.Table;
@@ -57,7 +58,7 @@ public record Deliverable(@Id Long id, DeliverableTarget targetEntity, String ta
         return new Deliverable(id, targetEntity, targetId, kind, TextRule.DELIVERABLE_REF.required(deliverableRef),
                 normalizedLocation, locationKeyOf(normalizedLocation), TextRule.DELIVERABLE_SUMMARY.required(summary),
                 TextRule.CHECK_REF.optional(checkRef), checkResult, checkedAt,
-                attachmentId == null || attachmentId.isBlank() ? null : attachmentId.strip(),
+                VisibleText.hasVisibleGlyph(attachmentId) ? VisibleText.text("attachment_id", attachmentId, false, true) : null,
                 by, now, DeliverableOrigin.NATIVE);
     }
 

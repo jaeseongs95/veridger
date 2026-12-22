@@ -2,7 +2,6 @@
 
 package org.veridger.domain.workrule;
 
-import java.text.Normalizer;
 import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.domain.error.ValidationException;
@@ -34,15 +33,6 @@ public final class WorkRuleText {
     public static final String MIN_HOOK_VERSION = ProductVersion.current().major() + ".0.0";
 
     private WorkRuleText() {
-    }
-
-    /** Normalizes line endings (CRLF and CR to LF) and applies Unicode NFC. */
-    public static @Nullable String normalize(@Nullable String raw) {
-        if (raw == null) {
-            return null;
-        }
-        String lf = raw.replace("\r\n", "\n").replace("\r", "\n");
-        return Normalizer.normalize(lf, Normalizer.Form.NFC);
     }
 
     public static String requiredTitle(@Nullable String raw) {

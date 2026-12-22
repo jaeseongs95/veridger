@@ -62,10 +62,52 @@ public final class VisibleText {
         return value;
     }
 
+    /**
+     * The text made to fit a field instead of refused, for a text the ledger did not get from its author's hand (a row of an
+     * older version, a scanned source): a field of one line turns CR, LF and TAB into spaces, the characters the field may not
+     * hold are dropped, the rest is put in Unicode NFC and loses its invisible edges, and only then is it cut to {@code max}
+     * code points (and trimmed again, as the cut may leave an edge). {@code null} when no visible glyph is left.
+     */
+    public static @Nullable String clipped(@Nullable String raw, boolean multiLine, int max) {
+        if (raw == null) {
+            return null;
+        }
+        String lines = multiLine ? normalize(raw, true) : raw.replace('\r', ' ').replace('\n', ' ').replace('\t', ' ');
+        StringBuilder kept = new StringBuilder(lines.length());
+        lines.codePoints().filter(cp -> !(multiLine ? isDisallowedMultiLine(cp) : isDisallowedSingleLine(cp)))
+                .forEach(kept::appendCodePoint);
+        String text = stripEdges(normalize(kept.toString(), multiLine));
+        if (text.codePointCount(0, text.length()) > max) {
+            text = stripEdges(text.substring(0, text.offsetByCodePoints(0, max)));
+        }
+        return hasVisibleGlyph(text) ? text : null;
+    }
+
+    /**
+     * How many characters of {@code text} a reader sees, for a field with a least length: a run of invisible characters
+     * ({@link #isInvisibleEdge}) between two glyphs counts once, as the gap it shows, and a combining mark or variation selector
+     * not at all, so a short text cannot be filled up with characters nobody sees.
+     */
+    public static int visibleLength(String text) {
+        String collapsed = collapseInvisibleRuns(text);
+        return (int) collapsed.codePoints().filter(VisibleText::showsByItself).count();
+    }
+
     /** The text with CR LF and CR as LF when it holds many lines, in Unicode NFC; a CR of a one-line text stays to be refused. */
     public static String normalize(String raw, boolean multiLine) {
         String lines = multiLine ? raw.replace("\r\n", "\n").replace('\r', '\n') : raw;
         return Normalizer.normalize(lines, Normalizer.Form.NFC);
+    }
+
+    /**
+     * The text to look a token of a closed set up by: without its invisible edges, empty when it has no visible glyph. A text that
+     * holds a character no one-line field may hold is returned as it is, so that it names no token instead of being cleaned.
+     */
+    public static String token(@Nullable String raw) {
+        if (!hasVisibleGlyph(raw)) {
+            return "";
+        }
+        return firstDisallowed(raw, false) < 0 ? stripEdges(raw) : raw;
     }
 
     /** Whether {@code cp} is an invisible whitespace or blank-filler character trimmed at text boundaries. */
@@ -119,13 +161,18 @@ public final class VisibleText {
         }
         for (int i = 0; i < text.length(); ) {
             int cp = text.codePointAt(i);
-            int type = Character.getType(cp);
-            if (!isInvisibleEdge(cp) && type != Character.NON_SPACING_MARK && type != Character.ENCLOSING_MARK) {
+            if (!isInvisibleEdge(cp) && showsByItself(cp)) {
                 return true;
             }
             i += Character.charCount(cp);
         }
         return false;
+    }
+
+    /** Whether {@code cp} takes a place of its own: a combining mark or a variation selector shows on the glyph before it, if at all. */
+    private static boolean showsByItself(int cp) {
+        int type = Character.getType(cp);
+        return type != Character.NON_SPACING_MARK && type != Character.ENCLOSING_MARK;
     }
 
     /** Collapses contiguous runs of invisible edge characters to a single ASCII space and trims both ends. */

@@ -9,6 +9,7 @@ import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Editable fields of an issue. The code columns {@code category} and {@code severity} are checked against common
@@ -31,11 +32,11 @@ public record IssueFields(Patch<ProjectId> projectId, Patch<String> title, Patch
     }
 
     static @Nullable CodeValue code(@Nullable String raw) {
-        return raw == null || raw.isBlank() ? null : CodeValue.of(raw);
+        return VisibleText.hasVisibleGlyph(raw) ? CodeValue.of(raw) : null;
     }
 
     static @Nullable AuthorId author(@Nullable String raw) {
-        return raw == null || raw.isBlank() ? null : AuthorId.of(raw);
+        return VisibleText.hasVisibleGlyph(raw) ? AuthorId.of(raw) : null;
     }
 
     @Override

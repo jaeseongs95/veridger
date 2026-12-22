@@ -90,4 +90,26 @@ class ReasonTest {
         assertThat(waiver.issues().getFirst().path()).isEqualTo("rules_waived_reason");
         assertThat(waiver.issues().getFirst().reasonArgs()).containsExactly("U+2066");
     }
+
+    @Test
+    @DisplayName("invisible characters inside a reason and combining marks do not fill it up to its least length")
+    void invisibleCharactersDoNotFillAReasonUp() {
+        String hangulFiller = Character.toString(0x3164);
+        for (String bad : List.of("a" + hangulFiller.repeat(20) + "b", "abc" + " ".repeat(20) + "def",
+                "short" + Character.toString(0x17B4).repeat(10), "x" + "\u0302\u0323".repeat(10),
+                "ok" + Character.toString(0xFE0F).repeat(12))) {
+            var caught = (ValidationException) Expect.failsWith(ValidationCode.REASON_INVALID, () -> Reason.validated(bad));
+            assertThat(caught.issues().getFirst().reason()).as(bad).isEqualTo(ValidationReason.MUST_BE_CHARS_RANGE);
+        }
+        assertThat(Reason.validated("four words are here")).isEqualTo("four words are here");
+        Expect.assertFailsWith(ValidationCode.REASON_INVALID, () -> Reason.validated("x".repeat(990) + " ".repeat(20) + "y"));
+    }
+
+    @Test
+    @DisplayName("a history entry stored before the rule on invisible characters can still be read")
+    void aStoredReasonStaysReadable() {
+        String stored = "a" + Character.toString(0x3164).repeat(20) + "b";
+        assertThat(create(stored).reason()).isEqualTo(stored);
+        Expect.assertFailsWith(ValidationCode.REASON_INVALID, () -> Reason.of(stored));
+    }
 }

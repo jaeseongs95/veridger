@@ -6,6 +6,7 @@ import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.Token;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 
 /** Closed set of output formats supported by {@code ledger_rules}. */
 public enum WorkRuleFormat implements Token {
@@ -25,10 +26,7 @@ public enum WorkRuleFormat implements Token {
 
     /** Parses a case-insensitive format token; {@code null} or blank defaults to {@link #JSON}. */
     public static WorkRuleFormat parseOrDefault(String field, @Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
-            return JSON;
-        }
-        String normalized = raw.strip().toLowerCase(Locale.ROOT);
-        return Tokens.parse(field, normalized, values());
+        String normalized = VisibleText.token(raw).toLowerCase(Locale.ROOT);
+        return normalized.isEmpty() ? JSON : Tokens.parse(field, normalized, values());
     }
 }

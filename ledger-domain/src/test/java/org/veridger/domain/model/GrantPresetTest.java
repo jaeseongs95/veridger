@@ -3,6 +3,7 @@
 package org.veridger.domain.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.text.Normalizer;
 import java.time.Instant;
@@ -10,6 +11,9 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Scope;
 
 /** The presets of the grants. */
@@ -73,5 +77,40 @@ class GrantPresetTest {
         assertThat(hangulNfd).isNotEqualTo("구현 에이전트");
         assertThat(GrantPreset.normalizeNameKey(hangulNfd)).isEqualTo("구현 에이전트");
         assertThat(GrantPreset.normalizeNameKey("E\u0301clair")).isEqualTo(GrantPreset.normalizeNameKey("Éclair"));
+    }
+
+    @Test
+    @DisplayName("the compatibility forms of a letter are one name; look-alike letters of different scripts are different names")
+    void compatibilityFormsAreOneName() {
+        assertThat(GrantPreset.normalizeNameKey("Ａｄｍｉｎ１")).isEqualTo("admin1");
+        assertThat(GrantPreset.normalizeNameKey("oﬃce")).isEqualTo("office");
+        assertThat(GrantPreset.normalizeNameKey("ｶﾞ")).isEqualTo("ガ");
+        String cyrillicA = Character.toString(0x0430);
+        assertThat(GrantPreset.normalizeNameKey(cyrillicA + "dmin")).isEqualTo(cyrillicA + "dmin").isNotEqualTo("admin");
+    }
+
+    private static ValidationIssue refusal(String name, String description, Integer expiryDays) {
+        return catchThrowableOfType(ValidationException.class,
+                () -> new GrantPreset("p", name, description, List.of(Scope.READ), expiryDays, 1L, T0, T0)).issues().getFirst();
+    }
+
+    @Test
+    @DisplayName("a preset cannot be built with a name, a description or an expiry that a caller may not give")
+    void thePresetChecksItsOwnValues() {
+        GrantPreset preset = new GrantPreset("p", "\u00A0Re\u0301viewer ", " \u3000", List.of(Scope.READ), 3650, 1L, T0, T0);
+        assertThat(preset.name()).isEqualTo("Réviewer");
+        assertThat(preset.description()).isNull();
+
+        assertThat(refusal(Character.toString(0x3164), "d", 1).reason()).isEqualTo(ValidationReason.REQUIRED);
+        assertThat(refusal("\u202Ename", "d", 1).reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
+        assertThat(refusal("n".repeat(81), "d", 1).reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
+        assertThat(refusal("name", "a\tb", 1).path()).isEqualTo("description");
+        assertThat(refusal("name", "d".repeat(241), 1).reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
+        for (int days : new int[] {0, 3651}) {
+            ValidationIssue issue = refusal("name", "d", days);
+            assertThat(issue.path()).isEqualTo("defaultExpiryDays");
+            assertThat(issue.reason()).isEqualTo(ValidationReason.OUT_OF_RANGE);
+            assertThat(issue.reasonArgs()).containsExactly("1", "3650");
+        }
     }
 }

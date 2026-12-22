@@ -9,6 +9,7 @@ import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TextRule;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Editable fields of a domain-neutral specification ({@code spec}).
@@ -28,7 +29,7 @@ public record SpecFields(Patch<ProjectId> projectId, Patch<SpecId> parentId, Pat
     }
 
     private static @Nullable SpecId specId(@Nullable String raw) {
-        return raw == null || raw.isBlank() ? null : SpecId.of(raw);
+        return VisibleText.hasVisibleGlyph(raw) ? SpecId.of(raw) : null;
     }
 
     @Override

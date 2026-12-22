@@ -13,6 +13,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.TextRule;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * The values that the owner sets for one project attribute: the whole attribute is replaced. {@code values} are the codes of a
@@ -23,16 +24,19 @@ public record ProjectAttrInput(String attr, List<String> values, @Nullable Strin
 
     public ProjectAttrInput(String attr, @Nullable List<@Nullable String> values, @Nullable String main) {
         this.attr = Objects.requireNonNull(attr, "attr");
+        String field = "attributes." + attr;
         List<String> kept = new ArrayList<>();
         if (values != null) {
-            for (String value : values) {
-                if (value != null && !value.isBlank()) {
-                    kept.add(value.strip());
+            for (String raw : values) {
+                // many lines: the value may be the text of an attribute; the format of any other refuses a line break
+                String value = VisibleText.text(field, raw, true, true);
+                if (value != null) {
+                    kept.add(value);
                 }
             }
         }
         this.values = List.copyOf(kept);
-        this.main = main == null || main.isBlank() ? null : main.strip();
+        this.main = VisibleText.text(field + ".main", main, false, true);
     }
 
     /** An input of one value, or of none when {@code value} is blank. */
@@ -67,7 +71,7 @@ public record ProjectAttrInput(String attr, List<String> values, @Nullable Strin
             if (main != null) {
                 throw ValidationException.invalid(field + ".main", ValidationReason.EXISTS_ONLY_FOR, "multi_use");
             }
-            String text = def.type() == AttributeFormat.TEXT ? textOf(field, values.getFirst())
+            String text = def.type() == AttributeFormat.TEXT ? TextRule.ATTRIBUTE_TEXT.required(field, values.getFirst())
                     : Objects.requireNonNull(def.type().normalize(field, values.getFirst()));
             return List.of(ProjectAttrValue.ofText(def.name(), text));
         }
@@ -95,14 +99,5 @@ public record ProjectAttrInput(String attr, List<String> values, @Nullable Strin
                     Objects.equals(value, mainCode)));
         }
         return List.copyOf(rows);
-    }
-
-    private static String textOf(String field, String value) {
-        try {
-            return TextRule.ATTRIBUTE_TEXT.required(value);
-        } catch (ValidationException tooLong) {
-            throw ValidationException.invalid(field, ValidationReason.MUST_BE_AT_MOST_CHARS, tooLong,
-                    String.valueOf(TextRule.ATTRIBUTE_TEXT.max()));
-        }
     }
 }

@@ -11,7 +11,8 @@ public record Evidence(@Nullable String uri, @Nullable Sha256 sha256, @Nullable 
 
     public Evidence {
         uri = TextRule.EVIDENCE_URI.optional(uri);
-        attachmentId = attachmentId == null || attachmentId.isBlank() ? null : attachmentId.strip();
+        attachmentId = VisibleText.hasVisibleGlyph(attachmentId)
+                ? VisibleText.text("attachment_id", attachmentId, false, true) : null;
     }
 
     public Evidence(@Nullable String uri, @Nullable Sha256 sha256) {
@@ -23,7 +24,7 @@ public record Evidence(@Nullable String uri, @Nullable Sha256 sha256, @Nullable 
     }
 
     public static Evidence of(@Nullable String uri, @Nullable String sha256, @Nullable String attachmentId) {
-        return new Evidence(uri, sha256 == null || sha256.isBlank() ? null : Sha256.of(sha256), attachmentId);
+        return new Evidence(uri, VisibleText.hasVisibleGlyph(sha256) ? Sha256.of(sha256) : null, attachmentId);
     }
 
     public boolean provided() {

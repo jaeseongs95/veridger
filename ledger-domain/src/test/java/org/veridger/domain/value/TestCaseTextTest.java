@@ -172,6 +172,29 @@ class TestCaseTextTest {
     }
 
     @Test
+    @DisplayName("a kind code is refused with CONTAINS_CONTROL_CHAR when it holds a control or format character, also at an edge; invisible edges are trimmed")
+    void kindCodeFollowsTheVisibleTextPolicy() {
+        String hangulFiller = Character.toString(0x3164);
+        assertThat(TestCaseText.requiredKindCode("\u00A0UNIT" + hangulFiller, "kind")).isEqualTo("UNIT");
+        assertThat(reasonOf(() -> TestCaseText.requiredKindCode(hangulFiller, "kind"))).isEqualTo(ValidationReason.MUST_NOT_BE_BLANK);
+        for (String raw : List.of("\tUNIT\n", "\u202EUNIT", "UNIT\uFEFF", "UN\u200BIT", "\u001FUNIT", "\t")) {
+            assertThat(reasonOf(() -> TestCaseText.requiredKindCode(raw, "kind"))).as(raw)
+                    .isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
+        }
+    }
+
+    @Test
+    @DisplayName("a title and a purpose made from an older text keep the text behind leading invisible or dropped characters, in NFC")
+    void clippedTextsKeepTheVisibleText() {
+        assertThat(TestCaseText.clipTitle(" ".repeat(300) + "abc")).isEqualTo("abc");
+        assertThat(TestCaseText.clipTitle(Character.toString(0x3164).repeat(300) + "abc")).isEqualTo("abc");
+        assertThat(TestCaseText.clipTitle("a\r\nb")).isEqualTo("a b");
+        assertThat(TestCaseText.clipTitle("e\u200B\u0301")).isEqualTo("é");
+        assertThat(TestCaseText.clipPurpose("\n".repeat(2000) + "abc")).isEqualTo("abc");
+        assertThat(TestCaseText.clipPurpose("a\r\nb\rc")).isEqualTo("a\nb\nc");
+    }
+
+    @Test
     @DisplayName("priority and tags follow one rule for every channel: the exact priority token, blank tags refused, at most 100 tags of at most 1000 characters (code points) joined")
     void priorityAndTagsRule() {
         assertThat(TestCaseText.optionalPriority("\u00A0P2\u3000", "priority")).isEqualTo(TestCasePriority.P2);
@@ -181,23 +204,36 @@ class TestCaseTextTest {
                 .isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
 
         assertThat(TestCaseText.tags("tags", null)).isNull();
-        assertThat(TestCaseText.tags("tags", List.of())).isNull();
-        assertThat(TestCaseText.tags("tags", List.of("b", " a ", "b"))).isEqualTo("a,b");
+        assertThat(TestCaseText.tags("tags", List.of())).isEmpty();
+        assertThat(TestCaseText.tags("tags", List.of("b", " a ", "b"))).containsExactly("a", "b");
+        assertThat(TestCaseText.tags("tags", List.of("Cafe\u0301", "Café"))).containsExactly("Café");
+        assertThat(TestCaseText.joinedTags(null)).isNull();
+        assertThat(TestCaseText.joinedTags(List.of())).isNull();
+        assertThat(TestCaseText.joinedTags(List.of("a", "b"))).isEqualTo("a,b");
         ValidationException blank = catchThrowableOfType(ValidationException.class,
                 () -> TestCaseText.tags("cases[0].tags", List.of("a", "   ")));
         assertThat(blank.issues().getFirst().path()).isEqualTo("cases[0].tags[1]");
         assertThat(blank.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_NOT_BE_BLANK);
         assertThat(reasonOf(() -> TestCaseText.tags("tags", List.of("a,b")))).isEqualTo(ValidationReason.MUST_MATCH);
+        assertThat(reasonOf(() -> TestCaseText.tags("tags", List.of(Character.toString(0x3164)))))
+                .isEqualTo(ValidationReason.MUST_NOT_BE_BLANK);
+        for (String raw : List.of("\tsmoke", "\uFEFFsmoke", "\uFEFF", "smoke\u2028", "smo\u202Eke")) {
+            assertThat(reasonOf(() -> TestCaseText.tags("tags", List.of(raw)))).as(raw)
+                    .isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
+        }
 
         List<String> hundred = java.util.stream.IntStream.range(0, TestCaseText.MAX_TAG_COUNT).mapToObj(i -> "t" + i).toList();
-        assertThat(Objects.requireNonNull(TestCaseText.tags("tags", hundred)).split(",")).hasSize(TestCaseText.MAX_TAG_COUNT);
+        assertThat(TestCaseText.tags("tags", hundred)).hasSize(TestCaseText.MAX_TAG_COUNT);
+        List<String> oneTwice = java.util.stream.Stream.concat(hundred.stream(), hundred.stream().limit(1)).toList();
+        assertThat(TestCaseText.tags("tags", oneTwice)).hasSize(TestCaseText.MAX_TAG_COUNT);
         List<String> tooMany = java.util.stream.IntStream.rangeClosed(0, TestCaseText.MAX_TAG_COUNT).mapToObj(i -> "t" + i).toList();
         ValidationException count = catchThrowableOfType(ValidationException.class, () -> TestCaseText.tags("tags", tooMany));
         assertThat(count.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS);
         assertThat(count.issues().getFirst().reasonArgs()).containsExactly("0", "100");
 
         String astral = "\uD83D\uDE80";
-        String fullAstral = Objects.requireNonNull(TestCaseText.tags("tags", List.of(astral.repeat(500), "b".repeat(499))));
+        String fullAstral = Objects.requireNonNull(TestCaseText.joinedTags(
+                TestCaseText.tags("tags", List.of(astral.repeat(500), "b".repeat(499)))));
         assertThat(fullAstral.codePointCount(0, fullAstral.length())).isEqualTo(TestCaseText.MAX_TAGS);
         ValidationException joined = catchThrowableOfType(ValidationException.class,
                 () -> TestCaseText.tags("tags", List.of("a".repeat(500), "b".repeat(500))));

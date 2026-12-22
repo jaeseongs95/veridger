@@ -18,7 +18,8 @@ import java.util.regex.Pattern;
 /**
  * The two text files of the seed (written in {@code ledger-cli/src/seed}, packed as class path resources), checked: a bad line is
  * refused with a message that names the file and the line, so no seed is ever taken from a half-valid source. The bytes are
- * read by {@link SeedBundle}; this class decodes them as strict UTF-8 and checks every line.
+ * read by {@link SeedBundle}; this class decodes them as strict UTF-8 and checks every line. A line of spaces and tabs only is
+ * an empty line; a line of any other character that does not show is a bad line, never skipped.
  *
  * <ul>
  * <li>{@value #CATEGORIES}: tab separated, a header line and one line per code: {@code code}, the Korean and the English name,
@@ -66,7 +67,7 @@ public final class SeedSources {
         Set<String> seen = new HashSet<>();
         for (int index = 1; index < lines.size(); index++) {
             String line = lines.get(index);
-            if (line.isBlank()) {
+            if (isEmptyLine(line)) {
                 continue;
             }
             int number = index + 1;
@@ -108,7 +109,7 @@ public final class SeedSources {
         Map<String, String> defaults = new LinkedHashMap<>();
         for (int index = 0; index < lines.size(); index++) {
             String line = lines.get(index);
-            if (line.isBlank() || line.startsWith("#")) {
+            if (isEmptyLine(line) || line.startsWith("#")) {
                 continue;
             }
             int number = index + 1;
@@ -138,6 +139,10 @@ public final class SeedSources {
 
     private static int length(String text) {
         return text.codePointCount(0, text.length());
+    }
+
+    private static boolean isEmptyLine(String line) {
+        return line.chars().allMatch(c -> c == ' ' || c == '\t');
     }
 
     /** Matches the disallowed character rule of the ledger text fields without pulling in the domain module. */

@@ -11,6 +11,7 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.Token;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Work phases when a work rule applies. The declaration order is the canonical serialization order:
@@ -69,13 +70,13 @@ public enum WorkRulePhase implements Token {
 
     /** Decodes a comma-separated stored phases string into canonical order. */
     public static List<WorkRulePhase> decode(@Nullable String encoded) {
-        if (encoded == null || encoded.isBlank()) {
+        if (!VisibleText.hasVisibleGlyph(encoded)) {
             throw ValidationException.invalid("phases", ValidationReason.REQUIRED);
         }
         List<String> parts = new ArrayList<>();
         for (String piece : encoded.split(",")) {
-            if (!piece.isBlank()) {
-                parts.add(piece.strip());
+            if (VisibleText.hasVisibleGlyph(piece)) {
+                parts.add(VisibleText.token(piece));
             }
         }
         return parseRequired(parts);
