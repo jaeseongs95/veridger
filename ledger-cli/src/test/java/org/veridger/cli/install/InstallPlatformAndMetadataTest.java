@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.BindException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.nio.ByteBuffer;
@@ -703,15 +704,14 @@ class InstallPlatformAndMetadataTest {
     @Test
     @DisplayName("a port of the installation that another program listens on is refused by name, and free ports pass")
     void refusesAPortThatIsInUse() throws IOException {
-        InetAddress loopback = InetAddress.getLoopbackAddress();
         HostCommands commands = _ -> ok("");
         SystemInstallStepRunner runner = new SystemInstallStepRunner(commands, linuxPlatform(commands),
                 () -> new ByteArrayInputStream(new byte[0]));
         InstallPlan plan;
-        try (ServerSocket holder = new ServerSocket(0, 1, loopback)) {
+        try (ServerSocket holder = listenBelowTheEphemeralPorts()) {
             int held = holder.getLocalPort();
             int free;
-            try (ServerSocket released = new ServerSocket(0, 1, loopback)) {
+            try (ServerSocket released = listenBelowTheEphemeralPorts()) {
                 free = released.getLocalPort();
             }
             plan = InstallOptions.buildPlan(new InstallOptions(
@@ -726,5 +726,17 @@ class InstallPlatformAndMetadataTest {
                     .hasMessage("port " + held + " (--admin-port) is in use by another program or reserved by the system");
         }
         assertThatCode(() -> runner.requireFreePorts(plan)).doesNotThrowAnyException();
+    }
+
+    /** Listens on a port that no other program gets from the system while this test needs it to be free again. */
+    private static ServerSocket listenBelowTheEphemeralPorts() throws IOException {
+        int port = 20_000;
+        while (true) {
+            try {
+                return new ServerSocket(port, 1, InetAddress.getLoopbackAddress());
+            } catch (BindException taken) {
+                port++;
+            }
+        }
     }
 }
