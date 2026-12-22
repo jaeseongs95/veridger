@@ -218,6 +218,10 @@ class GradleScriptsDiscoveryTest {
                         testClassesDirs = sourceSets.test.output.classesDirs
                         classpath = sourceSets.test.runtimeClasspath
                         useJUnitPlatform { includeTags 'slow' }
+                        // Gradle itself mixes up its result folders on Linux when they differ only in the case of a letter
+                        binaryResultsDirectory = layout.buildDirectory.dir("own/$name/binary")
+                        reports.junitXml.outputLocation = layout.buildDirectory.dir("own/$name/xml")
+                        reports.html.outputLocation = layout.buildDirectory.dir("own/$name/html")
                     }
                 }
                 """, StandardCharsets.UTF_8, StandardOpenOption.APPEND);
