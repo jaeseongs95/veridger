@@ -45,7 +45,7 @@ public final class PrincipleRules {
     public static final String OR_ELSE_NULL = "ARC-PRN-04";
     public static final String FILE_WRITE_IN_TRANSACTION = "ARC-PRN-05";
     public static final String VARIABLE_EQUALS = "ARC-PRN-06";
-    /** TXP-001 .. TXP-003 (principle 4.4): no non-default propagation, no lock-only UPDATE, no transaction-only bean. */
+    /** TXP-001 to TXP-003 (principle 4.4): no non-default propagation, no lock-only UPDATE, no transaction-only bean. */
     public static final String NO_NON_DEFAULT_PROPAGATION = "TXP-001";
     public static final String NO_LOCK_ONLY_UPDATE = "TXP-002";
     public static final String NO_TRANSACTION_ONLY_BEAN = "TXP-003";
@@ -225,7 +225,7 @@ public final class PrincipleRules {
     }
 
     /**
-     * ARC-PRN-05: a write of {@code java.nio.file.Files} (or a file stream constructor) that a {@code @Transactional} method
+     * ARC-PRN-05: a write call of {@code java.nio.file.Files} (or a file stream constructor) that a {@code @Transactional} method
      * reaches through calls of our own classes. The key is the transactional method.
      */
     public static List<Finding> fileWritesInTransactions(JavaClasses classes) {
@@ -446,7 +446,7 @@ public final class PrincipleRules {
             char c = text.charAt(i);
             if (c == ')' || c == ']') {
                 i = skipBlanksBack(text, matching(text, i) - 1);
-                // a call or an index follows a name; a parenthesised expression has no name before it
+                // a call or an index follows a name; a parenthesized expression has no name before it
                 if (i >= 0 && Character.isJavaIdentifierPart(text.charAt(i))) {
                     i = identifierStart(text, i);
                 }

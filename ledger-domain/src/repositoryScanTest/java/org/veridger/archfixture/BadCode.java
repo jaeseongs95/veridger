@@ -113,6 +113,14 @@ public final class BadCode {
         }
     }
 
+    /** Hands the printing of a stack trace on as a method reference. */
+    public static final class TraceReference implements Supplier<Consumer<Exception>> {
+        @Override
+        public Consumer<Exception> get() {
+            return Exception::printStackTrace;
+        }
+    }
+
     public static final class Load implements Callable<Class<?>> {
         @Override
         public Class<?> call() throws ClassNotFoundException {

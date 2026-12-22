@@ -28,6 +28,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.springframework.stereotype.Component;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -162,14 +163,12 @@ class BoundariesAndExceptionsTest {
                 "ScheduledThreadPoolExecutor.<init>", "ForkJoinPool.<init>", "defaultThreadFactory");
     }
 
-    private static final class PlatformThreadSample {
-        void threads() {
+    private static final class PlatformThreadSample implements Runnable {
+        @Override
+        public void run() {
             new Thread(() -> { }).start();
             Executors.newSingleThreadExecutor().close();
             Thread.ofPlatform().start(() -> { });
-        }
-
-        void pools() {
             new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>()).close();
             new ScheduledThreadPoolExecutor(1).close();
             new ForkJoinPool(1).close();
@@ -177,13 +176,11 @@ class BoundariesAndExceptionsTest {
         }
     }
 
-    private static final class UnsafeFileMutatorSample {
-        void changeOwner(Path p, UserPrincipal owner) throws java.io.IOException {
-            Files.setOwner(p, owner);
-        }
-
-        void changeMode(Path p, Set<PosixFilePermission> perms) throws java.io.IOException {
-            Files.setPosixFilePermissions(p, perms);
+    private record UnsafeFileMutatorSample(Path path, UserPrincipal owner, Set<PosixFilePermission> mode) implements Executable {
+        @Override
+        public void execute() throws java.io.IOException {
+            Files.setOwner(path, owner);
+            Files.setPosixFilePermissions(path, mode);
         }
     }
 

@@ -18,8 +18,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * Rules of the test code of every module, read from the sources (each source set but main, and the main part of the test platform,
- * which is test code too):
+ * Rules for the test code of every module, read from the sources: every source set but main, and the main part of the test
+ * platform, which holds test code only.
  * <ul>
  *   <li>a test waits for a condition, never for a fixed time: time passes through {@code Waits} of the test platform only;</li>
  *   <li>a small test that changes state of the whole JVM says so with {@code @Isolated} or {@code @ResourceLock}: the small tests
@@ -30,7 +30,7 @@ import org.junit.jupiter.api.Test;
  */
 class TestCodeRulesTest {
 
-    /** A pause of a fixed time: Thread.sleep (also as a method reference), TimeUnit.X.sleep, LockSupport.park*. */
+    /** A pause of a fixed time by {@code Thread} (also as a method reference), {@code TimeUnit} or {@code LockSupport}. */
     static final Pattern PAUSE = Pattern.compile(
             "\\bThread\\s*\\.\\s*sleep\\s*\\(|\\bThread\\s*::\\s*sleep\\b|\\bTimeUnit\\s*\\.\\s*\\w+\\s*\\.\\s*sleep\\s*\\("
                     + "|\\bLockSupport\\s*\\.\\s*park(?:Nanos|Until)?\\s*\\(");
@@ -69,7 +69,7 @@ class TestCodeRulesTest {
      * </ul>
      */
     private static final Map<String, Integer> PAUSES = Map.of(
-            WAITS, 3,
+            WAITS, 2,
             HOOK_CLIENT_PROCESS + "HookClientCallBudgetTest.java", 1,
             HOOK_CLIENT_PROCESS + "HookClientStartDeadlineTest.java", 2,
             HOOK_CLIENT_PROCESS + "ResidentLauncherLifecycleTest.java", 2,

@@ -61,11 +61,6 @@ public final class HostShells {
         return findCmdExe().isPresent();
     }
 
-    /** True when both {@code cmd.exe} and Windows {@code powershell.exe} are available on this host. */
-    public static boolean hasCmdAndPowerShell() {
-        return findCmdExe().isPresent() && findPowerShellExe().isPresent();
-    }
-
     /** True when {@code /bin/sh} exists and is executable on this host. */
     public static boolean hasPosixShell() {
         return findPosixShell().isPresent();
