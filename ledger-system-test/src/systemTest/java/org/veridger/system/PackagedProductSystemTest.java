@@ -74,7 +74,7 @@ import org.veridger.testing.Waits;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * End-to-end system tests of the packaged product against the real DBMS along the install
+ * End-to-end system tests of the packaged product against the real DBMS along the installation
  * path. Every product jar runs as a separate Java process (see {@link JavaProcess} for why); the steps depend on each other
  * and run in the order of their ids, the way an installation does, and one temporary instance home holds what the product
  * writes. The platform of the host chooses the layout of {@code render-deploy} ({@link InstalledInstance}): on Windows it
@@ -95,10 +95,11 @@ class PackagedProductSystemTest {
     /** The rounds of the race of a merge and a case against the deployed server (E2E-006). */
     private static final int RACE_ROUNDS = 20;
 
-    /** The directory of the whole class (a static field is injected before the {@code @BeforeAll} method). */
-    @TempDir
-    static Path work;
+    /** A start of the MCP server and the log of this start. */
+    private record RunningServer(Process process, Path log) {}
 
+    /** The directory of the whole class. */
+    private final Path work;
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final TestDatabaseSettings database = TestDatabaseSettings.fromSystemProperties();
     private final OwnerDatabase owner = new OwnerDatabase(database);
@@ -106,26 +107,28 @@ class PackagedProductSystemTest {
     private final Path mcpJar = jar("ledger.mcp.jar");
     private final Path hookJar = jar("ledger.hook.jar");
     private final Path adminJar = jar("ledger.admin.jar");
-    private InstalledInstance instance;
-    private Path etc;
-    private Path runs;
+    private final InstalledInstance instance;
+    private final Path etc;
+    private final Path runs;
     /** Only the names: the product makes the schemas, and the leftover sweep of TestDatabase cleans one that a killed run leaves. */
     private final String schema = TestDatabase.shared().reserveSchemaName();
     private final String otherSchema = TestDatabase.shared().reserveSchemaName();
-    private int port;
-    private List<String> serverArguments;
-    private String token;
+    private final int port = freePort();
+    private final StepFact<List<String>> serverArguments = new StepFact<>("SYS-001");
+    /** The bearer token of the MCP server that is in force; SEC-009 rotates it. */
+    private final StepFact<String> token = new StepFact<>("SYS-002");
     private final String secondHostId = "rev" + UUID.randomUUID().toString().substring(0, 8);
     private final String secondAuthor = "codex:" + secondHostId;
-    private Process server;
-    private Process adminServer;
-    private McpSyncClient client;
-    private ToolDescriptionContract.Texts served;
-    private ToolDescriptionContract.Texts contract;
+    /** The last start of the MCP server. */
+    private final StepFact<RunningServer> server = new StepFact<>("SYS-006");
+    /** Every server process of the class in the order of the starts, those that ended included. */
+    private final List<Process> processes = new ArrayList<>();
+    /** The session of the first author; the cases that restart the server open it again. */
+    private final StepFact<McpSyncClient> session = new StepFact<>("SYS-007 (or SEC-009, E2E-013 or E2E-007, which open the session again)");
+    private final StepFact<ToolDescriptionContract.Texts> descriptions = new StepFact<>("tool-description-contract");
     /** The log of every start of the MCP server and of the admin web, one file for each start (a start never truncates an earlier log). */
     private final List<Path> serverLogs = new ArrayList<>();
     private int serverStarts;
-    private Path serverLog;
 
     // the facts of the steps that later steps need
     private final String projectId = "sysproj";
@@ -133,30 +136,34 @@ class PackagedProductSystemTest {
     private final String author = "claude:" + hostId;
     /** Whether a step started the resident program of the hook, which {@link #cleanUp} then ends. */
     private boolean hookStarted;
-    private String issueId;
     private final List<String> sentOperationKeys = new ArrayList<>();
-    private Map<String, String> issueBeforeEdit;
-    private Map<String, String> taskBeforeTransition;
-    private Map<String, String> specBeforeComplete;
-    private Map<String, String> specBeforeVerify;
-    private List<Map<String, String>> schemaHistoryAfterMigrate;
+    private final StepFact<Map<String, String>> issueBeforeEdit = new StepFact<>("SYS-007");
+    private final StepFact<Map<String, String>> taskBeforeTransition = new StepFact<>("SYS-007");
+    private final StepFact<Map<String, String>> specBeforeComplete = new StepFact<>("SYS-007");
+    private final StepFact<Map<String, String>> specBeforeVerify = new StepFact<>("SYS-007");
+    private final StepFact<List<Map<String, String>>> schemaHistoryAfterMigrate = new StepFact<>("SYS-004");
     private int historyRowsAfterWrites;
     private int receiptsAfterWrites;
-    private String adminToken;
+    private final StepFact<String> adminToken = new StepFact<>("E2E-005");
     private final List<String> retiredTokens = new ArrayList<>();
     private final String restartKey = UUID.randomUUID().toString();
-    private final Map<String, Object> restartInput = issueInput("written before the restart");
-    private JsonNode restartResult;
+    private static final String RESTART_TITLE = "written before the restart";
+    private final Map<String, Object> restartInput = issueInput(RESTART_TITLE);
+    private final StepFact<JsonNode> restartResult = new StepFact<>("E2E-013");
 
-    @BeforeAll
-    void prepare() throws IOException {
+    /** The one instance of the class (its lifecycle is that of the class), over one directory. */
+    PackagedProductSystemTest(@TempDir Path work) throws IOException {
+        this.work = work;
         // the platform of the host (Linux or Windows) decides how the instance is rendered; the test is skipped
         // where the temporary directory cannot hold the Windows layout
         instance = InstalledInstance.on(work);
         etc = instance.etc();
         runs = Files.createDirectories(work.resolve("runs"));
+    }
+
+    @BeforeAll
+    void theApplicationAccountIsAPlainName() {
         assertThat(SCHEMA_ACCOUNT.matcher(database.appUser()).matches()).as("the application account is a plain name").isTrue();
-        port = freePort();
     }
 
     @AfterAll
@@ -175,11 +182,11 @@ class PackagedProductSystemTest {
     }
 
     /** The folder of the keys of the hook. */
-    private static Path keys() {
+    private Path keys() {
         return work.resolve("keys");
     }
 
-    // ---- the install path ----------------------------------------------------------------------------------------
+    // ---- the installation path -----------------------------------------------------------------------------------
 
     @Test
     @Order(1)
@@ -192,15 +199,16 @@ class PackagedProductSystemTest {
         String application = Files.readString(etc.resolve("application.yaml"));
         assertThat(application).contains(database.url()).contains(database.appUser()).contains(schema);
         assertThat(Files.readString(etc.resolve("mcp.yaml"))).contains("port: " + port);
-        serverArguments = instance.serverArguments();
-        assertThat(serverArguments).contains("-jar");
-        assertThat(serverArguments.getLast()).startsWith("--spring.config.import=").contains("optional:configtree:");
+        List<String> rendered = instance.serverArguments();
+        assertThat(rendered).contains("-jar");
+        assertThat(rendered.getLast()).startsWith("--spring.config.import=").contains("optional:configtree:");
         // SPL-008: the MCP server imports the folders common and mcp of the secrets as trees of their own, not the secret directory
         // and not the folder of the admin web; the key files of the attachments are beside the secrets, in no tree
-        assertThat(serverArguments.getLast()).contains(slash(etc) + "/secrets/common/,optional:configtree:" + slash(etc) + "/secrets/mcp/")
+        assertThat(rendered.getLast()).contains(slash(etc) + "/secrets/common/,optional:configtree:" + slash(etc) + "/secrets/mcp/")
                 .doesNotContain("/secrets/admin").doesNotContain("/secrets/tool").doesNotEndWith("/secrets/");
         // the file names the path of a real installation on Linux (the files are below a root), not the path of this host
         assertThat(application).contains(instance.renderedEtc() + "/attachment-keys").doesNotContain("/secrets/attachment-keys");
+        serverArguments.set(rendered);
     }
 
     @Test
@@ -211,12 +219,13 @@ class PackagedProductSystemTest {
         assertThat(first.exit()).as(first.streams()).isZero();
         Path file = etc.resolve("secrets").resolve("mcp").resolve("ledger.mcp.token");
         assertThat(file).isRegularFile();
-        token = Files.readString(file, StandardCharsets.UTF_8).strip();
-        assertThat(token.length()).isGreaterThanOrEqualTo(16);
-        assertThat(first.out() + first.err()).doesNotContain(token);
+        String generated = Files.readString(file, StandardCharsets.UTF_8).strip();
+        assertThat(generated.length()).isGreaterThanOrEqualTo(16);
+        assertThat(first.out() + first.err()).doesNotContain(generated);
         JavaProcess.Result again = cli(false, null, "token-generate", "ledger.mcp.token");
         assertThat(again.exit()).as(again.streams()).isZero();
-        assertThat(Files.readString(file, StandardCharsets.UTF_8).strip()).isEqualTo(token);
+        assertThat(Files.readString(file, StandardCharsets.UTF_8).strip()).isEqualTo(generated);
+        token.set(generated);
     }
 
     @Test
@@ -252,9 +261,10 @@ class PackagedProductSystemTest {
         List<String> tables = owner.tableNames(schema);
         assertThat(tables).contains("project", "issue", "spec", "task", "milestone_criterion", "deliverable", "history",
                 "request_receipt", "session_key", "session_token", "session_grant", "host_key", "schema_history");
-        schemaHistoryAfterMigrate = schemaHistory(schema);
-        assertThat(schemaHistoryAfterMigrate).hasSize(ShippedMigrations.count()).allSatisfy(row -> assertThat(row.get("outcome"))
+        List<Map<String, String>> migrated = schemaHistory(schema);
+        assertThat(migrated).hasSize(ShippedMigrations.count()).allSatisfy(row -> assertThat(row.get("outcome"))
                 .isEqualTo("SUCCEEDED"));
+        schemaHistoryAfterMigrate.set(migrated);
         assertThat(privileges("history")).containsExactlyInAnyOrder("SELECT", "INSERT");
         assertThat(privileges("issue")).contains("SELECT", "INSERT", "UPDATE").doesNotContain("DELETE");
         assertThat(privileges("spec")).contains("SELECT", "INSERT", "UPDATE").doesNotContain("DELETE");
@@ -264,7 +274,7 @@ class PackagedProductSystemTest {
     @Order(5)
     @DisplayName("SYS-005: the owner sets up the project, registers the host key that the hook printed and grants directly for two sessions with the commands of the product")
     void ownerSetup() throws IOException {
-        // The real install in its order (ATA-036, ATA-037): prepare-host makes the folders (it is not run here: it needs an
+        // The real installation in its order (ATA-036, ATA-037): prepare-host makes the folders (it is not run here: it needs an
         // elevated prompt for the ACLs, section 21), then setup makes the first attachment key (its folder, owner-only, if it is not
         // there), writes ledger.attachments.active-key-id into local.yaml and adds the seed codes. The server makes neither the key
         // folder nor a key, so without this step the packaged server stops at its start check with ARTIFACT_KEY_MISSING.
@@ -317,10 +327,9 @@ class PackagedProductSystemTest {
     @Order(6)
     @DisplayName("SYS-006: the packaged server starts with the registered driver, the schema guard and the application account; mcp-check passes")
     void serverStartsAndMcpCheckPasses() throws Exception {
-        require(serverArguments, "SYS-001");
-        Path log = startServer();
+        RunningServer started = startServer();
 
-        awaitHealthy(server, port, log);
+        awaitHealthy(started.process(), port, started.log());
         JavaProcess.Result check = cli(false, null, "mcp-check", "--url=http://127.0.0.1:" + port + "/mcp");
         assertThat(check.exit()).as(check.streams()).isZero();
         assertThat(check.out()).contains("/mcp");
@@ -330,16 +339,17 @@ class PackagedProductSystemTest {
     @Order(7)
     @DisplayName("SYS-007: direct hook-stamped writes, independent spec verification across two sessions, whoami and read tools work against the packaged server")
     void signedWritesAndReads() throws IOException {
-        require(server, "SYS-006");
-        client = openClientWithBearer(token);
+        assertThat(server.get().process().isAlive()).as("the server runs").isTrue();
+        McpSyncClient client = openClientWithBearer(token.get());
+        session.set(client);
 
         JsonNode created = write("ledger_issue_save", Map.of("project_id", projectId, "title", "first title",
                 "category", "ARC", "severity", "P2", "symptom", "symptom of the issue",
                 "root_cause", "cause of the issue", "reason", REASON));
-        issueId = created.path("id").asString();
+        String issueId = created.path("id").asString();
         assertThat(created.path("version").asLong()).isEqualTo(1);
         assertThat(created.path("author").asString()).isEqualTo(author);
-        issueBeforeEdit = owner.issueSnapshot(schema, issueId);
+        issueBeforeEdit.set(owner.issueSnapshot(schema, issueId));
 
         JsonNode edited = write("ledger_issue_save", Map.of("id", issueId, "expected_version", 1,
                 "title", "second title", "reason", REASON));
@@ -349,7 +359,7 @@ class PackagedProductSystemTest {
                 "purpose", "purpose of the task", "success_condition", "success of the task", "reason", REASON));
         String taskId = task.path("id").asString();
         assertThat(task.path("version").asLong()).isEqualTo(1);
-        taskBeforeTransition = owner.taskSnapshot(schema, taskId);
+        taskBeforeTransition.set(owner.taskSnapshot(schema, taskId));
 
         JsonNode transitioned = write("ledger_transition", Map.of("entity", "task", "id", taskId, "expected_version", 1,
                 "to", "ACTIVE", "reason", REASON));
@@ -366,7 +376,7 @@ class PackagedProductSystemTest {
         String specId = spec.path("id").asString();
         assertThat(spec.path("version").asLong()).isEqualTo(1);
         assertThat(spec.path("author").asString()).isEqualTo(secondAuthor);
-        specBeforeComplete = owner.specSnapshot(schema, specId);
+        specBeforeComplete.set(owner.specSnapshot(schema, specId));
 
         String cueSheet = "Cue sheet for the final scene.";
         String cueSheetAttachment = archiveEvidence("codex", secondHostId, secondAuthor, "cue-sheet.txt", cueSheet);
@@ -376,7 +386,7 @@ class PackagedProductSystemTest {
                 "attachment_id", cueSheetAttachment));
         assertThat(deliverable.path("target_state").asString()).isEqualTo("COMPLETED");
         assertThat(deliverable.path("version").asLong()).isEqualTo(2);
-        specBeforeVerify = owner.specSnapshot(schema, specId);
+        specBeforeVerify.set(owner.specSnapshot(schema, specId));
 
         JsonNode files = call(client, "artifact_status", hooked("artifact_status",
                 Map.of("attachmentId", cueSheetAttachment))).path("files");
@@ -416,7 +426,7 @@ class PackagedProductSystemTest {
     @Order(8)
     @DisplayName("Uploads 95 original files through Spring Boot multipart and seals one attachment with MCP")
     void uploadsOriginalFilesAsOneAttachment() throws Exception {
-        require(client, "SYS-007");
+        McpSyncClient client = session.get();
         Path originals = Files.createDirectory(work.resolve("originals"));
         List<String> names = new ArrayList<>();
         List<byte[]> bytes = new ArrayList<>();
@@ -430,11 +440,7 @@ class PackagedProductSystemTest {
         Path list = Files.writeString(originals.resolve("paths.txt"), "\uFEFF" + String.join("\n", names));
         JavaProcess.Result plan = cli(false, null, "attachments-upload", "plan", "--file-list=" + list,
                 "--operation-key=" + UUID.randomUUID());
-        assertThat(plan.exit()).as(plan.streams()).isZero();
-        Map<String, Object> declaration = new LinkedHashMap<>();
-        mapper.readTree(plan.out()).properties()
-                .forEach(field -> declaration.put(field.getKey(), mapper.convertValue(field.getValue(), Object.class)));
-        JsonNode begun = call(client, "artifact_begin", hooked("artifact_begin", declaration));
+        JsonNode begun = begin(plan);
         assertThat(begun.path("files").size()).isEqualTo(95);
 
         String attachmentId = begun.path("attachmentId").asString();
@@ -481,7 +487,8 @@ class PackagedProductSystemTest {
     }
 
     private void download(String attachmentId, int seq, Path target) throws IOException {
-        JsonNode plan = call(client, "artifact_read", hooked("artifact_read", Map.of("attachmentId", attachmentId, "seq", seq)));
+        JsonNode plan = call(session.get(), "artifact_read",
+                hooked("artifact_read", Map.of("attachmentId", attachmentId, "seq", seq)));
         assertThat(plan.has("text")).isFalse();
         assertThat(plan.has("data")).isFalse();
         Path serialized = Files.writeString(work.resolve("download-plan.json"), mapper.writeValueAsString(plan));
@@ -516,19 +523,19 @@ class PackagedProductSystemTest {
         try (HttpClient http = HttpClient.newHttpClient()) {
             HttpResponse<String> unauthenticated = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
             assertThat(unauthenticated.statusCode()).isEqualTo(403);
-            HttpResponse<String> bearerOnly = http.send(request.header("Authorization", "Bearer " + token).build(),
+            HttpResponse<String> bearerOnly = http.send(request.header("Authorization", "Bearer " + token.get()).build(),
                     HttpResponse.BodyHandlers.ofString());
             assertThat(bearerOnly.statusCode()).isEqualTo(403);
-            HttpResponse<String> unversioned = http.send(request.header("X-Veridger-Upload", uploadTicket).build(),
+            HttpResponse<String> unversioned = http.send(TransferHeader.UPLOAD.on(request, uploadTicket).build(),
                     HttpResponse.BodyHandlers.ofString());
             assertThat(unversioned.statusCode()).isEqualTo(400);
             assertThat(mapper.readTree(unversioned.body()).path("code").asString()).isEqualTo("CLIENT_VERSION_UNSUPPORTED");
-            HttpResponse<String> wrongHash = http.send(request.header("X-Veridger-Client-Version",
+            HttpResponse<String> wrongHash = http.send(TransferHeader.CLIENT_VERSION.on(request,
                     System.getProperty("ledger.test.project-version")).build(), HttpResponse.BodyHandlers.ofString());
             assertThat(wrongHash.statusCode()).isEqualTo(409);
             assertThat(mapper.readTree(wrongHash.body()).path("code").asString()).isEqualTo("CHUNK_HASH_MISMATCH");
         }
-        JsonNode status = call(client, "artifact_status", Map.of("uploadId", uploadId));
+        JsonNode status = call(session.get(), "artifact_status", Map.of("uploadId", uploadId));
         assertThat(status.path("received").asLong(-1)).isZero();
     }
 
@@ -548,11 +555,11 @@ class PackagedProductSystemTest {
     @Order(9)
     @DisplayName("tools/list of the packaged server, in English and in Korean locale, gives the same descriptions of the attachment tools, each starting with the marker of the version of the build, and the Korean bundle quotes the same numbers")
     void descriptionsComeFromToolsList() throws Exception {
-        require(client, "SYS-007");
+        McpSyncClient client = session.get();
         String build = System.getProperty("ledger.test.project-version");
-        served = ToolDescriptionContract.read(client);
+        ToolDescriptionContract.Texts served = ToolDescriptionContract.read(client);
 
-        McpSyncClient korean = openKoreanClientWithBearer(token);
+        McpSyncClient korean = openKoreanClientWithBearer(token.get());
         try {
             // the server answers the model in English whatever the locale of the request is (McpMessagesConfiguration)
             assertThat(ToolDescriptionContract.read(korean)).isEqualTo(served);
@@ -576,14 +583,15 @@ class PackagedProductSystemTest {
                 .as("the numbers of %s in the Korean bundle", key)
                 .isEqualTo(ToolDescriptionContract.bigNumbers(served.properties().get(property))));
 
-        contract = ToolDescriptionContract.contract(served);
+        descriptions.set(ToolDescriptionContract.contract(served));
     }
 
     @Test
     @Order(10)
     @DisplayName("the limits that the attachment descriptions quote are the limits the server applies: the bytes of a chunk and of a page, the characters of a base64 chunk, the size of a file, the minutes of the upload and of the two tickets, the error codes")
     void quotedLimitsAreTheLimitsOfTheServer() throws Exception {
-        require(contract, "tool-description-contract");
+        ToolDescriptionContract.Texts contract = descriptions.get();
+        McpSyncClient client = session.get();
         Set<Long> chunkNumbers = ToolDescriptionContract.bigNumbers(contract.tool("artifact_chunk"));
         assertThat(chunkNumbers).as("artifact_chunk quotes the largest chunk in bytes").hasSize(1);
         long limit = chunkNumbers.iterator().next();
@@ -671,7 +679,8 @@ class PackagedProductSystemTest {
     @Order(11)
     @DisplayName("the ledger-cli commands and options that the descriptions tell to run exist in the packaged CLI, and the steps in the order of the descriptions (plan, artifact_begin, send, artifact_finish; artifact_read, attachments-download) upload and return the same bytes, with the fields that the descriptions name")
     void followingTheDescriptionsWorks() throws Exception {
-        require(contract, "tool-description-contract");
+        ToolDescriptionContract.Texts contract = descriptions.get();
+        McpSyncClient client = session.get();
         String begin = contract.tool("artifact_begin");
         String read = contract.tool("artifact_read");
         ToolDescriptionContract.CliCall plan = ToolDescriptionContract.cliCall("artifact_begin", begin, "attachments-upload plan");
@@ -714,11 +723,7 @@ class PackagedProductSystemTest {
         values.put("--url", "http://127.0.0.1:" + port + "/mcp");
 
         JavaProcess.Result planned = cli(false, null, plan.arguments(values).toArray(String[]::new));
-        assertThat(planned.exit()).as(planned.streams()).isZero();
-        Map<String, Object> declaration = new LinkedHashMap<>();
-        mapper.readTree(planned.out()).properties()
-                .forEach(field -> declaration.put(field.getKey(), mapper.convertValue(field.getValue(), Object.class)));
-        JsonNode begun = call(client, "artifact_begin", hooked("artifact_begin", declaration));
+        JsonNode begun = begin(planned);
         values.put("--staging", Files.writeString(folder.resolve("staging.json"), mapper.writeValueAsString(begun)).toString());
         JavaProcess.Result sent = cli(false, null, send.arguments(values).toArray(String[]::new));
         assertThat(sent.exit()).as(sent.streams()).isZero();
@@ -752,6 +757,19 @@ class PackagedProductSystemTest {
         assertThat(fields).as("the field names that the descriptions use").isNotEmpty().isSubsetOf(known);
     }
 
+    /** Calls {@code artifact_begin} with the arguments that {@code attachments-upload plan} printed. */
+    private JsonNode begin(JavaProcess.Result plan) throws IOException {
+        assertThat(plan.exit()).as(plan.streams()).isZero();
+        return call(session.get(), "artifact_begin", hooked("artifact_begin", members(mapper.readTree(plan.out()))));
+    }
+
+    /** The members of a JSON object as the arguments of a tool, in their order. */
+    private Map<String, Object> members(JsonNode object) {
+        Map<String, Object> members = new LinkedHashMap<>();
+        object.properties().forEach(member -> members.put(member.getKey(), mapper.convertValue(member.getValue(), Object.class)));
+        return members;
+    }
+
     /** The keys of a response at any depth. */
     private static Set<String> responseNames(JsonNode node) {
         Set<String> names = new TreeSet<>();
@@ -778,13 +796,14 @@ class PackagedProductSystemTest {
 
     /** The error code of a call that is refused (the call fails the test when it is not). */
     private String failureCode(String tool, Map<String, Object> sent) {
-        CallToolResult result = send(client, tool, sent);
+        CallToolResult result = send(session.get(), tool, sent);
         assertThat(result.isError()).as("%s is refused: %s", tool, result.content()).isTrue();
         return mapper.valueToTree(result.structuredContent()).path("error").path("code").asString();
     }
 
     /** The error code of {@code artifact_finish} for 16 bytes that are not the declared ones. */
     private String declaredButOtherBytes() throws Exception {
+        McpSyncClient client = session.get();
         byte[] other = new byte[16];
         other[0] = 1;
         JsonNode begun = call(client, "artifact_begin", hooked("artifact_begin", Map.of("operationKey", UUID.randomUUID().toString(),
@@ -795,6 +814,7 @@ class PackagedProductSystemTest {
 
     /** The error code of {@code artifact_finish} for an upload whose second chunk is missing. */
     private String incompleteFinish() throws Exception {
+        McpSyncClient client = session.get();
         JsonNode begun = call(client, "artifact_begin", hooked("artifact_begin", Map.of("operationKey", UUID.randomUUID().toString(),
                 "files", List.of(declaration("short.bin", new byte[32])))));
         call(client, "artifact_chunk", chunkArguments(begun.path("files").get(0).path("uploadId").asString(), 0, new byte[16]));
@@ -840,7 +860,10 @@ class PackagedProductSystemTest {
     @Order(12)
     @DisplayName("SYS-008: the rows, one receipt per write and the before_data are in the database as the writes made them")
     void rowsReceiptsAndBeforeData() {
-        require(issueId, "SYS-007");
+        Map<String, String> issueBefore = issueBeforeEdit.get();
+        Map<String, String> taskBefore = taskBeforeTransition.get();
+        Map<String, String> specBeforeItWasCompleted = specBeforeComplete.get();
+        Map<String, String> specBeforeItWasVerified = specBeforeVerify.get();
         assertThat(owner.issuesSummary(schema)).containsExactly(
                 Map.of("title", "second title", "version", "2"));
         assertThat(owner.tasksSummary(schema)).containsExactly(
@@ -862,13 +885,13 @@ class PackagedProductSystemTest {
         assertThat(history.get(4).get("before_data")).isNull();
         assertThat(history.get(5).get("before_data")).isNull();
         assertThat(beforeValues(history.get(1).get("before_data"), "title", "status", "severity", "category", "version"))
-                .isEqualTo(issueBeforeEdit);
+                .isEqualTo(issueBefore);
         assertThat(beforeValues(history.get(3).get("before_data"), "title", "state", "version"))
-                .isEqualTo(taskBeforeTransition);
+                .isEqualTo(taskBefore);
         assertThat(beforeValues(history.get(6).get("before_data"), "title", "status", "version"))
-                .isEqualTo(specBeforeComplete);
+                .isEqualTo(specBeforeItWasCompleted);
         assertThat(beforeValues(history.get(7).get("before_data"), "title", "status", "version"))
-                .isEqualTo(specBeforeVerify);
+                .isEqualTo(specBeforeItWasVerified);
 
         List<Map<String, String>> receipts = owner.requestReceiptsSummary(schema);
         assertThat(receipts).extracting(row -> row.get("operation_key")).containsExactlyInAnyOrderElementsOf(sentOperationKeys);
@@ -882,19 +905,19 @@ class PackagedProductSystemTest {
     @Order(13)
     @DisplayName("SYS-009: migrate as the application account is refused, nothing is created and schema_history does not change")
     void migrateAsApplicationAccountIsRefused() {
-        require(schemaHistoryAfterMigrate, "SYS-004");
+        List<Map<String, String>> before = schemaHistoryAfterMigrate.get();
         JavaProcess.Result result = cli(true, null, "migrate", "--app-account=" + database.appUser(),
                 "--ledger.schema.name=" + otherSchema);
         assertThat(result.exit()).as(result.streams()).isNotZero();
         assertThat(owner.schemaExists(otherSchema)).as("the second schema must not exist").isFalse();
-        assertThat(schemaHistory(schema)).isEqualTo(schemaHistoryAfterMigrate);
+        assertThat(schemaHistory(schema)).isEqualTo(before);
     }
 
     @Test
     @Order(14)
     @DisplayName("SYS-010: a write with the shared gate token and without the attestation of the hook, and one with a plain <vendor>:<session-id>, are refused by the packaged server and write nothing")
     void unsignedWriteIsRefused() {
-        require(client, "SYS-007");
+        McpSyncClient client = session.get();
         CallToolResult result = send(client, "ledger_issue_save", Map.of("operationKey", UUID.randomUUID().toString(),
                 "project_id", projectId, "title", "unsigned", "category", "ARC", "severity", "P2", "symptom", "b",
                 "root_cause", "c", "reason", REASON));
@@ -931,40 +954,42 @@ class PackagedProductSystemTest {
     @Order(15)
     @DisplayName("E2E-005: the token of the admin web and the bearer token of the MCP server are different values, and the admin token is refused by the MCP server (401) while its own bearer is not")
     void adminTokenAndBearerDiffer() throws Exception {
-        require(server, "SYS-006");
+        assertThat(server.get().process().isAlive()).as("the server runs").isTrue();
         JavaProcess.Result generated = cli(false, null, "token-generate", "ledger.admin.token");
         assertThat(generated.exit()).as(generated.streams()).isZero();
         Path file = etc.resolve("secrets").resolve("admin").resolve("ledger.admin.token");
         assertThat(file).isRegularFile();
-        adminToken = Files.readString(file, StandardCharsets.UTF_8).strip();
+        String ofTheAdminWeb = Files.readString(file, StandardCharsets.UTF_8).strip();
+        adminToken.set(ofTheAdminWeb);
 
-        assertThat(adminToken.length()).isGreaterThanOrEqualTo(16);
-        assertThat(adminToken).isNotEqualTo(token);
-        assertThat(bearerStatus(adminToken)).as("the admin token as a bearer of the MCP server").isEqualTo(401);
-        assertThat(bearerStatus(token)).as("the bearer token of the MCP server").isNotEqualTo(401);
+        assertThat(ofTheAdminWeb.length()).isGreaterThanOrEqualTo(16);
+        assertThat(ofTheAdminWeb).isNotEqualTo(token.get());
+        assertThat(bearerStatus(ofTheAdminWeb)).as("the admin token as a bearer of the MCP server").isEqualTo(401);
+        assertThat(bearerStatus(token.get())).as("the bearer token of the MCP server").isNotEqualTo(401);
     }
 
     @Test
     @Order(16)
     @DisplayName("SEC-009: a secret rotated with secret-set is in force after the restart: the old bearer is refused (401), the new one is accepted, and a session with it works")
     void rotatedBearerIsInForceAfterTheRestart() throws Exception {
-        require(adminToken, "E2E-005");
+        String old = token.get();
         String rotated = UUID.randomUUID().toString().replace("-", "") + UUID.randomUUID().toString().replace("-", "");
+        assertThat(rotated).isNotEqualTo(adminToken.get());
         JavaProcess.Result stored = cli(false, rotated + "\n", "secret-set", "ledger.mcp.token", "--stdin");
         assertThat(stored.exit()).as(stored.streams()).isZero();
         assertThat(stored.out() + stored.err()).doesNotContain(rotated);
         Path file = etc.resolve("secrets").resolve("mcp").resolve("ledger.mcp.token");
         assertThat(Files.readString(file, StandardCharsets.UTF_8).strip()).isEqualTo(rotated);
 
-        closeQuietly(client);
-        client = null;
+        closeSession();
         restartServer();
 
-        assertThat(bearerStatus(token)).as("the old bearer after the restart").isEqualTo(401);
+        assertThat(bearerStatus(old)).as("the old bearer after the restart").isEqualTo(401);
         assertThat(bearerStatus(rotated)).as("the new bearer after the restart").isNotEqualTo(401);
-        retiredTokens.add(token);
-        token = rotated;
-        client = openClientWithBearer(token);
+        retiredTokens.add(old);
+        token.set(rotated);
+        McpSyncClient client = openClientWithBearer(rotated);
+        session.set(client);
         JsonNode who = call(client, "ledger_whoami", hooked("ledger_whoami", Map.of()));
         assertThat(who.path("author").asString()).isEqualTo(author);
     }
@@ -973,35 +998,36 @@ class PackagedProductSystemTest {
     @Order(17)
     @DisplayName("E2E-013: the server stops and starts while a client holds a session: a new session works, no row is lost or written twice, and the same operation key replays the first answer")
     void restartDuringTraffic() throws Exception {
-        require(client, "SEC-009");
-        restartResult = writeIssueKeyed(restartKey, restartInput);
-        assertThat(restartResult.path("version").asLong()).isEqualTo(1);
+        McpSyncClient held = session.get();
+        JsonNode written = writeIssueKeyed(restartKey, restartInput);
+        restartResult.set(written);
+        assertThat(written.path("version").asLong()).isEqualTo(1);
         List<Map<String, String>> historyBefore = owner.historyIdsAndOperationKeys(schema);
         List<Map<String, String>> receiptsBefore = owner.requestReceiptKeysOrdered(schema);
 
         // the session of the client is open while the server process ends and a new one starts with the same settings
-        McpSyncClient held = client;
         restartServer();
         closeQuietly(held);
-        client = openClientWithBearer(token);
+        McpSyncClient client = openClientWithBearer(token.get());
+        session.set(client);
 
         JsonNode who = call(client, "ledger_whoami", hooked("ledger_whoami", Map.of()));
         assertThat(who.path("author").asString()).isEqualTo(author);
         assertThat(owner.historyIdsAndOperationKeys(schema)).as("no write is lost").isEqualTo(historyBefore);
         JsonNode replayed = writeIssueKeyed(restartKey, restartInput);
-        assertThat(replayed.path("id").asString()).isEqualTo(restartResult.path("id").asString());
-        assertThat(replayed.path("version").asLong()).isEqualTo(restartResult.path("version").asLong());
-        assertThat(replayed.path("history_id").asLong()).isEqualTo(restartResult.path("history_id").asLong());
+        assertThat(replayed.path("id").asString()).isEqualTo(written.path("id").asString());
+        assertThat(replayed.path("version").asLong()).isEqualTo(written.path("version").asLong());
+        assertThat(replayed.path("history_id").asLong()).isEqualTo(written.path("history_id").asLong());
         assertThat(owner.historyIdsAndOperationKeys(schema)).as("no duplicate write").isEqualTo(historyBefore);
         assertThat(owner.requestReceiptKeysOrdered(schema)).isEqualTo(receiptsBefore);
-        assertThat(owner.issueIdsByTitle(schema, "written before the restart")).hasSize(1);
+        assertThat(owner.issuesSummary(schema)).filteredOn(row -> RESTART_TITLE.equals(row.get("title"))).hasSize(1);
     }
 
     @Test
     @Order(18)
     @DisplayName("E2E-007: after migrate and setup are run again and the server is restarted, the rows of every table are identical (digest by table), the bearer token and the admin token are unchanged, the bearer is still accepted and the receipt of the earlier write replays")
     void rerunAndRestartKeepEverything() throws Exception {
-        require(restartResult, "E2E-013");
+        JsonNode written = restartResult.get();
         Path mcpFile = etc.resolve("secrets").resolve("mcp").resolve("ledger.mcp.token");
         Path adminFile = etc.resolve("secrets").resolve("admin").resolve("ledger.admin.token");
         String mcpBefore = Files.readString(mcpFile, StandardCharsets.UTF_8);
@@ -1016,17 +1042,16 @@ class PackagedProductSystemTest {
         JavaProcess.Result setup = cli(true, ownerPassword + "\n", "setup", "--owner-account=" + database.user(), "--stdin",
                 "--app-account=" + database.appUser());
         assertThat(setup.exit()).as(setup.streams()).isZero();
-        closeQuietly(client);
-        client = null;
+        closeSession();
         restartServer();
 
         assertThat(tableDigests()).as("the digest of every table").isEqualTo(digestsBefore);
         assertThat(Files.readString(mcpFile, StandardCharsets.UTF_8)).isEqualTo(mcpBefore);
         assertThat(Files.readString(adminFile, StandardCharsets.UTF_8)).isEqualTo(adminBefore);
-        assertThat(bearerStatus(token)).isNotEqualTo(401);
-        client = openClientWithBearer(token);
+        assertThat(bearerStatus(token.get())).isNotEqualTo(401);
+        session.set(openClientWithBearer(token.get()));
         JsonNode replayed = writeIssueKeyed(restartKey, restartInput);
-        assertThat(replayed.path("id").asString()).isEqualTo(restartResult.path("id").asString());
+        assertThat(replayed.path("id").asString()).isEqualTo(written.path("id").asString());
         assertThat(tableDigests()).as("the replay writes nothing").isEqualTo(digestsBefore);
     }
 
@@ -1034,9 +1059,9 @@ class PackagedProductSystemTest {
     @Order(19)
     @DisplayName("ADM-025: a code set by another process (here code-set of the command line tool) while an MCP session is open is announced to the session as tools/list_changed, and the new tools/list shows UI_UX in the schema of ledger_issue_save")
     void aCodeOfAnotherProcessIsAnnounced() throws Exception {
-        require(client, "E2E-007");
+        assertThat(server.get().process().isAlive()).as("the server runs").isTrue();
         CountDownLatch changed = new CountDownLatch(1);
-        McpSyncClient watching = openClientWithBearer(token, _ -> changed.countDown());
+        McpSyncClient watching = openClientWithBearer(token.get(), _ -> changed.countDown());
         try {
             JavaProcess.Result set = cli(true, null, "code-set", "ISSUE_CATEGORY", "UI_UX", "Interface");
             assertThat(set.exit()).as(set.streams()).isZero();
@@ -1056,8 +1081,8 @@ class PackagedProductSystemTest {
     @Order(20)
     @DisplayName("E2E-006: a merge and a case recorded on the same issue from two client connections against the deployed server: the merge always commits, and the case is either refused with MERGED_ISSUE or recorded before the merge and then visible as a case of the target")
     void aMergeAndACaseRaceOnTheDeployedServer() throws Exception {
-        require(client, "E2E-007");
-        McpSyncClient second = openClientWithBearer(token);
+        McpSyncClient client = session.get();
+        McpSyncClient second = openClientWithBearer(token.get());
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
             String target = write("ledger_issue_save", issueInput("race target")).path("id").asString();
@@ -1108,7 +1133,7 @@ class PackagedProductSystemTest {
     @Order(21)
     @DisplayName("E2E-001 / E2E-011: with the settings, the registered driver and the secrets of the instance both the MCP server and the admin web start and answer UP on /healthz, mcp-check passes, and neither listens on an address other than loopback")
     void bothServicesAreUpOnLoopbackOnly() throws Exception {
-        require(server, "SYS-006");
+        RunningServer running = server.get();
         // the admin web reads the token of the agents as well: the copy of the bearer token that the installer makes
         JavaProcess.Result copied = cli(false, null, "token-generate", "ledger.mcp.token", "--copy-to=ledger.admin.agent-token");
         assertThat(copied.exit()).as(copied.streams()).isZero();
@@ -1123,10 +1148,11 @@ class PackagedProductSystemTest {
         arguments.addAll(instance.attachmentArguments());
         Path log = work.resolve("admin.log");
         serverLogs.add(log);
-        adminServer = JavaProcess.start(runs, appEnvironment(), log, arguments);
+        Process adminServer = JavaProcess.start(runs, appEnvironment(), log, arguments);
+        processes.add(adminServer);
 
         awaitHealthy(adminServer, adminPort, log);
-        awaitHealthy(server, port, serverLog);
+        awaitHealthy(running.process(), port, running.log());
         JavaProcess.Result check = cli(false, null, "mcp-check", "--url=http://127.0.0.1:" + port + "/mcp");
         assertThat(check.exit()).as(check.streams()).isZero();
         assertLoopbackOnly(port);
@@ -1137,12 +1163,12 @@ class PackagedProductSystemTest {
     @Order(22)
     @DisplayName("E2E-012: after the whole run no log and no output of a process holds a token or a password, and none holds a stack trace (the refusals of the run are expected errors: an unsigned write, a wrong bearer, a migrate by the application account)")
     void logsHoldNoSecretAndNoStackTrace() throws IOException {
-        require(server, "SYS-006");
-        require(adminToken, "E2E-005");
-        close();
+        Process ofTheServer = server.get().process();
         List<String> secrets = new ArrayList<>(retiredTokens);
-        secrets.add(token);
-        secrets.add(adminToken);
+        secrets.add(token.get());
+        secrets.add(adminToken.get());
+        close();
+        assertThat(ofTheServer.isAlive()).as("the server ended, so its log is complete").isFalse();
         database.ownerPassword().ifPresent(secrets::add);
         database.appPassword().ifPresent(secrets::add);
         Pattern frame = Pattern.compile("(?m)^\\s+at [A-Za-z_$][\\w$.<>]*\\(.*\\)\\s*$|^Caused by: |Exception in thread ");
@@ -1208,9 +1234,9 @@ class PackagedProductSystemTest {
     @Order(30)
     @DisplayName("SYS-011: the server process ends and the schemas are dropped")
     void stopAndDrop() {
-        require(server, "SYS-006");
+        Process ofTheServer = server.get().process();
         close();
-        assertThat(server.isAlive()).as("the server process has ended").isFalse();
+        assertThat(ofTheServer.isAlive()).as("the server process has ended").isFalse();
         for (String name : List.of(schema, otherSchema)) {
             owner.dropSchemaIfExists(name);
             assertThat(owner.schemaExists(name)).as("the schema %s is dropped", name).isFalse();
@@ -1298,8 +1324,7 @@ class PackagedProductSystemTest {
         assertThat(run.exit()).as(run.streams()).isZero();
         JsonNode updated = mapper.readTree(run.out()).path("hookSpecificOutput").path("updatedInput");
         assertThat(updated.isObject()).as("the hook answered %s", run.out()).isTrue();
-        Map<String, Object> sent = new LinkedHashMap<>();
-        updated.properties().forEach(entry -> sent.put(entry.getKey(), mapper.convertValue(entry.getValue(), Object.class)));
+        Map<String, Object> sent = members(updated);
         // the hook signs: the token is ala5.<version>.<author>.<tool>... with the version of the hook build and the author as
         // unpadded base64url in its second and third parts
         String token = String.valueOf(sent.get("_hostAttestation"));
@@ -1325,6 +1350,7 @@ class PackagedProductSystemTest {
 
     private String archiveEvidence(String hookClient, String sessionId, String expectedAuthor, String filename,
             String text) throws IOException {
+        McpSyncClient client = session.get();
         Path file = Files.writeString(work.resolve(filename), text, StandardCharsets.UTF_8);
         JavaProcess.Result prepared = cli(false, null, "attachments-prepare", file.toString());
         assertThat(prepared.exit()).as(prepared.streams()).isZero();
@@ -1353,7 +1379,7 @@ class PackagedProductSystemTest {
         Map<String, Object> sent = hookedAs(hookClient, sessionId, expectedAuthor, tool, keyed);
         assertThat(sent.get("operationKey")).as("the hook leaves the operationKey as given").isEqualTo(operationKey);
         sentOperationKeys.add(operationKey);
-        return call(client, tool, sent);
+        return call(session.get(), tool, sent);
     }
 
     private JsonNode call(McpSyncClient mcp, String tool, Map<String, Object> sent) {
@@ -1409,16 +1435,16 @@ class PackagedProductSystemTest {
 
     /** Closes the clients and ends the server processes; safe to call again. */
     private void close() {
-        closeQuietly(client);
-        client = null;
-        JavaProcess.stop(adminServer);
-        JavaProcess.stop(server);
+        closeSession();
+        processes.reversed().forEach(JavaProcess::stop);
     }
 
-    private static void closeQuietly(@Nullable McpSyncClient mcp) {
-        if (mcp == null) {
-            return;
-        }
+    /** Closes the session of the first author, if there is one. */
+    private void closeSession() {
+        session.take().ifPresent(PackagedProductSystemTest::closeQuietly);
+    }
+
+    private static void closeQuietly(McpSyncClient mcp) {
         try {
             mcp.closeGracefully();
         } catch (RuntimeException failure) {
@@ -1431,12 +1457,13 @@ class PackagedProductSystemTest {
      * Starts the packaged MCP server with the arguments of its rendered service definition and the log file of this start. A start
      * writes a log of its own: an earlier log is never truncated, so the logs of the whole run can be read at its end.
      */
-    private Path startServer() throws IOException {
+    private RunningServer startServer() throws IOException {
+        List<String> rendered = serverArguments.get();
         List<String> arguments = new ArrayList<>();
-        for (int i = 0; i < serverArguments.size(); i++) {
-            String argument = serverArguments.get(i);
+        for (int i = 0; i < rendered.size(); i++) {
+            String argument = rendered.get(i);
             // the jar of the rendered service definition is the built jar; every other argument is the service's own
-            arguments.add(i > 0 && serverArguments.get(i - 1).equals("-jar") ? mcpJar.toString() : argument);
+            arguments.add(i > 0 && rendered.get(i - 1).equals("-jar") ? mcpJar.toString() : argument);
         }
         arguments.add("--ledger.jdbc.pool-size=2");
         arguments.addAll(instance.attachmentArguments());
@@ -1444,17 +1471,19 @@ class PackagedProductSystemTest {
         Path log = work.resolve(serverStarts == 0 ? "server.log" : "server-" + serverStarts + ".log");
         serverStarts++;
         serverLogs.add(log);
-        serverLog = log;
-        server = JavaProcess.start(runs, appEnvironment(), log, arguments);
-        return log;
+        RunningServer started = new RunningServer(JavaProcess.start(runs, appEnvironment(), log, arguments), log);
+        processes.add(started.process());
+        server.set(started);
+        return started;
     }
 
     /** Ends the MCP server (the sessions of its clients stay open on the client side) and starts it again with the same settings. */
     private void restartServer() throws Exception {
-        JavaProcess.stop(server);
-        assertThat(server.isAlive()).as("the server process has ended").isFalse();
-        Path log = startServer();
-        awaitHealthy(server, port, log);
+        Process running = server.get().process();
+        JavaProcess.stop(running);
+        assertThat(running.isAlive()).as("the server process has ended").isFalse();
+        RunningServer started = startServer();
+        awaitHealthy(started.process(), port, started.log());
     }
 
     /** The status code of an MCP request with this bearer token and no session: 401 for a token the server does not know. */
@@ -1473,7 +1502,7 @@ class PackagedProductSystemTest {
         String tool = "ledger_issue_save";
         Map<String, Object> keyed = new LinkedHashMap<>(input);
         keyed.put("operationKey", operationKey);
-        return call(client, tool, hookedAs("claude", hostId, author, tool, keyed));
+        return call(session.get(), tool, hookedAs("claude", hostId, author, tool, keyed));
     }
 
     /** The input that creates an issue with this title in the project of the test. */
@@ -1562,10 +1591,5 @@ class PackagedProductSystemTest {
         try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
             return socket.getLocalPort();
         }
-    }
-
-    /** A step that an earlier case makes is missing: say which one instead of a null pointer. */
-    private static void require(Object fact, String step) {
-        assertThat(fact).as("the fact of %s: that case did not run or failed", step).isNotNull();
     }
 }

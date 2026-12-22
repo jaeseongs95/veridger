@@ -42,26 +42,29 @@ class SetupSystemTest {
     private static final String PASSWORD_VARIABLE = "LEDGER_JDBC_PASSWORD";
     private static final Pattern DIGEST = Pattern.compile("[0-9a-f]{64}");
 
-    @TempDir
-    static Path work;
-
+    private final Path work;
     private final TestDatabaseSettings database = TestDatabaseSettings.fromSystemProperties();
     private final OwnerDatabase owner = new OwnerDatabase(database);
-    private InstalledInstance instance;
-    private Path etc;
+    private final InstalledInstance instance;
+    private final Path etc;
     private final Path cliJar = Path.of(System.getProperty("ledger.cli.jar"));
-    private Path runs;
+    private final Path runs;
     /** Only the name: the schema is made by the product, and the leftover sweep of TestDatabase cleans one that a killed run leaves. */
     private final String schema = TestDatabase.shared().reserveSchemaName();
 
-    private List<String> firstDigests;
-    private Map<String, String> stateAfterTheFirstSetup;
+    private final StepFact<List<String>> firstDigests = new StepFact<>("the first setup");
+    private final StepFact<Map<String, String>> stateAfterTheFirstSetup = new StepFact<>("the first setup");
 
-    @BeforeAll
-    void prepare() throws IOException {
+    /** The one instance of the class (its lifecycle is that of the class), over one directory. */
+    SetupSystemTest(@TempDir Path work) throws IOException {
+        this.work = work;
         instance = InstalledInstance.on(work);
         etc = instance.etc();
         runs = Files.createDirectories(work.resolve("runs"));
+    }
+
+    @BeforeAll
+    void theJarIsBuilt() {
         assertThat(cliJar).as("the jar of ledger-cli").isRegularFile();
     }
 
@@ -116,7 +119,7 @@ class SetupSystemTest {
         assertThat(result.exit()).as(result.streams()).isEqualTo(3);
         assertThat(owner.schemaExists(schema)).isTrue();
         assertThat(owner.countSchemaHistory(schema)).isEqualTo(String.valueOf(ShippedMigrations.count()));
-        assertThat(owner.countCommonCodesInGroup(schema, "ISSUE_CATEGORY"))
+        assertThat(owner.countIssueCategories(schema))
                 .as("no seed code before the operator step").isEqualTo("0");
     }
 
@@ -129,27 +132,27 @@ class SetupSystemTest {
         assertThat(result.exit()).as(result.streams()).isZero();
         assertThat(result.out()).as(result.streams()).contains("Added 14 seed code(s)").contains(
                 "Seed check: 14 codes in the seed, 14 present in the database, 14 equal to the seed, 0 differ from the seed and were kept (changed by the operator or imported)");
-        firstDigests = digests(result.out());
-        assertThat(firstDigests).as("the digest of the seed and of the same codes in the database").hasSize(2);
-        assertThat(firstDigests.get(0)).isEqualTo(firstDigests.get(1));
-        assertThat(owner.countCommonCodesInGroup(schema, "ISSUE_CATEGORY"))
-                .isEqualTo("14");
-        stateAfterTheFirstSetup = state();
+        List<String> digests = digests(result.out());
+        assertThat(digests).as("the digest of the seed and of the same codes in the database").hasSize(2);
+        assertThat(digests.get(0)).isEqualTo(digests.get(1));
+        assertThat(owner.countIssueCategories(schema)).isEqualTo("14");
+        firstDigests.set(digests);
+        stateAfterTheFirstSetup.set(state());
     }
 
     @Test
     @Order(5)
     @DisplayName("a second setup reports no change: Added 0, the same report, and the codes, the revision, the audit trail and the history of the schema are as they were")
     void aSecondSetupChangesNothing() {
-        assertThat(stateAfterTheFirstSetup).as("ran").isNotNull();
+        Map<String, String> before = stateAfterTheFirstSetup.get();
 
         JavaProcess.Result result = setup();
 
         assertThat(result.exit()).as(result.streams()).isZero();
         assertThat(result.out()).as(result.streams()).contains("Added 0 seed code(s)").contains(
                 "Seed check: 14 codes in the seed, 14 present in the database, 14 equal to the seed, 0 differ from the seed and were kept (changed by the operator or imported)");
-        assertThat(digests(result.out())).isEqualTo(firstDigests);
-        assertThat(state()).isEqualTo(stateAfterTheFirstSetup);
+        assertThat(digests(result.out())).isEqualTo(firstDigests.get());
+        assertThat(state()).isEqualTo(before);
     }
 
     // ---- helpers -------------------------------------------------------------------------------------------------

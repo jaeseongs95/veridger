@@ -63,32 +63,33 @@ class OAuthSystemTest {
     private static final Pattern CONSENT_ID = Pattern.compile("name=\"consentId\"\\s+value=\"([^\"]+)\"");
     private static final Pattern CONSENT_LINK = Pattern.compile("id=\"oauth-entry-continue\"[^>]*href=\"([^\"]+)\"");
 
-    @TempDir
-    static Path work;
-
+    private final Path work;
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final TestDatabaseSettings database = TestDatabaseSettings.fromSystemProperties();
     private final OwnerDatabase owner = new OwnerDatabase(database);
-    private InstalledInstance instance;
-    private Path etc;
-    private Path runs;
+    private final InstalledInstance instance;
+    private final Path etc;
+    private final Path runs;
     private final Path cliJar = Path.of(System.getProperty("ledger.cli.jar"));
     private final String schema = TestDatabase.shared().reserveSchemaName();
-    private int mcpPort;
-    private int adminPort;
-    private String adminToken;
-    private Process mcpServer;
-    private Process adminServer;
+    private final int mcpPort = freePort();
+    private final int adminPort = freePort();
+    private final StepFact<String> adminToken = new StepFact<>("the preparation");
+    /** The server processes in the order of their start. */
+    private final List<Process> servers = new ArrayList<>();
 
-    @BeforeAll
-    void prepareAndStartProcesses() throws Exception {
+    /** The one instance of the class (its lifecycle is that of the class), over one directory. */
+    OAuthSystemTest(@TempDir Path work) throws IOException {
+        this.work = work;
         instance = InstalledInstance.on(work);
         etc = instance.etc();
         runs = Files.createDirectories(work.resolve("runs"));
+    }
+
+    @BeforeAll
+    void prepareAndStartProcesses() throws Exception {
         Path mcpJar = Path.of(System.getProperty("ledger.mcp.jar"));
         Path adminJar = Path.of(System.getProperty("ledger.admin.jar"));
-        mcpPort = freePort();
-        adminPort = freePort();
 
         // 1. Render deployment, register JDBC driver, generate secrets, and run setup
         List<String> renderCmd = new ArrayList<>(List.of("render-deploy"));
@@ -105,7 +106,7 @@ class OAuthSystemTest {
         assertZero(cli(false, null, "token-generate", "ledger.mcp.token", "--copy-to=ledger.admin.agent-token"));
         JavaProcess.Result adminTokenGen = cli(false, null, "token-generate", "ledger.admin.token", "--print");
         assertZero(adminTokenGen);
-        adminToken = extractPrintedToken(adminTokenGen.out());
+        adminToken.set(extractPrintedToken(adminTokenGen.out()));
 
         String ownerPw = database.ownerPassword().orElseThrow();
         assertZero(cli(true, ownerPw + "\n", "setup", "--owner-account=" + database.user(), "--stdin",
@@ -127,7 +128,8 @@ class OAuthSystemTest {
         mcpArgs.add("--ledger.mcp.oauth.authorization-url=" + adminAuthUrl);
         mcpArgs.add("--ledger.mcp.oauth.key-directory=" + InstalledInstance.slash(oauthKeyDir));
         Path mcpLog = work.resolve("mcp-oauth.log");
-        mcpServer = JavaProcess.start(runs, appEnvironment(), mcpLog, mcpArgs);
+        Process mcpServer = JavaProcess.start(runs, appEnvironment(), mcpLog, mcpArgs);
+        servers.add(mcpServer);
 
         // 3. Start packaged ledger-admin-web.jar pointing at mcpPublicUrl
         List<String> adminArgs = mappedUnitArgs(true, adminJar);
@@ -139,7 +141,8 @@ class OAuthSystemTest {
         adminArgs.add("--ledger.jdbc.pool-size=2");
         adminArgs.addAll(instance.attachmentArguments());
         Path adminLog = work.resolve("admin-oauth.log");
-        adminServer = JavaProcess.start(runs, appEnvironment(), adminLog, adminArgs);
+        Process adminServer = JavaProcess.start(runs, appEnvironment(), adminLog, adminArgs);
+        servers.add(adminServer);
 
         awaitHealthy(mcpServer, mcpPort, mcpLog);
         awaitHealthy(adminServer, adminPort, adminLog);
@@ -147,8 +150,7 @@ class OAuthSystemTest {
 
     @AfterAll
     void cleanUp() {
-        JavaProcess.stop(adminServer);
-        JavaProcess.stop(mcpServer);
+        servers.reversed().forEach(JavaProcess::stop);
         owner.dropSchemaIfExists(schema);
     }
 
@@ -203,6 +205,7 @@ class OAuthSystemTest {
                 HttpResponse.BodyHandlers.ofString());
         assertThat(dcrResp.statusCode()).isEqualTo(201);
         String client1Id = mapper.readTree(dcrResp.body()).path("client_id").asString();
+        assertThat(owner.oauthClientIdByName(schema, "Cloud Agent 1")).as("the client that registered itself").isEqualTo(client1Id);
 
         JavaProcess.Result cliAdded = cli(true, null, "oauth-client-add", "Cloud Reviewer 2", callbackUri,
                 "--auth-method=client_secret_basic");
@@ -432,7 +435,7 @@ class OAuthSystemTest {
                             .header("Accept", "text/html")
                             .POST(HttpRequest.BodyPublishers.ofString(formBody(Map.of(
                                     "username", "owner",
-                                    "token", adminToken,
+                                    "token", adminToken.get(),
                                     "_csrf", loginCsrf))))
                             .build(),
                     HttpResponse.BodyHandlers.ofString());

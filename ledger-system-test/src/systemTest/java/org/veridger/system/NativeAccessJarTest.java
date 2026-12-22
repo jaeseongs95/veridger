@@ -15,11 +15,15 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Every executable jar of the product reaches a native boundary class of the operating system and allows native access in its
- * manifest, so that the JVM prints no warning: {@code WindowsAccountNames} for the accounts of Windows, {@code
- * WindowsPinnedDirectory} for a folder that is held while files are written into it (also when the resident hook jar installs the
- * hook), and {@code WindowsIsolatedProcess} for the start of the resident program by the light hook client. On a Windows host the
- * packaged command line tool really makes the call (it asks for the service account to protect the secret it stores): nothing is
- * added to its standard output or standard error.
+ * manifest, so that the JVM prints no warning. The boundary classes are:
+ * <ul>
+ * <li>{@code WindowsAccountNames} for the accounts of Windows;</li>
+ * <li>{@code WindowsPinnedDirectory} for a folder that is held while files are written into it (also when the resident hook jar
+ * installs the hook);</li>
+ * <li>{@code WindowsIsolatedProcess} for the start of the resident program by the light hook client.</li>
+ * </ul>
+ * On a Windows host the packaged command line tool really makes the call: it asks for the service account to protect the secret
+ * it stores. Nothing is added to its standard output or standard error.
  */
 class NativeAccessJarTest {
 

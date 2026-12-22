@@ -50,8 +50,8 @@ final class OwnerDatabase {
     private static final String SELECT_COUNT_OAUTH_AUTH_CODES_BY_HASH =
             "SELECT COUNT(*) FROM oauth_auth_code WHERE code_hash = ?";
     private static final String SELECT_COUNT_SCHEMA_HISTORY = "SELECT COUNT(*) FROM schema_history";
-    private static final String SELECT_COUNT_COMMON_CODES_IN_GROUP =
-            "SELECT COUNT(*) FROM common_code WHERE code_group = ?";
+    private static final String SELECT_COUNT_ISSUE_CATEGORIES =
+            "SELECT COUNT(*) FROM common_code WHERE code_group = 'ISSUE_CATEGORY'";
     private static final String SELECT_COMMON_CODES =
             "SELECT code_group, code, name_ko, name_en, sort_order, state FROM common_code ORDER BY code_group, code";
     private static final String SELECT_CODE_REVISION = "SELECT revision FROM code_revision WHERE id = 1";
@@ -65,7 +65,6 @@ final class OwnerDatabase {
     private static final String SELECT_TASK_SNAPSHOT = "SELECT title, state, version FROM task WHERE id = ?";
     private static final String SELECT_SPEC_SNAPSHOT = "SELECT title, status, version FROM spec WHERE id = ?";
     private static final String SELECT_ISSUES_SUMMARY = "SELECT title, version FROM issue";
-    private static final String SELECT_ISSUE_IDS_BY_TITLE = "SELECT id FROM issue WHERE title = ?";
     private static final String SELECT_TASKS_SUMMARY = "SELECT state, version FROM task";
     private static final String SELECT_SPECS_SUMMARY = "SELECT status, version FROM spec";
     private static final String SELECT_DELIVERABLES_SUMMARY = "SELECT target_entity, kind, deliverable_ref FROM deliverable";
@@ -173,12 +172,11 @@ final class OwnerDatabase {
         });
     }
 
-    /** Row count of {@code common_code} rows in {@code codeGroup}. */
-    String countCommonCodesInGroup(String schema, String codeGroup) {
+    /** Row count of the issue categories in {@code common_code}, the group that the seed fills. */
+    String countIssueCategories(String schema) {
         return withSchema(schema, connection -> {
-            try (PreparedStatement statement = connection.prepareStatement(SELECT_COUNT_COMMON_CODES_IN_GROUP)) {
-                statement.setString(1, codeGroup);
-                return singleValue(readRows(statement), "common_code count for group " + codeGroup);
+            try (PreparedStatement statement = connection.prepareStatement(SELECT_COUNT_ISSUE_CATEGORIES)) {
+                return singleValue(readRows(statement), "common_code count of the issue categories");
             }
         });
     }
@@ -262,16 +260,6 @@ final class OwnerDatabase {
     List<Map<String, String>> issuesSummary(String schema) {
         return withSchema(schema, connection -> {
             try (PreparedStatement statement = connection.prepareStatement(SELECT_ISSUES_SUMMARY)) {
-                return readRows(statement);
-            }
-        });
-    }
-
-    /** {@code id} rows from {@code issue} whose {@code title} equals {@code title}. */
-    List<Map<String, String>> issueIdsByTitle(String schema, String title) {
-        return withSchema(schema, connection -> {
-            try (PreparedStatement statement = connection.prepareStatement(SELECT_ISSUE_IDS_BY_TITLE)) {
-                statement.setString(1, title);
                 return readRows(statement);
             }
         });
