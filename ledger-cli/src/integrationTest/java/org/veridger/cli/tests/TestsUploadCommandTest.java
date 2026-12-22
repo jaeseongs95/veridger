@@ -46,7 +46,12 @@ import tools.jackson.databind.json.JsonMapper;
 class TestsUploadCommandTest {
 
     private static final String TICKET = "ticket-of-the-staged-file.signature";
-    private static final String HEADER = "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"acme-runner\"}\n";
+    private static final String HEADER =
+            "{\"format_version\":3,\"kind\":\"header\",\"tool\":\"acme-runner\",\"suite\":\"backend\"}\n";
+    private static final String ONE = "ACME-TC-UNIT-0001";
+    private static final String TWO = "ACME-TC-UNIT-0002";
+    private static final String MANIFEST = HEADER
+            + "{\"format_version\":3,\"kind\":\"test\",\"name\":\"acme::one\",\"case_kind\":\"UNIT\",\"case_ids\":[\"" + ONE + "\"]}\n";
 
     @TempDir
     Path tmp;
@@ -57,8 +62,15 @@ class TestsUploadCommandTest {
         return cli.run(tmp.resolve("secrets"), null, output, args);
     }
 
-    private static String result(String key, String outcome) {
-        return "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"" + key + "\",\"outcome\":\"" + outcome + "\"}\n";
+    private static String result(String caseId, String outcome) {
+        return "{\"format_version\":3,\"kind\":\"result\",\"case_id\":\"" + caseId + "\",\"outcome\":\"" + outcome + "\"}\n";
+    }
+
+    /** A JUnit XML report of one test with one number. */
+    private static String report(String caseId, String inner) {
+        return "<testsuite name=\"acme\"><testcase classname=\"acme.CartTest\" name=\"" + caseId
+                + "\"><properties><property name=\"veridger.case_id\" value=\"" + caseId + "\"/></properties>" + inner
+                + "</testcase></testsuite>";
     }
 
     /** The staged file of the fake server: what it declared, the bytes it holds and the next chunk it expects. */
@@ -116,9 +128,9 @@ class TestsUploadCommandTest {
     }
 
     @Test
-    @DisplayName("TCM-CLI-05 plan reads a file as the server will and prints its size, SHA-256, format and results; JUnit XML files are merged into one file of results at --out; a manifest of cases, a file with no results and several files with no --out are refused before anything is sent")
+    @DisplayName("TCM-CLI-05 plan reads a file as the server will and prints its size, SHA-256, format and results; JUnit XML files are merged into one file of results at --out; a manifest of tests, a file with no results and several files with no --out are refused before anything is sent")
     void planChecksTheFileFirst(Cli cli) throws Exception {
-        byte[] bytes = (HEADER + result("acme::one", "PASS") + result("acme::two", "FAIL")).getBytes(StandardCharsets.UTF_8);
+        byte[] bytes = (HEADER + result(ONE, "PASS") + result(TWO, "FAIL")).getBytes(StandardCharsets.UTF_8);
         Path file = Files.write(tmp.resolve("results.ndjson"), bytes);
         RecordingOutput planned = new RecordingOutput();
         assertThat(run(cli, planned, "tests-upload", "plan", file.toString()).exitCode()).isZero();
@@ -128,10 +140,8 @@ class TestsUploadCommandTest {
         assertThat(plan.path("format").asString()).isEqualTo("TEST_NDJSON");
         assertThat(plan.path("results").asInt()).isEqualTo(2);
 
-        Path one = Files.writeString(tmp.resolve("TEST-acme.CartTest.xml"),
-                "<testsuite name=\"acme.CartTest\"><testcase classname=\"acme.CartTest\" name=\"adds\"/></testsuite>");
-        Path two = Files.writeString(tmp.resolve("TEST-acme.PayTest.xml"),
-                "<testsuite name=\"acme.PayTest\"><testcase classname=\"acme.PayTest\" name=\"pays\"><failure message=\"no\"/></testcase></testsuite>");
+        Path one = Files.writeString(tmp.resolve("TEST-acme.CartTest.xml"), report(ONE, ""));
+        Path two = Files.writeString(tmp.resolve("TEST-acme.PayTest.xml"), report(TWO, "<failure message=\"no\"/>"));
         assertThat(run(cli, new RecordingOutput(), "tests-upload", "plan", one.toString(), two.toString()).code())
                 .contains(ErrorCode.TESTS_OUT_INVALID);
         Path out = tmp.resolve("merged.ndjson");
@@ -143,8 +153,13 @@ class TestsUploadCommandTest {
         assertThat(mergedPlan.path("results").asInt()).isEqualTo(2);
         assertThat(mergedPlan.path("sha256").asString()).isEqualTo(Sha256.ofBytes(Files.readAllBytes(out)).hex());
 
-        Path cases = Files.writeString(tmp.resolve("cases.ndjson"),
-                HEADER + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"acme::one\",\"title\":\"one\",\"purpose\":\"one\"}\n");
+        Path same = Files.writeString(tmp.resolve("TEST-acme.CartTest-2.xml"), report(ONE, "<failure message=\"no\"/>"));
+        Path outOfSame = tmp.resolve("merged-same.ndjson");
+        assertThat(run(cli, new RecordingOutput(), "tests-upload", "plan", same.toString(), one.toString(), "--out=" + outOfSame)
+                .exitCode()).isZero();
+        assertThat(Files.readString(outOfSame)).as("a pass in one file hides no failure in another").contains("\"FAIL\"");
+
+        Path cases = Files.writeString(tmp.resolve("cases.ndjson"), MANIFEST);
         Outcome casesRefused = run(cli, new RecordingOutput(), "tests-upload", "plan", cases.toString());
         assertThat(casesRefused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(casesRefused.refusal().orElseThrow().getCause()).isInstanceOfSatisfying(IngestFormatException.class,
@@ -156,19 +171,13 @@ class TestsUploadCommandTest {
         assertThat(missingManifest.refusal().orElseThrow().arguments()).hasSize(3).endsWith("the file cannot be read", "0")
                 .first(STRING).endsWith("missing-manifest.ndjson");
         Path resultsAsManifest = Files.writeString(tmp.resolve("results-as-manifest.ndjson"),
-                HEADER + result("acme::one", "PASS"));
+                HEADER + result(ONE, "PASS"));
         Outcome wrongManifest = run(cli, new RecordingOutput(), "tests-upload", "--ci", "--sync", "--project=P1",
                 "--operation-key=sync-run-2", resultsAsManifest.toString());
         assertThat(wrongManifest.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(wrongManifest.refusal().orElseThrow().getCause()).isInstanceOfSatisfying(IngestFormatException.class,
                 ex -> assertThat(ex.problem()).isEqualTo(org.veridger.application.tests.ingest.IngestProblem.NOT_MANIFEST));
 
-        // Direct case_id result lines (manual test cases) are accepted by tests-upload plan
-        Path manualResults = Files.writeString(tmp.resolve("manual-results.ndjson"),
-                HEADER + "{\"format_version\":2,\"kind\":\"result\",\"case_id\":\"ACME-TC-MANUAL-0001\",\"outcome\":\"PASS\",\"duration_ms\":5}\n");
-        RecordingOutput manualOut = new RecordingOutput();
-        assertThat(run(cli, manualOut, "tests-upload", "plan", manualResults.toString()).exitCode()).isZero();
-        assertThat(mapper.readTree(manualOut.info()).path("results").asInt()).isEqualTo(1);
         assertThatThrownBy(() -> TestStagingFile.read("bad\u0000path", mapper))
                 .isInstanceOfSatisfying(UsageException.class, e -> {
                     assertThat(e.code()).isEqualTo(ErrorCode.TESTS_STAGING_INVALID);
@@ -177,7 +186,8 @@ class TestsUploadCommandTest {
         Path empty = Files.writeString(tmp.resolve("empty.ndjson"), HEADER);
         Outcome emptyRefused = run(cli, new RecordingOutput(), "tests-upload", "plan", empty.toString());
         assertThat(emptyRefused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
-        assertThat(emptyRefused.refusal().orElseThrow().arguments()).hasSize(3).endsWith("the file holds no result", "0");
+        assertThat(emptyRefused.refusal().orElseThrow().arguments()).hasSize(3).endsWith("0").element(1, STRING)
+                .startsWith("there is no result of a test case");
         assertThat(run(cli, new RecordingOutput(), "tests-upload", "plan").exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(run(cli, new RecordingOutput(), "tests-upload", "plan", file.toString(), "--staging=x").exitCode())
                 .isEqualTo(ExitStatus.USAGE.code());
@@ -190,9 +200,7 @@ class TestsUploadCommandTest {
     void rejectsNonRegularLeafOnCiSyncManifest(Cli cli) throws Exception {
         Path dir = Files.createDirectory(tmp.resolve("manifest-dir"));
         Path outside = Files.createDirectories(tmp.resolve("outside-manifest"));
-        Files.writeString(outside.resolve("cases.ndjson"),
-                HEADER + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"acme::one\",\"title\":\"one\",\"purpose\":\"one\"}\n",
-                StandardCharsets.UTF_8);
+        Files.writeString(outside.resolve("cases.ndjson"), MANIFEST, StandardCharsets.UTF_8);
         Path link = tmp.resolve("manifest-link");
         org.veridger.testing.DirectoryLinks.createDirectoryLink(link, outside);
 
@@ -214,7 +222,7 @@ class TestsUploadCommandTest {
     @Test
     @DisplayName("TCM-CLI-06 send resumes from the chunk the server holds and sends with the ticket of the saved answer alone; a file that is not the declared one, or a saved answer with no ticket, is refused before a byte is sent; tests-status reads where the transfer stands; no output holds the ticket")
     void sendResumesWithTheTicketAlone(Cli cli) throws Exception {
-        byte[] bytes = (HEADER + result("acme::one", "PASS") + result("acme::two", "FAIL")).getBytes(StandardCharsets.UTF_8);
+        byte[] bytes = (HEADER + result(ONE, "PASS") + result(TWO, "FAIL")).getBytes(StandardCharsets.UTF_8);
         Path file = Files.write(tmp.resolve("results.ndjson"), bytes);
         Staged staged = new Staged(bytes);
         staged.received.write(bytes, 0, 25);

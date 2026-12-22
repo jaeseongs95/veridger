@@ -292,7 +292,8 @@ class TokenContext {
 
 /**
  * Reads tokens from text[start] into tokens until the end, or, with stopAtBrace, until the '}' that closes a template
- * interpolation or an expression in JSX; answers the index after what it read.
+ * interpolation or an expression in JSX; answers the index after what it read. Every token has its place in the text, from
+ * `start` to before `end`.
  */
 function lex(text, start, tokens, stopAtBrace, nesting) {
   const len = text.length;
@@ -328,6 +329,7 @@ function lex(text, start, tokens, stopAtBrace, nesting) {
     }
     const spacing = { newline, glued: tokenEnd === i };
     const count = tokens.length;
+    const tokenStart = i;
     const elementEnd = ch === '<' && context.valueMayStart() ? jsxElementEnd(text, i, nesting) : -1;
     if (elementEnd >= 0) {
       context.add('jsx', '', null, spacing);
@@ -371,6 +373,7 @@ function lex(text, start, tokens, stopAtBrace, nesting) {
     if (tokens.length > count) {
       tokenEnd = i;
       newline = false;
+      Object.assign(tokens[count], { start: tokenStart, end: i });
     }
   }
   return i;
@@ -1075,6 +1078,7 @@ function scanTokenRange(tokens, startIdx, endIdx, suiteStack, subtestReceiver, c
             const suiteInfo = parseSuiteCall(tokens, j, ctx.framework);
             if (suiteInfo.vcOpen >= 0) {
               ctx.readCalls.add(suiteInfo.vcOpen);
+              ctx.markedSuites.push({ title, open: suiteInfo.vcOpen, start: j, end: skipBalanced(tokens, j) });
               ctx.addProblem(`${testName(ctx.file, titlesOf(suiteStack, title))}: veridgerCase belongs on a test and not on a `
                 + 'describe: write the number on each test');
             }
@@ -1100,7 +1104,7 @@ function scanTokenRange(tokens, startIdx, endIdx, suiteStack, subtestReceiver, c
             const found = [];
             const extra = parseTestCallExtras(tokens, j, callEnd, ctx, found);
             const entry = testEntry(ctx.file, suiteStack, {
-              title, each, floating: isArrowBody, caseIds: extra.caseIds, disabled: inheritedDisabled || extra.disabled
+              title, each, floating: isArrowBody, caseIds: extra.caseIds, disabled: inheritedDisabled || extra.disabled, open: j
             });
             if (extra.caseIds.length > 0 && entry.each && entry.literal === 0) {
               found.push('the title of a numbered test with rows needs a text beside the placeholders, to know its rows by');
@@ -1164,9 +1168,9 @@ function testName(file, titles) {
 /**
  * What the source says of one test. `each`: it runs once per row, or its suite does, under titles made from the written ones.
  * `literal` counts the fixed text of the titles from the first one with rows on: the titles above it are the same for every
- * test of the suite, so they tell no row from an unrelated test.
+ * test of the suite, so they tell no row from an unrelated test. `open` is the index of the '(' of its call.
  */
-function testEntry(file, suiteStack, { title, each, floating, caseIds, disabled }) {
+function testEntry(file, suiteStack, { title, each, floating, caseIds, disabled, open }) {
   const titled = [...suiteStack.filter((frame) => frame.title !== null), { title, each }];
   const firstEach = titled.findIndex((frame) => frame.each);
   const titles = titled.map((frame) => frame.title);
@@ -1178,7 +1182,8 @@ function testEntry(file, suiteStack, { title, each, floating, caseIds, disabled 
     literal: firstEach >= 0 ? titles.slice(firstEach).reduce((sum, text) => sum + templateLiteralLength(text), 0) : 0,
     floating: floating || suiteStack.some((frame) => frame.floating),
     caseIds,
-    disabled
+    disabled,
+    open
   };
 }
 
@@ -1283,6 +1288,10 @@ class SourceTests {
     this.kind = null;
     this.tests = [];
     this.problems = [];
+    /** The suites with a veridgerCase call, which belongs on tests: `open` is the '(' of it, `start` and `end` the suite's call. */
+    this.markedSuites = [];
+    /** The index of the token that starts the first call of a test or a suite. */
+    this.firstTestCall = Number.POSITIVE_INFINITY;
   }
 
   addProblem(text, ofKind = false) {
@@ -1440,6 +1449,7 @@ function discoverInSource(source, filePath, options) {
     file,
     openerOf,
     addProblem: (text) => found.addProblem(text),
+    markedSuites: found.markedSuites,
     /** the '(' of the calls of veridgerCase that a test or a describe has read */
     readCalls: new Set(),
     testCalls: [],
@@ -1447,6 +1457,7 @@ function discoverInSource(source, filePath, options) {
     firstTestCall: Number.POSITIVE_INFINITY
   };
   scanTokenRange(tokens, 0, tokens.length, [], null, ctx, found.tests);
+  found.firstTestCall = ctx.firstTestCall;
   readSdkUses(tokens, ctx, found);
   refuseEqualNames(found);
   return found;
@@ -1715,5 +1726,20 @@ module.exports = {
   discoverFiles,
   loadFileTests,
   testName,
-  runCli
+  runCli,
+  // the parser, for veridger-js-migrate.js
+  discoverInSource,
+  extractCallbackInfo,
+  findVeridgerCaseCall,
+  isBracketed,
+  isKeyword,
+  isPunctuator,
+  objectMembers,
+  readNulSeparatedList,
+  readSource,
+  skipBalanced,
+  splitTopLevelArgs,
+  stringLiteral,
+  tokenize,
+  unwrapParentheses
 };

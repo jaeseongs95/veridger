@@ -35,7 +35,10 @@ import tools.jackson.databind.json.JsonMapper;
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class TestsCliCommandsBoundaryTest {
 
-    private static final String HEADER = "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"runner\"}\n";
+    private static final String HEADER =
+            "{\"format_version\":3,\"kind\":\"header\",\"tool\":\"runner\",\"suite\":\"backend\"}\n";
+    private static final String NO_RESULT = "there is no result of a test case; in JUnit XML the number of a test case stands in "
+            + "the property veridger.case_id of its testcase element";
     private static final String VALID_ID = UUID.randomUUID().toString();
     private static final String VALID_SHA = Sha256.ofText("payload").hex();
     private static final String VALID_TICKET = "ticket-body.signature";
@@ -182,7 +185,7 @@ class TestsCliCommandsBoundaryTest {
                         e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID));
 
         // Write into a non-existent directory raises TESTS_OUT_FAILED.
-        assertThatThrownBy(() -> TestsConvertCommand.write(tmp.resolve("no-such-dir/out.ndjson"), List.of()))
+        assertThatThrownBy(() -> TestsConvertCommand.write(tmp.resolve("no-such-dir/out.ndjson"), "junit", null, List.of()))
                 .isInstanceOfSatisfying(FailureException.class,
                         e -> {
                             assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_FAILED);
@@ -193,12 +196,13 @@ class TestsCliCommandsBoundaryTest {
     @Test
     void testsUploadSyncAndStatusRejectInvalidOperandsOptionsAndManifestContent(Cli cli) throws Exception {
         Path xml = Files.writeString(tmp.resolve("TEST-one.xml"),
-                "<testsuite name=\"acme.OneTest\"><testcase classname=\"acme.OneTest\" name=\"adds\"/></testsuite>",
+                "<testsuite name=\"acme.OneTest\"><testcase classname=\"acme.OneTest\" name=\"adds\"><properties>"
+                        + "<property name=\"veridger.case_id\" value=\"ACME-TC-UNIT-0001\"/></properties></testcase></testsuite>",
                 StandardCharsets.UTF_8);
         Path emptyXml = Files.writeString(tmp.resolve("TEST-empty.xml"),
                 "<testsuite name=\"acme.Empty\"/>", StandardCharsets.UTF_8);
         Path manifestWithResult = Files.writeString(tmp.resolve("res-as-manifest.ndjson"),
-                HEADER + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a.b\",\"outcome\":\"PASS\"}\n",
+                HEADER + "{\"format_version\":3,\"kind\":\"result\",\"case_id\":\"ACME-TC-UNIT-0001\",\"outcome\":\"PASS\"}\n",
                 StandardCharsets.UTF_8);
         Path emptyManifest = Files.writeString(tmp.resolve("empty-manifest.ndjson"), HEADER, StandardCharsets.UTF_8);
 
@@ -220,7 +224,7 @@ class TestsCliCommandsBoundaryTest {
                 emptyXml.toString(), "--out=" + tmp.resolve("empty-out.ndjson"));
         assertThat(emptyMerge.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(emptyMerge.refusal().orElseThrow().arguments())
-                .containsExactly(emptyXml.toString(), "the file holds no result", "0");
+                .containsExactly(emptyXml.toString(), NO_RESULT, "0");
         assertThat(tmp.resolve("empty-out.ndjson")).doesNotExist();
 
         // tests-upload --ci validation errors: --sync + (--run-key | --environment | --out),
@@ -238,8 +242,8 @@ class TestsCliCommandsBoundaryTest {
             }
             Map<Path, String> expectedProblems = Map.of(
                     xml, "the file is not written in the format that was declared for it",
-                    manifestWithResult, "a line of a manifest is a result, not a test case",
-                    emptyManifest, "the manifest holds no test case",
+                    manifestWithResult, "a line of a manifest is a result, not a test",
+                    emptyManifest, "there is no test",
                     tmp.resolve("does-not-exist.ndjson"), "the file cannot be read");
             for (Map.Entry<Path, String> entry : expectedProblems.entrySet()) {
                 Outcome bad = cli.withEnvironment(Map.of("VERIDGER_CI_TOKEN", "vdu_tok"))

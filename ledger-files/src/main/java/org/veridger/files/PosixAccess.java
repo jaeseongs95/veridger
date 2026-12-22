@@ -11,6 +11,7 @@ import java.nio.file.attribute.GroupPrincipal;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.Objects;
 import java.util.Set;
@@ -27,6 +28,11 @@ public final class PosixAccess {
 
     /** The owner, the group and the mode of a path, as {@link #read} found them. */
     public record State(UserPrincipal owner, GroupPrincipal group, Set<PosixFilePermission> mode) {
+
+        /** The mode as {@link NewFile} and {@link FileModes} take it, such as {@code rw-r--r--}. */
+        public String modeText() {
+            return PosixFilePermissions.toString(mode);
+        }
     }
 
     private PosixAccess() {

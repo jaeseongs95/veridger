@@ -30,8 +30,9 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Sends a test manifest to the server over HTTP, for a plan too large to write inline into {@code ledger_test_sync}.
  * {@code plan} reads the manifest on this machine as the server will and prints its size and SHA-256 for the {@code upload}
- * argument of {@code ledger_test_sync}, and how many cases it holds; {@code send} sends it with the ticket of the answer of that
- * call ({@code --staging}), resuming from the chunk the server holds, and prints the {@code ingest_id} to sync from.
+ * argument of {@code ledger_test_sync}, the suite it is for, and how many tests, test case numbers and tests without a number it
+ * holds; {@code send} sends it with the ticket of the answer of that call ({@code --staging}), resuming from the chunk the server
+ * holds, and prints the {@code ingest_id} to sync from.
  */
 @Component
 public class TestsSyncCommand implements Command {
@@ -86,37 +87,52 @@ public class TestsSyncCommand implements Command {
 
     /** Reads the whole manifest as the server will, so a manifest the server would refuse is refused here first. */
     private Plan plan(Path file) {
-        int cases = countManifestCases(file, messages);
+        ManifestCounts counts = readManifest(file, messages);
         PreparedFile.Measure measure = PreparedFile.measure(file);
-        return new Plan(file.toString(), measure.size(), measure.sha256(), cases);
+        return new Plan(file.toString(), measure.size(), measure.sha256(), counts.suite, counts.tests, counts.cases,
+                counts.unnumbered);
+    }
+
+    /** The suite of a manifest, and how many tests, numbers on them and tests without a number it holds. */
+    static final class ManifestCounts {
+
+        private String suite = "";
+        private int tests;
+        private int cases;
+        private int unnumbered;
+
+        private void add(TestRecord found) {
+            switch (found) {
+                case TestRecord.Header header -> suite = header.suite();
+                case TestRecord.TestLine test -> {
+                    tests++;
+                    cases += test.caseIds().size();
+                    unnumbered += test.caseIds().isEmpty() ? 1 : 0;
+                }
+                case TestRecord.ResultLine line -> throw new IngestFormatException(IngestProblem.NOT_MANIFEST, line.line());
+            }
+        }
     }
 
     /** Reads the whole manifest as the server will, so a manifest the server would refuse is refused here first. */
-    static int countManifestCases(Path file, CliMessages messages) {
-        int[] cases = {0};
+    static ManifestCounts readManifest(Path file, CliMessages messages) {
+        ManifestCounts counts = new ManifestCounts();
         try {
             TestFileSet.readPlain(file, opened -> {
                 if (opened.syntax() != TestFileSyntax.NDJSON) {
                     throw new IngestFormatException(IngestProblem.WRONG_FORMAT, 1);
                 }
-                TestNdjsonReader.read(opened.content(), found -> {
-                    if (found instanceof TestRecord.ResultLine line) {
-                        throw new IngestFormatException(IngestProblem.NOT_MANIFEST, line.line());
-                    }
-                    if (found instanceof TestRecord.CaseLine) {
-                        cases[0]++;
-                    }
-                });
+                TestNdjsonReader.read(opened.content(), counts::add);
             });
         } catch (IngestFormatException refused) {
             throw refused(file, messages, refused.problem(), refused.line(), refused);
         } catch (IOException unreadable) {
             throw refused(file, messages, IngestProblem.UNREADABLE, 0, unreadable);
         }
-        if (cases[0] == 0) {
+        if (counts.tests == 0) {
             throw refused(file, messages, IngestProblem.NO_CASES, 0, null);
         }
-        return cases[0];
+        return counts;
     }
 
     private static FailureException refused(Path file, CliMessages messages, IngestProblem problem, long line,
@@ -125,7 +141,7 @@ public class TestsSyncCommand implements Command {
                 messages.get(TestsConvertCommand.problemKey(problem)), Long.toString(line));
     }
 
-    /** What {@code plan} prints: the file to send, the two values of the {@code upload} argument, and its cases. */
-    record Plan(String file, long size, String sha256, int cases) {
+    /** What {@code plan} prints: the file to send, the two values of the {@code upload} argument, and what it holds. */
+    record Plan(String file, long size, String sha256, String suite, int tests, int cases, int unnumbered) {
     }
 }

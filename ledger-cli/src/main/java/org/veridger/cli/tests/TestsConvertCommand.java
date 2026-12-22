@@ -20,6 +20,7 @@ import org.veridger.application.tests.ingest.TestFileSyntax;
 import org.veridger.application.tests.ingest.TestRecord;
 import org.veridger.application.tests.ingest.TestRecord.ResultLine;
 import org.veridger.application.tests.ingest.XmlCaseMerger;
+import org.veridger.attestation.ProductVersion;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.CliOptions;
@@ -28,26 +29,33 @@ import org.veridger.cli.Command;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.UsageException;
+import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestOutcome;
+import org.veridger.domain.rule.TestResultPart;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * {@code tests-convert <file-or-glob>... [--out=<file>]}: reads JUnit XML files (Maven Surefire, Gradle, jest-junit, the
- * JUnit reporter of Vitest, pytest {@code --junitxml}), plain or gzip, and writes them as one file of the Veridger test
- * manifest v2: a header and one result line for each {@code test_ref}. It writes no case: a JUnit XML file names neither
- * the source file nor the parameters of a test, so the catalog comes from {@code tests-scan} and the adapters, which see
- * them. A retry that the reporter records becomes PASS with {@code flaky} and the attempts. It works on
+ * {@code tests-convert <file-or-glob>... [--out=<file>] [--suite=<name>] [--variant=<name>]}: reads JUnit XML files (Maven
+ * Surefire, Gradle, jest-junit, the JUnit reporter of Vitest, pytest {@code --junitxml}), plain or gzip, and writes them as one
+ * file of the Veridger test manifest v3: a header and one result line for each test case number, which a {@code testcase} carries
+ * in the property {@code veridger.case_id}. A test without the property has no test case to give a result, so it is counted and
+ * left out. It writes no test line: a JUnit XML file states no kind of a test, so the tests come from {@code tests-scan} and the
+ * adapters. A retry that the reporter records becomes PASS with {@code flaky} and the attempts. It works on
  * this machine only: no server, no database and no project, since a file never names the project. Without {@code --out} it
- * writes nothing and only prints the counts and the first {@code test_ref} values. A file that breaks a limit is
+ * writes nothing and only prints the counts and the first test case numbers. A file that breaks a limit is
  * refused with its line, and nothing is written.
  */
 @Component
 public class TestsConvertCommand implements Command {
 
     static final String OUT = "out";
+    static final String SUITE = "suite";
+    static final String VARIANT = "variant";
 
     static final String TOOL = "ledger-cli tests-convert";
-    private static final int PREVIEW_KEYS = 5;
+    /** The suite of results that no option names: a JUnit XML file does not tell the framework. */
+    static final String DEFAULT_SUITE = "junit";
+    private static final int PREVIEW_CASES = 5;
 
     private final JsonMapper json;
     private final CliOutput output;
@@ -66,7 +74,7 @@ public class TestsConvertCommand implements Command {
 
     @Override
     public Set<String> options() {
-        return Set.of(OUT);
+        return Set.of(OUT, SUITE, VARIANT);
     }
 
     @Override
@@ -76,21 +84,27 @@ public class TestsConvertCommand implements Command {
         }
         String outOption = CliOptions.valueOrNull(arguments, OUT);
         Path target = outOption == null ? null : target(outOption);
+        String suite = Objects.requireNonNullElse(TestsScanCommand.label(arguments, SUITE), DEFAULT_SUITE);
+        String variant = TestsScanCommand.label(arguments, VARIANT);
         List<Path> files = TestFileSet.expand(operands);
 
         XmlCaseMerger merger = new XmlCaseMerger();
         for (Path file : files) {
             read(file, merger, messages);
         }
-        List<ResultLine> results = merger.results();
         if (target != null) {
-            write(target, results);
+            if (merger.size() == 0) {
+                throw new FailureException(ErrorCode.TESTS_FILE_INVALID, files.getFirst().toString(),
+                        messages.get(problemKey(IngestProblem.NO_RESULTS)), "0");
+            }
+            write(target, suite, variant, merger.results());
         }
-        output.info(json.writeValueAsString(summary(files.size(), results, target)));
+        output.info(json.writeValueAsString(summary(files.size(), merger, target)));
     }
 
     /** Reads one JUnit XML file into {@code merger}; a file that is refused stops the command with its problem and line. */
     static void read(Path file, XmlCaseMerger merger, CliMessages messages) {
+        merger.startFile();
         try {
             TestFileSet.readPlain(file, opened -> {
                 if (opened.syntax() != TestFileSyntax.JUNIT_XML) {
@@ -134,6 +148,7 @@ public class TestsConvertCommand implements Command {
             case BAD_FIELD -> "tests.problem.BAD_FIELD";
             case BAD_KEY -> "tests.problem.BAD_KEY";
             case KEY_TWICE -> "tests.problem.KEY_TWICE";
+            case KIND_MISMATCH -> "tests.problem.KIND_MISMATCH";
             case UNREADABLE -> "tests.problem.UNREADABLE";
             case WRONG_FORMAT -> "tests.problem.WRONG_FORMAT";
             case NOT_RESULTS -> "tests.problem.NOT_RESULTS";
@@ -150,31 +165,43 @@ public class TestsConvertCommand implements Command {
         return TestsScanCommand.checkedOutTarget(raw);
     }
 
-    static void write(Path target, List<? extends TestRecord> lines) {
-        TestsScanCommand.writeRecords(target, TOOL, lines);
+    /** Writes the results of a suite, all of them run in the environment {@code variant} when the caller names one. */
+    static void write(Path target, String suite, @Nullable String variant, List<ResultLine> results) {
+        // a part keeps its environment in memory, and the header of the file names the one of all parts
+        List<ResultLine> lines = results.stream()
+                .map(line -> new ResultLine(line.caseId(), inVariant(line.result(), variant), line.line())).toList();
+        TestsScanCommand.writeRecords(target,
+                new TestRecord.Header(TOOL, ProductVersion.current().text(), suite, variant, 1), lines);
     }
 
-    static Summary summary(int files, List<ResultLine> results, @Nullable Path target) {
+    private static TestCaseResult inVariant(TestCaseResult result, @Nullable String variant) {
+        List<TestResultPart> parts = result.parts().stream().map(part -> new TestResultPart(variant, part.name(), part.outcome(),
+                part.flaky(), part.durationMs(), part.message())).toList();
+        return new TestCaseResult(result.outcome(), result.flaky(), result.attempts(), result.durationMs(), result.message(),
+                result.partCount(), parts);
+    }
+
+    private static Summary summary(int files, XmlCaseMerger merger, @Nullable Path target) {
+        List<ResultLine> results = merger.results();
         Map<TestOutcome, Integer> outcomes = new EnumMap<>(TestOutcome.class);
         int flaky = 0;
-        for (ResultLine result : results) {
+        for (TestCaseResult result : results.stream().map(ResultLine::result).toList()) {
             outcomes.merge(result.outcome(), 1, Integer::sum);
             flaky += result.flaky() ? 1 : 0;
         }
-        List<String> preview = results.stream().limit(PREVIEW_KEYS).map(TestsConvertCommand::previewKey).toList();
-        return new Summary(files, results.size(), outcomes.getOrDefault(TestOutcome.PASS, 0),
-                outcomes.getOrDefault(TestOutcome.FAIL, 0), outcomes.getOrDefault(TestOutcome.ERROR, 0),
-                outcomes.getOrDefault(TestOutcome.SKIP, 0), flaky, preview, target == null ? null : target.toString());
+        List<String> preview = results.stream().limit(PREVIEW_CASES).map(ResultLine::caseId).toList();
+        return new Summary(files, merger.tests(), merger.unnumbered(), results.size(),
+                outcomes.getOrDefault(TestOutcome.PASS, 0), outcomes.getOrDefault(TestOutcome.FAIL, 0),
+                outcomes.getOrDefault(TestOutcome.ERROR, 0), outcomes.getOrDefault(TestOutcome.SKIP, 0), flaky, preview,
+                target == null ? null : target.toString());
     }
 
-    private static String previewKey(ResultLine result) {
-        var testRef = result.testRef();
-        return testRef != null ? testRef.value() : Objects.requireNonNull(result.caseId());
-    }
-
-    /** What the command prints: the counts, the first keys and the file written, if any. */
+    /**
+     * What the command prints: how many files and tests were read, how many of the tests carry no test case number, how many test
+     * cases have a result and which, the first numbers, and the file written, if any.
+     */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    record Summary(int files, int cases, int pass, int fail, int error, int skip, int flaky, List<String> firstTestRefs,
-            @Nullable String out) {
+    record Summary(int files, int tests, int unnumbered, int cases, int pass, int fail, int error, int skip, int flaky,
+            List<String> firstCases, @Nullable String out) {
     }
 }

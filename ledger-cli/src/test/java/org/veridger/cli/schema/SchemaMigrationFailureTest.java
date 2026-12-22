@@ -4,25 +4,19 @@ package org.veridger.cli.schema;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InOrder;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.dao.DataAccessResourceFailureException;
-import org.veridger.application.admin.MilestoneOrderBackfill;
-import org.veridger.application.admin.TestCaseV17Backfill;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -33,6 +27,8 @@ import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.RecordingOutput;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaMigrator;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
 
 /**
  * The paths of {@link SchemaMigration#migrate()} around the schema files that a real database does not reach on demand: a
@@ -68,15 +64,8 @@ class SchemaMigrationFailureTest {
 
     private static SchemaMigration migration(SchemaMigrator migrator, @Nullable PendingDriverAudit pending,
             RecordingOutput output) {
-        return migration(migrator, pending, null, null, output, realMessages());
-    }
-
-    private static SchemaMigration migration(SchemaMigrator migrator, @Nullable PendingDriverAudit pending,
-            @Nullable MilestoneOrderBackfill milestoneOrder,
-            @Nullable TestCaseV17Backfill testCasesV17, RecordingOutput output, CliMessages messages) {
         return new SchemaMigration(provider(migrator), provider(mock(GrantApplier.class)), provider(pending),
-                provider(null), provider(milestoneOrder), provider(testCasesV17), mock(CliActor.class),
-                new LedgerRefusals(), output, messages);
+                provider(null), provider(null), mock(CliActor.class), new LedgerRefusals(), output, realMessages());
     }
 
     @Test
@@ -134,44 +123,18 @@ class SchemaMigrationFailureTest {
     }
 
     @Test
-    @DisplayName("v17 test case backfill runs strictly after milestone numbering, streams real bundle progress per project, and preserves committed output on mid-run failure")
-    void v17TestCaseBackfillRunsAndLogsEachRenumberedProject() {
+    @DisplayName("an upgrade to the previous release that stopped part way ends migrate as UPGRADE_UNFINISHED, which names the cases that are left and the release that finishes them")
+    void anUnfinishedUpgradeIsNamed() {
         SchemaMigrator migrator = mock(SchemaMigrator.class);
-        when(migrator.migrate()).thenReturn(List.of(56));
-        MilestoneOrderBackfill milestoneOrder = mock(MilestoneOrderBackfill.class);
-        TestCaseV17Backfill testCasesV17 = mock(TestCaseV17Backfill.class);
-        when(testCasesV17.backfill(any())).thenAnswer(inv -> {
-            Consumer<TestCaseV17Backfill.Renumbered> cb = inv.getArgument(0);
-            TestCaseV17Backfill.Renumbered done = new TestCaseV17Backfill.Renumbered("DEMO", "DEMO", 4);
-            cb.accept(done);
-            return List.of(done);
-        });
-        CliMessages messages = realMessages();
-        RecordingOutput output = new RecordingOutput();
+        InfrastructureException refused = new InfrastructureException(InfrastructureCode.SCHEMA_UPGRADE_UNFINISHED,
+                List.of("3", "17.0.2"));
+        when(migrator.migrate()).thenThrow(refused);
 
-        migration(migrator, null, milestoneOrder, testCasesV17, output, messages).migrate();
-
-        InOrder order = inOrder(migrator, milestoneOrder, testCasesV17);
-        order.verify(migrator).migrate();
-        order.verify(milestoneOrder).backfill(any());
-        order.verify(testCasesV17).backfill(any());
-        assertThat(output.info()).contains("Applied 1 schema version(s): V56.")
-                .contains("Renumbered 4 pre-v17 test case(s) of project DEMO (DEMO)");
-        assertThat(output.warnings()).isEmpty();
-
-        // A failure in the middle of the run leaves the first project, which is committed, reported in the output.
-        TestCaseV17Backfill failingBackfill = mock(TestCaseV17Backfill.class);
-        DataAccessResourceFailureException boom = new DataAccessResourceFailureException("project 2 failed");
-        when(failingBackfill.backfill(any())).thenAnswer(inv -> {
-            Consumer<TestCaseV17Backfill.Renumbered> cb = inv.getArgument(0);
-            cb.accept(new TestCaseV17Backfill.Renumbered("P_OK", "POK", 2));
-            throw boom;
-        });
-        RecordingOutput partialOut = new RecordingOutput();
         FailureException failed = catchThrowableOfType(FailureException.class,
-                () -> migration(migrator, null, milestoneOrder, failingBackfill, partialOut, messages).migrate());
-        assertThat(failed.code()).isEqualTo(ErrorCode.DATABASE_FAILED);
-        assertThat(failed.getCause()).isSameAs(boom);
-        assertThat(partialOut.info()).contains("Renumbered 2 pre-v17 test case(s) of project P_OK (POK)");
+                () -> migration(migrator, null, new RecordingOutput()).migrate());
+
+        assertThat(failed.code()).isEqualTo(ErrorCode.UPGRADE_UNFINISHED);
+        assertThat(failed.arguments()).containsExactly("3", "17.0.2");
+        assertThat(failed.getCause()).isSameAs(refused);
     }
 }

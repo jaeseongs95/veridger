@@ -1098,7 +1098,7 @@ class DocsTest {
             }
         }
 
-        // Documented NDJSON v2 manifest/result examples in docs/administration.md and .ko.md parse cleanly
+        // the examples of a manifest and of results in the two administration documents are read as files of this version
         for (String adminDoc : List.of("docs/administration.md", "docs/administration.ko.md")) {
             String text = Repository.read(adminDoc);
             List<String> jsonLines = text.lines().filter(l -> l.startsWith("{\"format_version\":")).toList();
@@ -1107,7 +1107,7 @@ class DocsTest {
             String resultSample = jsonLines.get(0) + "\n" + jsonLines.get(2) + "\n";
             var manifestRecords = parseNdjson(manifestSample);
             assertThat(manifestRecords).anySatisfy(r -> assertThat(r).isInstanceOf(
-                    org.veridger.application.tests.ingest.TestRecord.CaseLine.class));
+                    org.veridger.application.tests.ingest.TestRecord.TestLine.class));
             var resultRecords = parseNdjson(resultSample);
             assertThat(resultRecords).anySatisfy(r -> assertThat(r).isInstanceOf(
                     org.veridger.application.tests.ingest.TestRecord.ResultLine.class));

@@ -45,6 +45,8 @@ public enum CliCommand implements CommandName {
     TESTS_UPLOAD("tests-upload", "usage.tests-upload"),
     TESTS_STATUS("tests-status", "usage.tests-status"),
     TESTS_SYNC("tests-sync", "usage.tests-sync"),
+    /** Brings the sources of Veridger 17 over; removed in the next major version. */
+    TESTS_MIGRATE("tests-migrate", "usage.tests-migrate"),
     RULES_PUBLISH("rules-publish", "usage.rules-publish"),
     RULES_EXPORT("rules-export", "usage.rules-export"),
     RULES_IMPORT("rules-import", "usage.rules-import"),
@@ -78,8 +80,8 @@ public enum CliCommand implements CommandName {
     public boolean usesDatabase() {
         return switch (this) {
             case SECRET_SET, TOKEN_GENERATE, ATTACHMENTS_PREPARE, ATTACHMENTS_SEND, ATTACHMENTS_UPLOAD,
-                    ATTACHMENTS_DOWNLOAD, TESTS_CONVERT, TESTS_SCAN, TESTS_UPLOAD, TESTS_STATUS, TESTS_SYNC, MCP_CHECK, RENDER_DEPLOY,
-                    PREPARE_HOST, INSTALL_DEFAULT, INSTALL, HOST_UPDATE -> false;
+                    ATTACHMENTS_DOWNLOAD, TESTS_CONVERT, TESTS_SCAN, TESTS_UPLOAD, TESTS_STATUS, TESTS_SYNC, TESTS_MIGRATE,
+                    MCP_CHECK, RENDER_DEPLOY, PREPARE_HOST, INSTALL_DEFAULT, INSTALL, HOST_UPDATE -> false;
             default -> true;
         };
     }

@@ -16,11 +16,10 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.veridger.application.tests.ingest.TestRecord.CaseLine;
+import org.veridger.application.tests.ingest.TestRecord.TestLine;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.tests.LanguageDiscovery.Tool;
-import org.veridger.cli.tests.ScannedTestCase.SourceScanLanguage;
 import org.veridger.testing.files.FaultFileSystem;
 import org.veridger.testing.files.FaultFileSystem.Operation;
 
@@ -30,7 +29,6 @@ class LanguageDiscoveryTest {
     Path root;
 
     private Path source(String name, String text) throws Exception {
-        Files.writeString(root.resolve("veridger-test-kinds.txt"), "** = UNIT\n", StandardCharsets.UTF_8);
         Path file = root.resolve(name);
         Files.writeString(file, text, StandardCharsets.UTF_8);
         return file;
@@ -38,25 +36,39 @@ class LanguageDiscoveryTest {
 
     @Test
     @DisplayName("the JS and Python sources are read by the discoverers of their languages, which this program carries")
-    void theDiscoverersOfTheLanguagesFindTheCases() throws Exception {
+    void theDiscoverersOfTheLanguagesFindTheTests() throws Exception {
         LanguageDiscovery discovery = new LanguageDiscovery(Duration.ofMinutes(2));
-        Path js = source("cart.test.js", "describe('Cart', () => { it.each([1, 2])('handles %i', () => {}); });\n");
-        Path py = source("test_cart.py", "import pytest\n\n@pytest.mark.parametrize('n', [1, 2])\ndef test_rows(n):\n    pass\n");
+        Path js = source("cart.test.js", """
+                veridgerKind('UNIT');
+                describe('Cart', () => { it.each([1, 2])('handles %i', veridgerCase('SHOP-TC-UNIT-0001', () => {})); });
+                """);
+        Path node = source("node.test.mjs", "import test from 'node:test';\nveridgerKind('INT');\ntest('runs', () => {});\n");
+        Path py = source("test_cart.py", """
+                import pytest
 
-        List<CaseLine> jsCases = discovery.discover(SourceScanLanguage.JS, List.of(js), root, null);
-        List<CaseLine> pyCases = discovery.discover(SourceScanLanguage.PYTHON, List.of(py), root, null);
+                pytestmark = veridger_kind('INT')
 
-        assertThat(jsCases).extracting(c -> c.testRef().value()).containsExactly("Cart handles %i");
-        assertThat(jsCases.getFirst().framework()).isEqualTo("jest");
-        assertThat(jsCases.getFirst().path()).isEqualTo("cart.test.js");
-        assertThat(pyCases).extracting(c -> c.testRef().value()).containsExactly("test_cart.test_rows");
-        assertThat(pyCases.getFirst().framework()).isEqualTo("pytest");
-        assertThat(pyCases.getFirst().caseKind()).isEqualTo("UNIT");
+                @pytest.mark.parametrize('n', [1, 2])
+                def test_rows(n):
+                    pass
+                """);
+
+        LanguageDiscovery.Discovery ofJs = discovery.discover(SourceScanLanguage.JS, List.of(js, node), root, null);
+        LanguageDiscovery.Discovery ofPy = discovery.discover(SourceScanLanguage.PYTHON, List.of(py), root, null);
+
+        assertThat(ofJs.refusal()).isNull();
+        assertThat(ofJs.tests()).containsExactly(
+                new TestLine("cart.test.js > Cart > handles %i", "UNIT", List.of("SHOP-TC-UNIT-0001"), "jest", "cart.test.js",
+                        false, 2),
+                new TestLine("node.test.mjs > runs", "INT", List.of(), "node-test", "node.test.mjs", false, 3));
+        assertThat(ofPy.refusal()).isNull();
+        assertThat(ofPy.tests()).containsExactly(
+                new TestLine("test_cart.test_rows", "INT", List.of(), "pytest", "test_cart.py", false, 2));
     }
 
     @Test
-    @DisplayName("a missing runtime refuses that language with the commands tried; a refusal of the discoverer names the file")
-    void aMissingRuntimeOrARefusedSourceStopsThatLanguage() throws Exception {
+    @DisplayName("a missing runtime stops the scan with the commands tried")
+    void aMissingRuntimeStopsTheScan() throws Exception {
         Path py = source("test_bad.py", "def test_x(:\n    pass\n");
         LanguageDiscovery noPython = new LanguageDiscovery(Duration.ofMinutes(2),
                 Map.of(Tool.PYTHON, List.of(List.of("veridger-no-such-python"))));
@@ -66,13 +78,23 @@ class LanguageDiscoveryTest {
                     assertThat(refused.code()).isEqualTo(ErrorCode.TESTS_RUNTIME_MISSING);
                     assertThat(refused.arguments()).containsExactly("python", "veridger-no-such-python");
                 });
+    }
 
-        assertThatThrownBy(() -> new LanguageDiscovery(Duration.ofMinutes(2))
-                .discover(SourceScanLanguage.PYTHON, List.of(py), root, null))
-                .isInstanceOfSatisfying(FailureException.class, refused -> {
-                    assertThat(refused.code()).isEqualTo(ErrorCode.TESTS_DISCOVERY_FAILED);
-                    assertThat(refused.arguments().get(1)).contains("test_bad.py:1").contains("cannot parse");
-                });
+    @Test
+    @DisplayName("what a discoverer refuses comes back whole: a source that cannot be parsed with its line, and every file without a kind")
+    void aRefusalOfTheDiscovererComesBackWhole() throws Exception {
+        LanguageDiscovery discovery = new LanguageDiscovery(Duration.ofMinutes(2));
+        Path bad = source("test_bad.py", "def test_x(:\n    pass\n");
+        Path one = source("one.test.js", "test('one', () => {});\n");
+        Path two = source("two.test.js", "test('two', () => {});\n");
+
+        LanguageDiscovery.Discovery ofPy = discovery.discover(SourceScanLanguage.PYTHON, List.of(bad), root, null);
+        LanguageDiscovery.Discovery ofJs = discovery.discover(SourceScanLanguage.JS, List.of(one, two), root, null);
+
+        assertThat(ofPy.tests()).isEmpty();
+        assertThat(ofPy.refusal()).contains("test_bad.py:1", "cannot parse");
+        assertThat(ofJs.tests()).isEmpty();
+        assertThat(ofJs.refusal()).contains("one.test.js", "two.test.js", "veridgerKind");
     }
 
     @Test

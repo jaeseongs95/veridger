@@ -19,8 +19,10 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -29,17 +31,16 @@ import org.veridger.application.tests.ingest.IngestFormatException;
 import org.veridger.application.tests.ingest.IngestProblem;
 import org.veridger.application.tests.ingest.TestNdjsonReader;
 import org.veridger.application.tests.ingest.TestRecord;
-import org.veridger.application.tests.ingest.TestRecord.CaseLine;
+import org.veridger.application.tests.ingest.TestRecord.TestLine;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
-import org.veridger.cli.tests.ScannedTestCase.SourceScanLanguage;
 import org.veridger.files.PrivateTemp;
 
 /**
- * Finds the test cases of JS/TS and Python sources with the tools of those languages: the parser of each language reads
+ * Finds the tests of JS/TS and Python sources with the tools of those languages: the parser of each language reads
  * them, not a second parser of this program. The discoverers of the adapters (adapters/js/veridger-js-discover.js and
  * adapters/pytest/veridger_discover.py) are carried in this jar, written to a private temporary folder and run with
- * node and python; they write the same manifest v2 case lines as the runtime adapters, which are read back here.
+ * node and python; they write the same test lines of the manifest v3 as the runtime adapters, which are read back here.
  *
  * <p>A runtime is found by running it (capability detection), never by the name of the operating system: for Python
  * {@code python3} and then {@code python}, for JS {@code node}. A missing runtime refuses the scan of that language only
@@ -49,6 +50,12 @@ import org.veridger.files.PrivateTemp;
  * <p>The files go to the discoverer as a list of paths each ended by a NUL character ({@code --files0-from}), taken as
  * written, so a file name may hold a line break or edge spaces. Of the output and the errors of a run only the first
  * {@value #MAX_STREAM_BYTES} bytes are read.
+ *
+ * <p>A discoverer names every problem of what the sources declare at once and ends with the exit code
+ * {@value #REFUSED}. That is not a failure here: the scan puts it together with the problems of the other languages.
+ *
+ * <p>{@code tests-migrate} runs the scripts beside the discoverers in the same way, which read what Veridger 17 wrote in the
+ * sources.
  */
 final class LanguageDiscovery {
 
@@ -56,34 +63,44 @@ final class LanguageDiscovery {
     private static final String RESOURCES = "/org/veridger/cli/tests/discover/";
     private static final Duration PROBE_TIME = Duration.ofSeconds(20);
     private static final int MAX_ERROR_CHARS = 500;
-    /** The most bytes of the output or the errors of a run that are read: a version or the first error line needs few. */
-    static final int MAX_STREAM_BYTES = 64 * 1024;
+    /**
+     * The most bytes of the output or the errors of a run that are read. A refusal names every file with a problem in a line of
+     * about a hundred bytes, and a command reads at most {@link TestFileSet#MAX_FILES} files.
+     */
+    static final int MAX_STREAM_BYTES = 1024 * 1024;
+    /** The exit code of a discoverer that refuses what the sources declare. */
+    private static final int REFUSED = 2;
+    /** A discoverer asks for a suite when the tests have several frameworks; its header is not read, so any name will do. */
+    private static final String UNREAD_SUITE = "tests-scan";
     /** How long the processes of a run that outlived its time are given to end after they are killed. */
     private static final Duration END_TIME = Duration.ofSeconds(5);
 
     /** The discoverer of one language: its files in the jar, the script to run, and the commands that may run it. */
     enum Tool {
-        JS(SourceScanLanguage.JS, List.of("js/veridger-js-discover.js", "js/veridger-manifest.js", "js/veridger-sdk.js"),
-                "js/veridger-js-discover.js", List.of(List.of("node")), List.of(),
+        JS(SourceScanLanguage.JS, List.of("js/veridger-manifest.js", "js/veridger-sdk.js"),
+                "js/veridger-js-discover.js", "js/veridger-js-migrate.js", List.of(List.of("node")), List.of(),
                 List.of("-e", "process.stdout.write(process.versions.node.split('.')[0])"), 18),
         PYTHON(SourceScanLanguage.PYTHON,
-                List.of("pytest/veridger_discover.py", "pytest/veridger_pytest.py", "pytest/veridger_sdk.py"),
-                "pytest/veridger_discover.py", List.of(List.of("python3"), List.of("python")), List.of("-I", "-B"),
+                List.of("pytest/veridger_pytest.py", "pytest/veridger_sdk.py"),
+                "pytest/veridger_discover.py", "pytest/veridger_migrate.py",
+                List.of(List.of("python3"), List.of("python")), List.of("-I", "-B"),
                 List.of("-I", "-c", "import sys; print(sys.version_info[0] * 100 + sys.version_info[1])"), 309);
 
         private final SourceScanLanguage language;
-        private final List<String> files;
-        private final String script;
+        private final List<String> libraries;
+        private final String discoverer;
+        private final String migrationReader;
         private final List<List<String>> commands;
         private final List<String> runtimeOptions;
         private final List<String> probe;
         private final int minimumVersion;
 
-        Tool(SourceScanLanguage language, List<String> files, String script, List<List<String>> commands,
-                List<String> runtimeOptions, List<String> probe, int minimumVersion) {
+        Tool(SourceScanLanguage language, List<String> libraries, String discoverer, String migrationReader,
+                List<List<String>> commands, List<String> runtimeOptions, List<String> probe, int minimumVersion) {
             this.language = language;
-            this.files = files;
-            this.script = script;
+            this.libraries = libraries;
+            this.discoverer = discoverer;
+            this.migrationReader = migrationReader;
             this.commands = commands;
             this.runtimeOptions = runtimeOptions;
             this.probe = probe;
@@ -113,9 +130,43 @@ final class LanguageDiscovery {
         this.commands = Map.copyOf(commands);
     }
 
-    /** The cases of {@code files} (absolute paths below or beside {@code root}), with the kind map of {@code root}. */
-    List<CaseLine> discover(SourceScanLanguage language, List<Path> files, Path root, @Nullable String framework) {
+    /** The tests of the sources of one language, or none and the text of the discoverer that names every problem. */
+    record Discovery(List<TestLine> tests, @Nullable String refusal) {
+    }
+
+    /** Reads the file that a script has written, or tells what the script refused. */
+    private interface Answer<T> {
+
+        T of(@Nullable Path out, @Nullable String refusal) throws IOException;
+    }
+
+    /** The tests of {@code files} (absolute paths below or beside {@code root}). */
+    Discovery discover(SourceScanLanguage language, List<Path> files, Path root, @Nullable String framework) {
         Tool tool = Tool.of(language);
+        List<String> options = new ArrayList<>(List.of("--suite=" + UNREAD_SUITE));
+        if (framework != null) {
+            options.add("--framework=" + framework);
+        }
+        return runScript(tool, tool.discoverer, files, root, options,
+                (out, refusal) -> new Discovery(out == null ? List.of() : read(tool, out), refusal));
+    }
+
+    /**
+     * What {@code files} of Veridger 17 say of their tests, as the JSON of a list of {@link MigrationSource}.
+     *
+     * @param options the options that the script takes besides the files and the root
+     */
+    byte[] readForMigration(SourceScanLanguage language, List<Path> files, Path root, List<String> options) {
+        Tool tool = Tool.of(language);
+        return runScript(tool, tool.migrationReader, files, root, options, (out, refusal) -> {
+            if (out == null) {
+                throw new FailureException(ErrorCode.TESTS_DECLARATIONS_REFUSED, Objects.requireNonNull(refusal));
+            }
+            return Files.readAllBytes(out);
+        });
+    }
+
+    private <T> T runScript(Tool tool, String scriptName, List<Path> files, Path root, List<String> options, Answer<T> answer) {
         Path work;
         try {
             work = PrivateTemp.directory("veridger-discover-");
@@ -124,29 +175,30 @@ final class LanguageDiscovery {
         }
         try {
             List<String> runtime = runtime(tool, work);
-            Path script = extract(tool, work);
+            extract(tool, work);
             Path list = work.resolve("files.txt");
-            Path out = work.resolve("cases.ndjson");
+            Path out = work.resolve("out.txt");
             try (OutputStream listOut = Files.newOutputStream(list, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
                 listOut.write(fileList(files));
             }
             List<String> command = new ArrayList<>(runtime);
             command.addAll(tool.runtimeOptions);
-            command.add(script.toString());
+            command.add(work.resolve(scriptName).toString());
             command.add("--out=" + out);
             command.add("--root=" + root);
             command.add("--files0-from=" + list);
-            if (framework != null) {
-                command.add("--framework=" + framework);
-            }
+            command.addAll(options);
             Run run = run(command, work, runTime);
             if (run.timedOut()) {
                 throw failure(tool, null, "it did not finish within " + runTime.toSeconds() + " seconds");
             }
+            if (run.exit() == REFUSED && !run.errorText().isEmpty()) {
+                return answer.of(null, run.errorText());
+            }
             if (run.exit() != 0) {
                 throw failure(tool, null, run.firstErrorLine());
             }
-            return read(tool, out);
+            return answer.of(out, null);
         } catch (IOException failed) {
             throw failure(tool, failed, failed.getClass().getSimpleName());
         } finally {
@@ -192,9 +244,12 @@ final class LanguageDiscovery {
         }
     }
 
-    /** Writes the files of the discoverer into {@code work}; a package.json keeps node reading them as CommonJS. */
-    private static Path extract(Tool tool, Path work) throws IOException {
-        for (String name : tool.files) {
+    /** Writes the scripts of the language into {@code work}; a package.json keeps node reading them as CommonJS. */
+    private static void extract(Tool tool, Path work) throws IOException {
+        List<String> names = new ArrayList<>(tool.libraries);
+        names.add(tool.discoverer);
+        names.add(tool.migrationReader);
+        for (String name : names) {
             Path target = work.resolve(name);
             Files.createDirectories(target.getParent());
             try (InputStream in = LanguageDiscovery.class.getResourceAsStream(RESOURCES + name)) {
@@ -208,18 +263,27 @@ final class LanguageDiscovery {
             byte[] commonJs = "{\"type\":\"commonjs\"}\n".getBytes(StandardCharsets.UTF_8);
             Files.copy(new ByteArrayInputStream(commonJs), work.resolve("js/package.json"));
         }
-        return work.resolve(tool.script);
     }
 
     /** How one run ended: its exit code, whether it outlived its time, and the heads of its output and its errors. */
     record Run(int exit, boolean timedOut, String output, String errors) {
 
+        /** The errors without control characters other than line breaks; a text that was cut ends with a mark. */
+        String errorText() {
+            String text = errors.lines().map(Run::visible).collect(Collectors.joining("\n")).strip();
+            return errors.length() < MAX_STREAM_BYTES ? text : text + " [...]";
+        }
+
         String firstErrorLine() {
             String line = errors.lines().map(String::strip).filter(l -> !l.isEmpty()).findFirst()
                     .orElse("it ended with exit code " + exit);
-            String visible = line.codePoints().filter(cp -> !Character.isISOControl(cp))
-                    .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString();
+            String visible = visible(line);
             return visible.length() > MAX_ERROR_CHARS ? visible.substring(0, MAX_ERROR_CHARS) : visible;
+        }
+
+        private static String visible(String line) {
+            return line.codePoints().filter(cp -> !Character.isISOControl(cp))
+                    .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString();
         }
     }
 
@@ -293,20 +357,20 @@ final class LanguageDiscovery {
         return upper.startsWith("NODE_") || upper.startsWith("PYTHON");
     }
 
-    private static List<CaseLine> read(Tool tool, Path out) throws IOException {
-        List<CaseLine> cases = new ArrayList<>();
+    private static List<TestLine> read(Tool tool, Path out) throws IOException {
+        List<TestLine> tests = new ArrayList<>();
         try (InputStream in = Files.newInputStream(out, LinkOption.NOFOLLOW_LINKS)) {
             TestNdjsonReader.read(in, found -> {
-                if (found instanceof CaseLine line) {
-                    cases.add(line);
+                if (found instanceof TestLine line) {
+                    tests.add(line);
                 } else if (!(found instanceof TestRecord.Header)) {
                     throw new IngestFormatException(IngestProblem.NOT_MANIFEST, 0);
                 }
             });
         } catch (IngestFormatException refused) {
-            throw failure(tool, refused, "it wrote a line that is not a case (" + refused.problem() + ")");
+            throw failure(tool, refused, "it wrote a line that is not a test (" + refused.problem() + ")");
         }
-        return cases;
+        return tests;
     }
 
     private static FailureException failure(Tool tool, @Nullable Exception cause, String reason) {

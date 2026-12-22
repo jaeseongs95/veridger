@@ -112,7 +112,7 @@ public final class ManifestFormat {
     }
 
     /** The kind in a checked test case number. */
-    static String kindOfCaseId(String caseId) {
+    public static String kindOfCaseId(String caseId) {
         Matcher matcher = CASE_ID.matcher(caseId);
         if (!matcher.matches()) {
             throw new IllegalArgumentException(quoted(caseId) + " is no test case number, " + EXAMPLE);

@@ -43,7 +43,8 @@ import tools.jackson.databind.json.JsonMapper;
 class TestsSyncCommandTest {
 
     private static final String TICKET = "ticket-of-the-staged-manifest.signature";
-    private static final String HEADER = "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"acme-discovery\"}\n";
+    private static final String HEADER =
+            "{\"format_version\":3,\"kind\":\"header\",\"tool\":\"acme-discovery\",\"suite\":\"backend\"}\n";
 
     @TempDir
     Path tmp;
@@ -54,9 +55,10 @@ class TestsSyncCommandTest {
         return cli.run(tmp.resolve("secrets"), null, output, args);
     }
 
-    private static String testCase(String key) {
-        return "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"" + key
-                + "\",\"title\":\"" + key + "\",\"purpose\":\"" + key + "\",\"framework\":\"junit\"}\n";
+    private static String testCase(String name, String... caseIds) {
+        String numbers = caseIds.length == 0 ? "" : "\"" + String.join("\",\"", caseIds) + "\"";
+        return "{\"format_version\":3,\"kind\":\"test\",\"name\":\"" + name + "\",\"case_kind\":\"UNIT\",\"case_ids\":["
+                + numbers + "],\"framework\":\"junit5\"}\n";
     }
 
     @Test
@@ -81,9 +83,10 @@ class TestsSyncCommandTest {
     }
 
     @Test
-    @DisplayName("TCM-CLI-07 tests-sync plan reads a manifest as the server will and prints its size, SHA-256 and cases; a file of results, a manifest with no case, a file that is not NDJSON and a plan given --staging are refused before anything is sent")
+    @DisplayName("TCM-CLI-07 tests-sync plan reads a manifest as the server will and prints its size, SHA-256, suite, tests and numbers; a file of results, a manifest with no test, one of an earlier version, a file that is not NDJSON and a plan given --staging are refused before anything is sent")
     void planChecksTheManifestFirst(Cli cli) throws Exception {
-        byte[] bytes = (HEADER + testCase("acme::one") + testCase("acme::two") + testCase("acme::three"))
+        byte[] bytes = (HEADER + testCase("acme::one", "ACME-TC-UNIT-0001", "ACME-TC-UNIT-0002")
+                + testCase("acme::two", "ACME-TC-UNIT-0003") + testCase("acme::three"))
                 .getBytes(StandardCharsets.UTF_8);
         Path file = Files.write(tmp.resolve("cases.ndjson"), bytes);
         RecordingOutput planned = new RecordingOutput();
@@ -91,15 +94,17 @@ class TestsSyncCommandTest {
         var plan = mapper.readTree(planned.info());
         assertThat(plan.path("size").asLong()).isEqualTo(bytes.length);
         assertThat(plan.path("sha256").asString()).isEqualTo(Sha256.ofBytes(bytes).hex());
+        assertThat(plan.path("suite").asString()).isEqualTo("backend");
+        assertThat(plan.path("tests").asInt()).isEqualTo(3);
         assertThat(plan.path("cases").asInt()).isEqualTo(3);
+        assertThat(plan.path("unnumbered").asInt()).isEqualTo(1);
 
         Path results = Files.writeString(tmp.resolve("results.ndjson"), HEADER + testCase("acme::one")
-                + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"acme::one\",\"outcome\":\"PASS\"}\n");
+                + "{\"format_version\":3,\"kind\":\"result\",\"case_id\":\"ACME-TC-UNIT-0001\",\"outcome\":\"PASS\"}\n");
         Outcome refused = run(cli, new RecordingOutput(), "tests-sync", "plan", results.toString());
         assertThat(refused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(refused.refusal().orElseThrow().getCause()).isInstanceOf(IngestFormatException.class);
-        assertThat(refused.refusal().orElseThrow().arguments()).endsWith("a line of a manifest is a result, not a test case",
-                "3");
+        assertThat(refused.refusal().orElseThrow().arguments()).endsWith("a line of a manifest is a result, not a test", "3");
         Outcome missing = run(cli, new RecordingOutput(), "tests-sync", "plan", tmp.resolve("missing.ndjson").toString());
         assertThat(missing.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(missing.refusal().orElseThrow().getCause()).isInstanceOf(IOException.class);
@@ -109,14 +114,15 @@ class TestsSyncCommandTest {
         Outcome emptyRefused = run(cli, new RecordingOutput(), "tests-sync", "plan", empty.toString());
         assertThat(emptyRefused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(emptyRefused.refusal().orElseThrow().arguments()).hasSize(3)
-                .endsWith("the manifest holds no test case", "0");
-        Path v1Manifest = Files.writeString(tmp.resolve("v1.ndjson"), """
-                {"format_version":1,"kind":"header","tool":"old"}
-                {"format_version":1,"kind":"case","key":"acme::one","name":"one"}
+                .endsWith("there is no test", "0");
+        Path v2Manifest = Files.writeString(tmp.resolve("v2.ndjson"), """
+                {"format_version":2,"kind":"header","tool":"old"}
+                {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"acme::one","title":"one","purpose":"one"}
                 """);
-        Outcome v1Refused = run(cli, new RecordingOutput(), "tests-sync", "plan", v1Manifest.toString());
-        assertThat(v1Refused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
-        assertThat(v1Refused.refusal().orElseThrow().getCause()).isInstanceOfSatisfying(IngestFormatException.class,
+        Outcome v2Refused = run(cli, new RecordingOutput(), "tests-sync", "plan", v2Manifest.toString());
+        assertThat(v2Refused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+        assertThat(v2Refused.refusal().orElseThrow().arguments().get(1)).contains("update both to 18.0.0");
+        assertThat(v2Refused.refusal().orElseThrow().getCause()).isInstanceOfSatisfying(IngestFormatException.class,
                 ex -> assertThat(ex.problem()).isEqualTo(org.veridger.application.tests.ingest.IngestProblem.UNKNOWN_FORMAT_VERSION));
         Path xml = Files.writeString(tmp.resolve("TEST-acme.xml"), "<testsuite name=\"acme\"/>");
         Outcome xmlRefused = run(cli, new RecordingOutput(), "tests-sync", "plan", xml.toString());

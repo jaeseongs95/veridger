@@ -22,7 +22,7 @@ dependencies {
     implementation(project(":ledger-files"))
     // Release signature/checksum verification, SemVer, and bounded HTTPS downloader (shared with admin web).
     implementation(project(":ledger-release"))
-    // The kind map and the manifest rules that the JUnit adapter, the static scanner and the other adapters share.
+    // The rules of a manifest (kinds, numbers, names) that the JUnit adapter, the static scanner and the other adapters share.
     implementation(project(":ledger-test-adapter"))
     // The MCP Java SDK client of mcp-check (the SDK the server runs on) and the Jackson 3 mapper it writes JSON with (Boot BOM).
     implementation(libs.mcp.sdk)
@@ -98,10 +98,11 @@ tasks.processResources {
         include("issue-categories.tsv", "install-defaults.properties")
         into("org/veridger/seed")
     }
-    // The discoverers of the JS and Python adapters, which tests-scan runs with the runtimes of their languages (LanguageDiscovery).
+    // The scripts of the JS and Python adapters that tests-scan and tests-migrate run with the runtimes of their languages
+    // (LanguageDiscovery).
     from(rootProject.layout.projectDirectory.dir("adapters")) {
-        include("js/veridger-js-discover.js", "js/veridger-manifest.js", "js/veridger-sdk.js")
-        include("pytest/veridger_discover.py", "pytest/veridger_pytest.py", "pytest/veridger_sdk.py")
+        include("js/veridger-js-discover.js", "js/veridger-js-migrate.js", "js/veridger-manifest.js", "js/veridger-sdk.js")
+        include("pytest/veridger_discover.py", "pytest/veridger_migrate.py", "pytest/veridger_pytest.py", "pytest/veridger_sdk.py")
         into("org/veridger/cli/tests/discover")
     }
 }

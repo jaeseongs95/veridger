@@ -48,20 +48,27 @@ class CliCiUploadTest {
     private static final String OIDC_JWT = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ3b3JrZmxvdyJ9.sig";
     private static final String EXCHANGED_TOKEN = "vdc_shortlivedtoken0123456789abcdef";
     private static final String UPLOAD_TICKET = "ci-staged-ticket.signature";
-    private static final String HEADER = "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"runner\"}\n";
+    private static final String HEADER =
+            "{\"format_version\":3,\"kind\":\"header\",\"tool\":\"runner\",\"suite\":\"backend\"}\n";
 
     @TempDir
     Path tmp;
 
     private final JsonMapper mapper = JsonMapper.builder().build();
 
+    /** A JUnit XML report of one passed test with one test case number. */
+    private static String report(String className, String caseId) {
+        return "<testsuite name=\"" + className + "\"><testcase classname=\"" + className + "\" name=\"runs\"><properties>"
+                + "<property name=\"veridger.case_id\" value=\"" + caseId + "\"/></properties></testcase></testsuite>";
+    }
+
     @Test
     @DisplayName("tests-upload --ci uses VERIDGER_CI_TOKEN to stage, stream chunks, and publish results over HTTP without leaking the token")
     void ciUploadWithProjectTokenMergesXmlAndPublishesResults(Cli cli) throws Exception {
         Path xmlOne = Files.writeString(tmp.resolve("TEST-one.xml"),
-                "<testsuite name=\"acme.OneTest\"><testcase classname=\"acme.OneTest\" name=\"adds\"/></testsuite>");
+                report("acme.OneTest", "ACME-TC-UNIT-0001"));
         Path xmlTwo = Files.writeString(tmp.resolve("TEST-two.xml"),
-                "<testsuite name=\"acme.TwoTest\"><testcase classname=\"acme.TwoTest\" name=\"pays\"/></testsuite>");
+                report("acme.TwoTest", "ACME-TC-UNIT-0002"));
 
         FakeCiServer state = new FakeCiServer(CI_TOKEN, null, null);
         try (TransferTestServer server = TransferTestServer.start(state::handle)) {
@@ -97,7 +104,7 @@ class CliCiUploadTest {
     void ciUploadWithOidcFileExchangesAndSyncsManifest(Cli cli) throws Exception {
         Path tokenFile = Files.writeString(tmp.resolve("oidc.jwt"), OIDC_JWT + "\n");
         Path manifest = Files.writeString(tmp.resolve("manifest.ndjson"),
-                HEADER + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"acme.OneTest.adds\",\"title\":\"adds\",\"purpose\":\"adds\"}\n");
+                HEADER + "{\"format_version\":3,\"kind\":\"test\",\"name\":\"acme.OneTest.adds()\",\"case_kind\":\"UNIT\",\"case_ids\":[]}\n");
 
         FakeCiServer state = new FakeCiServer(EXCHANGED_TOKEN, OIDC_JWT, EXCHANGED_TOKEN);
         try (TransferTestServer server = TransferTestServer.start(state::handle)) {
@@ -129,7 +136,7 @@ class CliCiUploadTest {
     @DisplayName("tests-upload --ci refuses missing tokens, command-line token arguments, and non-loopback plain HTTP without sending any request")
     void ciUploadRefusesMissingTokensArgvSecretsAndRemoteHttp(Cli cli) throws Exception {
         Path xml = Files.writeString(tmp.resolve("TEST-one.xml"),
-                "<testsuite name=\"acme.OneTest\"><testcase classname=\"acme.OneTest\" name=\"adds\"/></testsuite>");
+                report("acme.OneTest", "ACME-TC-UNIT-0001"));
 
         try (TransferTestServer server = TransferTestServer.start(_ -> Reply.of(500, new byte[0]))) {
             Outcome missingCi = cli.run(tmp.resolve("s1"), null, new RecordingOutput(),
@@ -167,7 +174,7 @@ class CliCiUploadTest {
     @DisplayName("tests-upload --ci run again after a failure sends the same operation keys, derived from --operation-key, so the server replays instead of staging the file twice")
     void aRetryOfTheRunSendsTheSameOperationKeys(Cli cli) throws Exception {
         Path xml = Files.writeString(tmp.resolve("TEST-one.xml"),
-                "<testsuite name=\"acme.OneTest\"><testcase classname=\"acme.OneTest\" name=\"adds\"/></testsuite>");
+                report("acme.OneTest", "ACME-TC-UNIT-0001"));
         FakeCiServer state = new FakeCiServer(CI_TOKEN, null, null);
         state.failedPublishes = 1;
         try (TransferTestServer server = TransferTestServer.start(state::handle)) {

@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+'use strict';
+
+// Reads the test sources of a project of Veridger 17 for `ledger-cli tests-migrate plan`, which carries this file and runs it:
+// what the old veridgerCase({ kind, testRef, ... }, fn) says of each test, and the places where the kind and the number of the
+// test belong now. It changes nothing. A place counts UTF-16 units from the start of the text, without a byte order mark; in the
+// text of an edit, $KIND and $CASE stand for the kind and the number.
+
+const fs = require('node:fs');
+const path = require('node:path');
+const manifest = require('./veridger-manifest.js');
+const {
+  discoverInSource, extractCallbackInfo, findVeridgerCaseCall, isBracketed, isKeyword, isPunctuator, objectMembers,
+  readNulSeparatedList, readSource, skipBalanced, splitTopLevelArgs, stringLiteral, tokenize, unwrapParentheses
+} = require('./veridger-js-discover.js');
+
+const CASE_NAME = 'veridgerCase';
+const KIND_NAME = 'veridgerKind';
+const DECLARATIONS = ['const', 'let', 'var'];
+
+/** The arguments of a call without the parentheses around each. */
+function argumentsOf(tokens, open) {
+  return splitTopLevelArgs(tokens, open, skipBalanced(tokens, open))
+    .map((arg) => unwrapParentheses(tokens, arg.start, arg.end))
+    .filter((arg) => arg.start < arg.end);
+}
+
+/** The text of a member of the old metadata: undefined when it is not there, null when only a run can tell it. */
+function memberText(tokens, members, name) {
+  const member = members.find((candidate) => candidate.name === name);
+  if (member === undefined) {
+    return undefined;
+  }
+  const text = member.valueStart < 0 ? null : stringLiteral(tokens, member.valueStart, member.end);
+  return text !== null && text.trim() === '' ? undefined : text;
+}
+
+/** What the source says of one test, and the edits that give it a number. */
+function readTest(tokens, entry, holder, isOnlyOne) {
+  const test = {
+    name: entry.name, holders: [holder.key], refs: [entry.titles.join(' ')], declaredRef: false, kind: null,
+    caseIds: entry.caseIds, marked: false, edits: [], refusal: null
+  };
+  const args = argumentsOf(tokens, entry.open).slice(1);
+  const marked = args.map((arg) => findVeridgerCaseCall(tokens, arg.start, arg.end)).find((open) => open >= 0);
+  if (marked === undefined) {
+    const callback = args.find((arg) => extractCallbackInfo(tokens, arg.start, arg.end) !== null);
+    if (callback === undefined) {
+      test.refusal = 'its callback is not a function written in the call';
+    } else {
+      test.edits = [insertion(tokens[callback.start].start, `${CASE_NAME}('$CASE', `), insertion(tokens[callback.end - 1].end, ')')];
+    }
+  } else if (entry.caseIds.length === 0) {
+    test.marked = true;
+    readOldMarker(tokens, marked, test, holder);
+  }
+  if (test.refusal === null && !isOnlyOne) {
+    test.refusal = 'another test of the file has the same name: give them different titles';
+  } else if (test.refusal === null && entry.each && entry.literal === 0) {
+    test.refusal = 'its title has no text beside the placeholders of its rows';
+  }
+  return test;
+}
+
+function readOldMarker(tokens, open, test, holder) {
+  const args = argumentsOf(tokens, open);
+  if (args.length !== 2 || !isBracketed(tokens, args[0].start, args[0].end, '{')) {
+    test.refusal = 'its veridgerCase holds neither numbers nor an object that can be read in the source';
+    return;
+  }
+  const members = objectMembers(tokens, args[0].start);
+  const testRef = memberText(tokens, members, 'testRef');
+  const kind = memberText(tokens, members, 'kind');
+  const isWritten = members.every((member) => member.name !== null);
+  if (testRef === null || !isWritten) {
+    test.refusal = 'the testRef of its veridgerCase is not a text written there';
+  } else if (testRef !== undefined) {
+    test.refs = [testRef];
+    test.declaredRef = true;
+  }
+  if (kind === null || !isWritten) {
+    holder.refusal = `the kind that ${test.name} declares is not a text written there`;
+  } else if (kind !== undefined) {
+    test.kind = kind.trim();
+  }
+  test.edits = [{ start: tokens[args[0].start].start, end: tokens[args[0].end - 1].end, text: "'$CASE'" }];
+}
+
+function insertion(at, text) {
+  return { start: at, end: at, text };
+}
+
+/** The old marker of a describe: taking it off leaves its callback. */
+function readMarkedSuite(tokens, suite, file, tests) {
+  let head = suite.open - 1;
+  while (tokens[head].value !== CASE_NAME) {
+    head--;
+  }
+  while (isPunctuator(tokens[head - 1], '.')) {
+    head -= 2;
+  }
+  const callback = argumentsOf(tokens, suite.open)[1];
+  const edits = callback === undefined ? [] : [
+    { start: tokens[head].start, end: tokens[callback.start].start, text: '' },
+    { start: tokens[callback.end - 1].end, end: tokens[skipBalanced(tokens, suite.open) - 1].end, text: '' }
+  ];
+  const inside = tests.flatMap((entry, k) => (entry.open > suite.start && entry.open < suite.end ? [k] : []));
+  return { name: suite.title === null ? file : `${file} > ${suite.title}`, edits, tests: inside };
+}
+
+/**
+ * The import or the declaration with a `require` that starts at tokens[start], or null for any other statement: the index of
+ * its last token, the module that it names, whether it is an `import`, and the '{' of the names it takes (-1 for none).
+ */
+function importAt(tokens, start) {
+  const isModule = isKeyword(tokens[start], 'import') && !isPunctuator(tokens[start + 1], '(') && !isPunctuator(tokens[start + 1], '.');
+  if (!isModule && !DECLARATIONS.some((word) => isKeyword(tokens[start], word)) && !isKeyword(tokens[start], 'require')) {
+    return null;
+  }
+  let brace = -1;
+  let specifier = null;
+  let end = start;
+  for (let k = start; k < tokens.length && (k === start || !startsStatement(tokens[k])); k++) {
+    end = k;
+    if (isPunctuator(tokens[k], ';')) {
+      break;
+    }
+    if (isPunctuator(tokens[k], '{') && brace < 0 && specifier === null) {
+      brace = k;
+    } else if (isModule && tokens[k].type === 'string' && specifier === null) {
+      specifier = tokens[k].value;
+    } else if (!isModule && isPunctuator(tokens[k], '(') && isKeyword(tokens[k - 1], 'require') && specifier === null) {
+      specifier = stringLiteral(tokens, k + 1, tokens[k].close);
+    }
+    if (tokens[k].close !== undefined) {
+      k = tokens[k].close;
+      end = k;
+    }
+  }
+  return specifier === null ? null : { end, specifier, isModule, brace };
+}
+
+/** Whether a statement starts at the token. A sign at the start of a line goes on with the statement before it. */
+function startsStatement(token) {
+  return token.atStatementStart && token.type !== 'punctuator' && token.type !== 'string';
+}
+
+/** The imports at the top level before the first test, in their order. */
+function importsOf(tokens, firstTestCall) {
+  const found = [];
+  for (let k = 0; k < Math.min(tokens.length, firstTestCall); k++) {
+    const statement = startsStatement(tokens[k]) ? importAt(tokens, k) : null;
+    if (statement !== null) {
+      found.push(statement);
+      k = statement.end;
+    } else if (tokens[k].close !== undefined) {
+      k = tokens[k].close;
+    }
+  }
+  return found;
+}
+
+/** The names that an import takes in braces, as the module calls them. */
+function importedNames(tokens, statement) {
+  if (statement.brace < 0) {
+    return [];
+  }
+  return splitTopLevelArgs(tokens, statement.brace, skipBalanced(tokens, statement.brace))
+    .filter((part) => part.start < part.end).map((part) => tokens[part.start].value);
+}
+
+/** Where new statements go: after the last import or the directives, or else before the first statement. */
+function topOf(source, tokens, imports, lineBreak) {
+  let last = imports.length > 0 ? imports[imports.length - 1].end : -1;
+  if (last < 0) {
+    for (let k = 0; k < tokens.length && tokens[k].type === 'string' && tokens[k].atStatementStart; k++) {
+      k += Number(isPunctuator(tokens[k + 1], ';'));
+      last = k;
+    }
+  }
+  if (last < 0) {
+    return { at: tokens[0].start, before: '', after: lineBreak };
+  }
+  const end = tokens[last].end;
+  const restOfLine = /^[^\S\r\n]*(?:\/\/[^\r\n]*)?(?=[\r\n]|$)/.exec(source.slice(end));
+  return restOfLine === null ? { at: end, before: lineBreak, after: lineBreak }
+    : { at: end + restOfLine[0].length, before: lineBreak, after: '' };
+}
+
+/** How the names of the SDK that a file does not import yet come into it. */
+function readSdkImport(tokens, imports, top, file, sdkFile) {
+  const taken = imports.map((statement) => ({ ...statement, names: importedNames(tokens, statement) }))
+    .find(({ names, specifier }) => names.includes(CASE_NAME) || names.includes(KIND_NAME)
+      || /(?:^|\/)veridger-sdk(?:\.js)?$/.test(specifier));
+  const names = taken === undefined ? [] : taken.names;
+  const missing = {
+    caseName: names.includes(CASE_NAME) ? null : CASE_NAME, kindName: names.includes(KIND_NAME) ? null : KIND_NAME, refusal: null
+  };
+  if (names.length > 0) {
+    const parts = splitTopLevelArgs(tokens, taken.brace, skipBalanced(tokens, taken.brace)).filter((part) => part.start < part.end);
+    return { ...missing, at: tokens[parts[parts.length - 1].end - 1].end, before: ', ', separator: ', ', after: '' };
+  }
+  const nowhere = { ...missing, at: 0, before: '', separator: '', after: '' };
+  let specifier;
+  if (taken !== undefined) {
+    ({ specifier } = taken);
+  } else if (sdkFile !== null) {
+    const relative = path.relative(path.dirname(file), sdkFile).replace(/\\/g, '/');
+    specifier = relative.startsWith('.') ? relative : `./${relative}`;
+  } else {
+    return { ...nowhere, refusal: 'the file does not import veridger-sdk.js: name that file with --js-sdk' };
+  }
+  const isModule = usesModules(tokens, imports, file);
+  if (isModule === null) {
+    return { ...nowhere, refusal: 'the file has no import, so whether it takes the SDK with import or with require is not known' };
+  }
+  const [open, close] = isModule ? ['import { ', ` } from '${specifier}';`] : ['const { ', ` } = require('${specifier}');`];
+  return { ...missing, at: top.at, before: `${top.before}${open}`, separator: ', ', after: `${close}${top.after}` };
+}
+
+/** Whether the file is an ES module; null when nothing tells. */
+function usesModules(tokens, imports, file) {
+  if (imports.some((statement) => statement.isModule) || tokens.some((token) => token.atStatementStart && isKeyword(token, 'export'))) {
+    return true;
+  }
+  if (imports.length > 0 || /\.cjs$/i.test(file)) {
+    return false;
+  }
+  return /\.(?:mjs|[cm]?tsx?)$/i.test(file) ? true : null;
+}
+
+function readFile(file, projectRoot, sdkFile) {
+  const source = readSource(file);
+  const tokens = tokenize(source, file);
+  const found = discoverInSource(source, file, { projectRoot });
+  if (found.tests.length === 0) {
+    return { path: found.file, imports: null, holders: [], tests: [], outerMarkers: [] };
+  }
+  const lineBreak = (/\r\n|\n|\r/.exec(source) || ['\n'])[0];
+  const imports = importsOf(tokens, found.firstTestCall);
+  const top = topOf(source, tokens, imports, lineBreak);
+  const holder = {
+    key: `${found.file}#${found.file}`,
+    name: found.file,
+    kind: found.kind || null,
+    edits: [insertion(top.at, `${top.before}${top.before}${KIND_NAME}('$KIND');${top.after}${top.after}`)],
+    refusal: found.kind === undefined ? 'its veridgerKind cannot be read' : null
+  };
+  const isOnlyOne = (entry) => found.tests.every((other) => other === entry || other.name !== entry.name);
+  return {
+    path: found.file,
+    imports: readSdkImport(tokens, imports, top, file, sdkFile),
+    holders: [holder],
+    tests: found.tests.map((entry) => readTest(tokens, entry, holder, isOnlyOne(entry))),
+    outerMarkers: found.markedSuites.map((suite) => readMarkedSuite(tokens, suite, found.file, found.tests))
+  };
+}
+
+/** The value of the option in the arguments, or an empty text. */
+function option(argv, name) {
+  const prefix = `--${name}=`;
+  const found = argv.find((arg) => arg.startsWith(prefix));
+  return found === undefined ? '' : found.slice(prefix.length);
+}
+
+function run(argv) {
+  const projectRoot = manifest.validateSafePath(option(argv, 'root'), 'root path');
+  const files = readNulSeparatedList(option(argv, 'files0-from'));
+  const sources = files.map((file) => readFile(file, projectRoot, option(argv, 'sdk') || null));
+  fs.writeFileSync(option(argv, 'out'), JSON.stringify(sources));
+}
+
+if (require.main === module) {
+  try {
+    run(process.argv.slice(2));
+  } catch (err) {
+    process.stderr.write(`veridger-js-migrate: ${err.message}\n`);
+    process.exit(2);
+  }
+}

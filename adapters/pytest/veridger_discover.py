@@ -12,7 +12,7 @@ Usage::
 The numbers of a test are those of ``@veridger_case(...)`` above its function, and its kind is the one of ``veridger_kind(...)``
 above its class or in the ``pytestmark`` of its module. A file that Python cannot parse, or a number or a kind that is not
 written there as a text, stops the discovery with the file and the line, and nothing is written. So does a ``pytestmark``
-that only a run can tell: see ``_PytestmarkReader`` for what is read. A base class of another module is not seen: a class
+that only a run can tell: see ``PytestmarkReader`` for what is read. A base class of another module is not seen: a class
 that has its kind from there has to declare it again.
 """
 
@@ -42,7 +42,7 @@ _UNITTEST_BASES = frozenset({"TestCase", "IsolatedAsyncioTestCase"})
 _CASE = "veridger_case"
 _KIND = "veridger_kind"
 _SDK_NAMES = frozenset({_CASE, _KIND})
-_Function = ast.FunctionDef | ast.AsyncFunctionDef
+TestFunction = ast.FunctionDef | ast.AsyncFunctionDef
 
 
 class DiscoveryError(ValueError):
@@ -96,7 +96,7 @@ def _marker_name(callee: str) -> str | None:
     return None
 
 
-def _is_mark(node: ast.expr) -> bool:
+def is_mark(node: ast.expr) -> bool:
     callee = _dotted(node.func if isinstance(node, ast.Call) else node) or ""
     return _marker_name(callee) is not None or callee.split(".")[-1] == _KIND
 
@@ -141,7 +141,7 @@ def _unittest_skips(callee: str, call: ast.Call | None) -> bool:
     return condition is not _UNKNOWN and bool(condition) == (name == "skipIf")
 
 
-def _mark_aliases(tree: ast.Module) -> dict[str, ast.expr]:
+def mark_aliases(tree: ast.Module) -> dict[str, ast.expr]:
     """The marks that a module gives a name of its own (``slow = pytest.mark.slow``): bound once, at its top level."""
     bound = Counter(node.id for node in ast.walk(tree)
                     if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load))
@@ -149,14 +149,14 @@ def _mark_aliases(tree: ast.Module) -> dict[str, ast.expr]:
                  if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)))
     return {stmt.targets[0].id: stmt.value for stmt in tree.body
             if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name)
-            and stmt.targets[0].id != "pytestmark" and bound[stmt.targets[0].id] == 1 and _is_mark(stmt.value)}
+            and stmt.targets[0].id != "pytestmark" and bound[stmt.targets[0].id] == 1 and is_mark(stmt.value)}
 
 
-def _named(node: ast.expr, aliases: dict[str, ast.expr]) -> ast.expr:
+def named_mark(node: ast.expr, aliases: dict[str, ast.expr]) -> ast.expr:
     return aliases.get(node.id, node) if isinstance(node, ast.Name) else node
 
 
-class _MarkReader:
+class MarkReader:
     """Reads the decorators and the marks of one file, and remembers which calls of the SDK it has read."""
 
     def __init__(self, rel: str, aliases: dict[str, ast.expr]):
@@ -165,7 +165,7 @@ class _MarkReader:
         # the names of the SDK in the calls that were read; any other one would be lost without a word
         self.read_names: set[ast.expr] = set()
 
-    def on_function(self, func: _Function) -> _Marks:
+    def on_function(self, func: TestFunction) -> _Marks:
         marks = self._read(func.decorator_list)
         if marks.kinds:
             raise DiscoveryError(f"{self.rel}:{func.lineno}: veridger_kind belongs on a test class or in the pytestmark of a "
@@ -185,7 +185,7 @@ class _MarkReader:
         return marks
 
     def _refuse_kind_mark(self, node: ast.expr) -> None:
-        node = _named(node, self.aliases)
+        node = named_mark(node, self.aliases)
         callee = _dotted(node.func if isinstance(node, ast.Call) else node) or ""
         if _marker_name(callee) == _KIND:
             raise DiscoveryError(f"{self.rel}:{node.lineno}: a class has its kind from @veridger_kind(...), and not from a mark "
@@ -199,7 +199,7 @@ class _MarkReader:
         unittest_skipped = False
         case_ids: tuple[str, ...] = ()
         kinds: list[str] = []
-        for node in (_named(n, self.aliases) for n in nodes):
+        for node in (named_mark(n, self.aliases) for n in nodes):
             call = node if isinstance(node, ast.Call) else None
             callee_node = call.func if call else node
             callee = _dotted(callee_node)
@@ -257,7 +257,7 @@ def _is_pytestmark(target: ast.AST) -> bool:
 _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 
 
-def _touches_pytestmark(stmt: ast.AST) -> bool:
+def touches_pytestmark(stmt: ast.AST) -> bool:
     """Whether a statement names ``pytestmark`` of the scope it stands in, in whatever way."""
     pending: list[ast.AST] = [stmt]
     while pending:
@@ -284,7 +284,7 @@ class _MarkValue:
         self.items = items
 
 
-class _PytestmarkReader:
+class PytestmarkReader:
     """Reads the marks that ``pytestmark`` of a module or a class holds once its statements have run, as pytest finds them.
 
     Read are, at the level of the module or the class itself, ``pytestmark = <value>`` (also annotated),
@@ -293,7 +293,7 @@ class _PytestmarkReader:
     ``pytestmark`` (a condition, a call, a loop) is something only a run can tell, and what Python or pytest would refuse
     (a mark plus a list, a tuple as the final value) is no set of marks: both stop the discovery with the line."""
 
-    def __init__(self, reader: _MarkReader):
+    def __init__(self, reader: MarkReader):
         self.reader = reader
 
     def _unreadable(self, node: ast.AST, why: str) -> DiscoveryError:
@@ -305,7 +305,7 @@ class _PytestmarkReader:
         if value is None:
             return _Marks()
         if value.container is tuple:
-            last = next(stmt for stmt in reversed(body) if _touches_pytestmark(stmt))
+            last = next(stmt for stmt in reversed(body) if touches_pytestmark(stmt))
             raise self._unreadable(last, "it ends as a tuple, and pytest takes one mark or a list of marks")
         return self.reader.in_pytestmark(value.items)
 
@@ -314,7 +314,7 @@ class _PytestmarkReader:
         current: _MarkValue | None = None
         for stmt in body:
             if isinstance(stmt, ast.Assign) and any(_is_pytestmark(t) for t in stmt.targets):
-                if any(_touches_pytestmark(t) for t in stmt.targets if not _is_pytestmark(t)):
+                if any(touches_pytestmark(t) for t in stmt.targets if not _is_pytestmark(t)):
                     raise self._unreadable(stmt, "one statement assigns to it in two ways")
                 current = self._evaluate(stmt.value, current, outer)
             elif isinstance(stmt, ast.AnnAssign) and _is_pytestmark(stmt.target):
@@ -332,13 +332,13 @@ class _PytestmarkReader:
                 if current is None:
                     raise self._unreadable(stmt, "'del' of a value that is not set here")
                 current = None
-            elif _touches_pytestmark(stmt):
+            elif touches_pytestmark(stmt):
                 raise self._unreadable(stmt, "only plain assignments, '+=' and 'del' of marks are read")
         return current
 
     def _evaluate(self, node: ast.expr, current: _MarkValue | None, outer: Callable[[], _MarkValue | None]) -> _MarkValue:
-        node = _named(node, self.reader.aliases)
-        if _is_mark(node):
+        node = named_mark(node, self.reader.aliases)
+        if is_mark(node):
             return _MarkValue(None, (node,))
         if _is_pytestmark(node):
             value = current if current is not None else outer()
@@ -363,7 +363,7 @@ class _PytestmarkReader:
         raise self._unreadable(node, "the value is not made of marks written there")
 
 
-class _Scope:
+class ClassScope:
     """One enclosing class with what it gives to the tests inside; ``kind`` is the one it declares or inherits."""
 
     def __init__(self, name: str, marks: _Marks, kind: str | None, *, unittest: bool):
@@ -382,17 +382,17 @@ def _has_constructor(cls: ast.ClassDef) -> bool:
                for s in cls.body)
 
 
-def _own_tests(body: list[ast.stmt]) -> list[_Function]:
+def own_tests(body: list[ast.stmt]) -> list[TestFunction]:
     """The test functions of a body: of several with one name, the last, which Python keeps."""
     kept = {s.name: s for s in body if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef))}
     return [s for s in kept.values() if s.name.startswith("test")]
 
 
-def _test_methods(lineage: list[ast.ClassDef]) -> list[tuple[ast.ClassDef, _Function]]:
+def _test_methods(lineage: list[ast.ClassDef]) -> list[tuple[ast.ClassDef, TestFunction]]:
     """The test methods of a class, each with the class of its lineage that declares it."""
-    methods: dict[str, tuple[ast.ClassDef, _Function]] = {}
+    methods: dict[str, tuple[ast.ClassDef, TestFunction]] = {}
     for cls in lineage:
-        for method in _own_tests(cls.body):
+        for method in own_tests(cls.body):
             methods.setdefault(method.name, (cls, method))
     return list(methods.values())
 
@@ -438,25 +438,25 @@ class _Classes:
         return order
 
 
-class _FileDiscovery:
+class FileDiscovery:
     def __init__(self, rel: str, tree: ast.Module, framework: str | None):
         self.rel = rel
         self.framework = framework
         self.tree = tree
         self.tests: list[SourceTest] = []
-        self.reader = _MarkReader(rel, _mark_aliases(tree))
-        self.pytestmarks = _PytestmarkReader(self.reader)
+        self.reader = MarkReader(rel, mark_aliases(tree))
+        self.pytestmarks = PytestmarkReader(self.reader)
         self.classes = _Classes(tree)
         self.module_marks = _Marks()
         self._class_marks: dict[ast.ClassDef, _Marks] = {}
-        self._listed: set[_Function] = set()
+        self._listed: set[TestFunction] = set()
 
     def run(self) -> list[SourceTest]:
         self.module_marks = self.pytestmarks.marks(self.tree.body, lambda: None)
         if len(self.module_marks.kinds) > 1:
             raise DiscoveryError(f"{self.rel}: pytestmark declares the kind {len(self.module_marks.kinds)} times "
                                  f"({', '.join(self.module_marks.kinds)}), and the tests of a module have one")
-        module_tests = _own_tests(self.tree.body)
+        module_tests = own_tests(self.tree.body)
         for stmt in self.tree.body:
             if stmt in module_tests:
                 self._add(stmt, None, [])
@@ -480,7 +480,7 @@ class _FileDiscovery:
             self._class_marks[cls] = known
         return known
 
-    def _class(self, cls: ast.ClassDef, scopes: list[_Scope]) -> None:
+    def _class(self, cls: ast.ClassDef, scopes: list[ClassScope]) -> None:
         lineage = self.classes.lineage(cls)
         unittest = any(_is_unittest(c) for c in lineage) or any(s.unittest for s in scopes)
         if not unittest and (not cls.name.startswith("Test") or any(_has_constructor(c) for c in lineage)):
@@ -492,18 +492,18 @@ class _FileDiscovery:
             if isinstance(stmt, ast.ClassDef):
                 self._class(stmt, inner)
 
-    def _scope(self, cls: ast.ClassDef, *, unittest: bool) -> _Scope:
+    def _scope(self, cls: ast.ClassDef, *, unittest: bool) -> ClassScope:
         """A class has the marks of its bases too, and the kind of the nearest one that has any."""
         inherited = [self._marks_of(c) for c in self.classes.lineage(cls)]
         marks = _Marks(skipped=any(m.skipped for m in inherited), unittest_skipped=any(m.unittest_skipped for m in inherited))
         kind = next((m.kinds[0] for m in inherited if m.kinds), None)
-        return _Scope(self.classes.qualname[cls], marks, kind, unittest=unittest)
+        return ClassScope(self.classes.qualname[cls], marks, kind, unittest=unittest)
 
     def _uncollected_contracts(self) -> None:
         """Lists the tests with a number in the classes that pytest does not collect here, because classes of other modules
         run them. Their kind is the one declared here, else the one of their number, since the class that runs them has it."""
         for cls in self.classes.position:
-            for method in _own_tests(cls.body):
+            for method in own_tests(cls.body):
                 if method in self._listed:
                     continue
                 case_ids = self.reader.on_function(method).case_ids
@@ -542,7 +542,7 @@ class _FileDiscovery:
                                      "starts with 'test', and veridger_kind(...) above a class or in the pytestmark of the module")
             pending.extend((child, in_function, in_test) for child in ast.iter_child_nodes(node))
 
-    def _add(self, func: _Function, owner: ast.ClassDef | None, scopes: list[_Scope]) -> None:
+    def _add(self, func: TestFunction, owner: ast.ClassDef | None, scopes: list[ClassScope]) -> None:
         self._listed.add(func)
         own = self.reader.on_function(func)
         module_kind = self.module_marks.kinds[0] if self.module_marks.kinds else None
@@ -564,7 +564,7 @@ class _FileDiscovery:
             ), place))
 
 
-def _relative(path: Path, root: Path) -> str:
+def relative_to_root(path: Path, root: Path) -> str:
     try:
         relative = Path(os.path.abspath(path)).relative_to(root).as_posix()
     except ValueError:
@@ -572,7 +572,7 @@ def _relative(path: Path, root: Path) -> str:
     return vp.relative_path(relative) or path.name
 
 
-def _checked_path(raw: str, label: str) -> Path:
+def checked_path(raw: str, label: str) -> Path:
     """The absolute path of ``raw`` (``vp.validate_user_path``) with every existing folder above it a plain folder."""
     try:
         path = vp.validate_user_path(raw, label)
@@ -582,9 +582,9 @@ def _checked_path(raw: str, label: str) -> Path:
     return path
 
 
-def _checked_root(raw: str) -> Path:
+def checked_root(raw: str) -> Path:
     """``--root``: an existing plain folder whose folders above are plain too, never reached through a link."""
-    root = _checked_path(raw, "--root")
+    root = checked_path(raw, "--root")
     st = vp.lstat_or_none(root)
     if st is None or vp.is_link_or_reparse(st) or not stat.S_ISDIR(st.st_mode):
         raise DiscoveryError(f"invalid --root: not a plain directory: {raw}")
@@ -600,7 +600,7 @@ def _read_plain_file(path: Path, rel: str) -> bytes:
         raise DiscoveryError(f"{rel}: {refused}") from refused
 
 
-def _read_source(path: Path, rel: str) -> str:
+def read_source(path: Path, rel: str) -> str:
     try:
         return _read_plain_file(path, rel).decode("utf-8-sig")
     except UnicodeDecodeError as not_utf8:
@@ -609,19 +609,19 @@ def _read_source(path: Path, rel: str) -> str:
 
 def read_tests(path: Path, rel: str, framework: str | None) -> list[SourceTest]:
     """The tests that one file shows, each once for every class that runs it; ``rel`` is its path below the project root."""
-    source = _read_source(path, rel)
+    source = read_source(path, rel)
     try:
         tree = ast.parse(source, filename=rel)
     except SyntaxError as broken:
         raise DiscoveryError(f"{rel}:{broken.lineno or 0}: Python cannot parse it ({broken.msg})") from broken
-    return _FileDiscovery(rel, tree, framework).run()
+    return FileDiscovery(rel, tree, framework).run()
 
 
 def discover_files(files: list[Path], root: Path, framework: str | None) -> list[vp.DeclaredTest]:
     """The tests of ``files`` in the order they come first. Raises when what they declare has a problem, with all of them."""
     declared = vp.DeclaredTests()
     for path in files:
-        for test in read_tests(path, _relative(path, root), framework):
+        for test in read_tests(path, relative_to_root(path, root), framework):
             declared.add(test.declaration)
     declared.require_no_problems(with_manifest=True)
     return declared.tests
@@ -659,29 +659,29 @@ def run(argv: list[str]) -> int:
         raise DiscoveryError("--out=<file> is required")
     if not root:
         raise DiscoveryError("--root=<dir> is required")
-    root_path = _checked_root(root)
+    root_path = checked_root(root)
     if files_from:
-        listing = _checked_path(files_from, "--files-from")
+        listing = checked_path(files_from, "--files-from")
         try:
             text = _read_plain_file(listing, files_from).decode("utf-8-sig")
         except UnicodeDecodeError as not_utf8:
             raise DiscoveryError(f"{files_from}: not UTF-8 text") from not_utf8
         inputs.extend(line for line in re.split(r"\r\n|\r|\n", text) if line.strip())
     if files0_from:
-        inputs.extend(_nul_separated_list(files0_from))
+        inputs.extend(nul_separated_list(files0_from))
     if not inputs:
         raise DiscoveryError("at least one test file is required")
-    tests = discover_files([_checked_path(p, "test file") for p in inputs], root_path, framework)
+    tests = discover_files([checked_path(p, "test file") for p in inputs], root_path, framework)
     header = vp.format_header_line(tool, vp.DEFAULT_TOOL_VERSION, suite=suite or framework or vp.DEFAULT_FRAMEWORK)
     vp.write_ndjson_atomically(out, [header, *(vp.format_test_line(test) for test in tests)])
     return len(tests)
 
 
-def _nul_separated_list(list_path: str) -> list[str]:
+def nul_separated_list(list_path: str) -> list[str]:
     """The paths of a list that a program writes: UTF-8, each path ended by a NUL byte and taken exactly as written, so a
     name with a line break or a space at either end arrives as it is. An empty entry is skipped; bytes that are not UTF-8
     are refused."""
-    listing = _checked_path(list_path, "--files0-from")
+    listing = checked_path(list_path, "--files0-from")
     try:
         text = _read_plain_file(listing, list_path).decode("utf-8")
     except UnicodeDecodeError as not_utf8:

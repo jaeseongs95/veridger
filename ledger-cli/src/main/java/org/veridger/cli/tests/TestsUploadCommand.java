@@ -208,7 +208,7 @@ public class TestsUploadCommand implements Command {
         if (merger.size() == 0) {
             throw refused(files.getFirst(), IngestProblem.NO_RESULTS, 0, null);
         }
-        TestsConvertCommand.write(target, merger.results());
+        TestsConvertCommand.write(target, TestsConvertCommand.DEFAULT_SUITE, null, merger.results());
         return plan(target, TestIngestFormat.TEST_NDJSON, merger.size());
     }
 
@@ -221,12 +221,13 @@ public class TestsUploadCommand implements Command {
                 if (opened.syntax() == TestFileSyntax.JUNIT_XML) {
                     format[0] = TestIngestFormat.JUNIT_XML;
                     XmlCaseMerger merger = new XmlCaseMerger();
+                    merger.startFile();
                     JUnitXmlReader.read(opened.content(), merger::add);
                     results[0] = merger.size();
                 } else {
                     format[0] = TestIngestFormat.TEST_NDJSON;
                     TestNdjsonReader.read(opened.content(), found -> {
-                        if (found instanceof TestRecord.CaseLine line) {
+                        if (found instanceof TestRecord.TestLine line) {
                             throw new IngestFormatException(IngestProblem.NOT_RESULTS, line.line());
                         }
                         if (found instanceof TestRecord.ResultLine) {
@@ -247,7 +248,7 @@ public class TestsUploadCommand implements Command {
     }
 
     private void checkManifest(Path file) {
-        TestsSyncCommand.countManifestCases(file, messages);
+        TestsSyncCommand.readManifest(file, messages);
     }
 
     private FailureException refused(Path file, IngestProblem problem, long line, @Nullable Throwable cause) {

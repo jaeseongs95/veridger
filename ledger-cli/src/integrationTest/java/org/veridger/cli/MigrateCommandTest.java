@@ -268,42 +268,4 @@ class MigrateCommandTest {
                 .extracting(row -> row.get("id") + "=" + row.get("sort_order"))
                 .containsExactly("ms-2=1", "ms-1=2", "ms-3=3");
     }
-
-    @Test
-    @DisplayName("v17 migrate renumbers pre-v17 6-digit test case IDs via CLI end-to-end and a second migrate is a no-op")
-    void migrateRenumbersPreV17TestCasesAndSecondRunIsNoOp(Cli cli) {
-        assertThat(run(cli, new RecordingOutput(), "migrate").exitCode()).isZero();
-        assertThat(run(cli, new RecordingOutput(), "project-add", "tcproj", "TCP", "Legacy TC Project").exitCode())
-                .isZero();
-        Timestamp ts = Timestamp.from(Instant.parse("2026-12-16T00:00:00Z"));
-        String secHash = "a".repeat(64);
-        database.jdbc().sql("INSERT INTO test_case (id, project_id, kind_code, kind_seq, case_no, title, purpose, "
-                + "test_ref, test_ref_hash, test_ref_key, framework, source_path, prior_id, state, version, "
-                + "created_by, created_at, updated_by, updated_at) VALUES "
-                + "('TCP-TC-000001', 'tcproj', 'UNIT', 1, 1, 'TCP-TC-000001', 'CSRF check', "
-                + "'org.veridger.CsrfSecurityTest#block()', ?, ?, 'junit5', 'src/test/CsrfSecurityTest.java', "
-                + "'TCP-TC-000001', 'ACTIVE', 0, 'user:owner', ?, 'user:owner', ?), "
-                + "('TCP-TC-000002', 'tcproj', 'MANUAL', 2, 2, 'TCP-TC-000002', 'Manual verify', "
-                + "NULL, NULL, 'manual:TCP-TC-000002', NULL, NULL, 'TCP-TC-000002', 'ACTIVE', 0, "
-                + "'user:owner', ?, 'user:owner', ?)")
-                .params(secHash, secHash, ts, ts, ts, ts).update();
-        database.jdbc().sql("INSERT INTO test_case_seq (project_id, kind_code, next_no) VALUES "
-                + "('tcproj', 'UNIT', 1), ('tcproj', 'MANUAL', 2)").update();
-
-        RecordingOutput first = new RecordingOutput();
-        assertThat(run(cli, first, "migrate").exitCode()).isZero();
-        assertThat(database.jdbc().sql("SELECT id, prior_id FROM test_case WHERE project_id = 'tcproj' ORDER BY case_no")
-                .query().listOfRows())
-                .extracting(row -> row.get("id") + "<-" + row.get("prior_id"))
-                .containsExactly("TCP-TC-SEC-0001<-TCP-TC-000001", "TCP-TC-MANUAL-0001<-TCP-TC-000002");
-        assertThat(database.jdbc().sql("SELECT kind_code, next_no FROM test_case_seq WHERE project_id = 'tcproj' ORDER BY kind_code")
-                .query().listOfRows())
-                .extracting(row -> row.get("kind_code") + "=" + row.get("next_no"))
-                .containsExactly("MANUAL=1", "SEC=1", "UNIT=0");
-        assertThat(first.info()).contains("TCP").contains("2");
-
-        RecordingOutput second = new RecordingOutput();
-        assertThat(run(cli, second, "migrate").exitCode()).isZero();
-        assertThat(second.info()).doesNotContain("renumber").contains("up to date");
-    }
 }

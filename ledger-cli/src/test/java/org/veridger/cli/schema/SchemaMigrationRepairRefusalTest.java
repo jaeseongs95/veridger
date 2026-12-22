@@ -22,7 +22,6 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.veridger.application.admin.MilestoneNameRepairService;
 import org.veridger.application.admin.MilestoneOrderBackfill;
-import org.veridger.application.admin.TestCaseV17Backfill;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -91,9 +90,8 @@ class SchemaMigrationRepairRefusalTest {
         MilestoneNameRepairService repair = mock(MilestoneNameRepairService.class);
         when(repair.repair(any())).thenThrow(failure);
         MilestoneOrderBackfill backfill = mock(MilestoneOrderBackfill.class);
-        TestCaseV17Backfill testCasesV17 = mock(TestCaseV17Backfill.class);
         SchemaMigration migration = new SchemaMigration(provider(migrator), provider(mock(GrantApplier.class)),
-                provider(null), provider(repair), provider(backfill), provider(testCasesV17),
+                provider(null), provider(repair), provider(backfill),
                 mock(CliActor.class), new LedgerRefusals(), new RecordingOutput(), mock(CliMessages.class));
 
         FailureException failed = catchThrowableOfType(FailureException.class, migration::migrate);
@@ -102,7 +100,7 @@ class SchemaMigrationRepairRefusalTest {
         assertThat(failed.code()).isEqualTo(expected);
         assertThat(failed.getCause()).isSameAs(failure);
         assertThat(failed.arguments()).containsExactlyElementsOf(arguments);
-        verifyNoInteractions(backfill, testCasesV17);
+        verifyNoInteractions(backfill);
     }
 
     @ParameterizedTest(name = "{1} for {0}")
@@ -113,10 +111,9 @@ class SchemaMigrationRepairRefusalTest {
         when(migrator.migrate()).thenReturn(List.of());
         MilestoneOrderBackfill backfill = mock(MilestoneOrderBackfill.class);
         doThrow(failure).when(backfill).backfill(any());
-        TestCaseV17Backfill testCasesV17 = mock(TestCaseV17Backfill.class);
         SchemaMigration migration = new SchemaMigration(provider(migrator), provider(mock(GrantApplier.class)),
                 provider(null), provider(mock(MilestoneNameRepairService.class)),
-                provider(backfill), provider(testCasesV17), mock(CliActor.class), new LedgerRefusals(),
+                provider(backfill), mock(CliActor.class), new LedgerRefusals(),
                 new RecordingOutput(), mock(CliMessages.class));
 
         FailureException failed = catchThrowableOfType(FailureException.class, migration::migrate);
@@ -124,34 +121,11 @@ class SchemaMigrationRepairRefusalTest {
         assertThat(failed.code()).isEqualTo(expected);
         assertThat(failed.getCause()).isSameAs(failure);
         assertThat(failed.arguments()).containsExactlyElementsOf(arguments);
-        verifyNoInteractions(testCasesV17);
 
         SchemaMigration without = new SchemaMigration(provider(migrator), provider(mock(GrantApplier.class)),
                 provider(null), provider(null),
-                provider(null), provider(null),
+                provider(null),
                 mock(CliActor.class), new LedgerRefusals(), new RecordingOutput(), mock(CliMessages.class));
         without.migrate();
-    }
-
-    @ParameterizedTest(name = "{1} for {0}")
-    @MethodSource("failures")
-    @DisplayName("v17 test case backfill failure ends migrate with a named failure (LEDGER_REFUSED or DATABASE_FAILED)")
-    void testCaseV17BackfillFailureEndsWithANamedFailure(RuntimeException failure, ErrorCode expected,
-            List<String> arguments) {
-        SchemaMigrator migrator = mock(SchemaMigrator.class);
-        when(migrator.migrate()).thenReturn(List.of());
-        TestCaseV17Backfill testCasesV17 = mock(TestCaseV17Backfill.class);
-        when(testCasesV17.backfill(org.mockito.ArgumentMatchers.any())).thenThrow(failure);
-        SchemaMigration migration = new SchemaMigration(provider(migrator), provider(mock(GrantApplier.class)),
-                provider(null), provider(mock(MilestoneNameRepairService.class)),
-                provider(mock(MilestoneOrderBackfill.class)), provider(testCasesV17), mock(CliActor.class),
-                new LedgerRefusals(), new RecordingOutput(), mock(CliMessages.class));
-
-        FailureException failed = catchThrowableOfType(FailureException.class, migration::migrate);
-
-        assertThat(failed).as("a named failure of the CLI").isNotNull();
-        assertThat(failed.code()).isEqualTo(expected);
-        assertThat(failed.getCause()).isSameAs(failure);
-        assertThat(failed.arguments()).containsExactlyElementsOf(arguments);
     }
 }

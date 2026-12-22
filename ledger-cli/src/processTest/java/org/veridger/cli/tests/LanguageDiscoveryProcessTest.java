@@ -10,15 +10,16 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import javax.tools.ToolProvider;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.veridger.application.tests.ingest.TestRecord.CaseLine;
+import org.veridger.application.tests.ingest.TestRecord.TestLine;
+import org.veridger.cli.tests.LanguageDiscovery.Discovery;
 import org.veridger.cli.tests.LanguageDiscovery.Run;
-import org.veridger.cli.tests.ScannedTestCase.SourceScanLanguage;
 import tools.jackson.databind.JsonNode;
 
 /** The runs of the discoverers: what they are given, how much of what they print is read, and how a run that hangs is ended. */
@@ -39,7 +40,7 @@ class LanguageDiscoveryProcessTest {
                         case "child" -> Thread.sleep(600_000);
                         default -> {
                             String line = "x".repeat(1023) + "\\n";
-                            for (int i = 0; i < 200; i++) {
+                            for (int i = 0; i < 1100; i++) {
                                 System.out.print(line);
                                 System.err.print(line);
                             }
@@ -78,6 +79,7 @@ class LanguageDiscoveryProcessTest {
         assertThat(run.exit()).isZero();
         assertThat(run.output()).hasSize(LanguageDiscovery.MAX_STREAM_BYTES);
         assertThat(run.errors()).hasSize(LanguageDiscovery.MAX_STREAM_BYTES);
+        assertThat(run.errorText()).as("a text that was cut says so").endsWith("[...]");
     }
 
     @Test
@@ -106,40 +108,47 @@ class LanguageDiscoveryProcessTest {
                 .isEqualTo(" a b\0c\0".getBytes(StandardCharsets.UTF_8));
 
         Path root = Files.createDirectories(dir.resolve("root"));
-        Files.writeString(root.resolve("veridger-test-kinds.txt"), "** = UNIT\n", StandardCharsets.UTF_8);
         // a leading space, which every file system the product runs on allows in a name and a trimmed list loses
-        Path odd = Files.writeString(root.resolve(" leading space.test.js"), "test('odd name', () => {});\n",
-                StandardCharsets.UTF_8);
+        Path odd = Files.writeString(root.resolve(" leading space.test.js"),
+                "veridgerKind('UNIT');\ntest('odd name', () => {});\n", StandardCharsets.UTF_8);
 
-        List<CaseLine> cases = new LanguageDiscovery(Duration.ofMinutes(2)).discover(SourceScanLanguage.JS, List.of(odd), root,
-                null);
+        Discovery found = new LanguageDiscovery(Duration.ofMinutes(2)).discover(SourceScanLanguage.JS, List.of(odd), root, null);
 
-        assertThat(cases).extracting(c -> c.testRef().value()).containsExactly("odd name");
+        assertThat(found.refusal()).isNull();
+        assertThat(found.tests()).extracting(TestLine::name).singleElement().asString().endsWith("leading space.test.js > odd name");
+    }
+
+    /** Writes the sources of an entry of the vectors into a folder of its own and discovers their tests. */
+    private Discovery discover(LanguageDiscovery discovery, SourceScanLanguage language, JsonNode entry) throws IOException {
+        Path root = Files.createTempDirectory(dir, "vector-");
+        List<Path> files = new ArrayList<>();
+        for (JsonNode file : entry.required("files")) {
+            Path source = root.resolve(file.required("path").asString());
+            Files.createDirectories(source.getParent());
+            files.add(Files.writeString(source, file.required("source").asString(), StandardCharsets.UTF_8));
+        }
+        return discovery.discover(language, files, root, null);
     }
 
     @Test
-    @DisplayName("the JS and Python sources of the contract vectors give, through the discoverers tests-scan runs, the test_ref and the case_kind the contract names")
-    void theDiscoverersNameTheCasesOfTheVectors() throws Exception {
-        JsonNode testRefs = ManifestContractVectorsTest.vectors().get("testRefs");
+    @DisplayName("the JS and Python sources of the contract vectors give, through the discoverers tests-scan runs, the tests, kinds and "
+            + "numbers the contract names, and the refused ones name their problems")
+    void theDiscoverersFollowTheVectors() throws Exception {
+        JsonNode sources = ManifestContractVectorsTest.vectors().required("sources");
         LanguageDiscovery discovery = new LanguageDiscovery(Duration.ofMinutes(2));
-        int checked = 0;
         for (SourceScanLanguage language : List.of(SourceScanLanguage.JS, SourceScanLanguage.PYTHON)) {
-            for (JsonNode entry : testRefs.get(language == SourceScanLanguage.JS ? "js" : "python")) {
-                Path root = Files.createTempDirectory(dir, "vector-");
-                Files.writeString(root.resolve("veridger-test-kinds.txt"), testRefs.get("kindMap").asString(),
-                        StandardCharsets.UTF_8);
-                Path source = root.resolve(entry.get("path").asString());
-                Files.createDirectories(source.getParent());
-                Files.writeString(source, entry.get("source").asString(), StandardCharsets.UTF_8);
-
-                List<String> found = discovery.discover(language, List.of(source), root, null).stream()
-                        .map(ManifestContractVectorsTest::describe).toList();
-
-                assertThat(found).as(entry.get("name").asString())
-                        .containsExactlyElementsOf(ManifestContractVectorsTest.expectedCases(entry));
-                checked += found.size();
+            for (JsonNode entry : sources.required(language.token())) {
+                String title = entry.required("name").asString();
+                Discovery found = discover(discovery, language, entry);
+                assertThat(found.refusal()).as(title).isNull();
+                assertThat(found.tests().stream().map(test ->
+                        ManifestContractVectorsTest.describe(test.name(), test.caseKind(), test.caseIds()))).as(title)
+                        .containsExactlyElementsOf(ManifestContractVectorsTest.expectedTests(entry));
+            }
+            for (JsonNode entry : sources.required("refused").required(language.token())) {
+                assertThat(discover(discovery, language, entry).refusal()).as(entry.required("why").asString())
+                        .contains(ManifestContractVectorsTest.texts(entry.required("mentions")));
             }
         }
-        assertThat(checked).isGreaterThanOrEqualTo(11);
     }
 }

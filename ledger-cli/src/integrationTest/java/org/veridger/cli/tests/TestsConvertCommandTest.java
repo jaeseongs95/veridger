@@ -13,6 +13,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.Properties;
 import java.util.regex.PatternSyntaxException;
 import java.util.zip.GZIPOutputStream;
 import org.junit.jupiter.api.DisplayName;
@@ -39,7 +40,7 @@ import org.veridger.testing.DirectoryLinks;
 
 /**
  * {@code tests-convert} on the real wiring of the command line tool: JUnit XML of four reporters in, one file of the Veridger test
- * manifest v2 out, with no server, no database and no project.
+ * manifest v3 out, with no server, no database and no project.
  */
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class TestsConvertCommandTest {
@@ -60,67 +61,83 @@ class TestsConvertCommandTest {
         return file;
     }
 
+    /** A test case element with the property that carries its numbers, and {@code inner} after it. */
+    private static String numbered(String attributes, String numbers, String inner) {
+        return "<testcase " + attributes + "><properties><property name=\"veridger.case_id\" value=\"" + numbers
+                + "\"/></properties>" + inner + "</testcase>";
+    }
+
     @Test
-    @DisplayName("TCM-CLI-01 Surefire, Gradle, jest-junit and pytest XML (one of them gzip, found by a quoted glob) become one manifest file of result lines, header first, with no ledger id and no project")
+    @DisplayName("TCM-CLI-01 Surefire, Gradle, jest-junit and pytest XML (one of them gzip, found by a quoted glob) become one manifest file with a result line for each number, header first, with no other ledger id and no project")
     void convertsFourReporters(Cli cli) throws Exception {
         write("reports/surefire/TEST-org.example.CartTest.xml", """
                 <testsuite name="org.example.CartTest">
-                  <testcase name="addsItem" classname="org.example.CartTest" time="0.012"/>
-                  <testcase name="removesItem" classname="org.example.CartTest" time="0.1">
-                    <flakyFailure message="expected 1 but was 2"><system-out>%s</system-out></flakyFailure>
-                  </testcase>
+                  %s
+                  %s
+                  <testcase name="hasNoNumber" classname="org.example.CartTest" time="0.1"/>
                 </testsuite>
-                """.formatted(SECRET));
+                """.formatted(
+                numbered("name=\"addsItem\" classname=\"org.example.CartTest\" time=\"0.012\"",
+                        "SHOP-TC-UNIT-0001, SHOP-TC-UNIT-0002", ""),
+                numbered("name=\"removesItem\" classname=\"org.example.CartTest\" time=\"0.1\"", "SHOP-TC-UNIT-0003",
+                        "<flakyFailure message=\"expected 1 but was 2\"><system-out>" + SECRET + "</system-out></flakyFailure>")));
         write("reports/gradle/TEST-org.example.OrderTest.xml", """
                 <testsuite name="org.example.OrderTest">
-                  <testcase name="places()" classname="org.example.OrderTest" time="0.2">
-                    <failure message="see ACME-I-0001">trace</failure>
-                  </testcase>
+                  %s
                 </testsuite>
-                """);
+                """.formatted(numbered("name=\"places()\" classname=\"org.example.OrderTest\" time=\"0.2\"", "SHOP-TC-INT-0001",
+                "<failure message=\"see ACME-I-0001\">trace</failure>")));
         write("reports/jest/junit.xml", """
                 <testsuites><testsuite name="Cart">
-                  <testcase classname="Cart totals" name="Cart totals" time="0.01" file="src/cart.test.ts"/>
+                  %s
+                  %s
                 </testsuite></testsuites>
-                """);
+                """.formatted(numbered("classname=\"Cart\" name=\"totals 1\" time=\"0.01\"", "SHOP-TC-E2E-0001", ""),
+                numbered("classname=\"Cart\" name=\"totals 2\" time=\"0.02\"", "SHOP-TC-E2E-0001", "<failure message=\"no\"/>")));
         ByteArrayOutputStream packed = new ByteArrayOutputStream();
         try (GZIPOutputStream gzip = new GZIPOutputStream(packed)) {
             gzip.write("""
                     <testsuites><testsuite name="pytest">
-                      <testcase classname="tests.test_cart" name="test_skip"><skipped message="no db"/></testcase>
+                      %s
                     </testsuite></testsuites>
-                    """.getBytes(StandardCharsets.UTF_8));
+                    """.formatted(numbered("classname=\"tests.test_cart\" name=\"test_skip\"", "SHOP-TC-INT-0002",
+                    "<skipped message=\"no db\"/>")).getBytes(StandardCharsets.UTF_8));
         }
         Files.write(tmp.resolve("reports/pytest.xml.gz"), packed.toByteArray());
         Path out = tmp.resolve("results.ndjson");
 
         RecordingOutput output = new RecordingOutput();
         Outcome outcome = run(cli, output, "tests-convert", tmp.resolve("reports") + "/**/*.xml",
-                tmp.resolve("reports/pytest.xml.gz").toString(), "--out=" + out);
+                tmp.resolve("reports/pytest.xml.gz").toString(), "--suite=shop", "--variant=ubuntu", "--out=" + out);
 
         assertThat(outcome.exitCode()).isZero();
         List<String> lines = Files.readAllLines(out, StandardCharsets.UTF_8);
-        assertThat(lines).hasSize(6);
-        assertThat(lines.getFirst()).startsWith("{\"format_version\":2,\"kind\":\"header\",\"tool\":\"ledger-cli tests-convert\"");
-        assertThat(lines.subList(1, 6)).containsExactlyInAnyOrder(
-                "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"org.example.OrderTest.places()\",\"outcome\":\"FAIL\",\"duration_ms\":200,\"message\":\"see [id]\"}",
-                "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"Cart totals\",\"outcome\":\"PASS\",\"duration_ms\":10}",
-                "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"org.example.CartTest.addsItem\",\"outcome\":\"PASS\",\"duration_ms\":12}",
-                "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"org.example.CartTest.removesItem\",\"outcome\":\"PASS\",\"flaky\":true,\"attempts\":2,\"duration_ms\":100,\"message\":\"expected 1 but was 2\"}",
-                "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"tests.test_cart.test_skip\",\"outcome\":\"SKIP\",\"message\":\"no db\"}");
+        assertThat(lines).hasSize(7);
+        assertThat(lines.getFirst()).startsWith("{\"format_version\":3,\"kind\":\"header\",\"tool\":\"ledger-cli tests-convert\"")
+                .endsWith("\"suite\":\"shop\",\"variant\":\"ubuntu\"}");
+        assertThat(lines.subList(1, 7)).containsExactlyInAnyOrder(
+                "{\"format_version\":3,\"kind\":\"result\",\"case_id\":\"SHOP-TC-INT-0001\",\"outcome\":\"FAIL\",\"duration_ms\":200,\"message\":\"see [id]\"}",
+                "{\"format_version\":3,\"kind\":\"result\",\"case_id\":\"SHOP-TC-E2E-0001\",\"outcome\":\"FAIL\",\"attempts\":2,\"duration_ms\":30,\"message\":\"no\",\"part_count\":2,\"parts\":["
+                        + "{\"name\":\"Cart.totals 2\",\"outcome\":\"FAIL\",\"duration_ms\":20,\"message\":\"no\"},{\"name\":\"Cart.totals 1\",\"outcome\":\"PASS\",\"duration_ms\":10}]}",
+                "{\"format_version\":3,\"kind\":\"result\",\"case_id\":\"SHOP-TC-UNIT-0001\",\"outcome\":\"PASS\",\"duration_ms\":12}",
+                "{\"format_version\":3,\"kind\":\"result\",\"case_id\":\"SHOP-TC-UNIT-0002\",\"outcome\":\"PASS\",\"duration_ms\":12}",
+                "{\"format_version\":3,\"kind\":\"result\",\"case_id\":\"SHOP-TC-UNIT-0003\",\"outcome\":\"PASS\",\"flaky\":true,\"attempts\":2,\"duration_ms\":100,\"message\":\"expected 1 but was 2\"}",
+                "{\"format_version\":3,\"kind\":\"result\",\"case_id\":\"SHOP-TC-INT-0002\",\"outcome\":\"SKIP\",\"message\":\"no db\"}");
         String written = Files.readString(out);
         assertThat(written).doesNotContain(SECRET, "ACME", "project");
-        assertThat(output.info()).contains("\"files\":4", "\"cases\":5", "\"pass\":3", "\"fail\":1", "\"skip\":1", "\"flaky\":1");
+        assertThat(output.info()).contains("\"files\":4", "\"tests\":7", "\"unnumbered\":1", "\"cases\":6", "\"pass\":3",
+                "\"fail\":2", "\"skip\":1", "\"flaky\":1");
     }
 
     @Test
-    @DisplayName("TCM-CLI-02 the command writes results only, so --manifest, --framework and --default-kind are unknown; without --out nothing is written and the first keys are previewed")
+    @DisplayName("TCM-CLI-02 the command writes results only, so --manifest, --framework and --default-kind are unknown; without --out nothing is written, and the first numbers and the count of tests without one are printed")
     void resultsOnlyAndPreview(Cli cli) throws Exception {
         Path xml = write("junit.xml", """
                 <testsuites><testsuite name="Cart">
-                  <testcase classname="Cart totals" name="Cart totals" file="src/cart.test.ts"/>
+                  %s
+                  <testcase classname="Cart" name="has no number"/>
                 </testsuite></testsuites>
-                """);
+                """.formatted(numbered("classname=\"Cart\" name=\"totals\"", "SHOP-TC-UNIT-0001", "")));
         for (String removed : List.of("--manifest", "--framework=jest", "--default-kind=E2E")) {
             Path out = tmp.resolve("removed.ndjson");
             assertThat(run(cli, new RecordingOutput(), "tests-convert", xml.toString(), removed, "--out=" + out).exitCode())
@@ -136,7 +153,30 @@ class TestsConvertCommandTest {
                 assertThat(after.count()).isEqualTo(files);
             }
         }
-        assertThat(preview.info()).contains("\"firstTestRefs\":[\"Cart totals\"]").doesNotContain("\"out\"");
+        assertThat(preview.info()).contains("\"tests\":2", "\"unnumbered\":1", "\"firstCases\":[\"SHOP-TC-UNIT-0001\"]")
+                .doesNotContain("\"out\"");
+    }
+
+    @Test
+    @DisplayName("a report without a number is counted, but there is nothing to write; a wrong number, suite or variant is refused")
+    void reportsWithoutUsableNumbers(Cli cli) throws Exception {
+        Path none = write("none.xml", "<testsuite><testcase name=\"t\"/></testsuite>");
+        Path wrong = write("wrong.xml", "<testsuite>" + numbered("name=\"t\"", "SHOP-TC-1", "") + "</testsuite>");
+        Path out = tmp.resolve("out.ndjson");
+
+        RecordingOutput counted = new RecordingOutput();
+        assertThat(run(cli, counted, "tests-convert", none.toString()).exitCode()).isZero();
+        assertThat(counted.info()).contains("\"tests\":1", "\"unnumbered\":1", "\"cases\":0");
+        Outcome nothing = run(cli, new RecordingOutput(), "tests-convert", none.toString(), "--out=" + out);
+        assertThat(nothing.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+        assertThat(nothing.refusal().orElseThrow().arguments().get(1)).contains("veridger.case_id");
+        assertThat(run(cli, new RecordingOutput(), "tests-convert", wrong.toString()).refusal().orElseThrow().arguments().get(1))
+                .contains("test case number");
+        for (String option : List.of("--suite=a b", "--variant=.x")) {
+            assertThat(run(cli, new RecordingOutput(), "tests-convert", none.toString(), option).code()).as(option)
+                    .contains(ErrorCode.TESTS_SUITE_INVALID);
+        }
+        assertThat(out).doesNotExist();
     }
 
     @Test
@@ -161,7 +201,7 @@ class TestsConvertCommandTest {
             assertThat(left.map(p -> p.getFileName().toString())).noneMatch(name -> name.endsWith(".part"));
         }
 
-        Path manifest = write("m.ndjson", "{\"format_version\":2,\"kind\":\"header\"}\n");
+        Path manifest = write("m.ndjson", "{\"format_version\":3,\"kind\":\"header\",\"suite\":\"junit5\"}\n");
         assertThat(run(cli, new RecordingOutput(), "tests-convert", manifest.toString()).failure())
                 .isInstanceOfSatisfying(CliException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_FILE_INVALID));
 
@@ -179,7 +219,7 @@ class TestsConvertCommandTest {
     @DisplayName("TCM-CLI-04 every problem of a refused test file has a text in the default and the Korean bundle")
     void everyProblemHasAText() throws Exception {
         for (String bundle : List.of("messages.properties", "messages_ko.properties")) {
-            java.util.Properties texts = new java.util.Properties();
+            Properties texts = new Properties();
             try (var in = new java.io.InputStreamReader(
                     new org.springframework.core.io.ClassPathResource(bundle).getInputStream(), StandardCharsets.UTF_8)) {
                 texts.load(in);
@@ -211,7 +251,7 @@ class TestsConvertCommandTest {
                 });
 
         Path missingDirTarget = tmp.resolve("no-such-dir").resolve("out.ndjson");
-        assertThatThrownBy(() -> TestsConvertCommand.write(missingDirTarget, List.of()))
+        assertThatThrownBy(() -> TestsConvertCommand.write(missingDirTarget, "junit", null, List.of()))
                 .isInstanceOfSatisfying(FailureException.class, e -> {
                     assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_FAILED);
                     assertThat(e.getCause()).isInstanceOf(IOException.class);
@@ -264,14 +304,6 @@ class TestsConvertCommandTest {
         assertThat(run(cli, new RecordingOutput(), "tests-upload", "plan", xml.toString(), "--out=" + escapedUpload).failure())
                 .isInstanceOfSatisfying(UsageException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID));
         assertThat(outsideSub.resolve("escaped-upload.ndjson")).doesNotExist();
-
-        // Direct case_id result lines populate preview keys via caseId() when testRef() is null
-        var manualLine = new org.veridger.application.tests.ingest.TestRecord.ResultLine(
-                null, "ACME-TC-MANUAL-0001", org.veridger.domain.rule.TestOutcome.PASS, false, 1, 5L, null, 2);
-        var summary = TestsConvertCommand.summary(1, List.of(manualLine), null);
-        assertThat(summary.cases()).isEqualTo(1);
-        assertThat(summary.pass()).isEqualTo(1);
-        assertThat(summary.firstTestRefs()).containsExactly("ACME-TC-MANUAL-0001");
     }
 
     @Test
@@ -310,7 +342,8 @@ class TestsConvertCommandTest {
     @Test
     @DisplayName("another file that takes the path of the new output before it gets the name is never the output")
     void aSwappedOutputIsNeverPutIntoPlace() {
-        SwappedFile.assertNeverInstalled(tmp, folder -> TestsConvertCommand.write(folder.resolve("out.ndjson"), List.of()),
+        SwappedFile.assertNeverInstalled(tmp,
+                folder -> TestsConvertCommand.write(folder.resolve("out.ndjson"), "junit", null, List.of()),
                 () -> assertThat(tmp.resolve("out.ndjson")).content().startsWith("{\"").contains("ledger-cli tests-convert"));
     }
 }
