@@ -2,6 +2,8 @@
 
 [한국어](independent-review.ko.md) · [Guide index](guide.md)
 
+These are the review guidelines that the maker of Veridger uses in practice, given as one example. Veridger does not enforce them. The owner of a project decides what counts as a defect and how strict a review is. Adapt this document or write guidelines of your own. Whichever guidelines you use, the owner sets them, and the side under review does not change them.
+
 An independent review is the work in which a side that did not make the thing checks for itself whether "it is really done". The side that made it cannot suspect what it missed itself, and the existence of a record is not evidence that its content is true. The review is therefore exclusive, adversarial and independent. Do not trust the claims and summaries of the work session; check by running things yourself, and record every defect and every improvement you find in the `Veridger` ledger.
 
 Order: **set the scope and pin the commit (section 2) → check the purposes and the invariants by running them, and attack the security yourself (section 3) → compare against the gates (section 4) → give the verdict and record it (sections 5 and 6).**
