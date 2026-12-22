@@ -16,6 +16,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.repository.TestRunRepository.CaseResult;
 import org.veridger.database.repository.TestRunRepository.Result;
@@ -298,6 +300,85 @@ class TestRunRepositoryTest {
                 .containsExactly(first.id());
         assertThat(runs.caseResultsPage(project, cases.get(0), Long.MAX_VALUE, 1)).hasSize(1);
         assertThat(runs.caseResultsPage(project, cases.get(2), Long.MAX_VALUE, 10)).isEmpty();
+    }
+
+    /** Every column of the state of a case in the milestone, in the order of the table; none when it has no state. */
+    private List<Map<String, @Nullable Object>> stateOf(String caseId) {
+        return ctx.bean(JdbcClient.class).sql("SELECT outcome, flaky_flag, last_run_id, publish_seq, result_at, non_ci_outcome, "
+                + "non_ci_flaky_flag, non_ci_run_id, non_ci_publish_seq, non_ci_result_at FROM test_case_state "
+                + "WHERE project_id = :project AND milestone_id = :milestone AND case_id = :case")
+                .param("project", project).param("milestone", milestone).param("case", caseId).query().listOfRows();
+    }
+
+    private Run applied(long no, TestRunSource source, long publishSeq, List<Result> results) {
+        Run run = run(no, milestone, source, TestRunState.OPEN);
+        ctx.txVoid(() -> {
+            runs.insertResults(run.id(), results);
+            runs.applyRun(project, milestone, run, publishSeq, T0.plusSeconds(publishSeq));
+        });
+        return run;
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TestRunSource.class, names = {"LOCAL", "CI"})
+    @DisplayName("a run replaces the states of its own cases and adds the missing ones; a result published before the state of a case, or together with it, does not replace it")
+    void anOlderResultDoesNotReplaceANewerOne(TestRunSource source) {
+        applied(1, source, 3, List.of(result(0, TestOutcome.PASS)));
+        List<Map<String, @Nullable Object>> newest = stateOf(cases.getFirst());
+
+        applied(2, source, 2, List.of(result(0, TestOutcome.FAIL), result(1, TestOutcome.FAIL)));
+        applied(3, source, 3, List.of(result(0, TestOutcome.ERROR)));
+
+        assertThat(stateOf(cases.getFirst())).isEqualTo(newest);
+        assertThat(stateOf(cases.get(1))).singleElement().satisfies(state -> assertThat(state)
+                .containsEntry("outcome", "FAIL").containsEntry("publish_seq", 2L));
+        assertThat(stateOf(cases.get(2))).isEmpty();
+
+        Run later = applied(4, source, 4, List.of(new Result(cases.getFirst(), 1, TestOutcome.PASS, true, 2, 10L, null)));
+        assertThat(stateOf(cases.getFirst())).singleElement().satisfies(state -> assertThat(state)
+                .containsEntry("outcome", "PASS").containsEntry("flaky_flag", 1).containsEntry("last_run_id", later.id())
+                .containsEntry("publish_seq", 4L));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TestRunSource.class, names = {"LOCAL", "CI"})
+    @DisplayName("a case that is no longer linked to the milestone gets no state from a run that has a result of it, and one that is left over stays as it is")
+    void anUnlinkedCaseGetsNoState(TestRunSource source) {
+        applied(1, source, 1, List.of(result(1, TestOutcome.PASS)));
+        List<Map<String, @Nullable Object>> leftOver = stateOf(cases.get(1));
+        ctx.txVoid(() -> {
+            ctx.bean(TestCaseRepository.class).unlinkCase(project, cases.get(0), milestone);
+            ctx.bean(TestCaseRepository.class).unlinkCase(project, cases.get(1), milestone);
+        });
+
+        applied(2, source, 2, List.of(result(0, TestOutcome.PASS), result(1, TestOutcome.FAIL), result(2, TestOutcome.PASS)));
+
+        assertThat(stateOf(cases.get(0))).as("linked to the other milestone only").isEmpty();
+        assertThat(stateOf(cases.get(1))).isEqualTo(leftOver);
+        assertThat(stateOf(cases.get(2))).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("a run of CI moves the latest result of a case and leaves its latest result outside CI; a run outside CI moves both")
+    void aCiRunLeavesTheResultOutsideCi() {
+        Run local = applied(1, TestRunSource.LOCAL, 1, List.of(result(0, TestOutcome.PASS)));
+        Map<String, @Nullable Object> before = stateOf(cases.getFirst()).getFirst();
+
+        Run ci = applied(2, TestRunSource.CI, 2, List.of(result(0, TestOutcome.FAIL), result(1, TestOutcome.FAIL)));
+
+        Map<String, @Nullable Object> after = stateOf(cases.getFirst()).getFirst();
+        assertThat(after).containsEntry("outcome", "FAIL").containsEntry("last_run_id", ci.id()).containsEntry("publish_seq", 2L);
+        assertThat(before).containsEntry("non_ci_outcome", "PASS").containsEntry("non_ci_run_id", local.id())
+                .containsEntry("non_ci_publish_seq", 1L);
+        for (String kept : List.of("non_ci_outcome", "non_ci_flaky_flag", "non_ci_run_id", "non_ci_publish_seq", "non_ci_result_at")) {
+            assertThat(after.get(kept)).as(kept).isEqualTo(before.get(kept));
+            assertThat(stateOf(cases.get(1)).getFirst().get(kept)).as("%s of a case that only CI ran", kept).isNull();
+        }
+
+        Run oauth = applied(3, TestRunSource.OAUTH, 3, List.of(result(0, TestOutcome.ERROR)));
+        assertThat(stateOf(cases.getFirst()).getFirst()).containsEntry("outcome", "ERROR").containsEntry("last_run_id", oauth.id())
+                .containsEntry("non_ci_outcome", "ERROR").containsEntry("non_ci_run_id", oauth.id())
+                .containsEntry("non_ci_publish_seq", 3L);
     }
 
     @Test

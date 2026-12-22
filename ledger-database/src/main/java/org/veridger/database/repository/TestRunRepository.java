@@ -63,6 +63,10 @@ public class TestRunRepository {
             int notRun, int waived, long publishSeq, long version) {
     }
 
+    /** The case of the row {@code %s} is linked to the milestone now. */
+    private static final String LINKED_CASE = "EXISTS (SELECT 1 FROM test_case_milestone tcm WHERE tcm.project_id = :project "
+            + "AND tcm.milestone_id = :milestone AND tcm.case_id = %s.case_id)";
+
     private static final String RUN_COLUMNS = "id, project_id, milestone_id, run_no, run_key, params_sha256, "
             + "environment, source, ci_subject, ci_ref, ci_commit, expected_shards, state, publish_seq, pass_count, "
             + "fail_count, error_count, skip_count, flaky_count, created_by, created_at, published_at, version";
@@ -571,67 +575,41 @@ public class TestRunRepository {
     }
 
     /**
-     * Moves {@code test_case_state} forward from {@code test_result} for cases that are STILL linked to the milestone
-     * ({@code EXISTS test_case_milestone}), preventing orphaned state rows if a case was unlinked mid-upload.
+     * Moves {@code test_case_state} forward from the results of the run. Only cases that are STILL linked to the milestone take
+     * part, so a case that was unlinked mid-upload leaves no orphaned state row, and the state of a later publication stays. A run
+     * of CI leaves the {@code non_ci_} columns as they are.
      */
     public void applyRun(String project, String milestone, Run run, long publishSeq, Instant at) {
         java.time.LocalDateTime when = Objects.requireNonNull(UtcTime.toDb(at));
         boolean nonCi = run.source() != TestRunSource.CI;
-        int added;
-        if (nonCi) {
-            jdbc.sql("UPDATE test_case_state SET "
-                    + "outcome = (SELECT r.outcome FROM test_result r WHERE r.run_id = :run "
-                    + "AND r.case_id = test_case_state.case_id), "
-                    + "flaky_flag = (SELECT r.flaky_flag FROM test_result r WHERE r.run_id = :run "
-                    + "AND r.case_id = test_case_state.case_id), "
-                    + "last_run_id = :run, publish_seq = :seq, result_at = :at, "
-                    + "non_ci_outcome = (SELECT r.outcome FROM test_result r WHERE r.run_id = :run "
-                    + "AND r.case_id = test_case_state.case_id), "
-                    + "non_ci_flaky_flag = (SELECT r.flaky_flag FROM test_result r WHERE r.run_id = :run "
-                    + "AND r.case_id = test_case_state.case_id), "
-                    + "non_ci_run_id = :run, non_ci_publish_seq = :seq, non_ci_result_at = :at "
-                    + "WHERE project_id = :project AND milestone_id = :milestone AND publish_seq < :seq "
-                    + "AND EXISTS (SELECT 1 FROM test_case_milestone tcm WHERE tcm.project_id = :project "
-                    + "AND tcm.milestone_id = :milestone AND tcm.case_id = test_case_state.case_id) "
-                    + "AND EXISTS (SELECT 1 FROM test_result r WHERE r.run_id = :run AND r.case_id = test_case_state.case_id)")
-                    .param("run", run.id()).param("seq", publishSeq).param("at", when)
-                    .param("project", project).param("milestone", milestone).update();
-            added = jdbc.sql("INSERT INTO test_case_state (project_id, milestone_id, case_id, outcome, flaky_flag, "
-                    + "last_run_id, publish_seq, result_at, non_ci_outcome, non_ci_flaky_flag, non_ci_run_id, "
-                    + "non_ci_publish_seq, non_ci_result_at) "
-                    + "SELECT :project, :milestone, r.case_id, r.outcome, r.flaky_flag, :run, :seq, :at, "
-                    + "r.outcome, r.flaky_flag, :run, :seq, :at FROM test_result r WHERE r.run_id = :run "
-                    + "AND EXISTS (SELECT 1 FROM test_case_milestone tcm WHERE tcm.project_id = :project "
-                    + "AND tcm.milestone_id = :milestone AND tcm.case_id = r.case_id) "
-                    + "AND NOT EXISTS (SELECT 1 FROM test_case_state s WHERE s.project_id = :project "
-                    + "AND s.milestone_id = :milestone AND s.case_id = r.case_id)")
-                    .param("project", project).param("milestone", milestone)
-                    .param("run", run.id()).param("seq", publishSeq).param("at", when).update();
-        } else {
-            jdbc.sql("UPDATE test_case_state SET "
-                    + "outcome = (SELECT r.outcome FROM test_result r WHERE r.run_id = :run "
-                    + "AND r.case_id = test_case_state.case_id), "
-                    + "flaky_flag = (SELECT r.flaky_flag FROM test_result r WHERE r.run_id = :run "
-                    + "AND r.case_id = test_case_state.case_id), "
-                    + "last_run_id = :run, publish_seq = :seq, result_at = :at "
-                    + "WHERE project_id = :project AND milestone_id = :milestone AND publish_seq < :seq "
-                    + "AND EXISTS (SELECT 1 FROM test_case_milestone tcm WHERE tcm.project_id = :project "
-                    + "AND tcm.milestone_id = :milestone AND tcm.case_id = test_case_state.case_id) "
-                    + "AND EXISTS (SELECT 1 FROM test_result r WHERE r.run_id = :run AND r.case_id = test_case_state.case_id)")
-                    .param("run", run.id()).param("seq", publishSeq).param("at", when)
-                    .param("project", project).param("milestone", milestone).update();
-            added = jdbc.sql("INSERT INTO test_case_state (project_id, milestone_id, case_id, outcome, flaky_flag, "
-                    + "last_run_id, publish_seq, result_at) SELECT :project, :milestone, r.case_id, r.outcome, "
-                    + "r.flaky_flag, :run, :seq, :at FROM test_result r WHERE r.run_id = :run "
-                    + "AND EXISTS (SELECT 1 FROM test_case_milestone tcm WHERE tcm.project_id = :project "
-                    + "AND tcm.milestone_id = :milestone AND tcm.case_id = r.case_id) "
-                    + "AND NOT EXISTS (SELECT 1 FROM test_case_state s WHERE s.project_id = :project "
-                    + "AND s.milestone_id = :milestone AND s.case_id = r.case_id)")
-                    .param("project", project).param("milestone", milestone)
-                    .param("run", run.id()).param("seq", publishSeq).param("at", when).update();
-        }
+        jdbc.sql(updateStates(nonCi)).param("run", run.id()).param("seq", publishSeq).param("at", when)
+                .param("project", project).param("milestone", milestone).update();
+        int added = jdbc.sql(insertStates(nonCi)).param("run", run.id()).param("seq", publishSeq).param("at", when)
+                .param("project", project).param("milestone", milestone).update();
         // the first run of a large milestone writes a state row for each case, which the standings read next
         PlannerStatistics.refreshAfter(jdbc, PlannerStatistics.Table.TEST_CASE_STATE, added);
+    }
+
+    private static String updateStates(boolean nonCi) {
+        return "UPDATE test_case_state SET (outcome, flaky_flag" + (nonCi ? ", non_ci_outcome, non_ci_flaky_flag" : "")
+                + ") = (SELECT r.outcome, r.flaky_flag" + (nonCi ? ", r.outcome, r.flaky_flag" : "")
+                + " FROM test_result r WHERE r.run_id = :run AND r.case_id = test_case_state.case_id), "
+                + "last_run_id = :run, publish_seq = :seq, result_at = :at"
+                + (nonCi ? ", non_ci_run_id = :run, non_ci_publish_seq = :seq, non_ci_result_at = :at" : "")
+                + " WHERE project_id = :project AND milestone_id = :milestone AND publish_seq < :seq "
+                + "AND case_id IN (SELECT r.case_id FROM test_result r WHERE r.run_id = :run) AND "
+                + LINKED_CASE.formatted("test_case_state");
+    }
+
+    private static String insertStates(boolean nonCi) {
+        return "INSERT INTO test_case_state (project_id, milestone_id, case_id, outcome, flaky_flag, last_run_id, publish_seq, "
+                + "result_at" + (nonCi ? ", non_ci_outcome, non_ci_flaky_flag, non_ci_run_id, non_ci_publish_seq, non_ci_result_at"
+                        : "")
+                + ") SELECT :project, :milestone, r.case_id, r.outcome, r.flaky_flag, :run, :seq, :at"
+                + (nonCi ? ", r.outcome, r.flaky_flag, :run, :seq, :at" : "")
+                + " FROM test_result r WHERE r.run_id = :run AND " + LINKED_CASE.formatted("r")
+                + " AND NOT EXISTS (SELECT 1 FROM test_case_state s WHERE s.project_id = :project "
+                + "AND s.milestone_id = :milestone AND s.case_id = r.case_id)";
     }
 
     /** Runs that are still OPEN or SEALED and began before {@code before}, oldest first. */
