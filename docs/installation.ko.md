@@ -350,6 +350,7 @@ JDBC 드라이버는 사용자의 것입니다. Veridger의 서명이 이를 보
 
 - **직접 빌드한 jar는 검증하지 않습니다.** `SHA256SUMS`와 그 서명이 없는 jar 디렉터리는 그대로 설치합니다(직접 빌드한 것은 서명되어 있지 않습니다). 설치기를 실행하기 전에 관리자만 바꿀 수 있는 폴더로 빌드하거나 jar를 복사하고, 또는 서명된 릴리스를 설치합니다(`--download`, 또는 릴리스 파일이 든 jar 디렉터리).
 - **설치기 자신은 놓인 곳에서 실행됩니다.** `install.cmd`는 실행 중에 자기 파일을 읽으므로, 관리자 권한 없는 사용자 프로그램도 바꿀 수 있는 폴더(다운로드 폴더, 바탕 화면)에 둔 사본은 그 폴더만큼만 안전합니다. `install.cmd`와 `veridger-updater.cmd`를 관리자만 바꿀 수 있는 폴더(예: `C:\Program Files` 아래의 새 폴더)에 두고 그곳에서 실행합니다.
+- **인자에 쓸 수 없는 문자가 있습니다.** `install.cmd`, `install-hook.cmd`, `veridger-updater.cmd`는 인자가 비어 있거나 너무 길 때, `& | < > ^ % !` 가운데 하나나 안쪽 따옴표가 있을 때, 백슬래시로 끝날 때 `refused argument`로 멈춥니다. JDBC URL에 그런 문자가 필요하면 `--jdbc-url`을 빼고 설치기의 질문에 답합니다.
 
 릴리스를 내려받아 `SHA256SUMS`의 서명과 모든 해시를 검증하는 대화형 설치는 `deploy\install.cmd --java <java-exe> --download [vX.Y.Z|latest]`로 실행합니다(기본값은 스크립트의 릴리스). Windows 기본 시스템 도구(`curl.exe`, 선택 기능인 OpenSSH 클라이언트의 `OpenSSH\ssh-keygen.exe`, `certutil.exe`, `icacls.exe`, `whoami.exe`, `net.exe`)만 씁니다. 설치기는 관리 웹 업데이트를 위한 호스트 업데이터 스크립트(`veridger-updater.cmd`)도 작업 스케줄러에 함께 등록합니다.
 
