@@ -58,6 +58,8 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.LockOrder;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.Scope;
+import org.veridger.domain.rule.SpecStatus;
+import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
@@ -558,7 +560,9 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 row.requireNotVerified();
                 Spec after = row.edited(f, now);
                 boolean moved = !Objects.equals(row.projectId(), after.projectId());
-                if (moved && (row.id().number().isPresent() || !specs.findByParentId(row.id()).isEmpty())) {
+                // a completion was decided on the conditions of the project it was reported in, so it does not count in another
+                if (moved && (row.id().number().isPresent() || row.status() == SpecStatus.COMPLETED
+                        || !specs.findByParentId(row.id()).isEmpty())) {
                     throw new TransitionException(TransitionCode.PROJECT_MOVE_FORBIDDEN, List.of());
                 }
                 validateSpecParent(row.id(), after.projectId(), after.parentId());
@@ -581,7 +585,8 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 row.requireNotVerified();
                 Task after = row.edited(f, now);
                 boolean moved = !Objects.equals(row.projectId(), after.projectId());
-                if (moved && row.id().number().isPresent()) {
+                // as for a specification: a completion counts only in the project whose conditions it met
+                if (moved && (row.id().number().isPresent() || row.state() == TaskState.COMPLETED)) {
                     throw new TransitionException(TransitionCode.PROJECT_MOVE_FORBIDDEN, List.of());
                 }
                 beforeColumns = editors.columns(row);

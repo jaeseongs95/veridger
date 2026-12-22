@@ -217,7 +217,7 @@ class DeliverableScreensTest {
                 s.specFields("moving spec")));
         long row = s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
                 new RecordDeliverableCommand(Scenario.uuid(), "spec", spec.id(), "document", "doc-moving", Scenario.REASON,
-                        null, "Moving document", null, null, null, null))).deliverableId();
+                        null, "Moving document", null, null, null, false))).deliverableId();
         DeliverableScreens screens = s.bean(DeliverableScreens.class);
         assertThat(ids(screens.deliverables(movingSpec(s.projectId(), spec.id()), NO_DATES))).containsExactly(row);
 

@@ -15,6 +15,8 @@ import java.util.stream.LongStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
@@ -29,6 +31,7 @@ import org.veridger.application.write.RecordCaseCommand;
 import org.veridger.application.write.RecordCaseService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
+import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.domain.context.ActorScope;
@@ -98,6 +101,29 @@ class IdsTest {
         Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("spec", issuedSpec.id(), 1, Map.of("project_id", other))),
                 TransitionCode.PROJECT_MOVE_FORBIDDEN);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"task", "spec"})
+    @DisplayName("SVC-IDS-16: a completed task or spec does not move to another project; after it is reopened it does")
+    void aCompletedRecordMovesOnlyAfterItIsReopened(String entity, Scenario s) {
+        String other = s.otherProject();
+        s.grant(Scenario.AUTHOR, other, "spec", "task");
+        SaveService save = s.bean(SaveService.class);
+        String id = save.save(Scenario.AUTHOR, s.create(entity, s.code() + ":CUSTOM-" + entity,
+                "task".equals(entity) ? s.taskFields("movable") : s.specFields("movable"))).id();
+        TransitionService transitions = s.bean(TransitionService.class);
+        transitions.transition(Scenario.AUTHOR, s.move(entity, id, 1, "ACTIVE", null));
+        transitions.transition(Scenario.AUTHOR,
+                s.withEvidence(Scenario.AUTHOR, s.move(entity, id, 2, "COMPLETED", Scenario.EVIDENCE)));
+
+        Expect.fails(() -> save.save(Scenario.AUTHOR, s.edit(entity, id, 3, Map.of("project_id", other))),
+                TransitionCode.PROJECT_MOVE_FORBIDDEN);
+        assertThat(save.save(Scenario.AUTHOR, s.edit(entity, id, 3, Map.of("title", "still editable"))).version())
+                .isEqualTo(4);
+
+        transitions.transition(Scenario.AUTHOR, s.move(entity, id, 4, "ACTIVE", null));
+        assertThat(save.save(Scenario.AUTHOR, s.edit(entity, id, 5, Map.of("project_id", other))).version()).isEqualTo(6);
     }
 
     private static final Map<String, String> COUNTER_QUERIES = Map.of(
