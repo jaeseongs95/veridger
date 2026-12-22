@@ -158,7 +158,7 @@
     --ease-standard: cubic-bezier(0.2, 0, 0, 1);
 
     /* Layout metrics (mobile-first) */
-    --sidebar-width: 248px;
+    --sidebar-width: 256px;
     --topbar-height: 56px;
     --tabbar-height: 56px;
     --content-max: 100rem;
