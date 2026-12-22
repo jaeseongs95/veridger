@@ -42,6 +42,7 @@ declare var process: {
   argv: string[];
   env: Record<string, string | undefined>;
   execPath: string;
+  exitCode: number | string | null | undefined;
   pid: number;
   stderr: NodeOutput;
   stdout: NodeOutput;
@@ -141,7 +142,7 @@ declare module 'node:path' {
 
   const sep: string;
 
-  function basename(path: string): string;
+  function basename(path: string, suffix?: string): string;
   function dirname(path: string): string;
   function isAbsolute(path: string): boolean;
   function join(...parts: string[]): string;

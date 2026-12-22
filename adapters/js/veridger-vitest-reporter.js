@@ -2,13 +2,9 @@
 'use strict';
 
 const manifest = require('./veridger-manifest.js');
-const discover = require('./veridger-js-discover.js');
-const sdk = require('./veridger-sdk.js');
+const { RunRecorder, durationOf, reporterSettings, writeRun } = require('./veridger-run-recorder.js');
 
-const DEFAULT_TOOL = 'veridger-vitest-reporter';
-const DEFAULT_FRAMEWORK = 'vitest';
-/** The test_ref of what fails in a run outside every file. */
-const RUN_ERROR_REF = 'vitest-run-error';
+const NO_ERROR_GIVEN = 'failed without an error (a hook, the setup or the module itself)';
 
 function isDisabledMode(mode) {
   return mode === 'skip' || mode === 'todo';
@@ -31,47 +27,49 @@ function classifyVitestError(errors) {
   return { outcome: 'FAIL', message: msg };
 }
 
-/**
- * Resolves the space-joined full name of a Vitest 3/4 TestCase or TestSuite as static discovery
- * (`veridger-js-discover.js`), CLI `tests-scan` and the Vitest v2 task walker write it: its name after the names of
- * the suites of its `parent` chain, which Vitest 3/4 always gives. `fullName` is never split, since a title may hold
- * the ` > ` that Vitest joins it with.
- */
-function resolveVitest3FullName(testCase) {
-  if (!testCase || typeof testCase !== 'object') {
-    return '';
+/** One run of a test as an attempt; Vitest has already folded its retries. */
+function attemptOf({ state, errors, retryCount, isFlaky, duration, skipMessage }) {
+  const retries = Number.isInteger(retryCount) && retryCount > 0 ? retryCount : 0;
+  const durationMs = durationOf(duration);
+  if (state === 'passed' || state === 'pass') {
+    const flaky = isFlaky || retries > 0;
+    return {
+      outcome: 'PASS',
+      flaky,
+      attempts: flaky ? Math.max(2, retries + 1) : 1,
+      durationMs,
+      message: flaky ? classifyVitestError(errors).message : null
+    };
   }
-  const ancestors = [];
-  let cur = testCase.parent;
-  let guard = 0;
-  while (cur && typeof cur === 'object' && guard < 128) {
-    guard++;
-    if (cur.type === 'suite' && typeof cur.name === 'string' && cur.name.trim().length > 0) {
-      ancestors.push(cur.name.trim());
-    }
-    cur = cur.parent;
+  if (state === 'failed' || state === 'fail') {
+    return { ...classifyVitestError(errors), attempts: retries + 1, durationMs };
   }
-  ancestors.reverse();
-  if (typeof testCase.name === 'string' && testCase.name.trim().length > 0) {
-    ancestors.push(testCase.name.trim());
-  }
-  return ancestors.join(' ');
+  return { outcome: 'SKIP', durationMs, message: skipMessage };
 }
 
 /**
- * What a test's meta declares of its case, checked and normalized by the rules of `veridgerCase`: its `veridger` object, else
- * the texts of the meta itself, whose other fields belong to the project. The tags of the meta count in both cases, as a list
- * or as one text.
+ * The titles of a Vitest 3/4 TestCase or TestSuite: its name after the names of the suites of its `parent` chain, which
+ * Vitest 3/4 always gives. `fullName` is never split, since a title may hold the ` > ` that Vitest joins it with.
  */
-function veridgerMetaOf(meta) {
-  const metaTags = manifest.normalizeTags(manifest.declaredTags(meta.tags));
-  if (meta.veridger !== undefined) {
-    const declared = sdk.normalizeMeta(meta.veridger, 'meta.veridger');
-    return { ...declared, tags: [...declared.tags, ...metaTags] };
+function titlesOfV3(entity) {
+  const titles = [String(entity.name)];
+  let cur = entity.parent;
+  let guard = 0;
+  while (cur && typeof cur === 'object' && guard < 128) {
+    guard++;
+    if (cur.type === 'suite') {
+      titles.unshift(String(cur.name));
+    }
+    cur = cur.parent;
   }
-  const texts = Object.entries(meta)
-    .filter(([key, value]) => key !== 'tags' && sdk.ALLOWED_META_KEYS.has(key) && typeof value === 'string');
-  return { ...sdk.normalizeMeta(Object.fromEntries(texts), 'meta'), tags: metaTags };
+  return titles;
+}
+
+/** What is wrong with the meta of a test, or null: nothing reads the fields of earlier versions, so what they declare is lost. */
+function problemOfMeta(meta) {
+  const field = meta && typeof meta === 'object' ? ['veridger', 'testRef'].find((name) => meta[name] !== undefined) : undefined;
+  return field === undefined ? null : `the meta field '${field}' of a test is no longer read: write the number of its test case in `
+    + "the source, test('adds item', veridgerCase('SHOP-TC-UNIT-0001', () => { ... }))";
 }
 
 function v2ErrorsOf(task) {
@@ -147,71 +145,25 @@ function failedItself(entity) {
  * @property {string} [note] the reason given to a skipped test
  */
 
+/** Dormant unless a manifest or a results file is set, by an option or an environment variable. */
 class VeridgerVitestReporter {
   constructor(options) {
-    const opts = options || {};
-    this._manifestOut = opts.manifestOut || process.env.VERIDGER_MANIFEST_OUT || null;
-    this._resultsOut = opts.resultsOut || process.env.VERIDGER_RESULTS_OUT || null;
-    this._projectRoot = opts.projectRoot || process.env.VERIDGER_PROJECT_ROOT || null;
-    this._framework = manifest.sanitizeFramework(opts.framework || process.env.VERIDGER_FRAMEWORK || DEFAULT_FRAMEWORK);
-    this._kinds = null;
-    this._toolName = opts.toolName || DEFAULT_TOOL;
-    this._toolVersion = opts.toolVersion || manifest.DEFAULT_TOOL_VERSION;
-    this._cases = new Map();
-    this._results = [];
-    this._fileMetaCache = new Map();
-    this._flushed = false;
+    this._settings = reporterSettings(options, { tool: 'veridger-vitest-reporter', framework: 'vitest' });
+    this._projectRoot = this._settings.projectRoot;
+    this._recorder = null;
+    this._flushed = !this._settings.manifestOut && !this._settings.resultsOut;
   }
 
   onInit(ctx) {
-    this._cases.clear();
-    this._results = [];
-    this._fileMetaCache.clear();
-    this._flushed = false;
+    this._flushed = !this._settings.manifestOut && !this._settings.resultsOut;
     if (!this._projectRoot && ctx && ctx.config && ctx.config.root) {
       this._projectRoot = ctx.config.root;
     }
-    this._kinds = null;
-  }
-
-  /** The declared kind, else the one of veridger-test-kinds.txt at the project root, which is required. */
-  _kindMap() {
-    if (!this._kinds) {
-      this._kinds = manifest.loadTestKindMap(this._projectRoot || process.cwd());
-    }
-    return this._kinds;
-  }
-
-  _getFileMeta(rawFile) {
-    if (typeof rawFile !== 'string' || rawFile.length === 0) {
-      return null;
-    }
-    let cached = this._fileMetaCache.get(rawFile);
-    if (cached === undefined) {
-      cached = discover.loadFileCaseMetadata(rawFile, {
-        projectRoot: this._projectRoot || process.cwd(),
-        framework: this._framework,
-        kinds: this._kindMap()
-      });
-      this._fileMetaCache.set(rawFile, cached);
-    }
-    return cached;
   }
 
   /** Vitest v1/v2 completion hook; `errors` are the errors that belong to no file (an unhandled rejection). */
   onFinished(files, errors) {
-    if (this._flushed || (!this._manifestOut && !this._resultsOut)) {
-      return;
-    }
-    this._cases.clear();
-    this._results = [];
-    const list = Array.isArray(files) ? files : [];
-    for (const file of list) {
-      this._collectV2File(file);
-    }
-    this._recordRunErrors(errors, null);
-    this._writeOutputs();
-    this._flushed = true;
+    this._recordRun(Array.isArray(files) ? files : [], (file) => this._collectV2File(file), errors, null);
   }
 
   /**
@@ -219,280 +171,111 @@ class VeridgerVitestReporter {
    * though Vitest itself exits with a failure.
    */
   onTestRunEnd(testModules, unhandledErrors, reason) {
-    if (this._flushed || (!this._manifestOut && !this._resultsOut)) {
+    this._recordRun(Array.isArray(testModules) ? testModules : [], (mod) => this._collectTestModule(mod), unhandledErrors, reason);
+  }
+
+  _recordRun(files, collect, errors, reason) {
+    if (this._flushed) {
       return;
     }
-    this._cases.clear();
-    this._results = [];
-    const modules = Array.isArray(testModules) ? testModules : [];
-    for (const mod of modules) {
-      this._collectTestModule(mod);
+    this._recorder = new RunRecorder(this._projectRoot || process.cwd(), this._settings.framework);
+    files.filter(Boolean).forEach(collect);
+    // the errors of the run that belong to no test, and a failed run in which nothing failed, stand around every test
+    const list = Array.isArray(errors) ? errors : [];
+    if (list.length > 0 || (reason === 'failed' && !this._recorder.hasFailed)) {
+      this._addFailure(null, [], list, null);
     }
-    this._recordRunErrors(unhandledErrors, reason);
-    this._writeOutputs();
+    writeRun(this._recorder, this._settings);
     this._flushed = true;
   }
 
-  /** Records the errors of the run that belong to no test, and a failed run in which nothing failed, as one ERROR. */
-  _recordRunErrors(errors, reason) {
-    const list = Array.isArray(errors) ? errors : [];
-    const isUnexplained = reason === 'failed' && !this._results.some((r) => r.outcome === 'FAIL' || r.outcome === 'ERROR');
-    if (list.length > 0 || isUnexplained) {
-      this._recordHookOrModuleError(RUN_ERROR_REF, null, list, null);
-    }
+  _addFailure(file, titles, errors, duration) {
+    this._recorder.addFailureAround(file, titles, {
+      message: classifyVitestError(errors).message || NO_ERROR_GIVEN,
+      durationMs: durationOf(duration)
+    });
   }
 
-  _recordHookOrModuleError(baseRef, relPath, errors, durationMs) {
-    const normalizedBase = manifest.normalizeDerivedTestRef(baseRef, relPath || 'vitest');
-    const testRef = this._cases.has(normalizedBase)
-      ? manifest.hookTestRef(normalizedBase, relPath || 'vitest')
-      : normalizedBase;
-    const fallbackTitle = relPath || testRef;
-    this._recordCase({
-      caseKind: this._kindMap().kindOf(relPath),
-      testRef,
-      title: fallbackTitle,
-      purpose: fallbackTitle,
-      preconditions: null,
-      steps: null,
-      expectedResult: null,
-      priority: null,
-      path: relPath,
-      tags: [],
-      disabled: false
-    });
-    const errInfo = classifyVitestError(errors);
-    const message = errInfo.message || 'failed without an error (a hook, the setup or the module itself)';
-    this._recordAttempt(testRef, {
-      outcome: 'ERROR',
-      flaky: false,
-      attempts: 1,
-      durationMs: typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs >= 0 ? durationMs : null,
-      message
-    });
+  _addTest(file, titles, meta, disabled, attempt) {
+    const entry = this._recorder.addTest(file, titles, disabled);
+    const problem = problemOfMeta(meta);
+    if (problem !== null) {
+      this._recorder.addProblem(`${entry.name}: ${problem}`);
+    }
+    this._recorder.addRun(entry, titles, attempt);
   }
 
   _collectV2File(file) {
-    if (!file) {
-      return;
+    const rawFile = file.filepath || file.name;
+    for (const task of Array.isArray(file.tasks) ? file.tasks : []) {
+      this._walkV2Task(task, [], rawFile, isDisabledMode(file.mode));
     }
-    const relPath = manifest.sanitizePath(file.filepath || file.name, this._projectRoot || process.cwd());
-    const tasks = Array.isArray(file.tasks) ? file.tasks : [];
-    const fileErrors = v2ErrorsOf(file);
-    if (tasks.length === 0) {
-      if (fileErrors.length > 0 || (file.result && file.result.state === 'fail')) {
-        this._recordHookOrModuleError(
-          relPath || file.name || 'vitest-file-error',
-          relPath,
-          fileErrors,
-          file.result ? file.result.duration : null
-        );
-      }
-      return;
-    }
-    const fileMeta = this._getFileMeta(file.filepath || file.name);
-    for (const task of tasks) {
-      this._walkV2Task(task, [], relPath, isDisabledMode(file.mode), fileMeta);
-    }
-    // a failed file whose tests all passed failed in a hook or outside any test, and says so even with no error
-    if (fileErrors.length > 0 || (file.result && file.result.state === 'fail' && !hasFailureBelow(file))) {
-      this._recordHookOrModuleError(
-        relPath || file.name || 'vitest-file-error',
-        relPath,
-        fileErrors,
-        file.result ? file.result.duration : null
-      );
+    this._addV2Failure(file, rawFile, []);
+  }
+
+  /** A failed file or suite whose tests all passed failed in a hook or outside any test, and says so even with no error. */
+  _addV2Failure(task, rawFile, titles) {
+    const errors = v2ErrorsOf(task);
+    if (errors.length > 0 || (task.result && task.result.state === 'fail' && !hasFailureBelow(task))) {
+      this._addFailure(rawFile, titles, errors, task.result.duration);
     }
   }
 
-  _walkV2Task(task, ancestors, relPath, inheritedDisabled, fileMeta) {
+  _walkV2Task(task, ancestors, rawFile, inheritedDisabled) {
     if (!task) {
       return;
     }
     const disabled = inheritedDisabled || isDisabledMode(task.mode);
+    const titles = [...ancestors, String(task.name)];
     if (task.type === 'suite') {
-      const nextAncestors = [...ancestors, task.name];
-      const children = Array.isArray(task.tasks) ? task.tasks : [];
-      for (const child of children) {
-        this._walkV2Task(child, nextAncestors, relPath, disabled, fileMeta);
+      for (const child of Array.isArray(task.tasks) ? task.tasks : []) {
+        this._walkV2Task(child, titles, rawFile, disabled);
       }
-      const suiteErrors = v2ErrorsOf(task);
-      if (suiteErrors.length > 0 || (task.result && task.result.state === 'fail' && !hasFailureBelow(task))) {
-        const suiteRef = nextAncestors.filter(Boolean).join(' ') || relPath || 'vitest-suite-error';
-        this._recordHookOrModuleError(
-          suiteRef,
-          relPath,
-          suiteErrors,
-          task.result ? task.result.duration : null
-        );
-      }
+      this._addV2Failure(task, rawFile, titles);
       return;
     }
     if (task.type !== 'test' && task.type !== 'custom') {
       return;
     }
-    const fullName = [...ancestors, task.name].filter(Boolean).join(' ');
-    const defaultRef = manifest.normalizeDerivedTestRef(fullName, relPath || 'vitest');
-    const sdkMeta = fileMeta ? fileMeta.get(defaultRef) : null;
-    const testRef = this._recordCaseOf(task.meta, sdkMeta, { relPath, defaultRef, name: task.name || fullName, disabled });
-
-    const res = task.result || {};
-    const state = res.state;
-    const retryCount = Number.isInteger(res.retryCount) && res.retryCount > 0 ? res.retryCount : 0;
-    const durationMs = typeof res.duration === 'number' && Number.isFinite(res.duration) && res.duration >= 0
-      ? res.duration
-      : null;
-
-    if (state === 'pass') {
-      const flaky = retryCount > 0;
-      const errInfo = flaky ? classifyVitestError(res.errors) : { message: null };
-      this._recordAttempt(testRef, {
-        outcome: 'PASS',
-        flaky,
-        attempts: flaky ? retryCount + 1 : 1,
-        durationMs,
-        message: flaky ? errInfo.message : null
-      });
-    } else if (state === 'fail') {
-      const errInfo = classifyVitestError(res.errors);
-      this._recordAttempt(testRef, {
-        outcome: errInfo.outcome,
-        flaky: false,
-        attempts: retryCount + 1,
-        durationMs,
-        message: errInfo.message
-      });
-    } else {
-      this._recordAttempt(testRef, {
-        outcome: 'SKIP',
-        flaky: false,
-        attempts: 1,
-        durationMs,
-        message: disabled ? `disabled (${task.mode || 'skip'})` : null
-      });
-    }
+    const result = task.result || {};
+    this._addTest(rawFile, titles, task.meta, disabled, attemptOf({
+      state: result.state,
+      errors: result.errors,
+      retryCount: result.retryCount,
+      isFlaky: false,
+      duration: result.duration,
+      skipMessage: disabled ? `disabled (${task.mode || 'skip'})` : null
+    }));
   }
 
-  /** @param {VitestTestModule | null | undefined} mod */
+  /** @param {VitestTestModule} mod */
   _collectTestModule(mod) {
-    if (!mod) {
-      return;
-    }
-    const relPath = manifest.sanitizePath(
-      mod.relativeModuleId || mod.moduleId || (mod.task && mod.task.filepath),
-      this._projectRoot || process.cwd()
-    );
-    const fileMeta = this._getFileMeta(mod.moduleId || (mod.task && mod.task.filepath) || mod.relativeModuleId);
+    const rawFile = mod.moduleId || (mod.task && mod.task.filepath) || mod.relativeModuleId;
     for (const testCase of testsBelow(mod.children)) {
-      const fullName = resolveVitest3FullName(testCase);
-      const defaultRef = manifest.normalizeDerivedTestRef(fullName, relPath || 'vitest');
-      const sdkMeta = fileMeta ? fileMeta.get(defaultRef) : null;
       const mode = (testCase.options && testCase.options.mode) || (testCase.task && testCase.task.mode);
       const disabled = isDisabledMode(mode);
+      const result = v3ResultOf(testCase);
+      const diagnostic = typeof testCase.diagnostic === 'function' ? (testCase.diagnostic() || {}) : {};
       const meta = typeof testCase.meta === 'function' ? testCase.meta() : testCase.meta;
-      const testRef = this._recordCaseOf(meta, sdkMeta, {
-        relPath, defaultRef, name: testCase.name || fullName, disabled
-      });
-
-      const res = v3ResultOf(testCase);
-      const diag = typeof testCase.diagnostic === 'function' ? (testCase.diagnostic() || {}) : {};
-      const state = res.state;
-      const retryCount = Number.isInteger(diag.retryCount) && diag.retryCount > 0 ? diag.retryCount : 0;
-      const durationMs = typeof diag.duration === 'number' && Number.isFinite(diag.duration) && diag.duration >= 0
-        ? diag.duration
-        : null;
-
-      if (state === 'passed' || state === 'pass') {
-        const flaky = diag.flaky === true || retryCount > 0;
-        const attempts = flaky ? Math.max(2, retryCount + 1) : 1;
-        const errInfo = flaky ? classifyVitestError(res.errors) : { message: null };
-        this._recordAttempt(testRef, {
-          outcome: 'PASS',
-          flaky,
-          attempts,
-          durationMs,
-          message: flaky ? errInfo.message : null
-        });
-      } else if (state === 'failed' || state === 'fail') {
-        const errInfo = classifyVitestError(res.errors);
-        this._recordAttempt(testRef, {
-          outcome: errInfo.outcome,
-          flaky: false,
-          attempts: Math.max(1, retryCount + 1),
-          durationMs,
-          message: errInfo.message
-        });
-      } else {
-        this._recordAttempt(testRef, {
-          outcome: 'SKIP',
-          flaky: false,
-          attempts: 1,
-          durationMs,
-          message: disabled ? `disabled (${mode || 'skip'})` : (res.note || null)
-        });
-      }
+      this._addTest(rawFile, titlesOfV3(testCase), meta, disabled, attemptOf({
+        state: result.state,
+        errors: result.errors,
+        retryCount: diagnostic.retryCount,
+        isFlaky: diagnostic.flaky === true,
+        duration: diagnostic.duration,
+        skipMessage: disabled ? `disabled (${mode})` : (result.note || null)
+      }));
     }
 
     // a failure of the module or of a suite in a hook (`beforeAll`/`afterAll`) or outside any test is always recorded
     if (failedItself(mod)) {
-      this._recordHookOrModuleError(relPath || 'vitest-module-error', relPath, v3ErrorsOf(mod), null);
+      this._addFailure(rawFile, [], v3ErrorsOf(mod), null);
     }
     for (const suite of suitesBelow(mod.children)) {
       if (failedItself(suite)) {
-        this._recordHookOrModuleError(resolveVitest3FullName(suite) || relPath || 'vitest-suite-error', relPath,
-          v3ErrorsOf(suite), null);
+        this._addFailure(rawFile, titlesOfV3(suite), v3ErrorsOf(suite), null);
       }
     }
-  }
-
-  _writeOutputs() {
-    manifest.writeOutputs({
-      toolName: this._toolName,
-      toolVersion: this._toolVersion,
-      manifestOut: this._manifestOut,
-      resultsOut: this._resultsOut,
-      cases: this._cases,
-      results: this._results
-    });
-  }
-
-  /** Records the case of a test from its Vitest meta and the veridgerCase metadata of its source; returns its test_ref. */
-  _recordCaseOf(meta, sdkMeta, { relPath, defaultRef, name, disabled }) {
-    const declared = veridgerMetaOf(meta && typeof meta === 'object' ? meta : {});
-    const caseKind = this._kindMap().resolve(declared.kind || (sdkMeta && sdkMeta.kind), relPath);
-    const testRef = declared.testRef || (sdkMeta && sdkMeta.testRef) || defaultRef;
-    const title = declared.title || (sdkMeta && sdkMeta.title) || name;
-    const purpose = declared.purpose || (sdkMeta && sdkMeta.purpose) || title;
-    this._recordCase({
-      caseKind,
-      testRef,
-      title,
-      purpose,
-      preconditions: declared.preconditions || (sdkMeta && sdkMeta.preconditions) || null,
-      steps: declared.steps || (sdkMeta && sdkMeta.steps) || null,
-      expectedResult: declared.expectedResult || (sdkMeta && sdkMeta.expectedResult) || null,
-      priority: declared.priority || (sdkMeta && sdkMeta.priority) || null,
-      path: relPath,
-      // the tags of the meta, of its veridger object and of the source all name the case
-      tags: manifest.normalizeTags([...declared.tags, ...((sdkMeta && sdkMeta.tags) || [])]),
-      disabled
-    });
-    return testRef;
-  }
-
-  _recordCase(entry) {
-    manifest.recordCase(this._cases, entry, this._framework);
-  }
-
-  _recordAttempt(testRef, attempt) {
-    // Vitest already folds retries within each task/testCase (retryCount/flaky).
-    // Never fold distinct tests sharing testRef into flaky PASS.
-    if (this._results.length >= manifest.MAX_CASES) {
-      throw new Error(`test result count exceeds limit ${manifest.MAX_CASES}`);
-    }
-    const fold = manifest.createFold(testRef);
-    manifest.addAttemptToFold(fold, attempt);
-    this._results.push(manifest.finalizeFold(fold));
   }
 }
 

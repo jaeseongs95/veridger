@@ -4,7 +4,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const manifest = require('./veridger-manifest.js');
-const sdk = require('./veridger-sdk.js');
 
 const SUITE_NAMES = new Set(['describe', 'fdescribe', 'xdescribe', 'suite', 'context']);
 const TEST_NAMES = new Set(['it', 'test', 'fit', 'xit', 'xtest']);
@@ -17,14 +16,7 @@ const CHAIN_MODIFIERS = new Set([
 const SKIPPED_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', 'coverage', '.next', '.nuxt']);
 const MAX_WALK_DEPTH = 64;
 const MAX_NESTING_DEPTH = 64;
-const MAX_METADATA_FILE_BYTES = 2 * 1024 * 1024;
-
-/** Gives the case the details that another declaration of the same test reference has and it lacks. */
-function fillMissingDetails(existing, item) {
-  for (const field of ['preconditions', 'steps', 'expectedResult', 'priority']) {
-    if (!existing[field] && item[field]) existing[field] = item[field];
-  }
-}
+const MAX_SOURCE_BYTES = 2 * 1024 * 1024;
 
 /** An identifier or a private name (`#x`), with the letters of every script and Unicode escapes. */
 const IDENTIFIER_RE = /#?(?:[$_\p{ID_Start}]|\\u(?:[0-9a-fA-F]{4}|\{[0-9a-fA-F]+\}))(?:[$\u200C\u200D\p{ID_Continue}]|\\u(?:[0-9a-fA-F]{4}|\{[0-9a-fA-F]+\}))*/uy;
@@ -41,34 +33,6 @@ function matchAt(regex, text, index) {
   return found === null ? null : found[0];
 }
 
-function cleanDocComment(rawBody) {
-  if (typeof rawBody !== 'string' || rawBody.trim().length === 0) {
-    return null;
-  }
-  let out = '';
-  for (const line of rawBody.split(/\r?\n/)) {
-    let s = line.trim();
-    while (s.startsWith('*')) {
-      s = s.slice(1).trimStart();
-    }
-    if (s.startsWith('@')) {
-      break;
-    }
-    if (s.length === 0) {
-      if (out.length > 0 && out[out.length - 1] !== '\n') {
-        out += '\n';
-      }
-      continue;
-    }
-    if (out.length > 0 && out[out.length - 1] !== '\n') {
-      out += ' ';
-    }
-    out += s;
-  }
-  const cleaned = out.trim();
-  return cleaned.length === 0 ? null : cleaned;
-}
-
 /**
  * How many characters may be read in vain for the end of an element that has none; type parameters look like one until then.
  * Past it every '<' is an operator, so no file takes long.
@@ -81,14 +45,14 @@ const JSX_START_RE = /<\s*(?:>|[$_\p{ID_Start}])/uy;
 /** Type parameters where JSX is allowed too: TypeScript tells them by the ',', the '=' or the `extends` after the name. */
 const TYPE_PARAMETERS_RE = /<\s*(?:const\s+)?[$_\p{ID_Start}][$\p{ID_Continue}]*\s*(?:,|=|extends\s+[^\s=>/])/uy;
 
-function tokenize(source, docsBeforeToken, filePath) {
+function tokenize(source, filePath) {
   const tokens = [];
   const text = source && source.charCodeAt(0) === 0xFEFF ? source.slice(1) : (source || '');
   const hashbang = text.startsWith('#!') ? text.search(/[\r\n\u2028\u2029]|$/) : 0;
   // in a .ts file a '<' before an expression is a type assertion; TypeScript allows JSX in .tsx files only
   const jsx = { allowed: !/\.[cm]?ts$/i.test(filePath), unclosed: new Set(), charsLeft: MAX_CHARS_READ_IN_VAIN };
   const nesting = { depth: 0, jsx };
-  lex(text, hashbang, tokens, docsBeforeToken, false, nesting);
+  lex(text, hashbang, tokens, false, nesting);
   return tokens;
 }
 
@@ -330,7 +294,7 @@ class TokenContext {
  * Reads tokens from text[start] into tokens until the end, or, with stopAtBrace, until the '}' that closes a template
  * interpolation or an expression in JSX; answers the index after what it read.
  */
-function lex(text, start, tokens, docsBeforeToken, stopAtBrace, nesting) {
+function lex(text, start, tokens, stopAtBrace, nesting) {
   const len = text.length;
   const context = new TokenContext(tokens, stopAtBrace);
   let i = start;
@@ -359,12 +323,6 @@ function lex(text, start, tokens, docsBeforeToken, stopAtBrace, nesting) {
       }
       const end = Math.min(len, i + 2);
       newline = newline || /[\r\n\u2028\u2029]/.test(text.slice(start, end));
-      if (docsBeforeToken && text.startsWith('/**', start) && !text.startsWith('/**/', start) && end >= start + 5) {
-        const cleaned = cleanDocComment(text.slice(start + 3, end - 2));
-        if (cleaned !== null) {
-          docsBeforeToken.set(tokens.length, cleaned);
-        }
-      }
       i = end;
       continue;
     }
@@ -439,7 +397,7 @@ function readJsxElement(text, start, nesting) {
   let i = start;
   while (i < text.length) {
     if (text[i] === '{') {
-      i = lex(text, i + 1, [], null, true, nesting);
+      i = lex(text, i + 1, [], true, nesting);
     } else if (text[i] === '<') {
       const tag = readJsxTag(text, i, nesting);
       if (tag === null) {
@@ -477,7 +435,7 @@ function readJsxTag(text, start, nesting) {
       i = end < 0 ? text.length : end + 1;
       previous = c;
     } else if (c === '{') {
-      i = lex(text, i + 1, [], null, true, nesting);
+      i = lex(text, i + 1, [], true, nesting);
       previous = '}';
     } else if (c === '<' && previous === '=') {
       const end = jsxElementEnd(text, i, nesting);
@@ -625,7 +583,7 @@ function readTemplateLiteral(source, start, nesting) {
     }
     if (c === '$' && i < len && source[i] === '{') {
       dynamic = true;
-      i = lex(source, i + 1, [], null, true, nesting);
+      i = lex(source, i + 1, [], true, nesting);
       continue;
     }
     if (c === '\r') {
@@ -786,51 +744,25 @@ function objectMembers(tokens, openBraceIndex) {
 }
 
 /**
- * The metadata of a `veridgerCase` call from its object literal, checked and normalized as the SDK does when the test runs.
- * Only `name: 'text'` members and a list of texts as tags can be read without running the source; every other form is refused
- * and named, since the manifest, the reporters and tests-scan would all lose what it declares.
+ * The numbers of a `veridgerCase` call from its first argument, checked as the SDK does when the test runs. Only a text or a
+ * list of texts can be read without running the source; every other form is refused, since its numbers would be lost.
  */
-function parseCaseMetadata(tokens, openBraceIndex) {
-  const declared = {};
-  for (const member of objectMembers(tokens, openBraceIndex)) {
-    const { name, valueStart, end } = member;
-    if (name === null) {
-      if (isPunctuator(tokens[member.start], '.')) {
-        throw new TypeError('veridgerCase: object spread (...) is not supported in static metadata literals');
-      }
-      if (isPunctuator(tokens[member.start], '[')) {
-        throw new TypeError('veridgerCase: computed keys are not supported in static metadata literals');
-      }
-      throw new TypeError('veridgerCase: a member of the metadata must be a key with a string literal value');
-    }
-    sdk.validateMetaKeys([name], null);
-    if (valueStart < 0) {
-      throw new TypeError(`veridgerCase: '${name}' must be written as a key with a string literal value`);
-    }
-    declared[name] = parseMetadataValue(tokens, name, valueStart, end);
-  }
-  return sdk.normalizeMeta(declared, null);
-}
-
-function parseMetadataValue(tokens, name, start, end) {
+function literalCaseIds(tokens, start, end) {
   const text = stringLiteral(tokens, start, end);
   if (text !== null) {
-    return text;
+    return manifest.checkCaseIds(text);
   }
-  if (end === start + 1 && (isKeyword(tokens[start], 'null') || isKeyword(tokens[start], 'undefined'))) {
-    return null;
+  if (isBracketed(tokens, start, end, '{')) {
+    return manifest.checkCaseIds({});
   }
-  if (name === 'tags' && isBracketed(tokens, start, end, '[')) {
-    return splitAtCommas(tokens, start + 1, end - 1).map((part) => {
-      const tag = stringLiteral(tokens, part.start, part.end);
-      if (tag === null) {
-        throw new TypeError("veridgerCase: 'tags' must list string literals only");
-      }
-      return tag;
-    });
+  if (isBracketed(tokens, start, end, '[')) {
+    const ids = splitAtCommas(tokens, start + 1, end - 1).map((part) => stringLiteral(tokens, part.start, part.end));
+    if (!ids.includes(null)) {
+      return manifest.checkCaseIds(ids);
+    }
   }
-  // a variable, a call or an expression is known only when the test runs, so discovery cannot write it
-  throw new TypeError(`veridgerCase: the value of '${name}' must be a string literal`);
+  throw new TypeError("veridgerCase: the numbers must be written in the call as texts, such as 'SHOP-TC-UNIT-0001', because they "
+    + 'are read in the source');
 }
 
 /**
@@ -861,15 +793,17 @@ function parseSuiteCall(tokens, openParenIndex, framework) {
       optionsDisabled = optionsDisable(tokens, arg.start, arg.end, framework);
       continue;
     }
-    const cb = extractCallbackInfo(tokens, arg.start, arg.end);
+    const vcOpen = findVeridgerCaseCall(tokens, arg.start, arg.end);
+    const [, wrapped] = vcOpen >= 0 ? splitTopLevelArgs(tokens, vcOpen, skipBalanced(tokens, vcOpen)) : [null, arg];
+    const cb = wrapped ? extractCallbackInfo(tokens, wrapped.start, wrapped.end) : null;
     if (cb && cb.bodyOpenBrace >= 0) {
-      return { bodyOpenBrace: cb.bodyOpenBrace, expressionStart: -1, expressionEnd: -1, optionsDisabled };
+      return { bodyOpenBrace: cb.bodyOpenBrace, expressionStart: -1, expressionEnd: -1, optionsDisabled, vcOpen };
     }
     if (cb && cb.expressionStart >= 0) {
-      return { bodyOpenBrace: -1, expressionStart: cb.expressionStart, expressionEnd: cb.expressionEnd, optionsDisabled };
+      return { bodyOpenBrace: -1, expressionStart: cb.expressionStart, expressionEnd: cb.expressionEnd, optionsDisabled, vcOpen };
     }
   }
-  return { bodyOpenBrace: -1, expressionStart: -1, expressionEnd: -1, optionsDisabled };
+  return { bodyOpenBrace: -1, expressionStart: -1, expressionEnd: -1, optionsDisabled, vcOpen: -1 };
 }
 
 function arrowBodyInfo(tokens, param, bodyIdx, end) {
@@ -937,8 +871,7 @@ function extractCallbackInfo(tokens, start, end) {
 
 /**
  * The index of the '(' of the call `veridgerCase(...)` or `sdk.veridgerCase(...)` that starts the range, or -1 when the range
- * names no `veridgerCase`. One that is named elsewhere in the argument (another function wraps the call, a condition chooses
- * it) is refused: what it declares would be lost without a word.
+ * does not start with one.
  */
 function findVeridgerCaseCall(tokens, start, end) {
   let k = start;
@@ -951,56 +884,44 @@ function findVeridgerCaseCall(tokens, start, end) {
       return open;
     }
   }
-  for (let m = start; m < end; m++) {
-    if (isPunctuator(tokens[m], '{')) {
-      // the body of a function or an object has its own tests
-      m = skipBalanced(tokens, m) - 1;
-    } else if (tokens[m].type === 'ident' && tokens[m].value === 'veridgerCase') {
-      throw new TypeError('veridgerCase: the call veridgerCase({ ... }, callback) must be the whole argument of the test');
-    }
-  }
   return -1;
 }
 
 /**
  * Inspects a test(...) argument list for:
  *  1. node:test options object `{ skip: true }` / `{ todo: true }` ONLY when arg 1 begins with `{`
- *  2. veridgerCase({ kind, testRef, title, purpose, preconditions, steps, expectedResult, priority, tags }, callback)
+ *  2. veridgerCase('<number>' | ['<number>', ...], callback)
  *  3. callback parameter and body range for node:test nested subtests (`t.test(...)`)
+ * What is wrong with the numbers is added to `problems`. The '(' of the veridgerCase call that it read is added to `readCalls`.
  */
-function parseTestCallExtras(tokens, openParenIndex, callEndIndex, framework) {
-  let declared = sdk.normalizeMeta({}, null);
-  const result = { disabled: false, callbackParam: null, callbackBodyOpenBrace: -1, callbackBodyEnd: -1 };
+function parseTestCallExtras(tokens, openParenIndex, callEndIndex, ctx, problems) {
+  const result = { caseIds: [], disabled: false, callbackParam: null, callbackBodyOpenBrace: -1, callbackBodyEnd: -1 };
   const args = splitTopLevelArgs(tokens, openParenIndex, callEndIndex);
 
   for (let idx = 1; idx < args.length; idx++) {
-    const arg = unwrapParentheses(tokens, args[idx].start, args[idx].end);
+    let arg = unwrapParentheses(tokens, args[idx].start, args[idx].end);
     if (arg.start >= arg.end) {
       continue;
     }
     if (idx === 1 && isPunctuator(tokens[arg.start], '{')) {
-      result.disabled = optionsDisable(tokens, arg.start, arg.end, framework);
+      result.disabled = optionsDisable(tokens, arg.start, arg.end, ctx.framework);
       continue;
     }
     const vcOpen = findVeridgerCaseCall(tokens, arg.start, arg.end);
     if (vcOpen >= 0) {
+      ctx.readCalls.add(vcOpen);
       const vcArgs = splitTopLevelArgs(tokens, vcOpen, skipBalanced(tokens, vcOpen))
         .map((vcArg) => unwrapParentheses(tokens, vcArg.start, vcArg.end));
-      if (vcArgs.length === 0 || !isBracketed(tokens, vcArgs[0].start, vcArgs[0].end, '{')) {
-        // metadata held in a variable is known only when the test runs: the manifest, the reporters and tests-scan
-        // read the source, so they would all lose it without a word
-        throw new TypeError('veridgerCase: the metadata must be an object literal written in the call');
+      if (vcArgs.length !== 2) {
+        problems.push('veridgerCase takes two arguments, the test case numbers and the callback of the test');
+        continue;
       }
-      declared = parseCaseMetadata(tokens, vcArgs[0].start);
-      if (vcArgs.length >= 2) {
-        const cb = extractCallbackInfo(tokens, vcArgs[1].start, vcArgs[1].end);
-        if (cb && cb.bodyOpenBrace >= 0) {
-          result.callbackParam = cb.param;
-          result.callbackBodyOpenBrace = cb.bodyOpenBrace;
-          result.callbackBodyEnd = cb.bodyEnd;
-        }
+      try {
+        result.caseIds = literalCaseIds(tokens, vcArgs[0].start, vcArgs[0].end);
+      } catch (refused) {
+        problems.push(refused.message);
       }
-      continue;
+      arg = vcArgs[1];
     }
     const cb = extractCallbackInfo(tokens, arg.start, arg.end);
     if (cb && cb.bodyOpenBrace >= 0 && result.callbackBodyOpenBrace < 0) {
@@ -1009,25 +930,7 @@ function parseTestCallExtras(tokens, openParenIndex, callEndIndex, framework) {
       result.callbackBodyEnd = cb.bodyEnd;
     }
   }
-  return { ...declared, ...result };
-}
-
-const CALL_PREFIX_KEYWORDS = new Set(['await', 'void', 'return', 'export', 'default']);
-
-/**
- * The JSDoc comment of the statement that starts with the call head at tokens[headIdx]: the one written right before it, or
- * before the keywords that may open the statement (await, return ...). A comment further up belongs to another statement, even
- * one that ends without a semicolon.
- */
-function docOfCall(docsBeforeToken, tokens, headIdx, startIdx) {
-  if (!docsBeforeToken) {
-    return null;
-  }
-  let k = headIdx;
-  while (!docsBeforeToken.has(k) && k > startIdx && tokens[k - 1].type === 'ident' && CALL_PREFIX_KEYWORDS.has(tokens[k - 1].value)) {
-    k--;
-  }
-  return docsBeforeToken.get(k) || null;
+  return result;
 }
 
 /**
@@ -1059,7 +962,37 @@ function skipTypeArguments(tokens, j, endIdx) {
   return j;
 }
 
-function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, subtestReceiver, ctx, outCases) {
+/** Whether the '(' at tokens[open] belongs to an `if`, a loop or another statement, and not to a function or a call. */
+function isStatementHead(tokens, open) {
+  const before = tokens[open - 1];
+  return before !== undefined && before.type === 'ident' && !before.property
+    && (CONTROL_KEYWORDS.has(before.value) || before.value === 'switch' || before.value === 'catch' || before.value === 'await');
+}
+
+/** Whether the '{' at tokens[brace] opens the body of a function, whose tests take their place where the function is called. */
+function isFunctionBody(tokens, brace, openerOf) {
+  if (isPunctuator(tokens[brace - 1], '>') && isPunctuator(tokens[brace - 2], '=')) {
+    return true;
+  }
+  for (let k = brace - 1; k >= 0; k--) {
+    if (isPunctuator(tokens[k], ')')) {
+      // right before the body, or before the type that a function gives back
+      const endsParameters = k === brace - 1 || isPunctuator(tokens[k + 1], ':');
+      return endsParameters && openerOf.has(k) && !isStatementHead(tokens, openerOf.get(k));
+    }
+    if ([';', '{', '}', '='].some((mark) => isPunctuator(tokens[k], mark))) {
+      return false;
+    }
+  }
+  return false;
+}
+
+/**
+ * Finds the test calls of a range of tokens. `suiteStack` holds what is around them: a describe, a test with subtests, or the
+ * body of a function. A frame without a title that can be read is `floating`: a run gives its tests more titles than the
+ * source shows.
+ */
+function scanTokenRange(tokens, startIdx, endIdx, suiteStack, subtestReceiver, ctx, outTests) {
   let braceDepth = 0;
   let i = startIdx;
   const baseSuiteCount = suiteStack.length;
@@ -1068,6 +1001,9 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
     const tok = tokens[i];
     if (tok.type === 'punctuator' && tok.value === '{') {
       braceDepth++;
+      if (!ctx.suiteBodies.has(i) && isFunctionBody(tokens, i, ctx.openerOf)) {
+        suiteStack.push({ title: null, floating: true, disabled: false, each: false, bodyDepth: braceDepth });
+      }
       i++;
       continue;
     }
@@ -1107,7 +1043,6 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
     }
 
     if (matched) {
-      const pendingDoc = docOfCall(docsBeforeToken, tokens, subtestReceiver ? i - 2 : i, startIdx);
       let j = skipTypeArguments(tokens, i + 1, endIdx);
       while (j + 1 < endIdx && tokens[j].type === 'punctuator' && tokens[j].value === '.'
              && tokens[j + 1].type === 'ident' && CHAIN_MODIFIERS.has(tokens[j + 1].value)) {
@@ -1128,15 +1063,26 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
       }
 
       if (j < endIdx && tokens[j].type === 'punctuator' && tokens[j].value === '(') {
+        ctx.firstTestCall = Math.min(ctx.firstTestCall, i);
+        // const shared = () => test(...): the function runs where it is called
+        const isArrowBody = i > startIdx && isPunctuator(tokens[i - 1], '>') && isPunctuator(tokens[i - 2], '=');
         const [titleArg] = splitTopLevelArgs(tokens, j, skipBalanced(tokens, j));
-        const titleTok = titleArg && tokens[unwrapParentheses(tokens, titleArg.start, titleArg.end).start];
-        if (titleTok && titleTok.type === 'string' && titleTok.value.trim().length > 0) {
-          const title = titleTok.value.trim();
+        const written = titleArg ? stringLiteral(tokens, titleArg.start, titleArg.end) : null;
+        const title = written !== null && written.trim().length > 0 ? written.trim() : null;
+        if (title !== null || isSuite) {
           const inheritedDisabled = disabled || suiteStack.some((s) => s.disabled);
           if (isSuite) {
             const suiteInfo = parseSuiteCall(tokens, j, ctx.framework);
-            const frame = { title, disabled: inheritedDisabled || suiteInfo.optionsDisabled, tags: [], each };
+            if (suiteInfo.vcOpen >= 0) {
+              ctx.readCalls.add(suiteInfo.vcOpen);
+              ctx.addProblem(`${testName(ctx.file, titlesOf(suiteStack, title))}: veridgerCase belongs on a test and not on a `
+                + 'describe: write the number on each test');
+            }
+            const frame = {
+              title, floating: title === null || isArrowBody, disabled: inheritedDisabled || suiteInfo.optionsDisabled, each
+            };
             if (suiteInfo.bodyOpenBrace >= 0 && suiteInfo.bodyOpenBrace < endIdx) {
+              ctx.suiteBodies.add(suiteInfo.bodyOpenBrace);
               suiteStack.push({ ...frame, bodyDepth: braceDepth + 1 });
               i = suiteInfo.bodyOpenBrace;
               continue;
@@ -1144,89 +1090,57 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
             if (suiteInfo.expressionStart >= 0 && suiteInfo.expressionEnd <= endIdx) {
               // describe('S', () => it('x', ...)): the tests of an expression body belong to the suite as well
               suiteStack.push({ ...frame, bodyDepth: -1 });
-              scanTokenRange(tokens, docsBeforeToken, suiteInfo.expressionStart, suiteInfo.expressionEnd, suiteStack, null,
-                ctx, outCases);
+              scanTokenRange(tokens, suiteInfo.expressionStart, suiteInfo.expressionEnd, suiteStack, null, ctx, outTests);
               suiteStack.pop();
               i = skipBalanced(tokens, j);
               continue;
             }
           } else {
             const callEnd = skipBalanced(tokens, j);
-            const extra = parseTestCallExtras(tokens, j, callEnd, ctx.framework);
-            const inheritedTags = [];
-            for (const frame of suiteStack) {
-              if (frame.tags && frame.tags.length > 0) {
-                inheritedTags.push(...frame.tags);
-              }
+            const found = [];
+            const extra = parseTestCallExtras(tokens, j, callEnd, ctx, found);
+            const entry = testEntry(ctx.file, suiteStack, {
+              title, each, floating: isArrowBody, caseIds: extra.caseIds, disabled: inheritedDisabled || extra.disabled
+            });
+            if (extra.caseIds.length > 0 && entry.each && entry.literal === 0) {
+              found.push('the title of a numbered test with rows needs a text beside the placeholders, to know its rows by');
             }
-            const combinedTags = [...inheritedTags, ...extra.tags];
-            const effectiveDisabled = inheritedDisabled || extra.disabled;
+            ctx.testCalls.push({ start: j, end: callEnd });
 
             if (extra.callbackParam && extra.callbackBodyOpenBrace >= 0 && extra.callbackBodyEnd <= callEnd) {
-              const nestedCases = [];
+              const subtests = [];
               suiteStack.push({
                 title,
-                disabled: effectiveDisabled,
-                tags: extra.tags,
+                floating: isArrowBody,
+                disabled: entry.disabled,
                 each,
                 bodyDepth: -1
               });
               scanTokenRange(
                 tokens,
-                docsBeforeToken,
                 extra.callbackBodyOpenBrace + 1,
                 extra.callbackBodyEnd - 1,
                 suiteStack,
                 extra.callbackParam,
                 ctx,
-                nestedCases
+                subtests
               );
               suiteStack.pop();
-              if (nestedCases.length > 0) {
-                outCases.push(...nestedCases);
+              if (extra.caseIds.length > 0 && subtests.some((subtest) => subtest.caseIds.length > 0)) {
+                found.push('a test with a number has a subtest with a number: the subtests are results of the test around them, so '
+                  + 'write the numbers on one level');
+              }
+              // the subtests of a numbered test are its results
+              if (subtests.length > 0 && extra.caseIds.length === 0) {
+                found.forEach((problem) => ctx.addProblem(`${entry.name}: ${problem}`));
+                outTests.push(...subtests);
                 i = callEnd;
                 continue;
               }
             }
 
-            // a name that holds a ledger ID is masked, as every reporter masks it, so one test never voids the file
-            const defaultRef = manifest.normalizeDerivedTestRef(
-              [...suiteStack.map((s) => s.title), title].join(' '), ctx.relPath);
-            const finalTestRef = extra.testRef || defaultRef;
-            const finalCaseKind = ctx.kinds.resolve(extra.kind, ctx.relPath);
-            const finalTitle = extra.title || title;
-            const finalPurpose = extra.purpose || pendingDoc || finalTitle;
-            const finalTags = manifest.normalizeTags(combinedTags);
-            const entry = {
-              caseKind: finalCaseKind,
-              testRef: finalTestRef,
-              title: finalTitle,
-              purpose: finalPurpose,
-              preconditions: extra.preconditions,
-              steps: extra.steps,
-              expectedResult: extra.expectedResult,
-              priority: extra.priority,
-              framework: ctx.framework,
-              path: ctx.relPath,
-              tags: finalTags,
-              disabled: effectiveDisabled
-            };
-            if (ctx.includeMeta) {
-              entry._defaultFullName = defaultRef;
-              // A .each/.for test (or one inside a .each/.for suite) runs once per row under a formatted name; its
-              // runs fold into the case of the template name, which is the one static discovery writes.
-              entry._template = each || suiteStack.some((s) => s.each) ? entry._defaultFullName : null;
-              // the fixed text of the titles from the first .each/.for on: the names above it are the same for every
-              // test of the suite, so they tell no row from an unrelated test
-              const firstEach = suiteStack.findIndex((s) => s.each);
-              const formatted = firstEach >= 0 ? [...suiteStack.slice(firstEach).map((s) => s.title), title] : [title];
-              entry._templateLiteral = entry._template ? templateLiteralLength(formatted.join(' ')) : 0;
-              entry._customKind = extra.kind;
-              entry._customTestRef = extra.testRef;
-              entry._customTitle = extra.title;
-              entry._customPurpose = extra.purpose || pendingDoc || null;
-            }
-            outCases.push(entry);
+            found.forEach((problem) => ctx.addProblem(`${entry.name}: ${problem}`));
+            outTests.push(entry);
             i = callEnd;
             continue;
           }
@@ -1235,6 +1149,41 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
     }
     i++;
   }
+}
+
+/** The titles that can be read around and of a test or a suite. */
+function titlesOf(suiteStack, title) {
+  return [...suiteStack.map((frame) => frame.title), title].filter((text) => text !== null);
+}
+
+/** The name of a test: the path of its file and its titles; a blank title is left out. */
+function testName(file, titles) {
+  return [file, ...titles].filter((part) => typeof part === 'string' && part.trim().length > 0).join(' > ');
+}
+
+/**
+ * What the source says of one test. `each`: it runs once per row, or its suite does, under titles made from the written ones.
+ * `literal` counts the fixed text of the titles from the first one with rows on: the titles above it are the same for every
+ * test of the suite, so they tell no row from an unrelated test.
+ */
+function testEntry(file, suiteStack, { title, each, floating, caseIds, disabled }) {
+  const titled = [...suiteStack.filter((frame) => frame.title !== null), { title, each }];
+  const firstEach = titled.findIndex((frame) => frame.each);
+  const titles = titled.map((frame) => frame.title);
+  return {
+    name: testName(file, titles),
+    titles,
+    patterns: titled.map((frame) => (firstEach >= 0 ? templatePattern(frame.title) : exactPattern(frame.title))),
+    each: firstEach >= 0,
+    literal: firstEach >= 0 ? titles.slice(firstEach).reduce((sum, text) => sum + templateLiteralLength(text), 0) : 0,
+    floating: floating || suiteStack.some((frame) => frame.floating),
+    caseIds,
+    disabled
+  };
+}
+
+function exactPattern(title) {
+  return { test: (name) => name === title };
 }
 
 /**
@@ -1303,94 +1252,244 @@ function templatePattern(template) {
   };
 }
 
-/**
- * The metadata of the cases of one file by default name. A runtime name of a `.each`/`.for` row is not a key; `get`
- * finds the template it was formatted from and answers with its metadata and the template name as the testRef, so
- * every row folds into the one case that static discovery writes.
- */
-class CaseMetadataMap extends Map {
-  constructor() {
-    super();
-    this._templates = [];
-    this._names = new Set();
-  }
-
-  addTemplate(name, literal) {
-    if (!this._templates.some((t) => t.name === name)) {
-      this._templates.push({ name, pattern: templatePattern(name), literal });
-    }
-  }
-
-  /** A test the source names as it is: its runtime name is its own, never a row of a template it happens to match. */
-  addName(name) {
-    this._names.add(name);
-  }
-
-  /** Returns the metadata stored strictly under `key`, without matching `.each`/`.for` templates. */
-  getExact(key) {
-    return super.get(key);
-  }
-
-  get(key) {
-    const exact = super.get(key);
-    if (exact !== undefined || typeof key !== 'string' || this._names.has(key)) {
-      return exact;
-    }
-    // the template with the most fixed text wins; a template of placeholders alone, or a tie, names nothing for sure
-    const matches = this._templates.filter((t) => t.literal > 0 && t.pattern.test(key))
-      .sort((a, b) => b.literal - a.literal);
-    if (matches.length === 0 || (matches.length > 1 && matches[0].literal === matches[1].literal)) {
-      return undefined;
-    }
-    const template = matches[0];
-    const meta = super.get(template.name) || { tags: [] };
-    return { ...meta, testRef: meta.testRef || template.name };
-  }
-}
-
 /** The number of characters of a `.each`/`.for` title that are not placeholders. */
 function templateLiteralLength(template) {
   return templateSegments(template).join('').replace(/\s+/g, '').length;
 }
 
+/** Whether the titles of a run are the ones of a floating test with more titles between and before them. */
+function matchesFloating(entry, titles) {
+  let next = titles.length - 1;
+  if (next < 0 || !entry.patterns[entry.patterns.length - 1].test(titles[next])) {
+    return false;
+  }
+  for (let k = entry.patterns.length - 2; k >= 0; k--) {
+    do {
+      next--;
+    } while (next >= 0 && !entry.patterns[k].test(titles[next]));
+    if (next < 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** What one source file declares: its kind, its tests and the problems found. */
+class SourceTests {
+  constructor(file, framework) {
+    this.file = file;
+    this.framework = framework;
+    /** The kind; null when the file declares none, undefined when what it declares is refused. */
+    this.kind = null;
+    this.tests = [];
+    this.problems = [];
+  }
+
+  addProblem(text, ofKind = false) {
+    this.problems.push({ text, ofKind });
+  }
+
+  /**
+   * The test that a run with these titles belongs to, or null when the source does not show it. A test with exactly these
+   * titles comes first, then the one with rows and the most fixed text, then one that a function or a suite with a computed
+   * title declares. Placeholders alone name nothing for sure; neither do two tests that fit equally well, which is an error
+   * when one of them has a number.
+   */
+  find(titles) {
+    const placed = this.tests.filter((entry) => !entry.floating && entry.titles.length === titles.length);
+    const exact = placed.find((entry) => entry.titles.every((title, k) => title === titles[k]));
+    if (exact) {
+      return exact;
+    }
+    const rows = placed.filter((entry) => entry.literal > 0 && entry.patterns.every((pattern, k) => pattern.test(titles[k])));
+    const weigh = (entry) => entry.titles.length * manifest.MAX_NAME_BYTES + Math.min(entry.literal, manifest.MAX_NAME_BYTES - 1);
+    return this._best(rows, (entry) => entry.literal, titles)
+      || this._best(this.tests.filter((entry) => entry.floating && (!entry.each || entry.literal > 0)
+        && matchesFloating(entry, titles)), weigh, titles);
+  }
+
+  _best(entries, weigh, titles) {
+    const most = Math.max(...entries.map(weigh));
+    const best = entries.filter((entry) => weigh(entry) === most);
+    if (best.length > 1 && best.some((entry) => entry.name !== best[0].name)) {
+      if (best.some((entry) => entry.caseIds.length > 0)) {
+        throw new Error(`${testName(this.file, titles)}: this run may belong to ${best.map((entry) => entry.name).join(' or to ')}: `
+          + 'give them titles that tell them apart');
+      }
+      return null;
+    }
+    return best.length > 0 ? best[0] : null;
+  }
+}
+
+/** The names of the SDK that the source must show as they are, since it is read and not run. */
+const SDK_NAMES = new Set(['veridgerCase', 'veridgerKind']);
+
+/** Reads the uses of the SDK that belong to no test: the kind of the file, and what would be lost without a word. */
+function readSdkUses(tokens, ctx, source) {
+  const around = [];
+  let kindCalls = 0;
+  for (let k = 0; k < tokens.length; k++) {
+    const tok = tokens[k];
+    if (tok.close !== undefined) {
+      around.push(k);
+      continue;
+    }
+    if (around.length > 0 && tokens[around[around.length - 1]].close === k) {
+      around.pop();
+      continue;
+    }
+    if (tok.type !== 'ident' || !SDK_NAMES.has(tok.value) || isKeyword(tokens[k - 1], 'function')) {
+      continue;
+    }
+    let head = k;
+    while (head >= 2 && isPunctuator(tokens[head - 1], '.') && tokens[head - 2].type === 'ident') {
+      head -= 2;
+    }
+    const isKind = tok.value === 'veridgerKind';
+    const open = skipTypeArguments(tokens, k + 1, tokens.length);
+    if (!isPunctuator(tokens[open], '(')) {
+      if (isRenamed(tokens, k, head, around[around.length - 1])) {
+        source.addProblem(`${ctx.file}: ${tok.value} must keep its name, because its calls are read in the source`, isKind);
+      }
+      continue;
+    }
+    if (isKind) {
+      kindCalls++;
+      readKindCall(tokens, { head, open, isInside: around.length > 0, isFirst: kindCalls === 1 }, ctx, source);
+    } else if (!ctx.readCalls.has(open) && (isTestArgument(tokens, around) || !isInTestBody(tokens, k, around, ctx.testCalls))) {
+      source.addProblem(`${ctx.file}: a call of veridgerCase must be the whole callback argument of a test, whose title is a text`);
+    }
+  }
+}
+
+/** Whether a token in the open brackets `around` is directly in the arguments of a call of a test. */
+function isTestArgument(tokens, around) {
+  const open = around[around.length - 1];
+  return open !== undefined && isPunctuator(tokens[open], '(') && tokens[open - 1] !== undefined
+    && tokens[open - 1].type === 'ident' && TEST_NAMES.has(tokens[open - 1].value);
+}
+
+/** Whether tokens[k] stands in the body of a test, which says nothing of the test. */
+function isInTestBody(tokens, k, around, testCalls) {
+  return testCalls.some((call) => call.start < k && k < call.end
+    && around.some((open) => open > call.start && isPunctuator(tokens[open], '{')));
+}
+
+/** Whether the name at tokens[k] is given another one: `x as y`, `{ x: y } = ...` or `y = sdk.x`. */
+function isRenamed(tokens, k, head, opener) {
+  const next = tokens[k + 1];
+  // between the braces of an import `as` reads like the name of a member
+  if (next !== undefined && next.type === 'ident' && next.value === 'as') {
+    return tokens[k + 2] !== undefined && tokens[k + 2].value !== tokens[k].value;
+  }
+  if (isPunctuator(tokens[k + 1], ':') && opener !== undefined && isPunctuator(tokens[opener], '{')) {
+    return isPunctuator(tokens[tokens[opener].close + 1], '=') && tokens[k + 2] !== undefined
+      && tokens[k + 2].value !== tokens[k].value;
+  }
+  return isPunctuator(tokens[head - 1], '=');
+}
+
+function readKindCall(tokens, { head, open, isInside, isFirst }, ctx, source) {
+  const refuse = (why) => {
+    source.addProblem(`${ctx.file}: ${why}`, true);
+    if (isFirst) {
+      source.kind = undefined;
+    }
+  };
+  const before = tokens[head - 1];
+  const isConditional = isKeyword(before, 'else') || isKeyword(before, 'do')
+    || (isPunctuator(before, ')') && ctx.openerOf.has(head - 1) && isStatementHead(tokens, ctx.openerOf.get(head - 1)));
+  if (isInside || !tokens[head].atStatementStart || isConditional || head > ctx.firstTestCall) {
+    refuse('veridgerKind must be a statement of its own at the top of the file, before its tests; a describe or a test cannot '
+      + 'change the kind');
+    return;
+  }
+  if (!isFirst) {
+    refuse('veridgerKind is called twice, and the tests of a file have one kind');
+    return;
+  }
+  const args = splitTopLevelArgs(tokens, open, skipBalanced(tokens, open));
+  const kind = args.length === 1 ? stringLiteral(tokens, args[0].start, args[0].end) : null;
+  if (kind === null) {
+    refuse("veridgerKind takes one kind, written in the call as a text, such as veridgerKind('UNIT')");
+    return;
+  }
+  try {
+    source.kind = manifest.checkKind(kind);
+  } catch (refused) {
+    refuse(refused.message);
+  }
+}
+
 function discoverInSource(source, filePath, options) {
   const opts = options || {};
   const projectRoot = opts.projectRoot || process.cwd();
-  const relPath = manifest.sanitizePath(filePath, projectRoot);
-  const docsBeforeToken = new Map();
-  const tokens = tokenize(source, docsBeforeToken, filePath);
+  const file = manifest.relativePath(filePath, projectRoot);
+  const tokens = tokenize(source, filePath);
   const framework = opts.framework || detectFrameworkFromTokens(tokens, 'jest');
-  const kinds = opts.kinds || manifest.loadTestKindMap(projectRoot);
-  const cases = [];
-  scanTokenRange(
-    tokens,
-    docsBeforeToken,
-    0,
-    tokens.length,
-    [],
-    null,
-    { framework, kinds, relPath, includeMeta: Boolean(opts.includeMeta) },
-    cases
-  );
-  return cases;
+  const found = new SourceTests(file, framework);
+  const openerOf = new Map();
+  tokens.forEach((token, k) => {
+    if (token.close !== undefined) {
+      openerOf.set(token.close, k);
+    }
+  });
+  const ctx = {
+    framework,
+    file,
+    openerOf,
+    addProblem: (text) => found.addProblem(text),
+    /** the '(' of the calls of veridgerCase that a test or a describe has read */
+    readCalls: new Set(),
+    testCalls: [],
+    suiteBodies: new Set(),
+    firstTestCall: Number.POSITIVE_INFINITY
+  };
+  scanTokenRange(tokens, 0, tokens.length, [], null, ctx, found.tests);
+  readSdkUses(tokens, ctx, found);
+  refuseEqualNames(found);
+  return found;
+}
+
+/** Two tests of one file with one name cannot be told apart in a run, so neither may have a number. */
+function refuseEqualNames(source) {
+  const byName = new Map();
+  for (const entry of source.tests) {
+    const other = byName.get(entry.name);
+    if (!other) {
+      byName.set(entry.name, entry);
+    } else if (other.caseIds.length > 0 || entry.caseIds.length > 0) {
+      source.addProblem(`${entry.name}: two tests of the file have this name, so a result cannot be given to the one with the `
+        + 'number: give them different titles');
+    }
+  }
+}
+
+/** The text of a source file; the error of one that cannot be read names it. */
+function readSource(file) {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(manifest.readPlainFileSync(file, MAX_SOURCE_BYTES));
+  } catch (unreadable) {
+    throw manifest.errorCausedBy(unreadable, `cannot read the tests of ${file}: ${unreadable && unreadable.message}`);
+  }
 }
 
 /**
- * Safely reads a single local test source file, rejecting symlinks, junctions, UNC/device paths,
- * and files larger than 2 MiB. Returns a Map from normalized default full title to
- * `veridgerCase` / JSDoc metadata (`{ kind, testRef, title, purpose, preconditions, steps, expectedResult, priority, tags }`).
- * A relative name is one below the project root. Returns an empty Map only when no file is there (a runner may name a
- * synthetic path); a path that is unsafe as it is given, a relative one that leaves the project root, one reached through a
- * link, not a plain file, too large, unreadable or with invalid metadata throws, so a reporter never writes cases that
- * silently lost what their source declares.
+ * What a single local test source file declares, for a reporter. A relative name is one below the project root. The answer has
+ * no tests when no file is there (a runner may name a synthetic path); a path that is unsafe as it is given, a relative one
+ * that leaves the project root, one reached through a link, not a plain file, too large or unreadable throws, so a reporter
+ * never writes tests that silently lost what their source declares.
+ * @param {string} filePath
+ * @param {{projectRoot?: string, framework?: string}} [options]
+ * @returns {SourceTests}
  */
-function loadFileCaseMetadata(filePath, options) {
-  const empty = new Map();
-  if (typeof filePath !== 'string' || filePath.trim().length === 0) {
-    return empty;
-  }
+function loadFileTests(filePath, options) {
   const opts = options || {};
   const projectRoot = opts.projectRoot || process.cwd();
+  if (typeof filePath !== 'string' || filePath.trim().length === 0) {
+    return new SourceTests(null, opts.framework || null);
+  }
   const resolved = manifest.validateSafePath(filePath, 'source file path', projectRoot);
   if (!path.isAbsolute(filePath) && !manifest.isInsideFolder(path.resolve(projectRoot), resolved)) {
     throw new Error(`the source file path leaves the project root: ${filePath}`);
@@ -1398,65 +1497,14 @@ function loadFileCaseMetadata(filePath, options) {
   manifest.rejectLinksAlongPath(resolved);
   let source;
   try {
-    source = new TextDecoder('utf-8', { fatal: true })
-      .decode(manifest.readPlainFileSync(resolved, MAX_METADATA_FILE_BYTES));
+    source = readSource(resolved);
   } catch (unreadable) {
-    if (unreadable && unreadable.code === 'ENOENT') {
-      return empty;
+    if (unreadable.cause && unreadable.cause.code === 'ENOENT') {
+      return new SourceTests(manifest.relativePath(resolved, projectRoot), opts.framework || null);
     }
-    throw manifest.errorCausedBy(unreadable, `cannot read the test metadata of ${resolved}: ${unreadable && unreadable.message}`);
+    throw unreadable;
   }
-  const discovered = discoverInSource(source, resolved, {
-    framework: opts.framework,
-    kinds: opts.kinds,
-    projectRoot,
-    includeMeta: true
-  });
-  const byDefaultTitle = new CaseMetadataMap();
-  for (const item of discovered) {
-    if (!item._defaultFullName) {
-      continue;
-    }
-    if (item._template) {
-      byDefaultTitle.addTemplate(item._template, item._templateLiteral);
-    } else {
-      byDefaultTitle.addName(item._defaultFullName);
-    }
-    const hasOverride = item._customKind !== null
-      || item._customTestRef !== null
-      || item._customTitle !== null
-      || item._customPurpose !== null
-      || item.preconditions !== null
-      || item.steps !== null
-      || item.expectedResult !== null
-      || item.priority !== null
-      || (item.tags && item.tags.length > 0);
-    if (!hasOverride) {
-      continue;
-    }
-    const existing = byDefaultTitle.getExact(item._defaultFullName);
-    if (!existing) {
-      byDefaultTitle.set(item._defaultFullName, {
-        kind: item._customKind,
-        testRef: item._customTestRef,
-        title: item._customTitle,
-        purpose: item._customPurpose,
-        preconditions: item.preconditions,
-        steps: item.steps,
-        expectedResult: item.expectedResult,
-        priority: item.priority,
-        tags: item.tags || []
-      });
-    } else {
-      existing.tags = manifest.normalizeTags([...existing.tags, ...(item.tags || [])]);
-      if (!existing.kind && item._customKind) existing.kind = item._customKind;
-      if (!existing.testRef && item._customTestRef) existing.testRef = item._customTestRef;
-      if (!existing.title && item._customTitle) existing.title = item._customTitle;
-      if (!existing.purpose && item._customPurpose) existing.purpose = item._customPurpose;
-      fillMissingDetails(existing, item);
-    }
-  }
-  return byDefaultTitle;
+  return discoverInSource(source, resolved, { framework: opts.framework, projectRoot });
 }
 
 function collectFiles(inputs, extensions) {
@@ -1516,39 +1564,38 @@ function matchesTestFileName(name, extensions) {
   return false;
 }
 
+/**
+ * The tests of the files, in order, each `{ name, kind, caseIds, framework, path, disabled }`. Throws one error that names
+ * every problem of what the files declare.
+ */
 function discoverFiles(fileInputs, options) {
   const opts = options || {};
-  // A framework given names every case; otherwise each file says its own (`jest`, `vitest` or `node-test`).
+  // A framework given names every test; otherwise each file says its own (`jest`, `vitest` or `node-test`).
   const framework = opts.framework || null;
   const projectRoot = opts.projectRoot || process.cwd();
-  const kinds = opts.kinds || manifest.loadTestKindMap(projectRoot);
   const extensions = opts.extensions || ['.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs', '.mts', '.cts'];
-  const files = collectFiles(fileInputs, extensions);
-  const byRef = new Map();
-
-  for (const file of files) {
-    const source = new TextDecoder('utf-8', { fatal: true })
-      .decode(manifest.readPlainFileSync(file, MAX_METADATA_FILE_BYTES));
-    const discovered = discoverInSource(source, file, { framework, kinds, projectRoot });
-    for (const item of discovered) {
-      const existing = byRef.get(item.testRef);
-      if (!existing) {
-        if (byRef.size >= manifest.MAX_CASES) {
-          throw new Error(`discovered test cases exceed limit ${manifest.MAX_CASES}`);
-        }
-        byRef.set(item.testRef, item);
-      } else {
-        if (item.disabled && !existing.disabled) {
-          existing.disabled = true;
-        }
-        if (item.tags && item.tags.length > 0) {
-          existing.tags = manifest.normalizeTags([...existing.tags, ...item.tags]);
-        }
-        fillMissingDetails(existing, item);
-      }
+  const collection = new manifest.TestCollection();
+  for (const file of collectFiles(fileInputs, extensions)) {
+    const source = discoverInSource(readSource(file), file, { framework, projectRoot });
+    source.problems.forEach(({ text, ofKind }) => collection.addProblem(text, ofKind));
+    for (const { name, caseIds, disabled } of source.tests) {
+      collection.add({
+        name, kind: source.kind, caseIds, framework: source.framework, path: manifest.sanitizePath(source.file), disabled
+      });
     }
   }
-  return Array.from(byRef.values());
+  collection.requireNoProblems(true);
+  return collection.tests;
+}
+
+/** The suite of a manifest: the given one, else the framework, which must then be one for all tests. */
+function suiteOf(given, framework, tests) {
+  const frameworks = framework ? [framework] : Array.from(new Set(tests.map((test) => test.framework)));
+  const suite = manifest.settingName(given, 'suite');
+  if (suite === null && frameworks.length > 1) {
+    throw new Error(`the tests belong to several frameworks (${frameworks.join(', ')}): name their suite with --suite=<name>`);
+  }
+  return suite || frameworks[0] || 'jest';
 }
 
 function writeDiscoveredManifest(fileInputs, options) {
@@ -1556,17 +1603,15 @@ function writeDiscoveredManifest(fileInputs, options) {
   if (!opts.out) {
     throw new Error('--out=<file> is required');
   }
-  const framework = opts.framework || null;
+  const framework = manifest.sanitizeFramework(opts.framework);
   const defaultTool = framework ? `veridger-${framework}-discover` : 'veridger-js-discover';
   const tool = manifest.sanitizeFreeText(opts.tool, manifest.MAX_TOOL_CHARS) || defaultTool;
   const toolVersion = opts.toolVersion || manifest.DEFAULT_TOOL_VERSION;
-  const cases = discoverFiles(fileInputs, opts);
-  const lines = [manifest.formatHeaderLine(tool, toolVersion)];
-  for (const c of cases) {
-    lines.push(manifest.formatCaseLine(c));
-  }
+  const tests = discoverFiles(fileInputs, opts);
+  const suite = suiteOf(opts.suite, framework, tests);
+  const lines = [manifest.formatHeaderLine({ tool, toolVersion, suite }), ...tests.map((test) => manifest.formatTestLine(test))];
   manifest.writeNdjsonAtomically(opts.out, lines);
-  return cases.length;
+  return tests.length;
 }
 
 function runCli(argv, defaultFramework) {
@@ -1574,6 +1619,7 @@ function runCli(argv, defaultFramework) {
   let projectRoot = process.cwd();
   let framework = defaultFramework || null;
   let tool = null;
+  let suite = null;
   let toolVersion = manifest.DEFAULT_TOOL_VERSION;
   let filesFrom = null;
   let filesZeroFrom = null;
@@ -1590,6 +1636,8 @@ function runCli(argv, defaultFramework) {
       framework = arg.slice('--framework='.length);
     } else if (arg.startsWith('--tool=')) {
       tool = arg.slice('--tool='.length);
+    } else if (arg.startsWith('--suite=')) {
+      suite = arg.slice('--suite='.length);
     } else if (arg.startsWith('--tool-version=')) {
       toolVersion = arg.slice('--tool-version='.length);
     } else if (arg.startsWith('--files-from=')) {
@@ -1609,7 +1657,7 @@ function runCli(argv, defaultFramework) {
     let content;
     try {
       content = new TextDecoder('utf-8', { fatal: true })
-        .decode(manifest.readPlainFileSync(safeFilesFrom, MAX_METADATA_FILE_BYTES));
+        .decode(manifest.readPlainFileSync(safeFilesFrom, MAX_SOURCE_BYTES));
     } catch (refused) {
       throw manifest.errorCausedBy(refused, `invalid --files-from path: ${filesFrom} (${refused.message})`);
     }
@@ -1632,6 +1680,7 @@ function runCli(argv, defaultFramework) {
     projectRoot,
     framework,
     tool,
+    suite,
     toolVersion
   });
 }
@@ -1646,7 +1695,7 @@ function readNulSeparatedList(listPath) {
   let content;
   try {
     content = new TextDecoder('utf-8', { fatal: true })
-      .decode(manifest.readPlainFileSync(safeList, MAX_METADATA_FILE_BYTES));
+      .decode(manifest.readPlainFileSync(safeList, MAX_SOURCE_BYTES));
   } catch (refused) {
     throw manifest.errorCausedBy(refused, `invalid --files0-from path: ${listPath} (${refused.message})`);
   }
@@ -1664,6 +1713,7 @@ if (require.main === module) {
 
 module.exports = {
   discoverFiles,
-  loadFileCaseMetadata,
+  loadFileTests,
+  testName,
   runCli
 };

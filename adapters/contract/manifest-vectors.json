@@ -1,216 +1,577 @@
 {
   "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
-  "description": "Contract vectors of the test manifest that every producer and the server share: the Java static scanner of the command line tool, the JUnit 5 adapter, the JavaScript adapter, the pytest adapter and the ingest of the server each test against this file, so their rules cannot drift apart unnoticed. kindMap: the file veridger-test-kinds.txt at the project root ('<glob> = <KIND>' per line, '#' comments, first match wins, '**' whole segments, '*' and '?' within a segment, case-sensitive; a path no rule matches is UNIT); each valid entry gives the text and the kind expected for paths, each invalid entry a text that must be refused. testRefs: how each language names a test and which kind the case gets, as source files with the cases expected of them. caseText: how a producer cleans the text fields of a case and its tags. limits: the bounds of a manifest line. A text value written as {\"before\": b, \"repeat\": s, \"count\": n, \"then\": t} stands for b, then s repeated n times, then t (b and t may be left out).",
-  "testRefs": {
-    "description": "Each entry is one source file at 'path' below the project root, whose veridger-test-kinds.txt is 'kindMap'; 'cases' are the test_ref and case_kind of the cases scanned from it, in order. The test_ref of a test is the one it declares (@VeridgerCase(testRef), veridgerCase({ testRef }), @veridger_case(test_ref=)), else its default key: Java, the binary name of the class ('$' before a nested class), '.', the method and its parameter types in parentheses (simple names, ', ' between them, an array or varargs as '[]'); JS/TS, the titles of the enclosing describe blocks and the test joined with one space (a .each test keeps its title template); Python, the path of the module with '.' for '/' and no '.py', then the class and the function, joined with '.' (parametrized invocations fold into the function). The case_kind is the declared kind, also inherited from an enclosing class, else the kind the map gives the path; no producer guesses a kind from a name. Two producers that name the same test_ref give it the same case_kind.",
-    "kindMap": "**/integration/** = INT\n**/e2e/** = E2E\n",
+  "description": "Contract vectors of the test manifest, format version 3, that every producer and the server share: the Java static scanner of the command line tool, the JUnit 5 adapter, the JavaScript adapter, the pytest adapter and the ingest of the server each test against this file, so their rules cannot drift apart unnoticed. caseIds and kinds: what a test and its class may declare. sources: which tests each language finds in a source, and which sources it refuses. names, paths and messages: how a producer cleans these texts. results: how the results of one test become one result line, and how result lines of one case from several files become one result. suites: the names of a suite and of a variant. limits: the bounds of a manifest. A text value written as {\"before\": b, \"repeat\": s, \"count\": n, \"then\": t} stands for b, then s repeated n times, then t (b and t may be left out).",
+  "caseIds": {
+    "description": "The numbers that one test declares: '<PROJECT>-TC-<KIND>-<number>', exactly as the server issued them. Nothing is trimmed or changed in letter case. A list has at least one number and at most maxCaseIds, and none twice.",
+    "valid": [
+      { "name": "one number", "ids": ["SHOP-TC-UNIT-0001"] },
+      { "name": "several numbers", "ids": ["SHOP-TC-UNIT-0001", "SHOP-TC-UNIT-0007"] },
+      { "name": "letters, digits and underscores in the codes", "ids": ["SHOP_2-TC-IT_DB2-0001"] },
+      { "name": "codes of one letter", "ids": ["S-TC-U-0001"] },
+      { "name": "codes of 32 characters", "ids": ["ABCDEFGHIJKLMNOPQRSTUVWXYZ012345-TC-ABCDEFGHIJKLMNOPQRSTUVWXYZ012345-0001"] },
+      { "name": "a number of 18 digits", "ids": ["SHOP-TC-UNIT-123456789012345678"] }
+    ],
+    "invalid": [
+      { "why": "an empty list", "ids": [] },
+      { "why": "the same number twice", "ids": ["SHOP-TC-UNIT-0001", "SHOP-TC-UNIT-0001"] },
+      { "why": "an empty text", "ids": [""] },
+      { "why": "a space at an edge", "ids": [" SHOP-TC-UNIT-0001"] },
+      { "why": "a line break at the end", "ids": ["SHOP-TC-UNIT-0001\n"] },
+      { "why": "letters in lower case", "ids": ["shop-tc-unit-0001"] },
+      { "why": "no kind", "ids": ["SHOP-TC-0001"] },
+      { "why": "a number of three digits", "ids": ["SHOP-TC-UNIT-001"] },
+      { "why": "a number of 19 digits", "ids": ["SHOP-TC-UNIT-1234567890123456789"] },
+      { "why": "digits of another script", "ids": ["SHOP-TC-UNIT-\u0660\u0660\u0660\u0661"] },
+      { "why": "a project code of 33 characters", "ids": ["ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456-TC-UNIT-0001"] },
+      { "why": "a kind code that starts with a digit", "ids": ["SHOP-TC-2E-0001"] },
+      { "why": "the number of an issue", "ids": ["SHOP-I-0001"] },
+      { "why": "two numbers in one text", "ids": ["SHOP-TC-UNIT-0001, SHOP-TC-UNIT-0002"] },
+      { "why": "one wrong number among right ones", "ids": ["SHOP-TC-UNIT-0001", "SHOP-TC-UNIT-2"] }
+    ],
+    "invalidValues": [
+      { "why": "a number", "value": 1 },
+      { "why": "a boolean", "value": true },
+      { "why": "null", "value": null },
+      { "why": "an object, as earlier versions took it", "value": { "testRef": "cart.adds", "kind": "UNIT" } },
+      { "why": "a list with a number", "value": ["SHOP-TC-UNIT-0001", 1] },
+      { "why": "a list with null", "value": [null] },
+      { "why": "a list in a list", "value": [["SHOP-TC-UNIT-0001"]] }
+    ]
+  },
+  "kinds": {
+    "description": "The kind that a test class (Java, Python), a module of functions (Python) or a file (JavaScript) declares: the code of a test case kind, taken exactly as written.",
+    "valid": ["UNIT", "INT", "E2E", "IT_DB", "A", "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"],
+    "invalid": ["", " UNIT", "UNIT\n", "unit", "2E", "_UNIT", "UNIT-2", "UNIT,INT", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456"]
+  },
+  "sources": {
+    "description": "Each entry of a language gives source files below the project root and the tests expected of all of them together, in order. A test is one method, function or test call where it is declared: its rows, repetitions and the classes that inherit it are results of that one test. Its name is, in Java, the binary name of the declaring class ('$' before a nested class), '.', the method and its parameter types in parentheses (simple names, ', ' between them, an array or varargs as '[]'); in JavaScript, the path of the file, the titles of the enclosing describe blocks and the title of the test joined with ' > ' (a .each test keeps its title template); in Python, the path of the module with '.' for '/' and no '.py', then the declaring class and the function, joined with '.'. The kind is the one of the outermost class that runs the test (also inherited from a superclass), of the module or of the file. 'caseIds' are the numbers written on the test. An entry of 'refused' must be refused as a whole, and the message must hold every text of 'mentions'.",
     "java": [
       {
-        "name": "the default key of a method, of a parameterized method and of a nested class",
-        "path": "src/test/java/demo/CartTest.java",
-        "source": "package demo;\nimport org.junit.jupiter.api.Nested;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.params.ParameterizedTest;\nclass CartTest {\n    @Test void addsItem() {}\n    @ParameterizedTest void prices(java.util.List<String> items, int[] counts, String... rest) {}\n    @Nested class Empty {\n        @Test void isEmpty() {}\n    }\n}\n",
-        "cases": [
-          { "testRef": "demo.CartTest.addsItem()", "kind": "UNIT" },
-          { "testRef": "demo.CartTest.prices(List, int[], String[])", "kind": "UNIT" },
-          { "testRef": "demo.CartTest$Empty.isEmpty()", "kind": "UNIT" }
+        "name": "one number, several numbers and none; a parameterized method is one test; a nested class has the kind of the outer one",
+        "files": [
+          {
+            "path": "src/test/java/demo/CartTest.java",
+            "source": "package demo;\nimport org.junit.jupiter.api.Nested;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.params.ParameterizedTest;\nimport org.veridger.adapter.junit5.VeridgerCase;\nimport org.veridger.adapter.junit5.VeridgerKind;\n@VeridgerKind(\"UNIT\")\nclass CartTest {\n    static final String ROUNDS = \"SHOP-TC-UNIT-0004\";\n    @Test @VeridgerCase(\"SHOP-TC-UNIT-0001\") void addsItem() {}\n    @ParameterizedTest @VeridgerCase({\"SHOP-TC-UNIT-0002\", \"SHOP-TC-UNIT-0003\"}) void prices(java.util.List<String> items, int[] counts, String... rest) {}\n    @Test @VeridgerCase(ROUNDS) void rounds() {}\n    @Test void isListed() {}\n    @Nested class Empty {\n        @Test @VeridgerCase(\"SHOP-TC-UNIT-0005\") void isEmpty() {}\n    }\n}\n"
+          }
+        ],
+        "tests": [
+          { "name": "demo.CartTest.addsItem()", "kind": "UNIT", "caseIds": ["SHOP-TC-UNIT-0001"] },
+          { "name": "demo.CartTest.prices(List, int[], String[])", "kind": "UNIT", "caseIds": ["SHOP-TC-UNIT-0002", "SHOP-TC-UNIT-0003"] },
+          { "name": "demo.CartTest.rounds()", "kind": "UNIT", "caseIds": ["SHOP-TC-UNIT-0004"] },
+          { "name": "demo.CartTest.isListed()", "kind": "UNIT", "caseIds": [] },
+          { "name": "demo.CartTest$Empty.isEmpty()", "kind": "UNIT", "caseIds": ["SHOP-TC-UNIT-0005"] }
         ]
       },
       {
-        "name": "a declared key and kind win, a class kind is inherited, else the path gives the kind",
-        "path": "src/integration/java/demo/PayTest.java",
-        "source": "package demo;\nimport org.junit.jupiter.api.Nested;\nimport org.junit.jupiter.api.Test;\nimport org.veridger.adapter.junit5.VeridgerCase;\nclass PayTest {\n    @Test @VeridgerCase(testRef = \"shared::login\") void logsIn() {}\n    @Test void pays() {}\n    @VeridgerCase(kind = \"SEC\")\n    @Nested class Refusals {\n        @Test void refusesExpiredCard() {}\n        @Test @VeridgerCase(kind = \"E2E\") void refusesStolenCard() {}\n    }\n}\n",
-        "cases": [
-          { "testRef": "shared::login", "kind": "INT" },
-          { "testRef": "demo.PayTest.pays()", "kind": "INT" },
-          { "testRef": "demo.PayTest$Refusals.refusesExpiredCard()", "kind": "SEC" },
-          { "testRef": "demo.PayTest$Refusals.refusesStolenCard()", "kind": "E2E" }
+        "name": "a method that two classes inherit is one test, and the kind on the superclass is inherited",
+        "files": [
+          {
+            "path": "src/test/java/demo/StoreContract.java",
+            "source": "package demo;\nimport org.junit.jupiter.api.Test;\nimport org.veridger.adapter.junit5.VeridgerCase;\nimport org.veridger.adapter.junit5.VeridgerKind;\n@VeridgerKind(\"INT\")\nabstract class StoreContract {\n    @Test @VeridgerCase(\"SHOP-TC-INT-0001\") void roundTrips() {}\n}\n"
+          },
+          {
+            "path": "src/test/java/demo/DiskStoreTest.java",
+            "source": "package demo;\nclass DiskStoreTest extends StoreContract {}\n"
+          },
+          {
+            "path": "src/test/java/demo/MemoryStoreTest.java",
+            "source": "package demo;\nclass MemoryStoreTest extends StoreContract {}\n"
+          }
+        ],
+        "tests": [
+          { "name": "demo.StoreContract.roundTrips()", "kind": "INT", "caseIds": ["SHOP-TC-INT-0001"] }
         ]
       }
     ],
     "js": [
       {
-        "name": "the default key joins the describe titles and the test title; a .each test keeps its template",
-        "path": "web/cart.test.js",
-        "source": "describe('Cart', () => {\n  test('adds item', () => {});\n  it.each([1, 2])('handles %i', () => {});\n  describe('when empty', () => {\n    it('shows nothing', () => {});\n  });\n});\n",
-        "cases": [
-          { "testRef": "Cart adds item", "kind": "UNIT" },
-          { "testRef": "Cart handles %i", "kind": "UNIT" },
-          { "testRef": "Cart when empty shows nothing", "kind": "UNIT" }
+        "name": "one number, several numbers and none; a .each test is one test",
+        "files": [
+          {
+            "path": "web/cart.test.js",
+            "source": "const { veridgerCase, veridgerKind } = require('./veridger-sdk.js');\nveridgerKind('UNIT');\ndescribe('Cart', () => {\n  test('adds item', veridgerCase('SHOP-TC-UNIT-0001', () => {}));\n  it.each([1, 2])('handles %i', veridgerCase(['SHOP-TC-UNIT-0002', 'SHOP-TC-UNIT-0003'], () => {}));\n  describe('when empty', () => {\n    it('shows nothing', () => {});\n  });\n});\n"
+          }
+        ],
+        "tests": [
+          { "name": "web/cart.test.js > Cart > adds item", "kind": "UNIT", "caseIds": ["SHOP-TC-UNIT-0001"] },
+          { "name": "web/cart.test.js > Cart > handles %i", "kind": "UNIT", "caseIds": ["SHOP-TC-UNIT-0002", "SHOP-TC-UNIT-0003"] },
+          { "name": "web/cart.test.js > Cart > when empty > shows nothing", "kind": "UNIT", "caseIds": [] }
         ]
       },
       {
-        "name": "a declared key and kind win, else the path gives the kind",
-        "path": "web/integration/login.test.js",
-        "source": "const { veridgerCase } = require('./veridger-sdk.js');\ntest('logs in', veridgerCase({ testRef: 'shared::login' }, () => {}));\ntest('locks out', veridgerCase({ kind: 'SEC' }, () => {}));\ntest('logs out', () => {});\n",
-        "cases": [
-          { "testRef": "shared::login", "kind": "INT" },
-          { "testRef": "locks out", "kind": "SEC" },
-          { "testRef": "logs out", "kind": "INT" }
+        "name": "equal titles in two files are two tests, each with the kind of its file",
+        "files": [
+          {
+            "path": "web/int/login.test.js",
+            "source": "const sdk = require('./veridger-sdk.js');\nsdk.veridgerKind('INT');\ntest('logs in', sdk.veridgerCase('SHOP-TC-INT-0001', () => {}));\n"
+          },
+          {
+            "path": "web/login.test.js",
+            "source": "const sdk = require('./veridger-sdk.js');\nsdk.veridgerKind('UNIT');\ntest('logs in', sdk.veridgerCase('SHOP-TC-UNIT-0001', () => {}));\n"
+          }
+        ],
+        "tests": [
+          { "name": "web/int/login.test.js > logs in", "kind": "INT", "caseIds": ["SHOP-TC-INT-0001"] },
+          { "name": "web/login.test.js > logs in", "kind": "UNIT", "caseIds": ["SHOP-TC-UNIT-0001"] }
         ]
       }
     ],
     "python": [
       {
-        "name": "the default key is the module path, the class and the function; parametrized invocations fold into the function",
-        "path": "pkg/test_cart.py",
-        "source": "import pytest\n\n\nclass TestCart:\n    def test_adds(self):\n        pass\n\n\n@pytest.mark.parametrize('n', [1, 2])\ndef test_rows(n):\n    pass\n",
-        "cases": [
-          { "testRef": "pkg.test_cart.TestCart.test_adds", "kind": "UNIT" },
-          { "testRef": "pkg.test_cart.test_rows", "kind": "UNIT" }
+        "name": "one number, several numbers and none; a parametrized function is one test; a module of functions has the kind of its pytestmark",
+        "files": [
+          {
+            "path": "pkg/test_cart.py",
+            "source": "import pytest\nfrom veridger_sdk import veridger_case, veridger_kind\n\npytestmark = veridger_kind(\"UNIT\")\n\n\n@veridger_case(\"SHOP-TC-UNIT-0001\")\ndef test_adds():\n    pass\n\n\n@pytest.mark.parametrize(\"n\", [1, 2])\n@veridger_case(\"SHOP-TC-UNIT-0002\", \"SHOP-TC-UNIT-0003\")\ndef test_rows(n):\n    pass\n\n\ndef test_is_listed():\n    pass\n"
+          }
+        ],
+        "tests": [
+          { "name": "pkg.test_cart.test_adds", "kind": "UNIT", "caseIds": ["SHOP-TC-UNIT-0001"] },
+          { "name": "pkg.test_cart.test_rows", "kind": "UNIT", "caseIds": ["SHOP-TC-UNIT-0002", "SHOP-TC-UNIT-0003"] },
+          { "name": "pkg.test_cart.test_is_listed", "kind": "UNIT", "caseIds": [] }
         ]
       },
       {
-        "name": "a declared key and kind win, else the path gives the kind",
-        "path": "tests/integration/test_login.py",
-        "source": "from veridger_sdk import veridger_case\n\n\n@veridger_case(test_ref='shared::login')\ndef test_logs_in():\n    pass\n\n\n@veridger_case(kind='SEC')\ndef test_locks_out():\n    pass\n\n\ndef test_logs_out():\n    pass\n",
-        "cases": [
-          { "testRef": "shared::login", "kind": "INT" },
-          { "testRef": "tests.integration.test_login.test_locks_out", "kind": "SEC" },
-          { "testRef": "tests.integration.test_login.test_logs_out", "kind": "INT" }
+        "name": "a method that two classes inherit is one test, the kind on the base class is inherited, and an inner class has the kind of the outer one",
+        "files": [
+          {
+            "path": "pkg/test_store.py",
+            "source": "from veridger_sdk import veridger_case, veridger_kind\n\n\n@veridger_kind(\"INT\")\nclass StoreContract:\n    @veridger_case(\"SHOP-TC-INT-0001\")\n    def test_round_trips(self):\n        pass\n\n\nclass TestDiskStore(StoreContract):\n    pass\n\n\nclass TestMemoryStore(StoreContract):\n    class TestWhenEmpty:\n        @veridger_case(\"SHOP-TC-INT-0002\")\n        def test_is_empty(self):\n            pass\n"
+          }
+        ],
+        "tests": [
+          { "name": "pkg.test_store.StoreContract.test_round_trips", "kind": "INT", "caseIds": ["SHOP-TC-INT-0001"] },
+          { "name": "pkg.test_store.TestMemoryStore.TestWhenEmpty.test_is_empty", "kind": "INT", "caseIds": ["SHOP-TC-INT-0002"] }
         ]
+      }
+    ],
+    "refused": {
+      "java": [
+        {
+          "why": "a class without a kind, also when its test has no number",
+          "files": [{ "path": "src/test/java/demo/CartTest.java", "source": "package demo;\nimport org.junit.jupiter.api.Test;\nclass CartTest {\n    @Test void adds() {}\n}\n" }],
+          "mentions": ["demo.CartTest"]
+        },
+        {
+          "why": "every class without a kind is named at once",
+          "files": [
+            { "path": "src/test/java/demo/CartTest.java", "source": "package demo;\nimport org.junit.jupiter.api.Test;\nclass CartTest {\n    @Test void adds() {}\n}\n" },
+            { "path": "src/test/java/demo/PayTest.java", "source": "package demo;\nimport org.junit.jupiter.api.Test;\nclass PayTest {\n    @Test void pays() {}\n}\n" }
+          ],
+          "mentions": ["demo.CartTest", "demo.PayTest"]
+        },
+        {
+          "why": "the kind of the number is not the kind of the class",
+          "files": [{ "path": "src/test/java/demo/CartTest.java", "source": "package demo;\nimport org.junit.jupiter.api.Test;\nimport org.veridger.adapter.junit5.VeridgerCase;\nimport org.veridger.adapter.junit5.VeridgerKind;\n@VeridgerKind(\"UNIT\")\nclass CartTest {\n    @Test @VeridgerCase(\"SHOP-TC-INT-0001\") void adds() {}\n}\n" }],
+          "mentions": ["demo.CartTest.adds()", "SHOP-TC-INT-0001", "UNIT"]
+        },
+        {
+          "why": "a nested class changes the kind",
+          "files": [{ "path": "src/test/java/demo/CartTest.java", "source": "package demo;\nimport org.junit.jupiter.api.Nested;\nimport org.junit.jupiter.api.Test;\nimport org.veridger.adapter.junit5.VeridgerKind;\n@VeridgerKind(\"UNIT\")\nclass CartTest {\n    @VeridgerKind(\"INT\")\n    @Nested class Empty {\n        @Test void isEmpty() {}\n    }\n}\n" }],
+          "mentions": ["demo.CartTest$Empty", "INT", "UNIT"]
+        },
+        {
+          "why": "two classes of different kinds run one method",
+          "files": [
+            { "path": "src/test/java/demo/StoreContract.java", "source": "package demo;\nimport org.junit.jupiter.api.Test;\nabstract class StoreContract {\n    @Test void roundTrips() {}\n}\n" },
+            { "path": "src/test/java/demo/DiskStoreTest.java", "source": "package demo;\nimport org.veridger.adapter.junit5.VeridgerKind;\n@VeridgerKind(\"INT\")\nclass DiskStoreTest extends StoreContract {}\n" },
+            { "path": "src/test/java/demo/MemoryStoreTest.java", "source": "package demo;\nimport org.veridger.adapter.junit5.VeridgerKind;\n@VeridgerKind(\"UNIT\")\nclass MemoryStoreTest extends StoreContract {}\n" }
+          ],
+          "mentions": ["demo.StoreContract.roundTrips()", "INT", "UNIT"]
+        },
+        {
+          "why": "two methods with one number",
+          "files": [{ "path": "src/test/java/demo/CartTest.java", "source": "package demo;\nimport org.junit.jupiter.api.Test;\nimport org.veridger.adapter.junit5.VeridgerCase;\nimport org.veridger.adapter.junit5.VeridgerKind;\n@VeridgerKind(\"UNIT\")\nclass CartTest {\n    @Test @VeridgerCase(\"SHOP-TC-UNIT-0001\") void adds() {}\n    @Test @VeridgerCase(\"SHOP-TC-UNIT-0001\") void removes() {}\n}\n" }],
+          "mentions": ["SHOP-TC-UNIT-0001", "demo.CartTest.adds()", "demo.CartTest.removes()"]
+        },
+        {
+          "why": "a number in a wrong format",
+          "files": [{ "path": "src/test/java/demo/CartTest.java", "source": "package demo;\nimport org.junit.jupiter.api.Test;\nimport org.veridger.adapter.junit5.VeridgerCase;\nimport org.veridger.adapter.junit5.VeridgerKind;\n@VeridgerKind(\"UNIT\")\nclass CartTest {\n    @Test @VeridgerCase(\"SHOP-TC-UNIT-1\") void adds() {}\n}\n" }],
+          "mentions": ["demo.CartTest.adds()", "SHOP-TC-UNIT-1"]
+        }
+      ],
+      "js": [
+        {
+          "why": "a file without a kind, also when its test has no number",
+          "files": [{ "path": "web/cart.test.js", "source": "test('adds', () => {});\n" }],
+          "mentions": ["web/cart.test.js", "veridgerKind"]
+        },
+        {
+          "why": "every file without a kind is named at once",
+          "files": [
+            { "path": "web/cart.test.js", "source": "test('adds', () => {});\n" },
+            { "path": "web/pay.test.js", "source": "test('pays', () => {});\n" }
+          ],
+          "mentions": ["web/cart.test.js", "web/pay.test.js"]
+        },
+        {
+          "why": "the kind of the number is not the kind of the file",
+          "files": [{ "path": "web/cart.test.js", "source": "veridgerKind('UNIT');\ntest('adds', veridgerCase('SHOP-TC-INT-0001', () => {}));\n" }],
+          "mentions": ["web/cart.test.js > adds", "SHOP-TC-INT-0001", "UNIT"]
+        },
+        {
+          "why": "the kind is declared twice",
+          "files": [{ "path": "web/cart.test.js", "source": "veridgerKind('UNIT');\nveridgerKind('UNIT');\ntest('adds', () => {});\n" }],
+          "mentions": ["web/cart.test.js", "veridgerKind"]
+        },
+        {
+          "why": "a describe changes the kind",
+          "files": [{ "path": "web/cart.test.js", "source": "veridgerKind('UNIT');\ndescribe('Cart', () => {\n  veridgerKind('INT');\n  test('adds', () => {});\n});\n" }],
+          "mentions": ["web/cart.test.js", "veridgerKind"]
+        },
+        {
+          "why": "a test changes the kind",
+          "files": [{ "path": "web/cart.test.js", "source": "veridgerKind('UNIT');\ntest('adds', () => {\n  veridgerKind('INT');\n});\n" }],
+          "mentions": ["web/cart.test.js", "veridgerKind"]
+        },
+        {
+          "why": "a kind that only a run can tell",
+          "files": [{ "path": "web/cart.test.js", "source": "const kind = 'UNIT';\nveridgerKind(kind);\ntest('adds', () => {});\n" }],
+          "mentions": ["web/cart.test.js", "veridgerKind"]
+        },
+        {
+          "why": "a number on a describe",
+          "files": [{ "path": "web/cart.test.js", "source": "veridgerKind('UNIT');\ndescribe('Cart', veridgerCase('SHOP-TC-UNIT-0001', () => {\n  test('adds', () => {});\n}));\n" }],
+          "mentions": ["web/cart.test.js", "Cart", "describe"]
+        },
+        {
+          "why": "two tests of two files with one number",
+          "files": [
+            { "path": "web/cart.test.js", "source": "veridgerKind('UNIT');\ntest('adds', veridgerCase('SHOP-TC-UNIT-0001', () => {}));\n" },
+            { "path": "web/pay.test.js", "source": "veridgerKind('UNIT');\ntest('pays', veridgerCase('SHOP-TC-UNIT-0001', () => {}));\n" }
+          ],
+          "mentions": ["SHOP-TC-UNIT-0001", "web/cart.test.js > adds", "web/pay.test.js > pays"]
+        },
+        {
+          "why": "a number in a wrong format",
+          "files": [{ "path": "web/cart.test.js", "source": "veridgerKind('UNIT');\ntest('adds', veridgerCase('SHOP-TC-UNIT-1', () => {}));\n" }],
+          "mentions": ["web/cart.test.js > adds", "SHOP-TC-UNIT-1"]
+        },
+        {
+          "why": "an empty list",
+          "files": [{ "path": "web/cart.test.js", "source": "veridgerKind('UNIT');\ntest('adds', veridgerCase([], () => {}));\n" }],
+          "mentions": ["web/cart.test.js > adds"]
+        },
+        {
+          "why": "one number twice on a test",
+          "files": [{ "path": "web/cart.test.js", "source": "veridgerKind('UNIT');\ntest('adds', veridgerCase(['SHOP-TC-UNIT-0001', 'SHOP-TC-UNIT-0001'], () => {}));\n" }],
+          "mentions": ["web/cart.test.js > adds", "SHOP-TC-UNIT-0001"]
+        },
+        {
+          "why": "a value that is no text",
+          "files": [{ "path": "web/cart.test.js", "source": "veridgerKind('UNIT');\ntest('adds', veridgerCase(1, () => {}));\n" }],
+          "mentions": ["web/cart.test.js > adds"]
+        },
+        {
+          "why": "a number that is computed",
+          "files": [{ "path": "web/cart.test.js", "source": "veridgerKind('UNIT');\ntest('adds', veridgerCase('SHOP-TC-UNIT-' + '0001', () => {}));\n" }],
+          "mentions": ["web/cart.test.js > adds"]
+        },
+        {
+          "why": "an object, as earlier versions took it",
+          "files": [{ "path": "web/cart.test.js", "source": "veridgerKind('UNIT');\ntest('adds', veridgerCase({ testRef: 'cart.adds' }, () => {}));\n" }],
+          "mentions": ["web/cart.test.js > adds", "SHOP-TC-UNIT-0001"]
+        }
+      ],
+      "python": [
+        {
+          "why": "a class without a kind, also when its test has no number",
+          "files": [{ "path": "pkg/test_cart.py", "source": "class TestCart:\n    def test_adds(self):\n        pass\n" }],
+          "mentions": ["pkg/test_cart.py", "TestCart", "veridger_kind"]
+        },
+        {
+          "why": "every module and class without a kind is named at once",
+          "files": [
+            { "path": "pkg/test_cart.py", "source": "class TestCart:\n    def test_adds(self):\n        pass\n\n\nclass TestList:\n    def test_shows(self):\n        pass\n" },
+            { "path": "pkg/test_pay.py", "source": "def test_pays():\n    pass\n" }
+          ],
+          "mentions": ["TestCart", "TestList", "pkg/test_pay.py"]
+        },
+        {
+          "why": "the kind of the number is not the kind of the class",
+          "files": [{ "path": "pkg/test_cart.py", "source": "from veridger_sdk import veridger_case, veridger_kind\n\n\n@veridger_kind(\"UNIT\")\nclass TestCart:\n    @veridger_case(\"SHOP-TC-INT-0001\")\n    def test_adds(self):\n        pass\n" }],
+          "mentions": ["pkg.test_cart.TestCart.test_adds", "SHOP-TC-INT-0001", "UNIT"]
+        },
+        {
+          "why": "an inner class changes the kind",
+          "files": [{ "path": "pkg/test_cart.py", "source": "from veridger_sdk import veridger_kind\n\n\n@veridger_kind(\"UNIT\")\nclass TestCart:\n    @veridger_kind(\"INT\")\n    class TestEmpty:\n        def test_is_empty(self):\n            pass\n" }],
+          "mentions": ["TestCart.TestEmpty", "INT", "UNIT"]
+        },
+        {
+          "why": "the module and a class declare different kinds",
+          "files": [{ "path": "pkg/test_cart.py", "source": "from veridger_sdk import veridger_kind\n\npytestmark = veridger_kind(\"UNIT\")\n\n\n@veridger_kind(\"INT\")\nclass TestCart:\n    def test_adds(self):\n        pass\n" }],
+          "mentions": ["TestCart", "INT", "UNIT"]
+        },
+        {
+          "why": "two classes of different kinds run one method",
+          "files": [{ "path": "pkg/test_store.py", "source": "from veridger_sdk import veridger_kind\n\n\nclass StoreContract:\n    def test_round_trips(self):\n        pass\n\n\n@veridger_kind(\"INT\")\nclass TestDiskStore(StoreContract):\n    pass\n\n\n@veridger_kind(\"UNIT\")\nclass TestMemoryStore(StoreContract):\n    pass\n" }],
+          "mentions": ["pkg.test_store.StoreContract.test_round_trips", "INT", "UNIT"]
+        },
+        {
+          "why": "two functions with one number",
+          "files": [{ "path": "pkg/test_cart.py", "source": "from veridger_sdk import veridger_case, veridger_kind\n\npytestmark = veridger_kind(\"UNIT\")\n\n\n@veridger_case(\"SHOP-TC-UNIT-0001\")\ndef test_adds():\n    pass\n\n\n@veridger_case(\"SHOP-TC-UNIT-0001\")\ndef test_removes():\n    pass\n" }],
+          "mentions": ["SHOP-TC-UNIT-0001", "pkg.test_cart.test_adds", "pkg.test_cart.test_removes"]
+        }
+      ],
+      "pythonAtImport": [
+        {
+          "why": "a function changes the kind",
+          "files": [{ "path": "pkg/test_cart.py", "source": "from veridger_sdk import veridger_kind\n\n\n@veridger_kind(\"UNIT\")\ndef test_adds():\n    pass\n" }],
+          "mentions": ["veridger_kind", "class"]
+        },
+        {
+          "why": "a number on a class",
+          "files": [{ "path": "pkg/test_cart.py", "source": "from veridger_sdk import veridger_case\n\n\n@veridger_case(\"SHOP-TC-UNIT-0001\")\nclass TestCart:\n    def test_adds(self):\n        pass\n" }],
+          "mentions": ["veridger_case", "class"]
+        },
+        {
+          "why": "a number in a wrong format",
+          "files": [{ "path": "pkg/test_cart.py", "source": "from veridger_sdk import veridger_case\n\n\n@veridger_case(\"SHOP-TC-UNIT-1\")\ndef test_adds():\n    pass\n" }],
+          "mentions": ["veridger_case", "SHOP-TC-UNIT-1"]
+        },
+        {
+          "why": "no number",
+          "files": [{ "path": "pkg/test_cart.py", "source": "from veridger_sdk import veridger_case\n\n\n@veridger_case()\ndef test_adds():\n    pass\n" }],
+          "mentions": ["veridger_case"]
+        },
+        {
+          "why": "one number twice on a test",
+          "files": [{ "path": "pkg/test_cart.py", "source": "from veridger_sdk import veridger_case\n\n\n@veridger_case(\"SHOP-TC-UNIT-0001\", \"SHOP-TC-UNIT-0001\")\ndef test_adds():\n    pass\n" }],
+          "mentions": ["veridger_case", "SHOP-TC-UNIT-0001"]
+        },
+        {
+          "why": "a value that is no text",
+          "files": [{ "path": "pkg/test_cart.py", "source": "from veridger_sdk import veridger_case\n\n\n@veridger_case(1)\ndef test_adds():\n    pass\n" }],
+          "mentions": ["veridger_case"]
+        },
+        {
+          "why": "named arguments, as earlier versions took them",
+          "files": [{ "path": "pkg/test_cart.py", "source": "from veridger_sdk import veridger_case\n\n\n@veridger_case(test_ref=\"cart.adds\", kind=\"UNIT\")\ndef test_adds():\n    pass\n" }],
+          "mentions": ["veridger_case", "SHOP-TC-UNIT-0001"]
+        }
+      ],
+      "pythonStaticOnly": [
+        {
+          "why": "a number that is computed",
+          "files": [{ "path": "pkg/test_cart.py", "source": "from veridger_sdk import veridger_case, veridger_kind\n\npytestmark = veridger_kind(\"UNIT\")\nNUMBER = \"SHOP-TC-UNIT-0001\"\n\n\n@veridger_case(NUMBER)\ndef test_adds():\n    pass\n" }],
+          "mentions": ["pkg/test_cart.py:7", "veridger_case"]
+        },
+        {
+          "why": "a kind that only a run can tell",
+          "files": [{ "path": "pkg/test_cart.py", "source": "from veridger_sdk import veridger_kind\n\nKIND = \"UNIT\"\n\n\n@veridger_kind(KIND)\nclass TestCart:\n    def test_adds(self):\n        pass\n" }],
+          "mentions": ["pkg/test_cart.py:6", "veridger_kind"]
+        }
+      ]
+    }
+  },
+  "names": {
+    "description": "How the name of a test or of a part is cleaned: CR LF, CR, LF and TAB become spaces, the text is put in Unicode NFC, control, format and bidirectional characters, surrogates, unassigned and private-use code points and line and paragraph separators are dropped, and the invisible edges are trimmed (white space, space separators, Hangul fillers, U+2800, U+034F). A name left with no visible character is '(unnamed test)'. A name of more than maxNameBytes UTF-8 bytes keeps its start and ends with '~' and the first 16 hexadecimal digits of the SHA-256 of the whole, so two long names stay two. A number of the ledger in a name stays: hiding it could make two names one.",
+    "cases": [
+      { "name": "line breaks and tabs", "input": "adds\r\nan\titem", "expect": "adds an item" },
+      { "name": "Unicode NFC", "input": "Cafe\u0301 order", "expect": "Caf\u00e9 order" },
+      { "name": "characters a name may not hold", "input": "a\u0000b\u200bc\u202e", "expect": "abc" },
+      { "name": "invisible edges", "input": "\u3164 adds\u00a0", "expect": "adds" },
+      { "name": "no visible character", "input": "\u200b \u00a0\u3164", "expect": "(unnamed test)" },
+      { "name": "a number of the ledger", "input": "keeps SHOP-I-0001 fixed", "expect": "keeps SHOP-I-0001 fixed" },
+      { "name": "512 bytes", "input": { "repeat": "k", "count": 512 }, "expect": { "repeat": "k", "count": 512 } },
+      { "name": "513 bytes", "input": { "repeat": "k", "count": 513 }, "expect": { "repeat": "k", "count": 495, "then": "~45a7c7ef95c3417e" } },
+      { "name": "a cut between code points", "input": { "repeat": "\u00e9", "count": 300, "then": " end" }, "expect": { "repeat": "\u00e9", "count": 247, "then": "~942d562b62e6f42e" } }
+    ]
+  },
+  "paths": {
+    "description": "How the path of a source file is cleaned: as a name, with '/' for '\\\\' and without a leading './'. A number of the ledger becomes '[id]'. A path with no visible character, or of more than maxPathChars code points, is null and the field is left out.",
+    "cases": [
+      { "name": "backslashes, a leading ./ and a trailing space", "input": "./web\\e2e/login.spec.ts ", "expect": "web/e2e/login.spec.ts" },
+      { "name": "a number of the ledger", "input": "web/SHOP-I-0001/login.spec.ts", "expect": "web/[id]/login.spec.ts" },
+      { "name": "no visible character", "input": " \u3164", "expect": null },
+      { "name": "1000 code points", "input": { "repeat": "a", "count": 1000 }, "expect": { "repeat": "a", "count": 1000 } },
+      { "name": "1001 code points", "input": { "repeat": "a", "count": 1001 }, "expect": null }
+    ]
+  },
+  "messages": {
+    "description": "How the message of a result is cleaned: the first line that is not blank, without terminal escape sequences and characters a name may not hold; a number of the ledger becomes '[id]'; clipped to maxMessageChars code points (the message of a part to maxPartMessageChars). An empty message is null and the field is left out.",
+    "cases": [
+      { "name": "the first line that is not blank", "input": "\n  \nexpected 2 but was 1\n    at cart.test.js:9", "expect": "expected 2 but was 1" },
+      { "name": "terminal colors", "input": "\u001b[31mexpected 2\u001b[0m", "expect": "expected 2" },
+      { "name": "numbers of the ledger", "input": "SHOP-TC-UNIT-0001 and SHOP-I-0007 failed", "expect": "[id] and [id] failed" },
+      { "name": "characters a message may not hold", "input": "a\u0000b\u202ec", "expect": "abc" },
+      { "name": "only white space", "input": " \n\t", "expect": null },
+      { "name": "clipped by code points", "input": { "repeat": "\ud83d\ude00", "count": 2001 }, "expect": { "repeat": "\ud83d\ude00", "count": 2000 } }
+    ]
+  },
+  "results": {
+    "description": "How the results of one test become the result line of each of its cases. A run gives the results of one part (a row, a repetition, an inheriting class, or the test itself) as its attempts: only a retry of the same run is an attempt, and a run that passes after a failure is a flaky PASS. The outcome of the test is ERROR when a part is ERROR, else FAIL when one is FAIL, else PASS when one is PASS, else SKIP; a part that passed never hides one that failed. Two runs with one part name are one part with the worse outcome by the same rule. 'message' is the one of the first part with the outcome; for a PASS it is there only when a part is flaky and is then the first failure of that part. 'attempts' and 'duration_ms' add up over all runs; 'attempts' is left out when it is 1. 'part_count' and 'parts' are there only when the test has two parts or more: the ERROR parts first, then the FAIL parts, then the others in the order they ran, at most maxParts of them, while 'part_count' counts all.",
+    "combinations": [
+      { "outcomes": ["PASS"], "expect": "PASS" },
+      { "outcomes": ["SKIP"], "expect": "SKIP" },
+      { "outcomes": ["FAIL"], "expect": "FAIL" },
+      { "outcomes": ["ERROR"], "expect": "ERROR" },
+      { "outcomes": ["PASS", "SKIP"], "expect": "PASS" },
+      { "outcomes": ["PASS", "FAIL"], "expect": "FAIL" },
+      { "outcomes": ["PASS", "ERROR"], "expect": "ERROR" },
+      { "outcomes": ["SKIP", "FAIL"], "expect": "FAIL" },
+      { "outcomes": ["SKIP", "ERROR"], "expect": "ERROR" },
+      { "outcomes": ["FAIL", "ERROR"], "expect": "ERROR" },
+      { "outcomes": ["PASS", "SKIP", "FAIL"], "expect": "FAIL" },
+      { "outcomes": ["PASS", "SKIP", "ERROR"], "expect": "ERROR" },
+      { "outcomes": ["PASS", "FAIL", "ERROR"], "expect": "ERROR" },
+      { "outcomes": ["SKIP", "FAIL", "ERROR"], "expect": "ERROR" },
+      { "outcomes": ["PASS", "SKIP", "FAIL", "ERROR"], "expect": "ERROR" }
+    ],
+    "tests": [
+      {
+        "name": "one run",
+        "runs": [{ "part": "adds", "attempts": [{ "outcome": "PASS", "duration_ms": 5 }] }],
+        "expect": { "outcome": "PASS", "duration_ms": 5 }
+      },
+      {
+        "name": "a retry that passes is flaky",
+        "runs": [{ "part": "adds", "attempts": [{ "outcome": "FAIL", "duration_ms": 5, "message": "timed out" }, { "outcome": "PASS", "duration_ms": 6 }] }],
+        "expect": { "outcome": "PASS", "flaky": true, "attempts": 2, "duration_ms": 11, "message": "timed out" }
+      },
+      {
+        "name": "a retry that fails again",
+        "runs": [{ "part": "adds", "attempts": [{ "outcome": "FAIL", "message": "first" }, { "outcome": "FAIL", "message": "second" }] }],
+        "expect": { "outcome": "FAIL", "attempts": 2, "message": "first" }
+      },
+      {
+        "name": "a row that passes never hides one that fails",
+        "runs": [
+          { "part": "[1] qty=1", "attempts": [{ "outcome": "PASS", "duration_ms": 10 }] },
+          { "part": "[2] qty=2", "attempts": [{ "outcome": "FAIL", "duration_ms": 21, "message": "expected 2 but was 1" }] }
+        ],
+        "expect": {
+          "outcome": "FAIL", "attempts": 2, "duration_ms": 31, "message": "expected 2 but was 1", "part_count": 2,
+          "parts": [
+            { "name": "[2] qty=2", "outcome": "FAIL", "duration_ms": 21, "message": "expected 2 but was 1" },
+            { "name": "[1] qty=1", "outcome": "PASS", "duration_ms": 10 }
+          ]
+        }
+      },
+      {
+        "name": "a flaky row makes the test flaky",
+        "runs": [
+          { "part": "one", "attempts": [{ "outcome": "PASS" }] },
+          { "part": "two", "attempts": [{ "outcome": "ERROR", "message": "no connection" }, { "outcome": "PASS" }] }
+        ],
+        "expect": {
+          "outcome": "PASS", "flaky": true, "attempts": 3, "message": "no connection", "part_count": 2,
+          "parts": [
+            { "name": "one", "outcome": "PASS" },
+            { "name": "two", "outcome": "PASS", "flaky": true, "message": "no connection" }
+          ]
+        }
+      },
+      {
+        "name": "a flaky row does not make a failed test flaky",
+        "runs": [
+          { "part": "one", "attempts": [{ "outcome": "FAIL", "message": "slow" }, { "outcome": "PASS" }] },
+          { "part": "two", "attempts": [{ "outcome": "FAIL", "message": "wrong" }] }
+        ],
+        "expect": {
+          "outcome": "FAIL", "attempts": 3, "message": "wrong", "part_count": 2,
+          "parts": [
+            { "name": "two", "outcome": "FAIL", "message": "wrong" },
+            { "name": "one", "outcome": "PASS", "flaky": true, "message": "slow" }
+          ]
+        }
+      },
+      {
+        "name": "errors stand before failures, and the others keep their order",
+        "runs": [
+          { "part": "a", "attempts": [{ "outcome": "SKIP", "message": "no database" }] },
+          { "part": "b", "attempts": [{ "outcome": "FAIL", "message": "wrong" }] },
+          { "part": "c", "attempts": [{ "outcome": "PASS" }] },
+          { "part": "d", "attempts": [{ "outcome": "ERROR", "message": "broken" }] }
+        ],
+        "expect": {
+          "outcome": "ERROR", "attempts": 4, "message": "broken", "part_count": 4,
+          "parts": [
+            { "name": "d", "outcome": "ERROR", "message": "broken" },
+            { "name": "b", "outcome": "FAIL", "message": "wrong" },
+            { "name": "a", "outcome": "SKIP", "message": "no database" },
+            { "name": "c", "outcome": "PASS" }
+          ]
+        }
+      },
+      {
+        "name": "every row skipped",
+        "runs": [
+          { "part": "one", "attempts": [{ "outcome": "SKIP" }] },
+          { "part": "two", "attempts": [{ "outcome": "SKIP", "message": "no database" }] }
+        ],
+        "expect": {
+          "outcome": "SKIP", "attempts": 2, "message": "no database", "part_count": 2,
+          "parts": [
+            { "name": "one", "outcome": "SKIP" },
+            { "name": "two", "outcome": "SKIP", "message": "no database" }
+          ]
+        }
+      },
+      {
+        "name": "two runs of one part name are one part, not a retry",
+        "runs": [
+          { "part": "adds", "attempts": [{ "outcome": "FAIL", "message": "wrong" }] },
+          { "part": "adds", "attempts": [{ "outcome": "PASS" }] }
+        ],
+        "expect": { "outcome": "FAIL", "attempts": 2, "message": "wrong" }
+      }
+    ],
+    "filesDescription": "How a receiver joins the result lines that several files of one run give for one case. A part is told by the variant of its file and its name; a line without 'parts' is one part with an empty name. Parts of one variant and name are one, with the worse outcome by the rule above. The parts are in the order above.",
+    "files": [
+      {
+        "name": "two variants of one test",
+        "files": [
+          { "variant": "ubuntu", "result": { "outcome": "PASS" } },
+          { "variant": "windows", "result": { "outcome": "FAIL", "message": "wrong separator" } }
+        ],
+        "expect": {
+          "outcome": "FAIL", "message": "wrong separator", "part_count": 2,
+          "parts": [{ "variant": "windows", "name": "", "outcome": "FAIL" }, { "variant": "ubuntu", "name": "", "outcome": "PASS" }]
+        }
+      },
+      {
+        "name": "two files without a variant",
+        "files": [
+          { "variant": null, "result": { "outcome": "FAIL", "message": "wrong" } },
+          { "variant": null, "result": { "outcome": "PASS" } }
+        ],
+        "expect": { "outcome": "FAIL", "message": "wrong", "part_count": 1, "parts": [{ "variant": null, "name": "", "outcome": "FAIL" }] }
+      },
+      {
+        "name": "rows in two variants",
+        "files": [
+          { "variant": "ubuntu", "result": { "outcome": "PASS", "part_count": 2, "parts": [{ "name": "one", "outcome": "PASS" }, { "name": "two", "outcome": "SKIP" }] } },
+          { "variant": "windows", "result": { "outcome": "PASS", "part_count": 2, "parts": [{ "name": "one", "outcome": "PASS" }, { "name": "two", "outcome": "PASS" }] } }
+        ],
+        "expect": {
+          "outcome": "PASS", "part_count": 4,
+          "parts": [
+            { "variant": "ubuntu", "name": "one", "outcome": "PASS" },
+            { "variant": "ubuntu", "name": "two", "outcome": "SKIP" },
+            { "variant": "windows", "name": "one", "outcome": "PASS" },
+            { "variant": "windows", "name": "two", "outcome": "PASS" }
+          ]
+        }
       }
     ]
   },
-  "caseText": {
-    "tagsDescription": "Tags and the priority are refused, not cleaned, when they hold a character a one-line field may not hold, also at an edge; only then are the invisible edges trimmed. A tag must be left with a visible character and may not be a ledger id; the count of the tags is taken after equal tags are made one. 'tags' that is not an array is refused, never read as one tag or as none. A line without 'tags' leaves the tags of the case as they are, an empty array clears them. A priority is exactly P1, P2 or P3; a blank one is null.",
-    "description": "How a producer cleans a text field of a case before it writes the line, in this order: a one-line field ('title', 'path') turns CR, LF and TAB into spaces, a field of many lines ('purpose', 'preconditions', 'steps', 'expectedResult') turns CR LF and CR into LF; the text is put in Unicode NFC; the characters the field may not hold are dropped (control, format and bidirectional characters, surrogates, unassigned and private-use code points, line and paragraph separators; LF and TAB stay in a field of many lines); the invisible edges are trimmed (white space, space separators, Hangul fillers, U+2800, U+034F); the text is clipped to the limit of the field in code points and trimmed again. A text left with no visible character is null: a title then falls back to the test_ref, a purpose to the title. 'path' also turns '\\\\' into '/' and drops leading './'. Tags: null and blank tags are refused, the rest are sorted and made unique; a tag with a comma, more than maxTagCount tags, or tags whose comma-joined text is longer than maxTagsJoinedChars code points (the count of the server, whose column counts characters) are refused.",
-    "fields": [
-      { "name": "inner tab and invisible edges", "field": "title", "input": "  Adds\titem \u00a0", "expect": "Adds item" },
-      { "name": "Unicode NFC", "field": "title", "input": "Cafe\u0301 order", "expect": "Caf\u00e9 order" },
-      { "name": "characters a field may not hold are dropped", "field": "title", "input": "a\u0000b\u200bc\u202e", "expect": "abc" },
-      { "name": "trimmed again after the clip", "field": "title", "input": { "repeat": "a", "count": 299, "then": " b" }, "expect": { "repeat": "a", "count": 299 } },
-      { "name": "NFC before the clip", "field": "title", "input": { "repeat": "e\u0301", "count": 300 }, "expect": { "repeat": "\u00e9", "count": 300 } },
-      { "name": "edges are trimmed before the clip", "field": "title", "input": { "before": "     ", "repeat": "a", "count": 300 }, "expect": { "repeat": "a", "count": 300 } },
-      { "name": "no visible character", "field": "title", "input": "\u200b \u00a0\u3164", "expect": null },
-      { "name": "line ends of many lines", "field": "purpose", "input": "line one\r\nline two\r\u0007\t end \u2028", "expect": "line one\nline two\n\t end" },
-      { "name": "a path with backslashes, a leading ./ and a trailing space", "field": "path", "input": "./web\\e2e/login.spec.ts ", "expect": "web/e2e/login.spec.ts" }
-    ],
-    "tags": [
-      { "name": "sorted and unique", "tags": ["smoke", "billing", "smoke"], "expect": ["billing", "smoke"] },
-      {
-        "name": "509 code points joined, though 1009 UTF-16 code units",
-        "tags": [{ "repeat": "\ud83d\ude00", "count": 100, "then": "a" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "b" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "c" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "d" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "e" }],
-        "expect": [{ "repeat": "\ud83d\ude00", "count": 100, "then": "a" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "b" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "c" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "d" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "e" }]
-      },
-      { "name": "invisible edges are trimmed", "tags": [" smoke\u00a0", "\u3164billing\u2800"], "expect": ["billing", "smoke"] },
-      { "name": "one tag in two Unicode forms is one tag", "tags": ["Cafe\u0301", "Caf\u00e9"], "expect": ["Caf\u00e9"] },
-      { "name": "an empty list", "tags": [], "expect": [] },
-      {
-        "name": "101 tags of which two are the same are 100 tags",
-        "tags": ["00", "00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34", "35", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46", "47", "48", "49", "50", "51", "52", "53", "54", "55", "56", "57", "58", "59", "60", "61", "62", "63", "64", "65", "66", "67", "68", "69", "70", "71", "72", "73", "74", "75", "76", "77", "78", "79", "80", "81", "82", "83", "84", "85", "86", "87", "88", "89", "90", "91", "92", "93", "94", "95", "96", "97", "98", "99"],
-        "expect": ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34", "35", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46", "47", "48", "49", "50", "51", "52", "53", "54", "55", "56", "57", "58", "59", "60", "61", "62", "63", "64", "65", "66", "67", "68", "69", "70", "71", "72", "73", "74", "75", "76", "77", "78", "79", "80", "81", "82", "83", "84", "85", "86", "87", "88", "89", "90", "91", "92", "93", "94", "95", "96", "97", "98", "99"]
-      }
-    ],
-    "invalidTags": [
-      { "why": "a tag of a no-break space", "tags": ["smoke", "\u00a0"] },
-      { "why": "a tag of a Hangul filler", "tags": ["smoke", "\u3164"] },
-      { "why": "a tag of a byte order mark", "tags": ["smoke", "\ufeff"] },
-      { "why": "a byte order mark at an edge", "tags": ["\ufeffsmoke"] },
-      { "why": "a tab at an edge", "tags": ["\tsmoke"] },
-      { "why": "a line separator at an edge", "tags": ["smoke\u2028"] },
-      { "why": "a bidirectional control inside a tag", "tags": ["smo\u202eke"] },
-      { "why": "a ledger id", "tags": ["DEMO-I-0001"] },
-      { "why": "101 different tags", "tags": ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34", "35", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46", "47", "48", "49", "50", "51", "52", "53", "54", "55", "56", "57", "58", "59", "60", "61", "62", "63", "64", "65", "66", "67", "68", "69", "70", "71", "72", "73", "74", "75", "76", "77", "78", "79", "80", "81", "82", "83", "84", "85", "86", "87", "88", "89", "90", "91", "92", "93", "94", "95", "96", "97", "98", "99", "a"] },
-      { "why": "an empty tag", "tags": ["smoke", ""] },
-      { "why": "a blank tag", "tags": ["smoke", " "] },
-      { "why": "a null tag", "tags": ["smoke", null] },
-      { "why": "a comma inside a tag", "tags": ["a,b"] },
-      { "why": "1009 code points joined", "tags": [{ "repeat": "a", "count": 99, "then": "0" }, { "repeat": "a", "count": 99, "then": "1" }, { "repeat": "a", "count": 99, "then": "2" }, { "repeat": "a", "count": 99, "then": "3" }, { "repeat": "a", "count": 99, "then": "4" }, { "repeat": "a", "count": 99, "then": "5" }, { "repeat": "a", "count": 99, "then": "6" }, { "repeat": "a", "count": 99, "then": "7" }, { "repeat": "a", "count": 99, "then": "8" }, { "repeat": "a", "count": 99, "then": "9" }] }
-    ],
-    "invalidTagValues": [
-      { "why": "a string", "tags": "smoke" },
-      { "why": "a number", "tags": 1 },
-      { "why": "an object", "tags": { "smoke": true } },
-      { "why": "a boolean", "tags": true }
-    ],
-    "priorities": [
-      { "name": "a token", "input": "P1", "expect": "P1" },
-      { "name": "invisible edges are trimmed", "input": " P2\u00a0", "expect": "P2" },
-      { "name": "an empty text", "input": "", "expect": null },
-      { "name": "a Hangul filler", "input": "\u3164", "expect": null },
-      { "name": "null", "input": null, "expect": null }
-    ],
-    "invalidPriorities": [
-      { "why": "a token in lower case", "input": "p1" },
-      { "why": "no such token", "input": "P4" },
-      { "why": "a tab at an edge", "input": "\tP1" },
-      { "why": "a byte order mark at an edge", "input": "\ufeffP1" },
-      { "why": "a line separator at an edge", "input": "P1\u2028" }
-    ]
-  },
-  "kindMap": {
-    "fallback": "UNIT",
-    "fileName": "veridger-test-kinds.txt",
-    "valid": [
-      {
-        "name": "source sets of a Gradle build",
-        "text": "# kinds of the test source sets\n**/src/integrationTest/** = INT\n**/src/processTest/** = CLI\n**/src/systemTest/** = E2E\n\n**/src/test/** = UNIT\n",
-        "cases": [
-          { "path": "ledger-cli/src/integrationTest/java/org/x/AT.java", "kind": "INT" },
-          { "path": "src/integrationTest/java/A.java", "kind": "INT" },
-          { "path": "ledger-cli/src/processTest/java/P.java", "kind": "CLI" },
-          { "path": "a/b/src/systemTest/S.java", "kind": "E2E" },
-          { "path": "ledger-cli/src/test/java/U.java", "kind": "UNIT" },
-          { "path": "adapters/js/test_adapters.js", "kind": "UNIT" },
-          { "path": "ledger-cli/src/integrationtest/java/Lower.java", "kind": "UNIT" },
-          { "path": "ledger-cli\\src\\integrationTest\\java\\Back.java", "kind": "INT" },
-          { "path": "./src/processTest/x.py", "kind": "CLI" }
-        ]
-      },
-      {
-        "name": "first match wins and single-segment wildcards",
-        "text": "\ufeffweb/e2e/*.spec.ts = E2E\nweb/**/*.spec.ts = UI\nweb/**/?.test.js = SEC\n** = MIG\n",
-        "cases": [
-          { "path": "web/e2e/login.spec.ts", "kind": "E2E" },
-          { "path": "web/e2e/deep/login.spec.ts", "kind": "UI" },
-          { "path": "web/login.spec.ts", "kind": "UI" },
-          { "path": "web/a/b.test.js", "kind": "SEC" },
-          { "path": "web/a/bc.test.js", "kind": "MIG" },
-          { "path": "anything.py", "kind": "MIG" }
-        ]
-      },
-      {
-        "name": "an empty map gives the fallback",
-        "text": "\n# nothing yet\n",
-        "cases": [
-          { "path": "src/integrationTest/A.java", "kind": "UNIT" }
-        ]
-      },
-      {
-        "name": "CRLF line ends and spaces around the parts",
-        "text": "  tests/integration/**   =   INT  \r\ntests/**=UNIT\r\n",
-        "cases": [
-          { "path": "tests/integration/test_db.py", "kind": "INT" },
-          { "path": "tests/test_unit.py", "kind": "UNIT" }
-        ]
-      }
-    ],
-    "invalid": [
-      { "text": "src/integrationTest/**\n", "why": "no '='" },
-      { "text": " = INT\n", "why": "no glob" },
-      { "text": "src/** = int\n", "why": "a kind in lower case" },
-      { "text": "src/** = 1NT\n", "why": "a kind that starts with a digit" },
-      { "text": "src/** =\n", "why": "no kind" },
-      { "text": "/src/** = INT\n", "why": "an absolute glob" },
-      { "text": "src/ = INT\n", "why": "a glob that ends with '/'" },
-      { "text": "src//a = INT\n", "why": "an empty segment" },
-      { "text": "src\\a = INT\n", "why": "a backslash" },
-      { "text": "src/a**b = INT\n", "why": "'**' inside a segment" },
-      { "text": "src/** = ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456\n", "why": "a kind of 33 characters" }
-    ]
+  "suites": {
+    "description": "The name of a suite and of a variant: letters and digits of ASCII, '.', '_' and '-', starting with a letter or a digit. A blank suite is the name of the framework, a blank variant is none.",
+    "valid": ["backend", "junit5", "web.e2e", "Node_24-x64", "7"],
+    "invalid": ["-web", ".web", "web e2e", "web/e2e", "caf\u00e9", { "repeat": "a", "count": 65 }],
+    "blank": ["", "  "]
   },
   "limits": {
-    "formatVersion": 2,
-    "maxKeyBytes": 512,
-    "maxTitleChars": 300,
-    "maxPurposeChars": 2000,
-    "maxPreconditionsChars": 2000,
-    "maxStepsChars": 4000,
-    "maxExpectedResultChars": 2000,
+    "formatVersion": 3,
+    "maxNameBytes": 512,
     "maxPathChars": 1000,
-    "maxTagCount": 100,
-    "maxTagsJoinedChars": 1000,
     "maxFrameworkChars": 32,
-    "maxMessageChars": 2000
+    "maxSuiteChars": 64,
+    "maxCaseIds": 100,
+    "maxMessageChars": 2000,
+    "maxPartMessageChars": 500,
+    "maxParts": 200,
+    "maxAttempts": 100
   }
 }

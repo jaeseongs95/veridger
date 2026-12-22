@@ -5,34 +5,32 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const FORMAT_VERSION = 2;
+const FORMAT_VERSION = 3;
 const DEFAULT_TOOL_VERSION = '18.0.0';
-const MAX_KEY_BYTES = 512;
+const MAX_NAME_BYTES = 512;
 const MAX_TOOL_CHARS = 100;
 const MAX_FRAMEWORK_CHARS = 32;
-const MAX_TITLE_CHARS = 300;
-const MAX_PURPOSE_CHARS = 2000;
-const MAX_PRECONDITIONS_CHARS = 2000;
-const MAX_STEPS_CHARS = 4000;
-const MAX_EXPECTED_RESULT_CHARS = 2000;
+const MAX_SUITE_CHARS = 64;
 const MAX_PATH_CHARS = 1000;
-const MAX_TAG_COUNT = 100;
-const MAX_TAGS_JOINED_CHARS = 1000;
 const MAX_MESSAGE_CHARS = 2000;
+/** With at most MAX_PARTS parts, whose names are at most MAX_NAME_BYTES long, a result line stays below 1 MiB. */
+const MAX_PART_MESSAGE_CHARS = 500;
+const MAX_PARTS = 200;
 const MAX_ATTEMPTS = 100;
-const MAX_CASES = 100000;
+const MAX_TESTS = 100000;
+const MAX_CASE_IDS = 100;
 
 const LEDGER_ID_RE = /(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])/g;
-const LEDGER_ID_TEST_RE = /(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])/;
-const CASE_KIND_RE = /^[A-Z][A-Z0-9_]{0,31}$/;
-const PRIORITY_SET = new Set(['P1', 'P2', 'P3']);
-const CONTROLLING_RE = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/u;
+/** The number of a test case, as the server issues it; the group is its kind. */
+const CASE_ID_RE = /^[A-Z][A-Z0-9_]{0,31}-TC-([A-Z][A-Z0-9_]{0,31})-[0-9]{4,18}$/;
+const KIND_RE = /^[A-Z][A-Z0-9_]{0,31}$/;
 const CONTROLLING_GLOBAL_RE = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/gu;
 const INVISIBLE_EDGE_CHAR_RE = /[\s\p{Zs}\u001C-\u001F\u115F\u1160\u3164\uFFA0\u2800\u034F]/u;
 /** A character of its own: not white space, a filler or a mark that needs a base character. */
 const VISIBLE_GLYPH_RE = /[^\s\p{Zs}\p{Mn}\p{Me}\u001C-\u001F\u115F\u1160\u3164\uFFA0\u2800]/u;
 const ANSI_ESCAPE_RE = /\u001B\[[0-?]{0,32}[ -/]{0,8}[@-~]/g;
 const FRAMEWORK_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
+const SUITE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 /** A device name of Windows, also with an extension, a stream or trailing spaces and dots; the same names as PathGuards. */
 const RESERVED_WINDOWS_NAME_RE =
@@ -48,64 +46,55 @@ const OUTCOME_RANK = Object.freeze({
 });
 
 /**
- * The text of a one-line field in NFC without its invisible edges, or null when none is given or nothing in it is visible. A
- * control or format character is refused, also at an edge: it is looked for before the edges are cut.
+ * The numbers of the test cases that a test declares, checked: one text or a list of texts, each exactly as the server issued
+ * it. The SDK, the static discovery and through it every reporter come here.
+ * @param {unknown} value
+ * @returns {readonly string[]}
  */
-function strictText(raw, field) {
-  if (raw == null) {
-    return null;
+function checkCaseIds(value) {
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    throw new TypeError("veridgerCase takes the number of a test case, veridgerCase('SHOP-TC-UNIT-0001', callback), and no object: "
+      + 'the ledger keeps the title, the purpose and the other fields');
   }
-  const normalized = String(raw).normalize('NFC');
-  if (CONTROLLING_RE.test(normalized)) {
-    throw new Error(`${field} contains forbidden control or format characters`);
+  const ids = Array.isArray(value) ? value : [value];
+  if (ids.length === 0) {
+    throw new TypeError("veridgerCase needs at least one test case number, such as 'SHOP-TC-UNIT-0001'");
   }
-  return VISIBLE_GLYPH_RE.test(normalized) ? stripEdges(normalized) : null;
+  if (ids.length > MAX_CASE_IDS) {
+    throw new TypeError(`veridgerCase takes at most ${MAX_CASE_IDS} test case numbers`);
+  }
+  const seen = new Set();
+  for (const id of ids) {
+    if (typeof id !== 'string') {
+      throw new TypeError("veridgerCase takes test case numbers as text, such as 'SHOP-TC-UNIT-0001'");
+    }
+    if (!CASE_ID_RE.test(id)) {
+      throw new TypeError(`veridgerCase: ${JSON.stringify(id)} is no test case number, such as 'SHOP-TC-UNIT-0001'`);
+    }
+    if (seen.has(id)) {
+      throw new TypeError(`veridgerCase names the number ${id} twice`);
+    }
+    seen.add(id);
+  }
+  return Object.freeze([...ids]);
 }
 
-function checkIdentifierText(raw, field) {
-  if (typeof raw !== 'string') {
-    throw new Error(`${field} is required`);
-  }
-  const checked = strictText(raw, field);
-  if (checked === null) {
-    throw new Error(`${field} must not be blank`);
-  }
-  if (LEDGER_ID_TEST_RE.test(checked)) {
-    throw new Error(`${field} must not contain a ledger ID`);
-  }
-  return checked;
+/** The kind in a checked test case number. */
+function kindOfCaseId(caseId) {
+  return CASE_ID_RE.exec(caseId)[1];
 }
 
-function normalizeTestRef(raw) {
-  const checked = checkIdentifierText(raw, 'test_ref');
-  if (Buffer.byteLength(checked, 'utf8') > MAX_KEY_BYTES) {
-    throw new Error(`test_ref exceeds ${MAX_KEY_BYTES} UTF-8 bytes`);
+/**
+ * The kind that a test file declares, checked.
+ * @param {unknown} value
+ * @returns {string}
+ */
+function checkKind(value) {
+  if (typeof value !== 'string' || !KIND_RE.test(value)) {
+    throw new TypeError(`veridgerKind takes the code of a test case kind, such as veridgerKind('UNIT'), and not ${
+      typeof value === 'string' ? JSON.stringify(value) : `a value of the type ${typeof value}`}`);
   }
-  return checked;
-}
-
-/** A case always has a kind (declared, or from the test kind map), so a missing one is refused. */
-function normalizeCaseKind(raw) {
-  const kind = strictText(raw, 'case_kind');
-  if (kind === null) {
-    throw new Error('case_kind is required');
-  }
-  if (!CASE_KIND_RE.test(kind)) {
-    throw new Error(`invalid case_kind: ${kind}`);
-  }
-  return kind;
-}
-
-/** The priority `P1`, `P2` or `P3` (case-sensitive), or null when the text has no visible character. */
-function normalizePriority(raw) {
-  const priority = strictText(raw, 'priority');
-  if (priority === null) {
-    return null;
-  }
-  if (!PRIORITY_SET.has(priority)) {
-    throw new Error(`invalid priority: ${priority}`);
-  }
-  return priority;
+  return value;
 }
 
 function maskLedgerIds(text) {
@@ -126,10 +115,6 @@ function clipCodePoints(text, maxCodePoints) {
   return points.slice(0, maxCodePoints).join('');
 }
 
-function stripControllingMultiLine(text) {
-  return text.replace(CONTROLLING_GLOBAL_RE, (ch) => (ch === '\n' || ch === '\t' ? ch : ''));
-}
-
 function stripEdges(text) {
   let start = 0;
   let end = text.length;
@@ -146,30 +131,12 @@ function visibleOrNull(text) {
   return VISIBLE_GLYPH_RE.test(text) ? stripEdges(text) : null;
 }
 
-/** The text clipped to `maxCodePoints` and trimmed again, or null when nothing visible is left. */
-function clippedOrNull(text, maxCodePoints) {
-  const visible = visibleOrNull(text);
-  return visible === null ? null : visibleOrNull(clipCodePoints(visible, maxCodePoints));
-}
-
 /** One line: line breaks and tabs become spaces, characters that the field may not hold are dropped. */
 function cleanedSingleLine(raw) {
   return String(raw)
     .replace(/\r\n|[\r\n\t]/g, ' ')
     .normalize('NFC')
     .replace(CONTROLLING_GLOBAL_RE, '');
-}
-
-function sanitizeQaSingleLine(raw, maxCodePoints) {
-  return raw == null ? null : clippedOrNull(cleanedSingleLine(raw), maxCodePoints);
-}
-
-function sanitizeQaMultiLine(raw, maxCodePoints) {
-  if (raw == null) {
-    return null;
-  }
-  const lines = String(raw).replace(/\r\n?/g, '\n').normalize('NFC');
-  return clippedOrNull(stripControllingMultiLine(lines), maxCodePoints);
 }
 
 function sanitizeFramework(raw) {
@@ -187,6 +154,18 @@ function sanitizeFramework(raw) {
   return masked;
 }
 
+/** The name of a suite or a variant (`what`) that a person set, or null for a blank one. */
+function settingName(raw, what) {
+  const text = raw == null ? '' : String(raw).trim();
+  if (text.length === 0) {
+    return null;
+  }
+  if (!SUITE_RE.test(text)) {
+    throw new Error(`invalid ${what} name ${JSON.stringify(text)}: letters, digits, '.', '_' and '-', at most ${MAX_SUITE_CHARS}`);
+  }
+  return text;
+}
+
 function sanitizeFreeText(raw, maxCodePoints) {
   if (raw == null) {
     return null;
@@ -202,7 +181,8 @@ function sanitizeFreeText(raw, maxCodePoints) {
   return clipCodePoints(cleaned, maxCodePoints);
 }
 
-function sanitizePath(filePath, projectRoot) {
+/** The cleaned path of a file, below `projectRoot` when one is given (the bare name of a file outside it), or null. */
+function relativePath(filePath, projectRoot) {
   if (filePath == null) {
     return null;
   }
@@ -223,11 +203,13 @@ function sanitizePath(filePath, projectRoot) {
   while (candidate.startsWith('./')) {
     candidate = candidate.slice(2);
   }
-  const cleaned = visibleOrNull(maskLedgerIds(candidate));
-  if (cleaned === null || Array.from(cleaned).length > MAX_PATH_CHARS) {
-    return null;
-  }
-  return cleaned;
+  return visibleOrNull(candidate);
+}
+
+/** The path of a file as a test line holds it: without the numbers of a ledger, and none when it is too long. */
+function sanitizePath(filePath, projectRoot) {
+  const cleaned = maskLedgerIds(relativePath(filePath, projectRoot));
+  return cleaned === null || Array.from(cleaned).length > MAX_PATH_CHARS ? null : cleaned;
 }
 
 /** Whether `file` is `folder` or below it; a folder whose name only starts with two dots is no way out. */
@@ -284,44 +266,9 @@ function sanitizeMessage(raw) {
   return clipCodePoints(cleaned, MAX_MESSAGE_CHARS);
 }
 
-/**
- * The tags as a person declares them (`veridgerCase`, the meta of a test): a list, or one tag as a plain string, which is
- * the list of that one tag. Anything else is given on as it is, for `normalizeTags` to refuse.
- */
-function declaredTags(raw) {
-  return typeof raw === 'string' ? [raw] : raw;
-}
-
-/** The tags of a case, sorted and unique; null is none, and a value that is no list is refused, never dropped. */
-function normalizeTags(rawTags) {
-  if (rawTags == null) {
-    return [];
-  }
-  if (!Array.isArray(rawTags)) {
-    throw new Error('tags must be a list of strings');
-  }
-  const unique = new Set();
-  for (const item of rawTags) {
-    const checked = checkIdentifierText(item, 'tags');
-    if (checked.includes(',')) {
-      throw new Error('tag must not contain a comma');
-    }
-    unique.add(checked);
-  }
-  const sorted = Array.from(unique).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  if (sorted.length > MAX_TAG_COUNT) {
-    throw new Error(`more than ${MAX_TAG_COUNT} tags on one case`);
-  }
-  // code points, as the server counts the joined tags (its column counts characters), not the UTF-16 units of .length
-  if ([...sorted.join(',')].length > MAX_TAGS_JOINED_CHARS) {
-    throw new Error(`joined tags exceed ${MAX_TAGS_JOINED_CHARS} characters`);
-  }
-  return sorted;
-}
-
-function createFold(testRef) {
+/** Collects the attempts of one run: the same test with the same values, which the runner tried again. */
+function createFold() {
   return {
-    testRef: normalizeTestRef(testRef),
     attempts: 0,
     passed: false,
     failed: false,
@@ -379,7 +326,6 @@ function finalizeFold(fold) {
     const flaky = fold.failed;
     const finalTries = flaky ? Math.max(2, tries) : tries;
     return {
-      testRef: fold.testRef,
       outcome: 'PASS',
       flaky,
       attempts: finalTries,
@@ -388,7 +334,6 @@ function finalizeFold(fold) {
     };
   }
   return {
-    testRef: fold.testRef,
     outcome: fold.worst || 'SKIP',
     flaky: false,
     attempts: tries,
@@ -398,71 +343,76 @@ function finalizeFold(fold) {
 }
 
 /**
- * One result per test_ref, in the order the refs came first. Several results share a ref when distinct tests do (the
- * invocations of a `.each` test, or tests that declare the same testRef); the server refuses a ref listed twice, and a
- * failing one is never hidden as a flaky PASS: the worst FAIL/ERROR wins, else PASS (flaky when one passed only on a
- * retry), else SKIP. Attempts and durations add up, as the JUnit and pytest adapters fold them.
+ * One result of several runs that are no retries of each other: a failing one is never hidden as a flaky PASS. The worst
+ * FAIL/ERROR wins, else PASS (flaky when a run passed only on a retry), else SKIP. Attempts and durations add up.
  */
-function combineResultsByRef(results) {
-  const byRef = new Map();
-  for (const r of results) {
-    const list = byRef.get(r.testRef);
-    if (list) {
-      list.push(r);
-    } else {
-      byRef.set(r.testRef, [r]);
+function joinRuns(runs) {
+  let attempts = 0;
+  let durationMs = null;
+  let worst = null;
+  let flaky = null;
+  let passed = false;
+  let skipMessage = null;
+  for (const run of runs) {
+    attempts = Math.min(MAX_ATTEMPTS, attempts + run.attempts);
+    if (typeof run.durationMs === 'number') {
+      durationMs = durationMs === null ? run.durationMs : Math.min(Number.MAX_SAFE_INTEGER, durationMs + run.durationMs);
+    }
+    if (run.outcome === 'PASS') {
+      passed = true;
+      if (run.flaky && flaky === null) {
+        flaky = run;
+      }
+    } else if (run.outcome === 'SKIP') {
+      if (skipMessage === null && run.message) {
+        skipMessage = run.message;
+      }
+    } else if (worst === null || OUTCOME_RANK[run.outcome] > OUTCOME_RANK[worst.outcome]) {
+      worst = run;
     }
   }
-  const out = [];
-  for (const [testRef, list] of byRef) {
-    if (list.length === 1) {
-      out.push(list[0]);
-      continue;
-    }
-    let attempts = 0;
-    let durationMs = null;
-    let worst = null;
-    let flaky = null;
-    let passed = false;
-    let skipMessage = null;
-    for (const r of list) {
-      attempts = Math.min(MAX_ATTEMPTS, attempts + r.attempts);
-      if (typeof r.durationMs === 'number') {
-        durationMs = durationMs === null ? r.durationMs : Math.min(Number.MAX_SAFE_INTEGER, durationMs + r.durationMs);
-      }
-      if (r.outcome === 'PASS') {
-        passed = true;
-        if (r.flaky && flaky === null) {
-          flaky = r;
-        }
-      } else if (r.outcome === 'SKIP') {
-        if (skipMessage === null && r.message) {
-          skipMessage = r.message;
-        }
-      } else if (worst === null || OUTCOME_RANK[r.outcome] > OUTCOME_RANK[worst.outcome]) {
-        worst = r;
-      }
-    }
-    const tries = Math.max(1, attempts);
-    if (worst !== null) {
-      out.push({ testRef, outcome: worst.outcome, flaky: false, attempts: tries, durationMs, message: worst.message });
-    } else if (passed) {
-      out.push({
-        testRef,
-        outcome: 'PASS',
-        flaky: flaky !== null,
-        attempts: flaky !== null ? Math.max(2, tries) : tries,
-        durationMs,
-        message: flaky !== null ? flaky.message : null
-      });
-    } else {
-      out.push({ testRef, outcome: 'SKIP', flaky: false, attempts: tries, durationMs, message: skipMessage });
-    }
+  const tries = Math.max(1, attempts);
+  if (worst !== null) {
+    return { outcome: worst.outcome, flaky: false, attempts: tries, durationMs, message: worst.message };
   }
-  return out;
+  if (passed) {
+    return {
+      outcome: 'PASS',
+      flaky: flaky !== null,
+      attempts: flaky !== null ? Math.max(2, tries) : tries,
+      durationMs,
+      message: flaky !== null ? flaky.message : null
+    };
+  }
+  return { outcome: 'SKIP', flaky: false, attempts: tries, durationMs, message: skipMessage };
 }
 
-function formatHeaderLine(tool, toolVersion) {
+/** Where the parts of an outcome stand in a result line; a part that is not named here keeps its place behind them. */
+const PART_ORDER = Object.freeze({ ERROR: 0, FAIL: 1 });
+
+/**
+ * The result of a test from its runs, each a finalized fold with the name of its `part`: the joined result with its `parts`,
+ * the failed ones first. Runs of one part name are one part, told apart from each other by nothing.
+ */
+function resultOfRuns(runs) {
+  const byPart = new Map();
+  for (const run of runs) {
+    const name = displayName(run.part);
+    const sameName = byPart.get(name);
+    if (sameName) {
+      sameName.push(run);
+    } else {
+      byPart.set(name, [run]);
+    }
+  }
+  const place = (part) => PART_ORDER[part.outcome] ?? 2;
+  const parts = Array.from(byPart, ([name, partRuns]) => ({ name, ...joinRuns(partRuns) }))
+    .sort((one, other) => place(one) - place(other));
+  return { ...joinRuns(runs), parts };
+}
+
+/** The first line of every file: the tool, the suite and, when one is set, the variant of the run. */
+function formatHeaderLine({ tool, toolVersion, suite, variant }) {
   const obj = {
     format_version: FORMAT_VERSION,
     kind: 'header'
@@ -475,49 +425,28 @@ function formatHeaderLine(tool, toolVersion) {
   if (safeVersion !== null) {
     obj.tool_version = safeVersion;
   }
+  obj.suite = suite;
+  if (variant != null) {
+    obj.variant = variant;
+  }
   return JSON.stringify(obj);
 }
 
-function formatCaseLine(entry) {
-  const caseKind = normalizeCaseKind(entry.caseKind != null ? entry.caseKind : entry.kind);
-  const testRef = normalizeTestRef(entry.testRef != null ? entry.testRef : entry.key);
-  const title = sanitizeQaSingleLine(entry.title, MAX_TITLE_CHARS) || sanitizeQaSingleLine(testRef, MAX_TITLE_CHARS);
-  const purpose = sanitizeQaMultiLine(entry.purpose, MAX_PURPOSE_CHARS) || title;
+function formatTestLine(entry) {
   const obj = {
     format_version: FORMAT_VERSION,
-    kind: 'case',
-    case_kind: caseKind,
-    test_ref: testRef,
-    title,
-    purpose
+    kind: 'test',
+    name: displayName(entry.name),
+    case_kind: checkKind(entry.kind),
+    case_ids: entry.caseIds
   };
-  const preconditions = sanitizeQaMultiLine(entry.preconditions, MAX_PRECONDITIONS_CHARS);
-  if (preconditions !== null) {
-    obj.preconditions = preconditions;
-  }
-  const steps = sanitizeQaMultiLine(entry.steps, MAX_STEPS_CHARS);
-  if (steps !== null) {
-    obj.steps = steps;
-  }
-  const expectedResult = sanitizeQaMultiLine(entry.expectedResult, MAX_EXPECTED_RESULT_CHARS);
-  if (expectedResult !== null) {
-    obj.expected_result = expectedResult;
-  }
-  const priority = normalizePriority(entry.priority);
-  if (priority !== null) {
-    obj.priority = priority;
-  }
   const fw = sanitizeFramework(entry.framework);
   if (fw !== null) {
     obj.framework = fw;
   }
-  const relPath = sanitizePath(entry.path, entry.projectRoot);
+  const relPath = sanitizePath(entry.path);
   if (relPath !== null) {
     obj.path = relPath;
-  }
-  const tags = normalizeTags(entry.tags);
-  if (tags.length > 0) {
-    obj.tags = tags;
   }
   if (entry.disabled === true) {
     obj.disabled = true;
@@ -525,38 +454,42 @@ function formatCaseLine(entry) {
   return JSON.stringify(obj);
 }
 
-function formatResultLine(entry) {
-  const testRef = normalizeTestRef(entry.testRef != null ? entry.testRef : entry.key);
-  const outcome = entry.outcome;
-  if (!(outcome in OUTCOME_RANK)) {
-    throw new Error(`invalid outcome: ${outcome}`);
+/** Adds the duration and the message of a joined result to its object in a result line. */
+function addMeasures(obj, { durationMs, message }, maxMessageChars) {
+  if (durationMs !== null) {
+    obj.duration_ms = durationMs;
   }
-  const flaky = entry.flaky === true;
-  if (flaky && outcome !== 'PASS') {
-    throw new Error('flaky requires PASS outcome');
+  const text = sanitizeMessage(message);
+  if (text !== null) {
+    obj.message = clipCodePoints(text, maxMessageChars);
   }
-  const attempts = Number.isInteger(entry.attempts) ? entry.attempts : (flaky ? 2 : 1);
-  if (attempts < (flaky ? 2 : 1) || attempts > MAX_ATTEMPTS) {
-    throw new Error(`attempts out of range: ${attempts}`);
-  }
+}
+
+/** The result line of the case `caseId` from the result of its test (see resultOfRuns). */
+function formatResultLine(caseId, result) {
   const obj = {
     format_version: FORMAT_VERSION,
     kind: 'result',
-    test_ref: testRef,
-    outcome
+    case_id: caseId,
+    outcome: result.outcome
   };
-  if (flaky) {
+  if (result.flaky) {
     obj.flaky = true;
   }
-  if (attempts !== 1) {
-    obj.attempts = attempts;
+  if (result.attempts !== 1) {
+    obj.attempts = result.attempts;
   }
-  if (typeof entry.durationMs === 'number' && Number.isFinite(entry.durationMs) && entry.durationMs >= 0) {
-    obj.duration_ms = Math.round(entry.durationMs);
-  }
-  const msg = sanitizeMessage(entry.message);
-  if (msg !== null) {
-    obj.message = msg;
+  addMeasures(obj, result, MAX_MESSAGE_CHARS);
+  if (result.parts.length > 1) {
+    obj.part_count = result.parts.length;
+    obj.parts = result.parts.slice(0, MAX_PARTS).map((part) => {
+      const line = { name: part.name, outcome: part.outcome };
+      if (part.flaky) {
+        line.flaky = true;
+      }
+      addMeasures(line, part, MAX_PART_MESSAGE_CHARS);
+      return line;
+    });
   }
   return JSON.stringify(obj);
 }
@@ -867,37 +800,18 @@ function clipUtf8(text, maxBytes) {
 }
 
 /**
- * The test_ref of a test from the name its runner gives it. Nobody declared that name as an identifier, so whatever it
- * holds, it never costs the output file of the whole run: line breaks and tabs become spaces, characters that a test_ref may
- * not hold are dropped, a ledger ID (e.g. `fix ACME-I-0001 regression`) is masked with a warning, and a name of more than
- * MAX_KEY_BYTES keeps its start and ends with `~` and the first 16 hex digits of the SHA-256 of the whole, so that two long
- * names stay two. Static discovery and every reporter come here, as the pytest adapter does with the same rules.
+ * The name of a test or a part as the manifest holds it. A name is there to be read and to tell two tests apart, so whatever
+ * it holds, it never costs the output file of the whole run: line breaks and tabs become spaces, characters that a name may
+ * not hold are dropped, and a name of more than MAX_NAME_BYTES keeps its start and ends with `~` and the first 16 hex digits
+ * of the SHA-256 of the whole, so that two long names stay two. The pytest adapter has the same rules.
  */
-function normalizeDerivedTestRef(raw, contextLabel) {
-  let ref = visibleOrNull(cleanedSingleLine(raw == null ? '' : raw)) || UNNAMED_TEST;
-  if (LEDGER_ID_TEST_RE.test(ref)) {
-    ref = maskLedgerIds(ref);
-    const label = contextLabel ? ` (${contextLabel})` : '';
-    warn(`derived test_ref${label} contained a ledger ID; masked to '${ref}'. `
-      + `Use veridgerCase({ testRef: '...' }) for a stable runner identifier.`);
+function displayName(raw) {
+  const name = visibleOrNull(cleanedSingleLine(raw == null ? '' : raw)) || UNNAMED_TEST;
+  if (Buffer.byteLength(name, 'utf8') <= MAX_NAME_BYTES) {
+    return name;
   }
-  if (Buffer.byteLength(ref, 'utf8') > MAX_KEY_BYTES) {
-    const digest = `~${crypto.createHash('sha256').update(ref, 'utf8').digest('hex').slice(0, 16)}`;
-    ref = `${stripEdges(clipUtf8(ref, MAX_KEY_BYTES - digest.length))}${digest}`;
-  }
-  return normalizeTestRef(ref);
-}
-
-const HOOK_SUFFIX = '#hook';
-
-/**
- * The test_ref of the failure of the hooks of a suite or a file whose own test_ref `baseRef` (a normalized one) already
- * names a case: `baseRef#hook`, with the end of `baseRef` cut at a whole code point when the whole would pass
- * MAX_KEY_BYTES, so a long name never costs the output file.
- */
-function hookTestRef(baseRef, contextLabel) {
-  const budget = MAX_KEY_BYTES - Buffer.byteLength(HOOK_SUFFIX, 'utf8');
-  return normalizeDerivedTestRef(`${clipUtf8(baseRef, budget)}${HOOK_SUFFIX}`, contextLabel);
+  const digest = `~${crypto.createHash('sha256').update(name, 'utf8').digest('hex').slice(0, 16)}`;
+  return `${stripEdges(clipUtf8(name, MAX_NAME_BYTES - digest.length))}${digest}`;
 }
 
 function writeNdjsonAtomically(rawPath, lines) {
@@ -932,128 +846,6 @@ function writeNdjsonAtomically(rawPath, lines) {
     }
     throw err;
   }
-}
-
-// ---------------------------------------------------------------------------------------------------------------------
-// Test kind map: veridger-test-kinds.txt at the project root ('<glob> = <KIND>' per line, first match wins). The same rules
-// as TestKindMap of the JUnit adapter and of the pytest adapter; all three are tested against
-// adapters/contract/manifest-vectors.json.
-const TEST_KIND_MAP_FILE = 'veridger-test-kinds.txt';
-const TEST_KIND_FALLBACK = 'UNIT';
-const TEST_KIND_MAP_MAX_BYTES = 65536;
-const TEST_KIND_MAP_MAX_RULES = 1000;
-const TEST_KIND_RE = /^[A-Z][A-Z0-9_]{0,31}$/;
-const ANY_SEGMENTS = Symbol('anySegments');
-
-/**
- * The segments of a glob: ANY_SEGMENTS for a `**`, else the characters (code points) of the segment.
- * @param {string} glob
- * @param {number} lineNo
- */
-function compileKindGlob(glob, lineNo) {
-  return glob.split('/').map((segment) => {
-    if (segment === '**') {
-      return ANY_SEGMENTS;
-    }
-    if (segment.includes('**')) {
-      throw new Error(`line ${lineNo} uses '**' inside a segment; it stands for whole segments only`);
-    }
-    return Array.from(segment);
-  });
-}
-
-/**
- * Whether `pattern` matches all of `items`, where its element `star` stands for any run of items, also an empty one, and any
- * other element for one item that `matchesOne` accepts. Only the last star is ever tried again (what an earlier one took is
- * enough for it), so the time is at most the product of the two lengths, however many stars follow each other.
- */
-function matchesWithStar(pattern, items, star, matchesOne) {
-  let p = 0;
-  let i = 0;
-  let afterStar = -1;
-  let resumeAt = 0;
-  while (i < items.length) {
-    if (p < pattern.length && pattern[p] === star) {
-      p++;
-      afterStar = p;
-      resumeAt = i;
-    } else if (p < pattern.length && matchesOne(pattern[p], items[i])) {
-      p++;
-      i++;
-    } else if (afterStar >= 0) {
-      resumeAt++;
-      p = afterStar;
-      i = resumeAt;
-    } else {
-      return false;
-    }
-  }
-  while (p < pattern.length && pattern[p] === star) {
-    p++;
-  }
-  return p === pattern.length;
-}
-
-function matchesKindSegment(segment, name) {
-  return matchesWithStar(segment, Array.from(name), '*', (wanted, ch) => wanted === '?' || wanted === ch);
-}
-
-/** Parses the text of a kind map; throws naming the first line that is not a rule. */
-function parseTestKindMap(text) {
-  let content = String(text);
-  if (content.startsWith('\uFEFF')) {
-    content = content.slice(1);
-  }
-  const rules = [];
-  const lines = content.split(/\r\n|\r|\n/);
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim();
-    if (line.length === 0 || line.startsWith('#')) {
-      continue;
-    }
-    const equals = line.lastIndexOf('=');
-    if (equals < 0) {
-      throw new Error(`line ${i + 1} is not '<glob> = <KIND>'`);
-    }
-    const glob = line.slice(0, equals).trim();
-    const kind = line.slice(equals + 1).trim();
-    if (glob.length === 0) {
-      throw new Error(`line ${i + 1} has no glob`);
-    }
-    if (!TEST_KIND_RE.test(kind)) {
-      throw new Error(`line ${i + 1} names the kind '${kind}', which is not upper case letters, digits and '_' starting with a letter (at most 32)`);
-    }
-    if (glob.startsWith('/') || glob.endsWith('/') || glob.includes('//') || glob.includes('\\')) {
-      throw new Error(`line ${i + 1} has the glob '${glob}', which is not a relative path with '/' between segments`);
-    }
-    if (rules.length === TEST_KIND_MAP_MAX_RULES) {
-      throw new Error(`more than ${TEST_KIND_MAP_MAX_RULES} rules`);
-    }
-    rules.push({ glob, segments: compileKindGlob(glob, i + 1), kind });
-  }
-  return Object.freeze({
-    rules,
-    kindOf(relativePath) {
-      if (relativePath == null) {
-        return TEST_KIND_FALLBACK;
-      }
-      let normalized = String(relativePath).replace(/\\/g, '/');
-      while (normalized.startsWith('./')) {
-        normalized = normalized.slice(2);
-      }
-      const segments = normalized.length === 0 ? [] : normalized.split('/');
-      for (const rule of rules) {
-        if (matchesWithStar(rule.segments, segments, ANY_SEGMENTS, matchesKindSegment)) {
-          return rule.kind;
-        }
-      }
-      return TEST_KIND_FALLBACK;
-    },
-    resolve(declaredKind, relativePath) {
-      const declared = strictText(declaredKind, 'case_kind');
-      return declared === null ? this.kindOf(relativePath) : normalizeCaseKind(declared);
-    }
-  });
 }
 
 /**
@@ -1103,127 +895,110 @@ function isSameFile(one, other) {
 }
 
 /**
- * Reads veridger-test-kinds.txt at projectRoot, which is checked as a path that a person gave, without following a link in it
- * or above it; throws when the file is missing or invalid.
+ * The tests of a manifest by name, with every problem of what they declare. A problem does not stop the collection: all of
+ * them are told at once, and then nothing is written.
  */
-function loadTestKindMap(projectRoot) {
-  const file = path.join(validateSafePath(projectRoot, 'project root'), TEST_KIND_MAP_FILE);
-  let bytes;
-  try {
-    bytes = readPlainFileSync(file, TEST_KIND_MAP_MAX_BYTES);
-  } catch (e) {
-    if (e && e.code === 'ENOENT') {
-      throw errorCausedBy(e, `the test kind map ${file} is missing: create it with one '<glob> = <KIND>' rule per line (for example '**/src/integrationTest/** = INT')`);
-    }
-    throw errorCausedBy(e, `the test kind map ${file}: ${e && e.message}`);
+class TestCollection {
+  constructor() {
+    this._tests = new Map();
+    this._testOfCase = new Map();
+    this._problems = new Map();
   }
-  let text;
-  try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch (notUtf8) {
-    throw errorCausedBy(notUtf8, `the test kind map ${file} is not UTF-8 text`);
-  }
-  try {
-    return parseTestKindMap(text);
-  } catch (e) {
-    throw errorCausedBy(e, `the test kind map ${file}: ${e.message}`);
-  }
-}
 
-/**
- * Adds a case to `cases` (a Map by test_ref). A test_ref that is seen again keeps its first entry: it turns disabled when the new
- * one is, and it takes the tags of the new one.
- */
-function recordCase(cases, entry, framework) {
-  const existing = cases.get(entry.testRef);
-  if (!existing) {
-    if (cases.size >= MAX_CASES) {
-      throw new Error(`test case count exceeds limit ${MAX_CASES}`);
-    }
-    cases.set(entry.testRef, {
-      caseKind: entry.caseKind,
-      testRef: entry.testRef,
-      title: entry.title,
-      purpose: entry.purpose,
-      preconditions: entry.preconditions,
-      steps: entry.steps,
-      expectedResult: entry.expectedResult,
-      priority: entry.priority,
-      framework,
-      path: entry.path,
-      tags: entry.tags,
-      disabled: entry.disabled
-    });
-    return;
+  get tests() {
+    return Array.from(this._tests.values());
   }
-  if (entry.disabled && !existing.disabled) {
-    existing.disabled = true;
-  }
-  if (Array.isArray(entry.tags) && entry.tags.length > 0) {
-    existing.tags = normalizeTags([...(existing.tags || []), ...entry.tags]);
-  }
-}
 
-/** Writes the manifest of `cases` to `manifestOut` and the folded `results` to `resultsOut`; an absent path writes nothing. */
-function writeOutputs({ toolName, toolVersion, manifestOut, resultsOut, cases, results }) {
-  const header = formatHeaderLine(toolName, toolVersion);
-  if (manifestOut) {
-    const lines = [header];
-    for (const entry of cases.values()) {
-      lines.push(formatCaseLine(entry));
-    }
-    writeNdjsonAtomically(manifestOut, lines);
+  /** The entry of the test with this name, or null. */
+  find(name) {
+    return this._tests.get(displayName(name)) || null;
   }
-  if (resultsOut) {
-    const lines = [header];
-    for (const res of combineResultsByRef(results)) {
-      lines.push(formatResultLine(res));
+
+  /** `ofKind`: a problem of a kind alone, which says nothing against the results. */
+  addProblem(text, ofKind = false) {
+    this._problems.set(text, ofKind);
+  }
+
+  /**
+   * Adds a test, or one more run of a test that is known; answers the entry that is kept. A test whose runs are not all
+   * disabled is not disabled.
+   */
+  add({ name, kind, caseIds, framework, path: relPath, disabled }) {
+    const shown = displayName(name);
+    const known = this._tests.get(shown);
+    if (known) {
+      if (known.caseIds.join() !== caseIds.join()) {
+        this.addProblem(`two tests with different test case numbers have the name ${shown}: give them different titles`);
+      }
+      known.disabled = known.disabled && disabled;
+      return known;
     }
-    writeNdjsonAtomically(resultsOut, lines);
+    if (this._tests.size >= MAX_TESTS) {
+      throw new Error(`test count exceeds limit ${MAX_TESTS}`);
+    }
+    const entry = { name: shown, kind, caseIds, framework, path: relPath, disabled };
+    this._tests.set(shown, entry);
+    if (kind === null) {
+      this.addProblem(`${relPath || shown}: the kind of its tests is missing: call veridgerKind('UNIT') once at the top of the `
+        + 'file, with the code of their kind', true);
+    }
+    for (const caseId of caseIds) {
+      const other = this._testOfCase.get(caseId);
+      if (other) {
+        this.addProblem(`the number ${caseId} is on two tests, and a test case belongs to one: ${other.name} and ${shown}`);
+      } else {
+        this._testOfCase.set(caseId, entry);
+      }
+      if (kind !== null && kindOfCaseId(caseId) !== kind) {
+        this.addProblem(`${shown}: the number ${caseId} is of the kind ${kindOfCaseId(caseId)}, but the file declares the kind ${kind}`,
+          true);
+      }
+    }
+    return entry;
+  }
+
+  /** Throws one error with every problem found; `withKinds` counts the problems of kinds too. */
+  requireNoProblems(withKinds) {
+    const counted = Array.from(this._problems).filter(([, ofKind]) => withKinds || !ofKind).map(([text]) => text);
+    if (counted.length > 0) {
+      throw new Error(`nothing was written, because of what the tests declare:\n${counted.map((text) => `- ${text}`).join('\n')}`);
+    }
   }
 }
 
 module.exports = {
   FORMAT_VERSION,
   DEFAULT_TOOL_VERSION,
-  MAX_KEY_BYTES,
+  MAX_NAME_BYTES,
   MAX_TOOL_CHARS,
   MAX_FRAMEWORK_CHARS,
-  MAX_TITLE_CHARS,
-  MAX_PURPOSE_CHARS,
-  MAX_PRECONDITIONS_CHARS,
-  MAX_STEPS_CHARS,
-  MAX_EXPECTED_RESULT_CHARS,
+  MAX_SUITE_CHARS,
   MAX_PATH_CHARS,
-  MAX_TAG_COUNT,
-  MAX_TAGS_JOINED_CHARS,
   MAX_MESSAGE_CHARS,
+  MAX_PART_MESSAGE_CHARS,
+  MAX_PARTS,
   MAX_ATTEMPTS,
-  MAX_CASES,
-  normalizeTestRef,
-  normalizeDerivedTestRef,
-  hookTestRef,
-  normalizeCaseKind,
-  combineResultsByRef,
-  normalizePriority,
+  MAX_TESTS,
+  MAX_CASE_IDS,
+  checkCaseIds,
+  checkKind,
+  displayName,
   maskLedgerIds,
   warn,
-  strictText,
-  sanitizeQaSingleLine,
-  sanitizeQaMultiLine,
   sanitizeFreeText,
   sanitizeFramework,
+  settingName,
+  relativePath,
   sanitizePath,
   sanitizeMessage,
   errorText,
   errorCausedBy,
-  normalizeTags,
-  declaredTags,
   createFold,
   addAttemptToFold,
   finalizeFold,
+  resultOfRuns,
   formatHeaderLine,
-  formatCaseLine,
+  formatTestLine,
   formatResultLine,
   validateSafePath,
   rejectLinksAlongPath,
@@ -1231,10 +1006,5 @@ module.exports = {
   isInsideFolder,
   readPlainFileSync,
   writeNdjsonAtomically,
-  recordCase,
-  writeOutputs,
-  TEST_KIND_MAP_FILE,
-  TEST_KIND_FALLBACK,
-  parseTestKindMap,
-  loadTestKindMap
+  TestCollection
 };
