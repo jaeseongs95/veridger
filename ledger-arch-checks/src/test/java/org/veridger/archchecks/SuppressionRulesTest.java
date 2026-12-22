@@ -58,6 +58,8 @@ class SuppressionRulesTest {
             "\"\"\"[\\s\\S]*?\"\"\"|/\\*[\\s\\S]*?\\*/|//[^\\n]*|\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])+'");
     private static final Pattern SUPPRESSING_ANNOTATION = Pattern.compile(
             "@\\s*(?:[A-Za-z_$][\\w$]*\\s*\\.\\s*)*Suppress\\w*");
+    /** A code span of a Markdown line: the document names what is in it, so no tool takes it as a marker. */
+    private static final Pattern CODE_SPAN = Pattern.compile("`[^`\\n]+`");
     private static final String SELF_RELATIVE_PATH =
             "ledger-arch-checks/src/test/java/org/veridger/archchecks/SuppressionRulesTest.java";
 
@@ -92,6 +94,11 @@ class SuppressionRulesTest {
             }
         }
         return found;
+    }
+
+    /** The text of a file in which a marker acts: all of it, but the code spans of a Markdown document. */
+    static String actingText(String fileName, String text) {
+        return fileName.endsWith(".md") ? CODE_SPAN.matcher(text).replaceAll(" ") : text;
     }
 
     private static List<Path> textFiles() {
@@ -170,11 +177,22 @@ class SuppressionRulesTest {
         List<String> problems = new ArrayList<>();
         for (Path file : textFiles()) {
             String text = read(file);
-            for (String marker : inlineMarkersIn(text)) {
+            for (String marker : inlineMarkersIn(actingText(file.getFileName().toString(), text))) {
                 problems.add(relative(root, file) + ": " + marker);
             }
         }
         assertThat(problems).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A document may name a marker in a code span, and a marker outside a code span, in a code block or in any other file is still found")
+    void aNameInACodeSpanOfADocumentIsNoMarker() {
+        assertThat(inlineMarkersIn(actingText("review.md", "Forbidden: `NOSONAR`, `eslint-disable` and `# noqa`."))).isEmpty();
+        assertThat(inlineMarkersIn(actingText("review.md", "`a` NOSONAR `b`"))).containsExactly("NOSONAR");
+        assertThat(inlineMarkersIn(actingText("review.md", "<!-- markdownlint-disable -->"))).containsExactly("markdownlint-disable");
+        assertThat(inlineMarkersIn(actingText("review.md", "one ` tick\nint a; // NOSONAR\nanother ` tick"))).containsExactly("NOSONAR");
+        assertThat(inlineMarkersIn(actingText("review.md", "```java\nint a; // NOSONAR\n```"))).containsExactly("NOSONAR");
+        assertThat(inlineMarkersIn(actingText("a.js", "`x` // `eslint-disable`"))).containsExactly("eslint-disable");
     }
 
     @Test
