@@ -5,12 +5,12 @@ package org.veridger.files;
 import com.sun.jna.Memory;
 import com.sun.jna.Native;
 import com.sun.jna.Pointer;
-import com.sun.jna.Structure;
 import com.sun.jna.ptr.IntByReference;
 import com.sun.jna.win32.StdCallLibrary;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.ClosedDirectoryStreamException;
@@ -98,6 +98,15 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
     static final int RENAME_LENGTH_OFFSET = RENAME_ROOT_OFFSET + Native.POINTER_SIZE;
     static final int RENAME_NAME_OFFSET = RENAME_LENGTH_OFFSET + Integer.BYTES;
 
+    /**
+     * The layout of {@code WIN32_FIND_DATAW}: eleven {@code DWORD}s (the attributes, three times, the size and two reserved ones),
+     * the name in UTF-16 with a NUL behind it, and the short name.
+     */
+    private static final int FIND_NAME_OFFSET = 11 * Integer.BYTES;
+    private static final int FIND_NAME_CHARS = 260;
+    private static final int FIND_SHORT_NAME_CHARS = 14;
+    private static final int FIND_DATA_BYTES = FIND_NAME_OFFSET + (FIND_NAME_CHARS + FIND_SHORT_NAME_CHARS) * Character.BYTES;
+
     private static final String EXTENDED = "\\\\?\\";
     private static final String EXTENDED_UNC = "\\\\?\\UNC\\";
     private static final String UNC = "\\\\";
@@ -169,7 +178,7 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
             ByHandleFileInformation info = opened.info();
             requirePlainDirectory(info, target);
             String canonical = requireDirectlyBelow(above, opened.finalPath(), target);
-            FileIdentity identity = FileIdentity.of(info);
+            FileIdentity identity = info.identity();
             String openPath = extendedPath(logicalPath);
             requireSameDirectory(kernel, openPath, canonical, identity);
             return new WindowsPinnedDirectory(kernel, logicalPath, openPath, opened.transfer(), canonical, identity,
@@ -203,7 +212,7 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         try (OpenHandle file = requirePresent(openIfPresent(kernel, target, GENERIC_READ, FILE_SHARE_READ), name)) {
             ByHandleFileInformation info = file.info();
             requirePlainFile(info, target);
-            if (size(info) > maxBytes) {
+            if (info.size() > maxBytes) {
                 throw new FileSystemException(target, null, "larger than " + maxBytes + " bytes");
             }
             copyBounded(file, maxBytes, out);
@@ -272,13 +281,9 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
     }
 
     private static void requireSize(OpenHandle file, long expected) throws IOException {
-        if (size(file.info()) != expected) {
+        if (file.info().size() != expected) {
             throw new FileSystemException(file.target, null, "file changed while it was written");
         }
-    }
-
-    private static long size(ByHandleFileInformation info) {
-        return ((long) info.nFileSizeHigh << 32) | Integer.toUnsignedLong(info.nFileSizeLow);
     }
 
     /** A new file that no handle deletes yet: deleted unless it was handed over to one. */
@@ -367,29 +372,35 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         ensureOpen();
         verifyUnchanged();
         String pattern = childPath("*");
-        Win32FindDataW findData = new Win32FindDataW();
-        Pointer found;
-        try (Memory widePattern = toWideStringMemory(pattern)) {
-            found = kernel.FindFirstFileW(widePattern, findData);
-        }
-        if (found == null || isInvalidHandle(found)) {
-            int error = Native.getLastError();
-            if (error == ERROR_FILE_NOT_FOUND) {
-                return List.of();
-            }
-            throw failure("FindFirstFileW", error, pattern);
-        }
         List<String> names = new ArrayList<>();
-        try (Search search = new Search(kernel, found, pattern)) {
-            do {
-                String name = Native.toString(findData.cFileName);
-                if (!".".equals(name) && !"..".equals(name)) {
-                    names.add(name);
+        try (Memory widePattern = toWideStringMemory(pattern); Memory findData = new Memory(FIND_DATA_BYTES)) {
+            Pointer found = kernel.FindFirstFileW(widePattern, findData);
+            if (found == null || isInvalidHandle(found)) {
+                int error = Native.getLastError();
+                if (error == ERROR_FILE_NOT_FOUND) {
+                    return List.of();
                 }
-            } while (search.next(findData));
+                throw failure("FindFirstFileW", error, pattern);
+            }
+            try (Search search = new Search(kernel, found, pattern)) {
+                do {
+                    String name = foundName(findData);
+                    if (!".".equals(name) && !"..".equals(name)) {
+                        names.add(name);
+                    }
+                } while (search.next(findData));
+            }
         }
         Collections.sort(names);
         return List.copyOf(names);
+    }
+
+    /** The name that a directory search wrote into its {@code WIN32_FIND_DATAW}, up to the NUL. */
+    private static String foundName(Memory findData) {
+        char[] name = new char[FIND_NAME_CHARS];
+        findData.getByteBuffer(FIND_NAME_OFFSET, (long) FIND_NAME_CHARS * Character.BYTES).order(ByteOrder.LITTLE_ENDIAN)
+                .asCharBuffer().get(name);
+        return Native.toString(name);
     }
 
     @Override
@@ -509,7 +520,7 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
 
     private static void requireSamePlace(String finalPath, FileIdentity identity, String actualPath,
             ByHandleFileInformation actual, String target) throws FileSystemException {
-        if (!Objects.equals(identity, FileIdentity.of(actual)) || !Objects.equals(finalPath, actualPath)) {
+        if (!Objects.equals(identity, actual.identity()) || !Objects.equals(finalPath, actualPath)) {
             throw new FileSystemException(target, null, "pinned directory changed on disk");
         }
     }
@@ -517,11 +528,11 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
     // ------------------------------------------------------------------------------------------------ what a handle is
 
     private static boolean isReparsePoint(ByHandleFileInformation info) {
-        return (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+        return (info.attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
     }
 
     private static boolean isDirectory(ByHandleFileInformation info) {
-        return (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        return (info.attributes() & FILE_ATTRIBUTE_DIRECTORY) != 0;
     }
 
     private static void requireNotReparsePoint(ByHandleFileInformation info, String target) throws FileSystemException {
@@ -547,7 +558,7 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
 
     /** Requires the file to have no other name: through one, a file outside the directory would be read, moved or replaced. */
     private static void requireOnlyName(ByHandleFileInformation info, String target) throws FileSystemException {
-        if (info.nNumberOfLinks > 1) {
+        if (info.links() > 1) {
             throw new FileSystemException(target, null, "hard link: the file has another name");
         }
     }
@@ -676,9 +687,28 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
 
     /** The volume and the index of a file on it: the same for every handle of one file. */
     private record FileIdentity(int volumeSerial, int indexHigh, int indexLow) {
+    }
 
-        static FileIdentity of(ByHandleFileInformation info) {
-            return new FileIdentity(info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow);
+    /**
+     * What the boundary asks of {@code BY_HANDLE_FILE_INFORMATION}. The structure is thirteen {@code DWORD}s: the attributes, three
+     * times of two each, the volume serial number, the size (high, low), the number of links and the file index (high, low).
+     */
+    private record ByHandleFileInformation(int attributes, long size, int links, FileIdentity identity) {
+
+        static final int BYTES = 13 * Integer.BYTES;
+        private static final int VOLUME_SERIAL_OFFSET = 7 * Integer.BYTES;
+        private static final int SIZE_HIGH_OFFSET = 8 * Integer.BYTES;
+        private static final int SIZE_LOW_OFFSET = 9 * Integer.BYTES;
+        private static final int LINKS_OFFSET = 10 * Integer.BYTES;
+        private static final int INDEX_HIGH_OFFSET = 11 * Integer.BYTES;
+        private static final int INDEX_LOW_OFFSET = 12 * Integer.BYTES;
+
+        static ByHandleFileInformation read(Pointer structure) {
+            long size = ((long) structure.getInt(SIZE_HIGH_OFFSET) << 32)
+                    | Integer.toUnsignedLong(structure.getInt(SIZE_LOW_OFFSET));
+            return new ByHandleFileInformation(structure.getInt(0), size, structure.getInt(LINKS_OFFSET),
+                    new FileIdentity(structure.getInt(VOLUME_SERIAL_OFFSET), structure.getInt(INDEX_HIGH_OFFSET),
+                            structure.getInt(INDEX_LOW_OFFSET)));
         }
     }
 
@@ -700,11 +730,12 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         }
 
         ByHandleFileInformation info() throws IOException {
-            ByHandleFileInformation info = new ByHandleFileInformation();
-            if (kernel.GetFileInformationByHandle(pointer, info) == 0) {
-                throw failure("GetFileInformationByHandle", Native.getLastError(), target);
+            try (Memory structure = new Memory(ByHandleFileInformation.BYTES)) {
+                if (kernel.GetFileInformationByHandle(pointer, structure) == 0) {
+                    throw failure("GetFileInformationByHandle", Native.getLastError(), target);
+                }
+                return ByHandleFileInformation.read(structure);
             }
-            return info;
         }
 
         String finalPath() throws IOException {
@@ -772,7 +803,7 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
     /** An open directory search. */
     private record Search(Kernel32 kernel, Pointer pointer, String pattern) implements AutoCloseable {
 
-        boolean next(Win32FindDataW findData) throws IOException {
+        boolean next(Memory findData) throws IOException {
             if (kernel.FindNextFileW(pointer, findData) != 0) {
                 return true;
             }
@@ -845,68 +876,6 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         return new FileSystemException(target, null, operation + " failed with error " + lastError);
     }
 
-    /** Win32 {@code FILETIME} structure. */
-    @Structure.FieldOrder({"dwLowDateTime", "dwHighDateTime"})
-    public static class FileTime extends Structure {
-
-        public int dwLowDateTime;
-        public int dwHighDateTime;
-    }
-
-    /** Win32 {@code BY_HANDLE_FILE_INFORMATION} structure. */
-    @Structure.FieldOrder({
-            "dwFileAttributes",
-            "ftCreationTime",
-            "ftLastAccessTime",
-            "ftLastWriteTime",
-            "dwVolumeSerialNumber",
-            "nFileSizeHigh",
-            "nFileSizeLow",
-            "nNumberOfLinks",
-            "nFileIndexHigh",
-            "nFileIndexLow"
-    })
-    public static class ByHandleFileInformation extends Structure {
-
-        public int dwFileAttributes;
-        public FileTime ftCreationTime = new FileTime();
-        public FileTime ftLastAccessTime = new FileTime();
-        public FileTime ftLastWriteTime = new FileTime();
-        public int dwVolumeSerialNumber;
-        public int nFileSizeHigh;
-        public int nFileSizeLow;
-        public int nNumberOfLinks;
-        public int nFileIndexHigh;
-        public int nFileIndexLow;
-    }
-
-    /** Win32 {@code WIN32_FIND_DATAW} structure. */
-    @Structure.FieldOrder({
-            "dwFileAttributes",
-            "ftCreationTime",
-            "ftLastAccessTime",
-            "ftLastWriteTime",
-            "nFileSizeHigh",
-            "nFileSizeLow",
-            "dwReserved0",
-            "dwReserved1",
-            "cFileName",
-            "cAlternateFileName"
-    })
-    public static class Win32FindDataW extends Structure {
-
-        public int dwFileAttributes;
-        public FileTime ftCreationTime = new FileTime();
-        public FileTime ftLastAccessTime = new FileTime();
-        public FileTime ftLastWriteTime = new FileTime();
-        public int nFileSizeHigh;
-        public int nFileSizeLow;
-        public int dwReserved0;
-        public int dwReserved1;
-        public char[] cFileName = new char[260];
-        public char[] cAlternateFileName = new char[14];
-    }
-
     /** Seam allowing deterministic tests of a host without {@code kernel32}. */
     @FunctionalInterface
     interface Linker {
@@ -942,7 +911,7 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
                 int dwFlagsAndAttributes,
                 @Nullable Pointer hTemplateFile);
 
-        int GetFileInformationByHandle(Pointer hFile, ByHandleFileInformation lpFileInformation);
+        int GetFileInformationByHandle(Pointer hFile, Pointer lpFileInformation);
 
         int GetFinalPathNameByHandleW(Pointer hFile, char[] lpszFilePath, int cchFilePath, int dwFlags);
 
@@ -968,9 +937,9 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
                 Pointer lpFileInformation,
                 int dwBufferSize);
 
-        @Nullable Pointer FindFirstFileW(Pointer lpFileName, Win32FindDataW lpFindFileData);
+        @Nullable Pointer FindFirstFileW(Pointer lpFileName, Pointer lpFindFileData);
 
-        int FindNextFileW(Pointer hFindFile, Win32FindDataW lpFindFileData);
+        int FindNextFileW(Pointer hFindFile, Pointer lpFindFileData);
 
         int FindClose(Pointer hFindFile);
 

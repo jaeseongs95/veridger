@@ -50,8 +50,8 @@ public final class BroadAccess {
                 || findAclView(path) != null;
     }
 
-    /** Lets other accounts read (and for a folder enter) the file or folder, returning {@code path}. */
-    public static Path open(Path path) {
+    /** Lets other accounts read (and for a folder enter) the file or folder. */
+    public static void open(Path path) {
         try {
             boolean directory = Files.isDirectory(path);
             PosixFileAttributeView posix = findPosixView(path);
@@ -59,7 +59,7 @@ public final class BroadAccess {
                 Set<PosixFilePermission> mode = new HashSet<>(posix.readAttributes().permissions());
                 mode.addAll(PosixFilePermissions.fromString(directory ? "rwxrwxrwx" : "rw-rw-rw-"));
                 posix.setPermissions(mode);
-                return path;
+                return;
             }
             AclFileAttributeView acl = findAclView(path);
             if (acl == null) {
@@ -74,7 +74,6 @@ public final class BroadAccess {
                             AclEntryPermission.EXECUTE))
                     .setFlags(flags).build());
             acl.setAcl(entries);
-            return path;
         } catch (IOException e) {
             throw new UncheckedIOException("cannot open " + path + " to other accounts", e);
         }

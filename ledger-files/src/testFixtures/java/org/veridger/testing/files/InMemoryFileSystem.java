@@ -51,7 +51,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * A file system that lives in memory and says which attribute views it has, so that the POSIX and the DOS branches of this module
- * run on every host (a Windows host has no POSIX owner, group or mode, a Linux host has no ACL). Its paths are made by
+ * run on every host. (A Windows host has no POSIX owner, group or mode; a Linux host has no ACL.) Its paths are made by
  * {@link #path(String)}; what a path stands for is a {@link Node} the test puts in with {@link #add} and reads back to see what the
  * code under test changed. Only what the module calls is implemented; everything else is refused.
  */

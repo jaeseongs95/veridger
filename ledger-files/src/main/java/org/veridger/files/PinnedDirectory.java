@@ -45,7 +45,7 @@ public sealed interface PinnedDirectory extends AutoCloseable
      * @throws UnsupportedOperationException when the host supports neither {@link SecureDirectoryStream} nor Win32
      *     {@code kernel32} handle pinning
      */
-    static PinnedDirectory open(Path directory) throws IOException {
+    static PinnedDirectory open(@Nullable Path directory) throws IOException {
         Objects.requireNonNull(directory, "directory");
         if (directory.toString().indexOf('\0') >= 0) {
             throw new InvalidPathException(directory.toString(), "Nul character not allowed");

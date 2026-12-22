@@ -862,6 +862,9 @@ class PinnedDirectoryTest {
     /** The folder {@code C:\staged} of a volume, with the faults a test asks for. */
     private static final class FakeKernel32 implements WindowsPinnedDirectory.Kernel32 {
 
+        /** The handle of a directory search. */
+        private static final long SEARCH = 9;
+
         private final Map<String, Entry> entries = new HashMap<>();
         private final Map<Long, HandleState> handles = new HashMap<>();
         private final AtomicInteger nextHandle = new AtomicInteger(10);
@@ -874,6 +877,7 @@ class PinnedDirectoryTest {
         int dispositionDeletes;
         int failFlush;
         int failDisposition;
+        boolean parentListed;
         boolean failFindClose;
         Predicate<String> failClose = _ -> false;
         @Nullable RuntimeException readFailure;
@@ -905,6 +909,8 @@ class PinnedDirectoryTest {
         public Pointer CreateFileW(Pointer lpFileName, int dwDesiredAccess, int dwShareMode,
                 @Nullable Pointer lpSecurityAttributes, int dwCreationDisposition, int dwFlagsAndAttributes,
                 @Nullable Pointer hTemplateFile) {
+            assertThat(lpSecurityAttributes).as("the default security").isNull();
+            assertThat(hTemplateFile).as("no template").isNull();
             String path = lpFileName.getWideString(0);
             opened.add(path);
             if ((dwDesiredAccess & WindowsPinnedDirectory.FILE_LIST_DIRECTORY) != 0) {
@@ -935,7 +941,7 @@ class PinnedDirectoryTest {
         }
 
         @Override
-        public int GetFileInformationByHandle(Pointer hFile, WindowsPinnedDirectory.ByHandleFileInformation info) {
+        public int GetFileInformationByHandle(Pointer hFile, Pointer lpFileInformation) {
             HandleState state = handles.get(Pointer.nativeValue(hFile));
             if (state == null) {
                 Native.setLastError(6);
@@ -946,18 +952,20 @@ class PinnedDirectoryTest {
                 Native.setLastError(WindowsPinnedDirectory.ERROR_FILE_NOT_FOUND);
                 return 0;
             }
-            info.dwFileAttributes = state.probe && probeAttributes != null ? probeAttributes : entry.attributes;
-            info.dwVolumeSerialNumber = state.probe && probeVolumeSerial != null ? probeVolumeSerial : entry.volumeSerial;
-            info.nFileIndexHigh = entry.indexHigh;
-            info.nFileIndexLow = state.probe && probeFileIndexLow != null ? probeFileIndexLow : entry.indexLow;
-            info.nFileSizeHigh = 0;
-            info.nFileSizeLow = entry.data.length;
-            info.nNumberOfLinks = entry.links;
+            // BY_HANDLE_FILE_INFORMATION by the offsets that the Windows headers give it
+            lpFileInformation.setInt(0, state.probe && probeAttributes != null ? probeAttributes : entry.attributes);
+            lpFileInformation.setInt(28, state.probe && probeVolumeSerial != null ? probeVolumeSerial : entry.volumeSerial);
+            lpFileInformation.setInt(32, 0);
+            lpFileInformation.setInt(36, entry.data.length);
+            lpFileInformation.setInt(40, entry.links);
+            lpFileInformation.setInt(44, entry.indexHigh);
+            lpFileInformation.setInt(48, state.probe && probeFileIndexLow != null ? probeFileIndexLow : entry.indexLow);
             return 1;
         }
 
         @Override
         public int GetFinalPathNameByHandleW(Pointer hFile, char[] lpszFilePath, int cchFilePath, int dwFlags) {
+            assertThat(dwFlags).isEqualTo(WindowsPinnedDirectory.FILE_NAME_NORMALIZED);
             HandleState state = handles.get(Pointer.nativeValue(hFile));
             if (state == null) {
                 Native.setLastError(6);
@@ -979,7 +987,12 @@ class PinnedDirectoryTest {
             if (readFailure != null) {
                 throw readFailure;
             }
+            assertThat(lpOverlapped).as("a synchronous read").isNull();
             HandleState state = handles.get(Pointer.nativeValue(hFile));
+            if (state == null) {
+                Native.setLastError(6);
+                return 0;
+            }
             Entry entry = entries.get(state.key);
             int remaining = entry.data.length - state.readOffset;
             if (remaining <= 0) {
@@ -996,7 +1009,12 @@ class PinnedDirectoryTest {
         @Override
         public int WriteFile(Pointer hFile, Pointer lpBuffer, int nNumberOfBytesToWrite,
                 IntByReference lpNumberOfBytesWritten, @Nullable Pointer lpOverlapped) {
+            assertThat(lpOverlapped).as("a synchronous write").isNull();
             HandleState state = handles.get(Pointer.nativeValue(hFile));
+            if (state == null) {
+                Native.setLastError(6);
+                return 0;
+            }
             Entry entry = entries.get(state.key);
             int count = Math.min(nNumberOfBytesToWrite, partialWriteStep);
             byte[] chunk = lpBuffer.getByteArray(0, count);
@@ -1009,6 +1027,7 @@ class PinnedDirectoryTest {
 
         @Override
         public int FlushFileBuffers(Pointer hFile) {
+            assertThat(handles).containsKey(Pointer.nativeValue(hFile));
             if (failFlush != 0) {
                 Native.setLastError(failFlush);
                 return 0;
@@ -1066,22 +1085,34 @@ class PinnedDirectoryTest {
         }
 
         @Override
-        public Pointer FindFirstFileW(Pointer lpFileName, WindowsPinnedDirectory.Win32FindDataW lpFindFileData) {
-            if (failFindClose) {
-                return Pointer.createConstant(9L);
-            }
-            Native.setLastError(WindowsPinnedDirectory.ERROR_FILE_NOT_FOUND);
-            return Pointer.createConstant(-1L);
+        public Pointer FindFirstFileW(Pointer lpFileName, Pointer lpFindFileData) {
+            assertThat(lpFileName.getWideString(0)).isEqualTo(STAGED_FINAL + "\\*");
+            found(lpFindFileData, ".");
+            parentListed = false;
+            return Pointer.createConstant(SEARCH);
         }
 
         @Override
-        public int FindNextFileW(Pointer hFindFile, WindowsPinnedDirectory.Win32FindDataW lpFindFileData) {
+        public int FindNextFileW(Pointer hFindFile, Pointer lpFindFileData) {
+            assertThat(Pointer.nativeValue(hFindFile)).isEqualTo(SEARCH);
+            if (!parentListed) {
+                found(lpFindFileData, "..");
+                parentListed = true;
+                return 1;
+            }
             Native.setLastError(WindowsPinnedDirectory.ERROR_NO_MORE_FILES);
             return 0;
         }
 
+        /** Writes the name into {@code WIN32_FIND_DATAW} by the offset that the Windows headers give it. */
+        private static void found(Pointer findData, String name) {
+            byte[] text = (name + '\0').getBytes(StandardCharsets.UTF_16LE);
+            findData.write(44, text, 0, text.length);
+        }
+
         @Override
         public int FindClose(Pointer hFindFile) {
+            assertThat(Pointer.nativeValue(hFindFile)).isEqualTo(SEARCH);
             Native.setLastError(6);
             return failFindClose ? 0 : 1;
         }

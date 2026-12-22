@@ -61,7 +61,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * The default file system of the host with faults put in where a test asks for them: an operation on a path fails with
  * an {@link IOException}, a path is reported as a symbolic link, a path shows a grant to another account that cannot be
- * taken away (an ACL entry on a file system with ACLs, the group read bit on a POSIX one), and an account lookup fails.
+ * taken away (an ACL entry on a file system with ACLs, the read permission of the group on a POSIX one), and an account lookup fails.
  * Everything else is done on the real files of the host, so what the code under test leaves behind is read back with
  * the ordinary {@code java.nio.file.Files} on the real paths ({@link #real}).
  */
@@ -748,7 +748,7 @@ public final class FaultFileSystem extends FileSystem {
         }
     }
 
-    /** POSIX attributes that show the group read bit besides the real mode. */
+    /** POSIX attributes that show the read permission of the group besides the real mode. */
     private record ExposedPosix(PosixFileAttributes real) implements PosixFileAttributes {
 
         @Override
@@ -962,15 +962,7 @@ public final class FaultFileSystem extends FileSystem {
         }
     }
 
-    private static final class FaultPath implements Path {
-
-        private final FaultFileSystem fs;
-        private final Path delegate;
-
-        FaultPath(FaultFileSystem fs, Path delegate) {
-            this.fs = fs;
-            this.delegate = delegate;
-        }
+    private record FaultPath(FaultFileSystem fs, Path delegate) implements Path {
 
         @Override
         public FileSystem getFileSystem() {
@@ -1077,7 +1069,8 @@ public final class FaultFileSystem extends FileSystem {
 
         @Override
         public boolean equals(Object other) {
-            return other instanceof FaultPath that && fs == that.fs && delegate.equals(that.delegate);
+            return other instanceof FaultPath(FaultFileSystem otherFs, Path otherDelegate) && fs == otherFs
+                    && delegate.equals(otherDelegate);
         }
 
         @Override
