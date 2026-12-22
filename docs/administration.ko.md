@@ -65,7 +65,7 @@
 | `tests-upload` | `tests-upload <plan-or-send> <file-or-glob>... [--out=<file>] [--staging=<file>] [--url=<server>] \| --ci <file-or-glob>... --project=<id> --operation-key=<key> [--milestone=<name>\|--milestone-id=<id>] [--run-key=<key>] [--environment=<env>] [--oidc] [--oidc-token-file=<file>] [--sync] [--out=<file>] [--url=<server>]` | `plan`은 결과 파일을 서버와 같은 방식으로 읽고 `ledger_test_results`의 `upload` 인자에 넣을 `size`, `sha256`, `format`을 출력(JUnit XML 파일 여러 개는 `--out`에 결과 파일 하나로 합침). `send`는 그 호출의 답을 `--staging` 파일로 저장해 그 안의 서명된 티켓으로, 서버가 받은 청크부터 `POST /tests/ingest-chunk`에 HTTP로 전송(티켓은 인자로 받지 않음. [큰 실행 보내기](#큰-실행-보내기) 참고). `--ci`는 환경 변수 `VERIDGER_CI_TOKEN` 또는 `--oidc`(환경 변수 `VERIDGER_OIDC_TOKEN`이나 `--oidc-token-file`을 `POST /api/ci/oidc/exchange`로 교환)를 사용해 `/api/ci/tests/*`로 결과를 게시(또는 `--sync`로 매니페스트 동기화)하며, 토큰은 명령줄 인자로 받지 않고 루프백 외 평문 `http` 전송을 거부. `--operation-key`는 직접 정하는 실행의 키(예: CI 작업 ID, 최대 128자)이며, 실패 뒤 같은 키로 같은 명령을 다시 실행하면 서버가 파일을 두 번 스테이징하지 않고 처음 한 일을 재생 |
 | `tests-status` | `tests-status --staging=<file> [--url=<server>]` | 올린 결과 파일이나 매니페스트 파일의 전송 상태를 출력: 상태, 서버가 받은 바이트, 다음에 기다리는 청크 |
 | `tests-sync` | `tests-sync <plan-or-send> <file> [--staging=<file>] [--url=<server>]` | `plan`은 테스트 매니페스트를 서버와 같은 방식으로 읽고 `ledger_test_sync`의 `upload` 인자에 넣을 `size`, `sha256`과 매니페스트의 `suite`, 시험 수 `tests`, 테스트케이스 번호 수 `cases`, 번호 없는 시험 수 `unnumbered`를 출력. `send`는 그 호출의 답을 `--staging` 파일로 저장해 그 안의 티켓으로 `POST /tests/ingest-chunk`에 전송하고 동기화에 쓸 `ingestId`를 출력([큰 카탈로그 동기화하기](#큰-카탈로그-동기화하기) 참고) |
-| `tests-migrate` | `tests-migrate <plan-or-apply> <path>... [--out=<file>] [--cases=<file>] [--kind=<glob>=<KIND>...] [--js-sdk=<file>] [--root=<dir>] [--lang=java,js,python] [--exclude=<glob>...]` | Veridger 17을 쓰던 프로젝트의 시험 소스를 18 버전이 소스에서 읽는 종류와 테스트케이스 번호로 옮김. 18.x에서만 제공. `plan`은 소스를 바꾸지 않고, 바꿀 내용과 확실하지 않은 것의 전체 목록을 `--out`에 씀. 종류는 옛 표시, `veridger-test-kinds.txt`, `--kind`에서, 번호는 `--cases`로 준 테스트케이스 파일에서 정하며, `--cases`가 없으면 종류만 계획. 번호의 종류가 클래스와 다른 테스트케이스는 이름이 `-renumber.json`으로 끝나는 두 번째 파일에 적음. `--js-sdk`는 SDK를 아직 가져오지 않는 JS/TS 파일이 쓸 `veridger-sdk.js`. `apply`는 `<path>` 대신 `plan`의 파일을 받아 소스를 바꾸며, 계획 뒤에 고친 파일이 하나라도 있으면 모두 거부하고, 중간에 멈춘 뒤 다시 실행하면 이어서 함([17 버전에서 옮기기](test-adapters.ko.md#17-버전에서-옮기기) 참고) |
+| `tests-migrate` | `tests-migrate <step> [<path>...] [--project=<id>] [--out=<file>] [--cases=<file>] [--kind=<glob>=<KIND>...] [--js-sdk=<file>] [--root=<dir>] [--lang=java,js,python] [--exclude=<glob>...]` | Veridger 17을 쓰던 프로젝트의 시험 소스를 18 버전이 소스에서 읽는 종류와 테스트케이스 번호로 옮김. 18.x에서만 제공. `<step>`은 `export`, `plan`, `renumber`, `apply`이며 순서는 [17 버전의 테스트케이스 옮기기](#17-버전의-테스트케이스-옮기기) 참고. `export`는 `--project`의 테스트케이스를 옛 시험 이름과 함께 `--out`에 씀. `plan`은 소스를 바꾸지 않고, 바꿀 내용과 확실하지 않은 것의 전체 목록을 `--out`에 씀. 종류는 옛 표시, `veridger-test-kinds.txt`, `--kind`에서, 번호는 `--cases`로 준 `export`나 `renumber`의 파일에서 정하며, `--cases`가 없으면 종류만 계획. 번호의 종류가 클래스와 다른 테스트케이스는 이름이 `-renumber.json`으로 끝나는 두 번째 파일에 적음. `renumber`는 그 파일을 받아 테스트케이스에 새 번호를 주고 `export`와 같은 형식의 파일을 씀. `--js-sdk`는 SDK를 아직 가져오지 않는 JS/TS 파일이 쓸 `veridger-sdk.js`. `apply`는 `<path>` 대신 `plan`의 파일을 받아 소스를 바꾸며, 계획 뒤에 고친 파일이 하나라도 있으면 모두 거부하고, 중간에 멈춘 뒤 다시 실행하면 이어서 함([17 버전에서 옮기기](test-adapters.ko.md#17-버전에서-옮기기) 참고) |
 | `rules-publish` | `rules-publish --set=<code> --reason=<reason> [--dry-run] [--confirm=<code>]` | 로컬 소유자 권한으로 세트의 작업 규칙 초안을 게시합니다. `--dry-run`은 커밋 없이 변경 diff와 프로젝트별 한도를 미리 보며, `all-projects` 전역 세트는 세트 코드와 일치하는 `--confirm=<code>`가 필요합니다 |
 | `rules-export` | `rules-export --project=<id> --out=<path> [--check] [--lang=<ko\|en>] [--force]` | 프로젝트의 현재 게시된 작업 규칙을 `ledger_rules`(`markdown`)와 바이트 단위로 동일한 결정적 UTF-8 마크다운 파일로 내보냅니다. `--check`는 전체 바이트를 대조해 같으면 종료 코드 `0`, 다르거나 파일이 없으면 첫 차이 줄과 함께 종료 코드 `3`(`OPERATOR_STEP`)을 반환합니다. 심볼릭 링크를 거부하며 내보내기 헤더가 없는 기존 파일은 `--force`가 있을 때만 덮어씁니다 |
 | `rules-import` | `rules-import --set=<code> --from=<path> [--dry-run]` | 일반 UTF-8 마크다운 파일(최대 256 KiB, 심볼릭 링크·재분석 지점 거부)을 게시하지 않고 `ADD` 초안으로만 불러옵니다. `--dry-run`은 쓰기 없이 구문 검증과 파싱된 규칙 건수만 확인합니다 |
@@ -119,6 +119,44 @@ Veridger 테스트 매니페스트 v3 파일은 줄마다 JSON 객체 하나인 
 4. `ingest_id`와 필요한 `renames`, `source_ref`를 주어 `ledger_test_sync`를 호출합니다. 서버는 매니페스트를 읽어 SHA-256을 확인하고, 인라인 `cases`와 똑같은 규칙으로 프로젝트 카탈로그와 대상 마일스톤 연결을 동기화합니다.
 
 거부된 매니페스트는 아무것도 바꾸지 않습니다. 파일은 `FAILED`가 되고 답은 문제와 줄 번호를 담은 `TEST_FILE_INVALID`입니다. 결과 파일은 매니페스트로 받지 않습니다(`NOT_MANIFEST`). 내용이 보관되는 동안 4단계를 다시 호출하면 저장된 동기화 결과를 돌려줍니다. 매니페스트 파일도 결과 파일과 같은 제한에 들어가고, 티켓도 같은 방식으로 만료됩니다.
+
+### 17 버전의 테스트케이스 옮기기
+
+`tests-migrate`는 시험 소스에 18 버전의 테스트케이스 번호를 넣습니다. `export`와 `renumber`는 장부 데이터베이스를 쓰므로 서버 호스트에서 실행합니다. `plan`과 `apply`는 소스를 다루며 데이터베이스가 필요 없습니다. 단계 사이의 파일에는 비밀이 없으므로 다른 컴퓨터로 복사해 씁니다.
+
+1. 서버를 18.0.0으로 올린 뒤, 17 버전의 시험 이름이 남아 있는 테스트케이스를 파일로 씁니다.
+
+   ```sh
+   java -jar ledger-cli.jar tests-migrate export --project=shop --out=cases.json
+   ```
+
+2. 소스가 있는 곳에서 계획을 만들고 보고를 읽습니다([17 버전에서 옮기기](test-adapters.ko.md#17-버전에서-옮기기) 참고).
+
+   ```sh
+   java -jar ledger-cli.jar tests-migrate plan . --root=. --cases=cases.json --kind='**/src/test/**=UNIT' --out=plan.json
+   ```
+
+3. `plan`이 `plan-renumber.json`도 썼으면 서버에서 그 테스트케이스들에 맞는 종류의 번호를 줍니다. 그 파일이 없으면 5단계로 갑니다.
+
+   ```sh
+   java -jar ledger-cli.jar tests-migrate renumber plan-renumber.json --out=cases-2.json
+   ```
+
+4. 새 번호로 계획을 다시 만듭니다.
+
+   ```sh
+   java -jar ledger-cli.jar tests-migrate plan . --root=. --cases=cases-2.json --kind='**/src/test/**=UNIT' --out=plan-2.json
+   ```
+
+5. 마지막 계획을 적용하고, 소스를 검토한 뒤 커밋합니다.
+
+   ```sh
+   java -jar ledger-cli.jar tests-migrate apply plan-2.json --root=.
+   ```
+
+- `renumber`는 장부를 바꿉니다. 테스트케이스의 내용과 명세, 그리고 진행 중인 마일스톤의 연결, 시험 범위, 면제는 새 번호로 이어집니다. 옛 번호는 은퇴하고 새 번호를 가리킵니다. 결과는 옛 번호에 남으므로 다음 결과가 올 때까지 실행하지 않은 것으로 셉니다. 닫힌 마일스톤은 옛 번호를 그대로 갖습니다.
+- 테스트케이스 하나라도 거부되거나 결과 파일을 만들 수 없으면 아무 번호도 바뀌지 않습니다.
+- 결과 파일을 잃었으면 같은 파일과 새 `--out`으로 `renumber`를 다시 실행합니다. 테스트케이스마다 새 번호는 하나뿐입니다.
 
 ## 관리 웹
 

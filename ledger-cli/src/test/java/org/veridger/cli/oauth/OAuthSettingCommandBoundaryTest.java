@@ -41,7 +41,7 @@ class OAuthSettingCommandBoundaryTest {
         SchemaReadiness readiness = mock(SchemaReadiness.class);
         LedgerRefusals refusals = mock(LedgerRefusals.class);
         return new CliLedger(mock(), mock(), mock(), mock(), mock(), mock(), mock(), mock(), settingService,
-                mock(), mock(), mock(), mock(), mock(), actor, readiness, refusals);
+                mock(), mock(), mock(), mock(), mock(), mock(), actor, readiness, refusals);
     }
 
     private static ObjectProvider<CliLedger> providerOf(CliLedger ledger) {

@@ -17,10 +17,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.application.tests.ingest.IngestLimits;
+import org.veridger.application.write.TestCaseMigration.MigrationCase;
+import org.veridger.application.write.TestCaseMigration.RenumberRequest;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.CliOptions;
@@ -29,12 +33,16 @@ import org.veridger.cli.CliPaths;
 import org.veridger.cli.Command;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
+import org.veridger.cli.MigrationStep;
 import org.veridger.cli.UsageException;
+import org.veridger.cli.database.CliLedger;
+import org.veridger.cli.database.DatabaseBeans;
 import org.veridger.cli.tests.MigrationFiles.Cases;
 import org.veridger.cli.tests.MigrationFiles.FileChange;
 import org.veridger.cli.tests.MigrationFiles.Plan;
 import org.veridger.cli.tests.MigrationFiles.Renumber;
 import org.veridger.cli.tests.MigrationFiles.Report;
+import org.veridger.cli.tests.MigrationFiles.StoredCase;
 import org.veridger.cli.tests.MigrationSource.Edit;
 import org.veridger.cli.tests.SourceEdits.ByteEdit;
 import org.veridger.domain.value.Sha256;
@@ -49,9 +57,15 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * {@code tests-migrate plan <path>... --out=<file> [--cases=<file>] [--kind='<glob>=<KIND>'...] [--js-sdk=<file>] [--root=<dir>]
- * [--lang=java,js,python] [--exclude=<glob>...]} and {@code tests-migrate apply <file> [--root=<dir>]}: moves the tests of a
- * project of Veridger 17 to the kinds and the numbers that the sources state themselves.
+ * {@code tests-migrate export --project=<id> --out=<file>}, {@code tests-migrate plan <path>... --out=<file> [--cases=<file>]
+ * [--kind='<glob>=<KIND>'...] [--js-sdk=<file>] [--root=<dir>] [--lang=java,js,python] [--exclude=<glob>...]},
+ * {@code tests-migrate renumber <file> --out=<file>} and
+ * {@code tests-migrate apply <file> [--root=<dir>]}: moves the tests of a project of Veridger 17 to the kinds and the numbers that
+ * the sources state themselves.
+ *
+ * <p>{@code export} and {@code renumber} work on the ledger database and write the same file, the test cases of the project with
+ * their earlier test names, which {@code plan} takes. {@code renumber} asks for the new numbers while its result file is open, so a
+ * file that cannot be made stops it before a number changes. The same request may be sent again: a case gets one new number.
  *
  * <p>{@code plan} reads the sources and writes what it would change, and the full lists of what is not certain, to a file; it
  * changes no source. {@code apply} makes the edits of that file in the bytes of the sources. A file that is neither as it was
@@ -61,24 +75,26 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 public class TestsMigrateCommand implements Command {
 
+    static final String PROJECT = "project";
     static final String OUT = "out";
     static final String CASES = "cases";
     static final String KIND = "kind";
     static final String JS_SDK = "js-sdk";
 
-    private static final Set<String> OPTIONS_OF_PLAN = Set.of(OUT, CASES, KIND, JS_SDK, SourceFiles.LANG, SourceFiles.EXCLUDE);
     private static final int MAX_KINDS_FILE_BYTES = 65_536;
     /** The files between the steps are as large as a file of test results may be. */
     private static final int MAX_STEP_FILE_BYTES = Math.toIntExact(IngestLimits.MAX_FILE_BYTES);
     private static final String BYTE_ORDER_MARK = "\uFEFF";
 
+    private final ObjectProvider<CliLedger> ledger;
     private final JsonMapper json;
     private final CliOutput output;
     private final LanguageDiscovery languages;
     private final SourceFiles sources;
 
     @org.springframework.beans.factory.annotation.Autowired
-    TestsMigrateCommand(JsonMapper json, CliOutput output, CliMessages messages) {
+    TestsMigrateCommand(ObjectProvider<CliLedger> ledger, JsonMapper json, CliOutput output, CliMessages messages) {
+        this.ledger = ledger;
         this.json = json;
         this.output = output;
         this.languages = new LanguageDiscovery(TestsScanCommand.DISCOVERY_TIME);
@@ -92,28 +108,76 @@ public class TestsMigrateCommand implements Command {
 
     @Override
     public Set<String> options() {
-        return Set.of(SourceFiles.ROOT, OUT, CASES, KIND, JS_SDK, SourceFiles.LANG, SourceFiles.EXCLUDE);
+        return Set.of(PROJECT, SourceFiles.ROOT, OUT, CASES, KIND, JS_SDK, SourceFiles.LANG, SourceFiles.EXCLUDE);
     }
 
     @Override
     public void run(List<String> operands, ApplicationArguments arguments) {
-        if (operands.size() < 2) {
+        if (operands.isEmpty()) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
-        List<String> rest = operands.subList(1, operands.size());
-        String mode = operands.getFirst();
-        if ("plan".equals(mode)) {
-            plan(rest, arguments);
-        } else if ("apply".equals(mode) && OPTIONS_OF_PLAN.stream().noneMatch(arguments::containsOption)) {
-            apply(CliOptions.onlyOperand(rest), SourceFiles.root(arguments));
-        } else {
+        MigrationStep step = MigrationStep.parse(operands.getFirst())
+                .orElseThrow(() -> new UsageException(ErrorCode.INVALID_OPTION_VALUE));
+        Set<String> allowed = optionsOf(step);
+        if (options().stream().anyMatch(option -> !allowed.contains(option) && arguments.containsOption(option))) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
+        List<String> rest = operands.subList(1, operands.size());
+        switch (step) {
+            case EXPORT -> export(rest, arguments);
+            case PLAN -> plan(rest, arguments);
+            case RENUMBER -> renumber(CliOptions.onlyOperand(rest), arguments);
+            case APPLY -> apply(CliOptions.onlyOperand(rest), SourceFiles.root(arguments));
+        }
+    }
+
+    private static Set<String> optionsOf(MigrationStep step) {
+        return switch (step) {
+            case EXPORT -> Set.of(PROJECT, OUT);
+            case PLAN -> Set.of(SourceFiles.ROOT, OUT, CASES, KIND, JS_SDK, SourceFiles.LANG, SourceFiles.EXCLUDE);
+            case RENUMBER -> Set.of(OUT);
+            case APPLY -> Set.of(SourceFiles.ROOT);
+        };
+    }
+
+    // --- export and renumber, on the ledger database
+
+    private void export(List<String> operands, ApplicationArguments arguments) {
+        if (!operands.isEmpty()) {
+            throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
+        }
+        String projectId = CliOptions.required(arguments, PROJECT);
+        Path target = TestsScanCommand.checkedOutTarget(CliOptions.required(arguments, OUT));
+        CliLedger database = DatabaseBeans.require(ledger);
+        writeCases(target, projectId, () -> database.call(() -> database.testCaseMigration().migrationCases(projectId)));
+    }
+
+    private void renumber(String raw, ApplicationArguments arguments) {
+        Path target = TestsScanCommand.checkedOutTarget(CliOptions.required(arguments, OUT));
+        Renumber request = readStep(raw, Renumber.class);
+        List<RenumberRequest> requests = request.cases().stream()
+                .map(wanted -> new RenumberRequest(wanted.caseId(), wanted.kind())).toList();
+        CliLedger database = DatabaseBeans.require(ledger);
+        writeCases(target, request.projectId(), () -> database.call(() ->
+                database.testCaseMigration().renumber(request.projectId(), requests, database.actor())));
+    }
+
+    /** Asks the ledger for the cases once the new file is open, so nothing is asked of it when the file cannot be made. */
+    private void writeCases(Path target, String projectId, Supplier<List<MigrationCase>> asked) {
+        List<StoredCase> cases = new ArrayList<>();
+        TestsScanCommand.writeNew(target, out -> {
+            asked.get().forEach(found -> cases.add(new StoredCase(found.caseId(), found.testRef())));
+            out.write(bytesOf(Cases.of(projectId, cases)));
+        });
+        output.info(json.writeValueAsString(new Exported(projectId, cases.size(), target.toString())));
     }
 
     // --- plan
 
     private void plan(List<String> operands, ApplicationArguments arguments) {
+        if (operands.isEmpty()) {
+            throw new UsageException(ErrorCode.MISSING_ARGUMENT);
+        }
         Path root = SourceFiles.root(arguments);
         String out = CliOptions.required(arguments, OUT);
         Path target = TestsScanCommand.checkedOutTarget(out);
@@ -211,7 +275,11 @@ public class TestsMigrateCommand implements Command {
     }
 
     private void write(Path target, Object content) {
-        TestsScanCommand.writeNew(target, out -> out.write(json.writerWithDefaultPrettyPrinter().writeValueAsBytes(content)));
+        TestsScanCommand.writeNew(target, out -> out.write(bytesOf(content)));
+    }
+
+    private byte[] bytesOf(Object content) {
+        return json.writerWithDefaultPrettyPrinter().writeValueAsBytes(content);
     }
 
     private <T> T readStep(String raw, Class<T> type) {
@@ -302,6 +370,10 @@ public class TestsMigrateCommand implements Command {
             throw new FailureException(ErrorCode.TESTS_MIGRATE_WRITE_FAILED, failed, change.path(),
                     failed.getClass().getSimpleName());
         }
+    }
+
+    /** What {@code export} and {@code renumber} print: the project, how many test cases the file holds, and the file. */
+    private record Exported(String projectId, int cases, String out) {
     }
 
     /** What {@code plan} prints: how much of the report there is, and the files with all of it. */

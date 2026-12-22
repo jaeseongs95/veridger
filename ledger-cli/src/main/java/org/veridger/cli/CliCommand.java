@@ -2,6 +2,7 @@
 
 package org.veridger.cli;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -75,13 +76,17 @@ public enum CliCommand implements CommandName {
     /**
      * Whether the command works on the ledger database. The others never need it: a registered driver and a database that is
      * down or whose password is not stored yet must not stop them, so an installation that stopped half way can be run again
-     * ({@code secret-set} has to be able to store the password that is missing).
+     * ({@code secret-set} has to be able to store the password that is missing). Of {@code tests-migrate}, the first operand
+     * decides ({@link MigrationStep}).
      */
-    public boolean usesDatabase() {
+    @Override
+    public boolean usesDatabase(List<String> operands) {
         return switch (this) {
             case SECRET_SET, TOKEN_GENERATE, ATTACHMENTS_PREPARE, ATTACHMENTS_SEND, ATTACHMENTS_UPLOAD,
-                    ATTACHMENTS_DOWNLOAD, TESTS_CONVERT, TESTS_SCAN, TESTS_UPLOAD, TESTS_STATUS, TESTS_SYNC, TESTS_MIGRATE,
+                    ATTACHMENTS_DOWNLOAD, TESTS_CONVERT, TESTS_SCAN, TESTS_UPLOAD, TESTS_STATUS, TESTS_SYNC,
                     MCP_CHECK, RENDER_DEPLOY, PREPARE_HOST, INSTALL_DEFAULT, INSTALL, HOST_UPDATE -> false;
+            case TESTS_MIGRATE -> operands.stream().findFirst().flatMap(MigrationStep::parse)
+                    .filter(MigrationStep::usesDatabase).isPresent();
             default -> true;
         };
     }

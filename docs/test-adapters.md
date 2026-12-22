@@ -451,7 +451,7 @@ java -jar ledger-cli.jar tests-scan src/test adapters/pytest \
 
 Version 17 found a test case by the name of its test (`testRef`), and its markers held a kind, a title, and other fields. Version 18 refuses those markers and files of format 2. `ledger-cli tests-migrate` changes the sources for you. It exists in 18.x only.
 
-1. Get the file with the test cases of the project from the owner of the server. It holds each number with the test name that version 17 stored.
+1. Get the file with the test cases of the project from the owner of the server, who writes it with `tests-migrate export` ([Moving test cases from version 17](administration.md#moving-test-cases-from-version-17)). It holds each number with the test name that version 17 stored.
 2. Make a plan. This changes no source:
 
    ```sh

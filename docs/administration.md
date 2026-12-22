@@ -67,7 +67,7 @@ Store a secret with `secret-set` (hidden input, or `--stdin`); the commands read
 | `tests-upload` | `tests-upload <plan-or-send> <file-or-glob>... [--out=<file>] [--staging=<file>] [--url=<server>] \| --ci <file-or-glob>... --project=<id> --operation-key=<key> [--milestone=<name>\|--milestone-id=<id>] [--run-key=<key>] [--environment=<env>] [--oidc] [--oidc-token-file=<file>] [--sync] [--out=<file>] [--url=<server>]` | `plan` reads a file of results as the server will and prints its `size`, `sha256` and `format` for the `upload` argument of `ledger_test_results` (several JUnit XML files are merged into one file of results at `--out`); `send` sends it over HTTP to `POST /tests/ingest-chunk` with the signed ticket of the answer of that call, saved as `--staging` and never given as an argument, from the chunk the server holds (see [Sending a large run](#sending-a-large-run)); `--ci` stages and publishes results (or syncs a manifest with `--sync`) over `/api/ci/tests/*` using `VERIDGER_CI_TOKEN` from the environment or, with `--oidc`, exchanges `VERIDGER_OIDC_TOKEN` (or `--oidc-token-file`) at `POST /api/ci/oidc/exchange` (tokens are never given on the command line and plain `http` is refused outside loopback hosts); `--operation-key` is the key of the run that you choose (for example the id of the CI job, at most 128 characters): run the same command again with the same key after a failure and the server replays what it did instead of staging the file a second time |
 | `tests-status` | `tests-status --staging=<file> [--url=<server>]` | print where the transfer of a staged file of results or of a manifest stands on the server: its state, the bytes the server holds and the next chunk it expects |
 | `tests-sync` | `tests-sync <plan-or-send> <file> [--staging=<file>] [--url=<server>]` | `plan` reads a test manifest as the server will and prints its `size` and `sha256` for the `upload` argument of `ledger_test_sync`, and its `suite` with the number of its `tests`, of their test case numbers (`cases`) and of the tests without one (`unnumbered`); `send` sends it to `POST /tests/ingest-chunk` with the ticket of the answer of that call, saved as `--staging`, and prints the `ingestId` to sync from (see [Syncing a large catalog](#syncing-a-large-catalog)) |
-| `tests-migrate` | `tests-migrate <plan-or-apply> <path>... [--out=<file>] [--cases=<file>] [--kind=<glob>=<KIND>...] [--js-sdk=<file>] [--root=<dir>] [--lang=java,js,python] [--exclude=<glob>...]` | move the test sources of a project of Veridger 17 to the kinds and the test case numbers that version 18 reads in the sources; offered in 18.x only; `plan` changes no source and writes to `--out` what it would change and the full list of everything that is not certain, with kinds from the old markers, `veridger-test-kinds.txt` and `--kind`, and numbers from the file of test cases given with `--cases` (without it only the kinds are planned); test cases whose number has another kind than their class are listed in a second file, whose name ends in `-renumber.json`; `--js-sdk` names `veridger-sdk.js` for JS/TS files that do not import it yet; `apply` takes the file of `plan` instead of `<path>`, changes the sources, refuses all of them when one was edited after the plan, and goes on where it stopped when it runs again (see [Moving from version 17](test-adapters.md#moving-from-version-17)) |
+| `tests-migrate` | `tests-migrate <step> [<path>...] [--project=<id>] [--out=<file>] [--cases=<file>] [--kind=<glob>=<KIND>...] [--js-sdk=<file>] [--root=<dir>] [--lang=java,js,python] [--exclude=<glob>...]` | move the test sources of a project of Veridger 17 to the kinds and the test case numbers that version 18 reads in the sources; offered in 18.x only; `<step>` is `export`, `plan`, `renumber` or `apply`, in the order of [Moving test cases from version 17](#moving-test-cases-from-version-17); `export` writes the test cases of `--project` with their earlier test names to `--out`; `plan` changes no source and writes to `--out` what it would change and the full list of everything that is not certain, with kinds from the old markers, `veridger-test-kinds.txt` and `--kind`, and numbers from the file of `export` or `renumber` given with `--cases` (without it only the kinds are planned); test cases whose number has another kind than their class are listed in a second file, whose name ends in `-renumber.json`; `renumber` takes that file, gives those test cases new numbers and writes the same kind of file as `export`; `--js-sdk` names `veridger-sdk.js` for JS/TS files that do not import it yet; `apply` takes the file of `plan` instead of `<path>`, changes the sources, refuses all of them when one was edited after the plan, and goes on where it stopped when it runs again (see [Moving from version 17](test-adapters.md#moving-from-version-17)) |
 | `rules-publish` | `rules-publish --set=<code> --reason=<reason> [--dry-run] [--confirm=<code>]` | publish staged work-rule drafts of a set as the local owner; `--dry-run` previews diff and per-project limits without committing, and `all-projects` global sets require `--confirm=<code>` matching the set code |
 | `rules-export` | `rules-export --project=<id> --out=<path> [--check] [--lang=<ko\|en>] [--force]` | write a project's effective published work rules as deterministic UTF-8 Markdown identical to `ledger_rules` (`markdown`); `--check` compares full bytes (exit `0` equal, exit `3` `OPERATOR_STEP` on drift or missing file with the first differing line); refuses symbolic links and overwrites existing non-exported files only with `--force` |
 | `rules-import` | `rules-import --set=<code> --from=<path> [--dry-run]` | import a plain UTF-8 Markdown file (at most 256 KiB, refusing symbolic links and reparse points) into staged `ADD` drafts without publishing; `--dry-run` validates and counts parsed rules without writing |
@@ -121,6 +121,44 @@ A manifest of more than 200 cases goes the same way, with `ledger_test_sync`:
 4. Call `ledger_test_sync` with `ingest_id`, and any `renames`, and `source_ref`: the server reads the manifest, checks its SHA-256 and syncs the project catalog and target milestone links under the same rules as inline `cases`.
 
 A manifest that is refused changes nothing: the file is `FAILED` and the answer is `TEST_FILE_INVALID` with the problem and its line; a file of results is refused as a manifest (`NOT_MANIFEST`). Calling step 4 again returns the stored sync result while its bytes are kept. A manifest file counts toward the same limits as a file of results, and its ticket ends the same way.
+
+### Moving test cases from version 17
+
+`tests-migrate` puts the test case numbers of version 18 into your test sources. `export` and `renumber` work on the ledger database, so run them on the server host. `plan` and `apply` work on the sources and need no database. The files between the steps hold no secret; copy them from one computer to the other.
+
+1. On the server, after the upgrade to 18.0.0, write the test cases that still have a test name of version 17:
+
+   ```sh
+   java -jar ledger-cli.jar tests-migrate export --project=shop --out=cases.json
+   ```
+
+2. Where the sources are, make a plan and read its report (see [Moving from version 17](test-adapters.md#moving-from-version-17)):
+
+   ```sh
+   java -jar ledger-cli.jar tests-migrate plan . --root=. --cases=cases.json --kind='**/src/test/**=UNIT' --out=plan.json
+   ```
+
+3. When `plan` also wrote `plan-renumber.json`, give those test cases numbers of the right kind on the server. Without that file, go on with step 5:
+
+   ```sh
+   java -jar ledger-cli.jar tests-migrate renumber plan-renumber.json --out=cases-2.json
+   ```
+
+4. Make a new plan with the new numbers:
+
+   ```sh
+   java -jar ledger-cli.jar tests-migrate plan . --root=. --cases=cases-2.json --kind='**/src/test/**=UNIT' --out=plan-2.json
+   ```
+
+5. Apply the last plan, review the sources and commit them:
+
+   ```sh
+   java -jar ledger-cli.jar tests-migrate apply plan-2.json --root=.
+   ```
+
+- `renumber` changes the ledger. Each test case keeps its content, its specifications and, in active milestones, its links, test scopes and waiver under the new number. The old number is retired and points to the new one. Results stay with the old number, so the test case counts as not run until its next result. Closed milestones keep the old number.
+- When one test case is refused, or the result file cannot be created, no number changes.
+- If the result file is lost, run `renumber` again with the same file and a new `--out`. A test case gets one new number only.
 
 ## Admin web
 

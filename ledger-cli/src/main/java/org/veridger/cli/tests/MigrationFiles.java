@@ -46,7 +46,8 @@ final class MigrationFiles {
     }
 
     /** The test cases of a project with the names that Veridger 17 stored for their tests. */
-    record Cases(@JsonProperty("project_id") String projectId, List<StoredCase> cases) {
+    record Cases(String format, @JsonProperty("format_version") int formatVersion, @JsonProperty("project_id") String projectId,
+            List<StoredCase> cases) {
 
         static final String FORMAT = "veridger-migrate-cases";
 
@@ -56,7 +57,7 @@ final class MigrationFiles {
                 @JsonProperty("project_id") @Nullable String projectId,
                 @JsonProperty("cases") @Nullable List<@Nullable StoredCase> cases) {
             requireFormat(FORMAT, format, version);
-            Cases read = new Cases(required(projectId, "project_id"), required(cases, "cases"));
+            Cases read = of(required(projectId, "project_id"), required(cases, "cases"));
             Set<String> seen = new HashSet<>();
             for (StoredCase stored : read.cases) {
                 if (!seen.add(stored.caseId) || !seen.add(stored.testRef)) {
@@ -64,6 +65,10 @@ final class MigrationFiles {
                 }
             }
             return read;
+        }
+
+        static Cases of(String projectId, List<StoredCase> cases) {
+            return new Cases(FORMAT, VERSION, projectId, cases);
         }
     }
 
@@ -84,6 +89,15 @@ final class MigrationFiles {
 
         static final String FORMAT = "veridger-migrate-renumber";
 
+        /** @throws IllegalArgumentException when the file holds something else */
+        @JsonCreator
+        static Renumber read(@JsonProperty("format") @Nullable String format, @JsonProperty("format_version") int version,
+                @JsonProperty("project_id") @Nullable String projectId,
+                @JsonProperty("cases") @Nullable List<@Nullable NewKind> cases) {
+            requireFormat(FORMAT, format, version);
+            return of(required(projectId, "project_id"), required(cases, "cases"));
+        }
+
         static Renumber of(String projectId, List<NewKind> cases) {
             return new Renumber(FORMAT, VERSION, projectId, cases);
         }
@@ -91,6 +105,12 @@ final class MigrationFiles {
 
     /** A test case and the kind that its number has to have. */
     record NewKind(@JsonProperty("case_id") String caseId, String kind) {
+
+        @JsonCreator
+        static NewKind read(@JsonProperty("case_id") @Nullable String caseId, @JsonProperty("kind") @Nullable String kind) {
+            String number = required(caseId, "a case_id");
+            return new NewKind(number, required(kind, "the kind of " + number));
+        }
     }
 
     /** What {@code apply} changes, with the report on which it was decided. */

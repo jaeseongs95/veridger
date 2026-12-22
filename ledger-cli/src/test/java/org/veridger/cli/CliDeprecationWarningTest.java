@@ -37,7 +37,7 @@ class CliDeprecationWarningTest {
         }
 
         @Override
-        public boolean usesDatabase() {
+        public boolean usesDatabase(List<String> operands) {
             return false;
         }
     }

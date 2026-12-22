@@ -619,7 +619,7 @@ class InstallPlatformAndMetadataTest {
 
         assertThat(command.name().cliName()).isEqualTo("install");
         assertThat(command.name().usageKey()).isEqualTo("usage.install");
-        assertThat(command.name().usesDatabase()).isFalse();
+        assertThat(command.name().usesDatabase(List.of())).isFalse();
         assertThat(command.options()).containsAll(InstallOptions.NAMES);
 
         assertThatThrownBy(() -> command.run(List.of("unexpected"), new DefaultApplicationArguments("install", "unexpected")))

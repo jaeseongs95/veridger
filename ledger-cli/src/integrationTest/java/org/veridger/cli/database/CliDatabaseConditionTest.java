@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -111,6 +112,17 @@ class CliDatabaseConditionTest {
         registered("token-generate").run(context -> assertThat(context).doesNotHaveBean("databaseBean"));
         registered("render-deploy").run(context -> assertThat(context).doesNotHaveBean("databaseBean"));
         registered("prepare-host").run(context -> assertThat(context).doesNotHaveBean("databaseBean"));
+    }
+
+    @Test
+    @DisplayName("the step of tests-migrate decides: export and renumber have the bean, plan, apply, a word that is no step and no step at all do not")
+    void theStepOfTestsMigrateDecides() {
+        for (String command : List.of("tests-migrate,export", "tests-migrate,renumber,a,b.json")) {
+            registered(command).run(context -> assertThat(context).as(command).hasBean("databaseBean"));
+        }
+        for (String command : List.of("tests-migrate,plan,export", "tests-migrate,apply,plan.json", "tests-migrate,import", "tests-migrate")) {
+            registered(command).run(context -> assertThat(context).as(command).hasNotFailed().doesNotHaveBean("databaseBean"));
+        }
     }
 
     /** A command that uses the database, the registration of {@code jar}, and the test database to connect to. */

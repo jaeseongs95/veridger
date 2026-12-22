@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -102,7 +104,39 @@ class InterruptedInstallTest {
                     || command == CliCommand.RENDER_DEPLOY || command == CliCommand.PREPARE_HOST
                     || command == CliCommand.INSTALL_DEFAULT || command == CliCommand.INSTALL
                     || command == CliCommand.HOST_UPDATE;
-            assertThat(command.usesDatabase()).as(command.cliName()).isEqualTo(!without);
+            assertThat(command.usesDatabase(List.of())).as(command.cliName()).isEqualTo(!without);
         }
+    }
+
+    @Test
+    @DisplayName("INS-039 the steps of tests-migrate on the sources run with a database that is down; the steps on the test cases need it")
+    void ins039_migrationOfTheSourcesRunsWithoutTheDatabase(Cli cli) throws Exception {
+        Path repo = Files.createDirectories(root.resolve("repo"));
+        Path source = Files.writeString(repo.resolve("CartTest.java"), """
+                import org.junit.jupiter.api.Test;
+
+                class CartTest {
+                    @Test void adds() { }
+                }
+                """);
+        Path cases = Files.writeString(root.resolve("cases.json"), """
+                {"format":"veridger-migrate-cases","format_version":1,"project_id":"shop",
+                 "cases":[{"case_id":"SHOP-TC-UNIT-0001","test_ref":"CartTest.adds()"}]}""");
+        Path plan = root.resolve("plan.json");
+
+        assertThat(migrate(cli, "plan", repo.toString(), "--root=" + repo, "--cases=" + cases, "--kind=**=UNIT", "--out=" + plan)
+                .exitCode()).isZero();
+        assertThat(migrate(cli, "apply", plan.toString(), "--root=" + repo).exitCode()).isZero();
+        assertThat(source).content().contains("@VeridgerCase(\"SHOP-TC-UNIT-0001\")");
+
+        Path out = root.resolve("out.json");
+        assertThat(migrate(cli, "export", "--project=shop", "--out=" + out).failure()).isNotNull();
+        assertThat(migrate(cli, "renumber", root.resolve("request.json").toString(), "--out=" + out).failure()).isNotNull();
+        assertThat(out).doesNotExist();
+    }
+
+    private Outcome migrate(Cli cli, String... args) {
+        return configured(cli).run(root.resolve("secrets"), null, new RecordingOutput(),
+                Stream.concat(Stream.of("tests-migrate"), Stream.of(args)).toArray(String[]::new));
     }
 }
