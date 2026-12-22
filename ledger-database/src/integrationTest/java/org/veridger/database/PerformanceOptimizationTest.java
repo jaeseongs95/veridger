@@ -109,11 +109,11 @@ class PerformanceOptimizationTest {
                 "ix_issue_spec_spec",
                 "ix_spec_task_task",
                 "ix_issue_relation_b",
-                "ix_task_state",
-                "ix_criterion_state",
+                "ix_task_proj_stat_id",
+                "ix_crit_proj_stat_id",
                 "ix_criterion_page",
                 "ix_session_grant_live",
-                "ix_deliverable_attach");
+                "ix_deliverable_target");
         assertThat(found.stream().filter(name -> name.startsWith("ix_history_") || name.startsWith("pk_history")))
                 .containsExactly("ix_history_attachment", "ix_history_entity_id", "ix_history_occurred", "ix_history_owner",
                         "pk_history");
