@@ -765,28 +765,33 @@ class QueryRepositoriesBoundaryTest {
         // No child changes yet
         String caseKey = issue.id().value() + "|1";
         assertThat(hq.hasChildNonReviewerChangeBetween(HistoryEntity.ISSUE_CASE, issue.id().value(),
-                List.of(), historyId(returned), Long.MAX_VALUE, Channel.REVIEWER.login())).isFalse();
+                List.of(), historyId(returned), null, Channel.REVIEWER.login())).isFalse();
         assertThat(hq.hasChildNonReviewerChangeBetween(HistoryEntity.ISSUE_CASE, issue.id().value(),
-                List.of(caseKey), historyId(returned), Long.MAX_VALUE, Channel.REVIEWER.login())).isFalse();
+                List.of(caseKey), historyId(returned), null, Channel.REVIEWER.login())).isFalse();
 
         // Unkeyed (owner_key IS NULL) child row triggers entityIds fallback
         String delivKey = "issue:" + issue.id().value() + "@CODE_PATCH:rev1";
-        insertHistory(HistoryEntity.DELIVERABLE, delivKey, HistoryOp.CREATE, null, null,
+        HistoryEntry unkeyed = insertHistory(HistoryEntity.DELIVERABLE, delivKey, HistoryOp.CREATE, null, null,
                 JsonDocument.EMPTY_OBJECT, null, null, null, null, null, project.id().value(), T0.plusSeconds(2));
         assertThat(hq.hasChildNonReviewerChangeBetween(HistoryEntity.DELIVERABLE, issue.id().value(),
-                List.of(delivKey), historyId(returned), Long.MAX_VALUE, Channel.REVIEWER.login())).isTrue();
+                List.of(delivKey), historyId(returned), null, Channel.REVIEWER.login())).isTrue();
         assertThat(hq.hasChildNonReviewerChangeBetween(HistoryEntity.DELIVERABLE, issue.id().value(),
-                List.of(delivKey), historyId(returned), historyId(returned) + 1, Channel.REVIEWER.login()))
-                .as("a row after the end is not counted").isFalse();
+                List.of(delivKey), historyId(returned), historyId(unkeyed) + 1, Channel.REVIEWER.login()))
+                .as("a row before the end is counted").isTrue();
+        assertThat(hq.hasChildNonReviewerChangeBetween(HistoryEntity.DELIVERABLE, issue.id().value(),
+                List.of(delivKey), historyId(returned), historyId(unkeyed), Channel.REVIEWER.login()))
+                .as("the row at the end is not counted").isFalse();
 
         // Keyed (owner_key non-null) child row hits owner_key branch directly
-        insertHistory(HistoryEntity.ISSUE_CASE, caseKey, HistoryOp.CREATE, null, null,
+        HistoryEntry keyed = insertHistory(HistoryEntity.ISSUE_CASE, caseKey, HistoryOp.CREATE, null, null,
                 JsonDocument.EMPTY_OBJECT, null, null, null, null, issue.id().value(), project.id().value(),
                 T0.plusSeconds(3));
         assertThat(hq.hasChildNonReviewerChangeBetween(HistoryEntity.ISSUE_CASE, issue.id().value(),
-                null, historyId(returned), Long.MAX_VALUE, Channel.REVIEWER.login())).isTrue();
+                null, historyId(returned), null, Channel.REVIEWER.login())).isTrue();
         assertThat(hq.hasChildNonReviewerChangeBetween(HistoryEntity.ISSUE_CASE, issue.id().value(),
-                null, historyId(returned), historyId(returned) + 1, Channel.REVIEWER.login())).isFalse();
+                null, historyId(returned), historyId(keyed) + 1, Channel.REVIEWER.login())).isTrue();
+        assertThat(hq.hasChildNonReviewerChangeBetween(HistoryEntity.ISSUE_CASE, issue.id().value(),
+                null, historyId(returned), historyId(keyed), Channel.REVIEWER.login())).isFalse();
 
         // Direct non-reviewer edit triggers hasNonReviewerChangeAfter
         insertHistory(HistoryEntity.ISSUE, issue.id().value(), HistoryOp.EDIT, null, null,

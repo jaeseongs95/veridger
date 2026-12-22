@@ -50,53 +50,17 @@ public class IssueQueryRepository {
 
     private static final String PAGE_SELECT = "SELECT id, title, category, severity, status, merged_into, "
             + "owner_actor_id, version, created_at, updated_at ";
-    private static final String BASE_WHERE = "FROM issue WHERE project_id = :project "
-            + "AND (CAST(:status AS VARCHAR) IS NULL OR status = :status) "
-            + "AND (CAST(:severity AS VARCHAR) IS NULL OR severity = :severity) "
-            + "AND (CAST(:category AS VARCHAR) IS NULL OR category = :category) "
-            + "AND (CAST(:from AS TIMESTAMP) IS NULL OR created_at >= :from) "
-            + "AND (CAST(:to AS TIMESTAMP) IS NULL OR created_at <= :to) "
-            + "AND (CAST(:owner AS VARCHAR) IS NULL OR owner_actor_id = :owner) "
-            + "AND (CAST(:taskId AS VARCHAR) IS NULL OR EXISTS (SELECT 1 FROM issue_task it "
-            + "WHERE it.task_id = :taskId AND it.issue_id = issue.id)) "
-            + "AND (CAST(:milestoneId AS VARCHAR) IS NULL OR id IN (SELECT item_id FROM milestone_item "
-            + "WHERE project_id = :project AND item_kind = " + StateParameters.token(HistoryEntity.ISSUE)
-            + " AND milestone_id = :milestoneId)) "
-            + "AND (CAST(:createdFrom AS TIMESTAMP) IS NULL OR created_at >= :createdFrom) "
-            + "AND (CAST(:createdUntil AS TIMESTAMP) IS NULL OR created_at < :createdUntil) "
-            + "AND (CAST(:updatedFrom AS TIMESTAMP) IS NULL OR updated_at >= :updatedFrom) "
-            + "AND (CAST(:updatedUntil AS TIMESTAMP) IS NULL OR updated_at < :updatedUntil)";
-    private static final String ATT_OPEN_WITH_DELIVERABLE =
-            " AND " + AttentionSql.condition(AttentionKind.OPEN_WITH_DELIVERABLE, HistoryEntity.ISSUE);
-    private static final String ATT_RESOLVED_WITHOUT_DELIVERABLE =
-            " AND " + AttentionSql.condition(AttentionKind.RESOLVED_WITHOUT_DELIVERABLE, HistoryEntity.ISSUE);
-    private static final String ATT_OPEN_NO_OWNER =
-            " AND " + AttentionSql.condition(AttentionKind.OPEN_NO_OWNER, HistoryEntity.ISSUE);
-    private static final String ATT_RESOLVED_TESTS_WAIVED =
-            " AND " + AttentionSql.condition(AttentionKind.RESOLVED_TESTS_WAIVED, HistoryEntity.ISSUE);
-    private static final String ATT_RESOLVED_THEN_FAILED =
-            " AND " + AttentionSql.condition(AttentionKind.RESOLVED_THEN_FAILED, HistoryEntity.ISSUE);
-    private static final String WHERE_ATT_ANY = BASE_WHERE + " AND ("
-            + "(CAST(:attention AS VARCHAR) = 'OPEN_WITH_DELIVERABLE' AND "
-            + AttentionSql.condition(AttentionKind.OPEN_WITH_DELIVERABLE, HistoryEntity.ISSUE) + ") "
-            + "OR (CAST(:attention AS VARCHAR) = 'RESOLVED_WITHOUT_DELIVERABLE' AND "
-            + AttentionSql.condition(AttentionKind.RESOLVED_WITHOUT_DELIVERABLE, HistoryEntity.ISSUE) + ") "
-            + "OR (CAST(:attention AS VARCHAR) = 'OPEN_NO_OWNER' AND "
-            + AttentionSql.condition(AttentionKind.OPEN_NO_OWNER, HistoryEntity.ISSUE) + ") "
-            + "OR (CAST(:attention AS VARCHAR) = 'RESOLVED_TESTS_WAIVED' AND "
-            + AttentionSql.condition(AttentionKind.RESOLVED_TESTS_WAIVED, HistoryEntity.ISSUE) + ") "
-            + "OR (CAST(:attention AS VARCHAR) = 'RESOLVED_THEN_FAILED' AND "
-            + AttentionSql.condition(AttentionKind.RESOLVED_THEN_FAILED, HistoryEntity.ISSUE) + "))";
+    private static final String BASE_WHERE = "FROM issue WHERE project_id = :project";
+    /**
+     * The items of the milestone. The test for null stays although the text is written only with a milestone: without it PostgreSQL
+     * turns the list into a join and looks up each item of the milestone.
+     */
+    private static final String IN_MILESTONE = " AND (CAST(:milestoneId AS VARCHAR) IS NULL OR id IN (SELECT item_id "
+            + "FROM milestone_item WHERE project_id = :project AND item_kind = " + StateParameters.token(HistoryEntity.ISSUE)
+            + " AND milestone_id = :milestoneId))";
 
     private static final String PAGE_ROWS = PAGE_SELECT + BASE_WHERE;
-    private static final String ATTENTION_PAGE_ROWS = PAGE_SELECT + WHERE_ATT_ANY;
-
     private static final String COUNT_BASE = "SELECT COUNT(*) " + BASE_WHERE;
-    private static final String COUNT_OPEN_WITH_DELIVERABLE = COUNT_BASE + ATT_OPEN_WITH_DELIVERABLE;
-    private static final String COUNT_RESOLVED_WITHOUT_DELIVERABLE = COUNT_BASE + ATT_RESOLVED_WITHOUT_DELIVERABLE;
-    private static final String COUNT_OPEN_NO_OWNER = COUNT_BASE + ATT_OPEN_NO_OWNER;
-    private static final String COUNT_RESOLVED_TESTS_WAIVED = COUNT_BASE + ATT_RESOLVED_TESTS_WAIVED;
-    private static final String COUNT_RESOLVED_THEN_FAILED = COUNT_BASE + ATT_RESOLVED_THEN_FAILED;
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
@@ -121,41 +85,34 @@ public class IssueQueryRepository {
         DateQuery sort = dates.defaultOrder(DateQuery.Column.CREATED, order == Order.OLDEST_FIRST);
         ItemListPages.Seek seek = after == null ? null : new ItemListPages.Seek(after.at(), after.id().value());
         ItemListPages pages = ItemListPages.of("issue", sort);
-        String sql = pageRows(filter.attention()) + (seek == null ? pages.first : pages.after);
+        String sql = PAGE_ROWS + conditions(filter, dates, milestoneId) + (seek == null ? pages.first : pages.after);
         JdbcClient.StatementSpec page = jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"));
         return readPage(bindMatching(ItemListPages.bind(page, sort, maxRows, seek), project, filter, dates, milestoneId), maxRows);
     }
 
     public long count(ProjectId project, Filter filter, DateQuery dates, @Nullable String milestoneId) {
-        String sql = countSql(filter.attention());
+        String sql = COUNT_BASE + conditions(filter, dates, milestoneId);
         return bindMatching(jdbc.sql(sql), project, filter, dates, milestoneId)
                 .query(Long.class).single();
     }
 
-    private static String pageRows(@Nullable AttentionKind attention) {
-        if (attention == null) {
-            return PAGE_ROWS;
-        }
-        if (attention.entity() != HistoryEntity.ISSUE) {
-            throw new IllegalArgumentException("not an issue attention kind: " + attention);
-        }
-        return ATTENTION_PAGE_ROWS;
-    }
-
-    private static String countSql(@Nullable AttentionKind attention) {
-        if (attention == null) {
-            return COUNT_BASE;
-        }
-        return switch (attention) {
-            case OPEN_WITH_DELIVERABLE -> COUNT_OPEN_WITH_DELIVERABLE;
-            case RESOLVED_WITHOUT_DELIVERABLE -> COUNT_RESOLVED_WITHOUT_DELIVERABLE;
-            case OPEN_NO_OWNER -> COUNT_OPEN_NO_OWNER;
-            case RESOLVED_TESTS_WAIVED -> COUNT_RESOLVED_TESTS_WAIVED;
-            case RESOLVED_THEN_FAILED -> COUNT_RESOLVED_THEN_FAILED;
-            case SPEC_COMPLETED_NOT_VERIFIED, TASK_UNKNOWN, DONE_NOT_VERIFIED, DONE_TESTS_WAIVED,
-                    DONE_THEN_FAILED, CRITERION_NOT_MET, CRITERION_COMPLETED_NOT_VERIFIED ->
-                throw new IllegalArgumentException("not an issue attention kind: " + attention);
-        };
+    /**
+     * The conditions that are given, for the list and its count. One that is not given is not written: an optional condition
+     * ({@code :x IS NULL OR ...}) makes PostgreSQL expect almost no rows in the plan it keeps for a repeated statement.
+     */
+    private static String conditions(Filter filter, DateQuery dates, @Nullable String milestoneId) {
+        AttentionKind attention = filter.attention();
+        return (milestoneId == null ? "" : IN_MILESTONE)
+                + (filter.status() == null ? "" : " AND status = :status")
+                + (filter.severity() == null ? "" : " AND severity = :severity")
+                + (filter.category() == null ? "" : " AND category = :category")
+                + (filter.createdFrom() == null ? "" : " AND created_at >= :from")
+                + (filter.createdTo() == null ? "" : " AND created_at <= :to")
+                + (filter.owner() == null ? "" : " AND owner_actor_id = :owner")
+                + (filter.taskId() == null ? "" : " AND EXISTS (SELECT 1 FROM issue_task it WHERE it.task_id = :taskId "
+                        + "AND it.issue_id = issue.id)")
+                + ItemListPages.range(dates.field(), dates.from() != null, dates.until() != null)
+                + (attention == null ? "" : " AND " + AttentionSql.condition(attention, HistoryEntity.ISSUE));
     }
 
     private static JdbcClient.StatementSpec bindMatching(JdbcClient.StatementSpec spec, ProjectId project,
@@ -164,7 +121,6 @@ public class IssueQueryRepository {
         CodeValue severity = filter.severity();
         CodeValue category = filter.category();
         TaskId taskId = filter.taskId();
-        AttentionKind attention = filter.attention();
         return dates.bindItemRange(spec, "issue").param("project", project.value())
                 .param("status", status == null ? null : status.name(), Types.VARCHAR)
                 .param("severity", severity == null ? null : severity.value(), Types.VARCHAR)
@@ -173,8 +129,7 @@ public class IssueQueryRepository {
                 .param("to", UtcTime.toDb(filter.createdTo()), Types.TIMESTAMP)
                 .param("owner", filter.owner(), Types.VARCHAR)
                 .param("taskId", taskId == null ? null : taskId.value(), Types.VARCHAR)
-                .param("milestoneId", milestoneId, Types.VARCHAR)
-                .param("attention", attention == null ? null : attention.name(), Types.VARCHAR);
+                .param("milestoneId", milestoneId, Types.VARCHAR);
     }
 
     public KeysetPage<IssueSummary> search(ProjectId project, List<String> keywords, KeywordMatch match,

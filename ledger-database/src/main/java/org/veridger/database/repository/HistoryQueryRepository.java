@@ -594,21 +594,25 @@ public class HistoryQueryRepository {
 
     /**
      * Whether any child history row of {@code childEntity} belonging to {@code ownerKey} (or matching {@code entityIds}
-     * when the row stores no owner) after {@code afterId} and before {@code beforeId} has a login other than
-     * {@code reviewerLogin}. The second read stays for the old rows whose owner is not certain: leaving them out would let a
+     * when the row stores no owner) after {@code afterId}, and before {@code beforeId} when one is given, has a login other
+     * than {@code reviewerLogin}. The second read stays for the old rows whose owner is not certain: leaving them out would let a
      * review be reversed that someone followed up.
      */
     public boolean hasChildNonReviewerChangeBetween(HistoryEntity childEntity, String ownerKey,
-            @Nullable Collection<String> entityIds, long afterId, long beforeId, String reviewerLogin) {
-        if (count("SELECT COUNT(*) FROM history WHERE owner_key = :ownerKey AND entity = :entity AND id > :afterId "
-                + "AND id < :beforeId AND login <> :reviewerLogin", Map.of("entity", childEntity.name(), "ownerKey", ownerKey,
-                        "afterId", afterId, "beforeId", beforeId, "reviewerLogin", reviewerLogin)) > 0) {
+            @Nullable Collection<String> entityIds, long afterId, @Nullable Long beforeId, String reviewerLogin) {
+        String condition = " AND entity = :entity AND id > :afterId AND login <> :reviewerLogin";
+        Map<String, Object> params = new HashMap<>(Map.of("entity", childEntity.name(), "ownerKey", ownerKey,
+                "afterId", afterId, "reviewerLogin", reviewerLogin));
+        if (beforeId != null) {
+            condition += " AND id < :beforeId";
+            params.put("beforeId", beforeId);
+        }
+        if (count("SELECT COUNT(*) FROM history WHERE owner_key = :ownerKey" + condition, params) > 0) {
             return true;
         }
         for (List<String> chunk : InLists.chunks(entityIds)) {
-            if (count("SELECT COUNT(*) FROM history WHERE entity_id IN (:ids) AND owner_key IS NULL AND entity = :entity "
-                    + "AND id > :afterId AND id < :beforeId AND login <> :reviewerLogin", Map.of("entity", childEntity.name(),
-                            "ids", chunk, "afterId", afterId, "beforeId", beforeId, "reviewerLogin", reviewerLogin)) > 0) {
+            params.put("ids", chunk);
+            if (count("SELECT COUNT(*) FROM history WHERE entity_id IN (:ids) AND owner_key IS NULL" + condition, params) > 0) {
                 return true;
             }
         }

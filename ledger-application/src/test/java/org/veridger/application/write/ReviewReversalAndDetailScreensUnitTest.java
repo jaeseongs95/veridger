@@ -108,23 +108,23 @@ class ReviewReversalAndDetailScreensUnitTest {
                 HistoryKey.deliverableEntityId("issue", issueId, "code_change", "ref-2"));
         when(deliverables.findByTargetEntityAndTargetIdOrderById(DeliverableTarget.ISSUE, issueId))
                 .thenReturn(List.of(d1, d2));
-        when(historyQueries.hasChildNonReviewerChangeBetween(HistoryEntity.DELIVERABLE, issueId, delivKeys, 10L, Long.MAX_VALUE,
+        when(historyQueries.hasChildNonReviewerChangeBetween(HistoryEntity.DELIVERABLE, issueId, delivKeys, 10L, null,
                 REVIEWER_LOGIN)).thenReturn(true);
         assertThat(fast.standingReturn(HistoryEntity.ISSUE, issueId, IssueStatus.OPEN)).isEmpty();
 
         // Deliverable clean, case recorded after return -> empty
-        when(historyQueries.hasChildNonReviewerChangeBetween(HistoryEntity.DELIVERABLE, issueId, delivKeys, 10L, Long.MAX_VALUE,
+        when(historyQueries.hasChildNonReviewerChangeBetween(HistoryEntity.DELIVERABLE, issueId, delivKeys, 10L, null,
                 REVIEWER_LOGIN)).thenReturn(false);
         IssueCase c1 = IssueCase.observe(7L, IssueId.of(issueId), "observed again", null, null, null,
                 AuthorId.of("claude:a"), T1);
         when(cases.findByIssueIdOrderById(IssueId.of(issueId))).thenReturn(List.of(c1));
         when(historyQueries.hasChildNonReviewerChangeBetween(HistoryEntity.ISSUE_CASE, issueId, List.of(issueId + "|7"),
-                10L, Long.MAX_VALUE, REVIEWER_LOGIN)).thenReturn(true);
+                10L, null, REVIEWER_LOGIN)).thenReturn(true);
         assertThat(fast.standingReturn(HistoryEntity.ISSUE, issueId, IssueStatus.OPEN)).isEmpty();
 
         // Both deliverables and cases clean -> standing return!
         when(historyQueries.hasChildNonReviewerChangeBetween(HistoryEntity.ISSUE_CASE, issueId, List.of(issueId + "|7"),
-                10L, Long.MAX_VALUE, REVIEWER_LOGIN)).thenReturn(false);
+                10L, null, REVIEWER_LOGIN)).thenReturn(false);
         assertThat(fast.standingReturn(HistoryEntity.ISSUE, issueId, IssueStatus.OPEN)).contains("RESOLVED");
 
         // Spec and Task with empty deliverables -> standing return without child history query; Criterion -> default false
@@ -152,11 +152,11 @@ class ReviewReversalAndDetailScreensUnitTest {
                 .thenReturn(List.of(d1));
         when(cases.findByIssueIdOrderById(IssueId.of(issueId))).thenReturn(List.of(c1));
         when(historyQueries.hasChildNonReviewerChangeBetween(HistoryEntity.ISSUE_CASE, issueId, List.of(issueId + "|7"), 10L,
-                Long.MAX_VALUE, REVIEWER_LOGIN)).thenReturn(false);
+                null, REVIEWER_LOGIN)).thenReturn(false);
         assertThat(fast.standingReturn(HistoryEntity.ISSUE, issueId, IssueStatus.OPEN, List.of(returnRow)))
                 .contains("RESOLVED");
         when(historyQueries.hasChildNonReviewerChangeBetween(HistoryEntity.ISSUE_CASE, issueId, List.of(issueId + "|7"), 10L,
-                Long.MAX_VALUE, REVIEWER_LOGIN)).thenReturn(true);
+                null, REVIEWER_LOGIN)).thenReturn(true);
         assertThat(fast.standingReturn(HistoryEntity.ISSUE, issueId, IssueStatus.OPEN, List.of(returnRow))).isEmpty();
     }
 

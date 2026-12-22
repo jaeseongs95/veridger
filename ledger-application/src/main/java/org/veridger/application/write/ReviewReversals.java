@@ -110,10 +110,10 @@ class ReviewReversals {
     }
 
     private boolean childrenChangedSince(HistoryEntity entity, String id, long returnId) {
-        return childrenChangedBetween(entity, id, returnId, Long.MAX_VALUE);
+        return childrenChangedBetween(entity, id, returnId, null);
     }
 
-    private boolean childrenChangedBetween(HistoryEntity entity, String id, long returnId, long beforeId) {
+    private boolean childrenChangedBetween(HistoryEntity entity, String id, long returnId, @Nullable Long beforeId) {
         return switch (entity) {
             case ISSUE -> deliverableChangedBetween(DeliverableTarget.ISSUE, id, returnId, beforeId)
                     || caseRecordedBetween(id, returnId, beforeId);
@@ -127,7 +127,7 @@ class ReviewReversals {
         return Objects.requireNonNull(row.id()) > returnId && !Objects.equals(Channel.REVIEWER.login(), row.login());
     }
 
-    private boolean deliverableChangedBetween(DeliverableTarget target, String targetId, long returnId, long beforeId) {
+    private boolean deliverableChangedBetween(DeliverableTarget target, String targetId, long returnId, @Nullable Long beforeId) {
         List<Deliverable> rows = deliverables.findByTargetEntityAndTargetIdOrderById(target, targetId);
         if (rows.isEmpty()) {
             return false;
@@ -139,7 +139,7 @@ class ReviewReversals {
                 Channel.REVIEWER.login());
     }
 
-    private boolean caseRecordedBetween(String issueId, long returnId, long beforeId) {
+    private boolean caseRecordedBetween(String issueId, long returnId, @Nullable Long beforeId) {
         List<String> keys = cases.findByIssueIdOrderById(IssueId.of(issueId)).stream()
                 .map(c -> HistoryKey.caseEntityId(issueId, c.id()))
                 .toList();

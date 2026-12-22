@@ -69,9 +69,9 @@ class AttentionSingleSourceTest {
     @DisplayName("REPO-062: the attention list and its counts, the issue list, the spec list and the task list read the meaning of a kind from AttentionSql, and none of the repositories writes it a second time")
     void repo062_theKindsAreWrittenOnce() throws IOException {
         assertThat(source("AttentionQueryRepository.java")).contains("AttentionSql.branch(", "AttentionSql.countLimited(");
-        assertThat(source("IssueQueryRepository.java")).contains("AttentionSql.condition(AttentionKind.OPEN_WITH_DELIVERABLE, HistoryEntity.ISSUE)");
+        assertThat(source("IssueQueryRepository.java")).contains("AttentionSql.condition(attention, HistoryEntity.ISSUE)");
         assertThat(source("SpecQueryRepository.java")).contains("AttentionSql.condition(AttentionKind.SPEC_COMPLETED_NOT_VERIFIED, HistoryEntity.SPEC)");
-        assertThat(source("TaskQueryRepository.java")).contains("AttentionSql.condition(AttentionKind.TASK_UNKNOWN, HistoryEntity.TASK)");
+        assertThat(source("TaskQueryRepository.java")).contains("AttentionSql.condition(attention, HistoryEntity.TASK)");
 
         List<String> writtenTwice = new ArrayList<>();
         try (Stream<Path> files = Files.list(REPOSITORIES)) {

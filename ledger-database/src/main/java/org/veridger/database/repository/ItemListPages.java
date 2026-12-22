@@ -51,6 +51,20 @@ enum ItemListPages {
         };
     }
 
+    /**
+     * The conditions of a range of dates on {@code field}, with the parameters of {@link DateQuery#bindItemRange}. The text depends
+     * on which ends are given, never on their values.
+     */
+    static String range(DateQuery.@Nullable Column field, boolean from, boolean until) {
+        if (field == DateQuery.Column.CREATED) {
+            return (from ? " AND created_at >= :createdFrom" : "") + (until ? " AND created_at < :createdUntil" : "");
+        }
+        if (field == DateQuery.Column.UPDATED) {
+            return (from ? " AND updated_at >= :updatedFrom" : "") + (until ? " AND updated_at < :updatedUntil" : "");
+        }
+        return "";
+    }
+
     /** Binds the row limit (one row more than {@code maxRows}, which tells whether there is a next page) and the row to start after. */
     static JdbcClient.StatementSpec bind(JdbcClient.StatementSpec page, DateQuery order, MaxRows maxRows, @Nullable Seek seek) {
         JdbcClient.StatementSpec limited = page.param("row_count", maxRows.value() + 1);

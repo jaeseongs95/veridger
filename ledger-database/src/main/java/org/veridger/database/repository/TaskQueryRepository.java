@@ -41,42 +41,17 @@ public class TaskQueryRepository {
 
     private static final String PAGE_SELECT = "SELECT id, title, state, owner_actor_id, version, created_at, "
             + "updated_at ";
-    private static final String BASE_WHERE = "FROM task WHERE project_id = :project "
-            + "AND (CAST(:state AS VARCHAR) IS NULL OR state = :state) "
-            + "AND (CAST(:owner AS VARCHAR) IS NULL OR owner_actor_id = :owner) "
-            + "AND (CAST(:milestoneId AS VARCHAR) IS NULL OR id IN (SELECT item_id FROM milestone_item "
-            + "WHERE project_id = :project AND item_kind = " + StateParameters.token(HistoryEntity.TASK)
-            + " AND milestone_id = :milestoneId)) "
-            + "AND (CAST(:createdFrom AS TIMESTAMP) IS NULL OR created_at >= :createdFrom) "
-            + "AND (CAST(:createdUntil AS TIMESTAMP) IS NULL OR created_at < :createdUntil) "
-            + "AND (CAST(:updatedFrom AS TIMESTAMP) IS NULL OR updated_at >= :updatedFrom) "
-            + "AND (CAST(:updatedUntil AS TIMESTAMP) IS NULL OR updated_at < :updatedUntil)";
-    private static final String ATT_UNKNOWN =
-            " AND " + AttentionSql.condition(AttentionKind.TASK_UNKNOWN, HistoryEntity.TASK);
-    private static final String ATT_DONE_NOT_VERIFIED =
-            " AND " + AttentionSql.condition(AttentionKind.DONE_NOT_VERIFIED, HistoryEntity.TASK);
-    private static final String ATT_DONE_TESTS_WAIVED =
-            " AND " + AttentionSql.condition(AttentionKind.DONE_TESTS_WAIVED, HistoryEntity.TASK);
-    private static final String ATT_DONE_THEN_FAILED =
-            " AND " + AttentionSql.condition(AttentionKind.DONE_THEN_FAILED, HistoryEntity.TASK);
-    private static final String WHERE_ATT_ANY = BASE_WHERE + " AND ("
-            + "(CAST(:attention AS VARCHAR) = 'TASK_UNKNOWN' AND "
-            + AttentionSql.condition(AttentionKind.TASK_UNKNOWN, HistoryEntity.TASK) + ") "
-            + "OR (CAST(:attention AS VARCHAR) = 'DONE_NOT_VERIFIED' AND "
-            + AttentionSql.condition(AttentionKind.DONE_NOT_VERIFIED, HistoryEntity.TASK) + ") "
-            + "OR (CAST(:attention AS VARCHAR) = 'DONE_TESTS_WAIVED' AND "
-            + AttentionSql.condition(AttentionKind.DONE_TESTS_WAIVED, HistoryEntity.TASK) + ") "
-            + "OR (CAST(:attention AS VARCHAR) = 'DONE_THEN_FAILED' AND "
-            + AttentionSql.condition(AttentionKind.DONE_THEN_FAILED, HistoryEntity.TASK) + "))";
+    private static final String BASE_WHERE = "FROM task WHERE project_id = :project";
+    /**
+     * The items of the milestone. The test for null stays although the text is written only with a milestone: without it PostgreSQL
+     * turns the list into a join and looks up each item of the milestone.
+     */
+    private static final String IN_MILESTONE = " AND (CAST(:milestoneId AS VARCHAR) IS NULL OR id IN (SELECT item_id "
+            + "FROM milestone_item WHERE project_id = :project AND item_kind = " + StateParameters.token(HistoryEntity.TASK)
+            + " AND milestone_id = :milestoneId))";
 
     private static final String PAGE_ROWS = PAGE_SELECT + BASE_WHERE;
-    private static final String ATTENTION_PAGE_ROWS = PAGE_SELECT + WHERE_ATT_ANY;
-
     private static final String COUNT_BASE = "SELECT COUNT(*) " + BASE_WHERE;
-    private static final String COUNT_UNKNOWN = COUNT_BASE + ATT_UNKNOWN;
-    private static final String COUNT_DONE_NOT_VERIFIED = COUNT_BASE + ATT_DONE_NOT_VERIFIED;
-    private static final String COUNT_DONE_TESTS_WAIVED = COUNT_BASE + ATT_DONE_TESTS_WAIVED;
-    private static final String COUNT_DONE_THEN_FAILED = COUNT_BASE + ATT_DONE_THEN_FAILED;
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
@@ -100,7 +75,7 @@ public class TaskQueryRepository {
         DateQuery order = dates.defaultOrder(DateQuery.Column.CREATED, false);
         ItemListPages.Seek seek = after == null ? null : new ItemListPages.Seek(after.at(), after.id().value());
         ItemListPages pages = ItemListPages.of("task", order);
-        String sql = pageRows(filter.attention()) + (seek == null ? pages.first : pages.after);
+        String sql = PAGE_ROWS + conditions(filter, dates, milestoneId) + (seek == null ? pages.first : pages.after);
         JdbcClient.StatementSpec page = ItemListPages.bind(jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count")), order, maxRows, seek);
         List<TaskSummary> fetched = bindMatching(page, project, filter, dates, milestoneId).query((rs, _) -> new TaskSummary(
                 TaskId.of(rs.getString("id")),
@@ -111,45 +86,30 @@ public class TaskQueryRepository {
     }
 
     public long count(ProjectId project, Filter filter, DateQuery dates, @Nullable String milestoneId) {
-        String sql = countSql(filter.attention());
+        String sql = COUNT_BASE + conditions(filter, dates, milestoneId);
         return bindMatching(jdbc.sql(sql), project, filter, dates, milestoneId)
                 .query(Long.class).single();
     }
 
-    private static String pageRows(@Nullable AttentionKind attention) {
-        if (attention == null) {
-            return PAGE_ROWS;
-        }
-        if (attention.entity() != HistoryEntity.TASK) {
-            throw new IllegalArgumentException("not a task attention kind: " + attention);
-        }
-        return ATTENTION_PAGE_ROWS;
-    }
-
-    private static String countSql(@Nullable AttentionKind attention) {
-        if (attention == null) {
-            return COUNT_BASE;
-        }
-        return switch (attention) {
-            case TASK_UNKNOWN -> COUNT_UNKNOWN;
-            case DONE_NOT_VERIFIED -> COUNT_DONE_NOT_VERIFIED;
-            case DONE_TESTS_WAIVED -> COUNT_DONE_TESTS_WAIVED;
-            case DONE_THEN_FAILED -> COUNT_DONE_THEN_FAILED;
-            case OPEN_WITH_DELIVERABLE, RESOLVED_WITHOUT_DELIVERABLE, OPEN_NO_OWNER, RESOLVED_TESTS_WAIVED,
-                    RESOLVED_THEN_FAILED, SPEC_COMPLETED_NOT_VERIFIED, CRITERION_NOT_MET,
-                    CRITERION_COMPLETED_NOT_VERIFIED ->
-                throw new IllegalArgumentException("not a task attention kind: " + attention);
-        };
+    /**
+     * The conditions that are given, for the list and its count. One that is not given is not written: an optional condition
+     * ({@code :x IS NULL OR ...}) makes PostgreSQL expect almost no rows in the plan it keeps for a repeated statement.
+     */
+    private static String conditions(Filter filter, DateQuery dates, @Nullable String milestoneId) {
+        AttentionKind attention = filter.attention();
+        return (milestoneId == null ? "" : IN_MILESTONE)
+                + (filter.state() == null ? "" : " AND state = :state")
+                + (filter.owner() == null ? "" : " AND owner_actor_id = :owner")
+                + ItemListPages.range(dates.field(), dates.from() != null, dates.until() != null)
+                + (attention == null ? "" : " AND " + AttentionSql.condition(attention, HistoryEntity.TASK));
     }
 
     private static JdbcClient.StatementSpec bindMatching(JdbcClient.StatementSpec spec, ProjectId project,
             Filter filter, DateQuery dates, @Nullable String milestoneId) {
         TaskState state = filter.state();
-        AttentionKind attention = filter.attention();
         return dates.bindItemRange(spec, "task").param("project", project.value())
                 .param("state", state == null ? null : state.name(), Types.VARCHAR)
                 .param("owner", filter.owner(), Types.VARCHAR)
-                .param("milestoneId", milestoneId, Types.VARCHAR)
-                .param("attention", attention == null ? null : attention.name(), Types.VARCHAR);
+                .param("milestoneId", milestoneId, Types.VARCHAR);
     }
 }

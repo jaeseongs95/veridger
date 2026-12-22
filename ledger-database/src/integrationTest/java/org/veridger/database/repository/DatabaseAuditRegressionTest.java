@@ -10,32 +10,48 @@ import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
+import java.util.function.Predicate;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
+import org.veridger.database.time.UtcTime;
+import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Issue;
+import org.veridger.domain.model.IssueTaskLink;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.model.ProjectAttrValue;
 import org.veridger.domain.model.SessionGrant;
+import org.veridger.domain.model.Spec;
 import org.veridger.domain.model.Task;
 import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.Scope;
+import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
@@ -45,10 +61,12 @@ import org.veridger.domain.rule.TestWaiverKind;
 import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
+import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.Sha256;
+import org.veridger.domain.value.TaskId;
 import org.veridger.domain.workrule.WorkRuleLevel;
 import org.veridger.domain.workrule.WorkRulePhase;
 import org.veridger.domain.workrule.WorkRuleRole;
@@ -130,6 +148,16 @@ class DatabaseAuditRegressionTest {
         return summary;
     }
 
+    /** Inserts the run with a failure of the test case and publishes it. */
+    private void publishFailure(TestRunRepository.Run run, long seq, String message, Instant at) {
+        runs.insertRun(run);
+        List<TestRunRepository.Result> results = List.of(
+                new TestRunRepository.Result(caseId, 1, TestOutcome.FAIL, false, 1, null, message));
+        runs.insertResults(run.id(), results);
+        runs.publish(run, seq, 0, 1, 0, 0, 0, at);
+        runs.applyResults(pid, msId, run, results, seq, at);
+    }
+
     @Test
     @DisplayName("AttentionSql enforces linked_seq on relinked cases, honors waivers, and keeps local failures visible after CI runs when test_ci_gate=N")
     void attentionSqlChecksLinkedSeqWaiversAndNonCiLatestOutcome() {
@@ -146,12 +174,7 @@ class DatabaseAuditRegressionTest {
             TestRunRepository.Run localFail = new TestRunRepository.Run(code + "-TR-0001", pid, msId, 1,
                     "rk-local-fail", Sha256.ofText("rk1").hex(), "local", TestRunSource.LOCAL, null, null, null, 1,
                     TestRunState.OPEN, null, 0, 0, 0, 0, 0, Seed.ALICE.value(), T0.plusSeconds(20), null, 0);
-            runs.insertRun(localFail);
-            List<TestRunRepository.Result> failRes = List.of(
-                    new TestRunRepository.Result(caseId, 1, TestOutcome.FAIL, false, 1, null, "failed"));
-            runs.insertResults(localFail.id(), failRes);
-            runs.publish(localFail, seq1, 0, 1, 0, 0, 0, T0.plusSeconds(20));
-            runs.applyResults(pid, msId, localFail, failRes, seq1, T0.plusSeconds(20));
+            publishFailure(localFail, seq1, "failed", T0.plusSeconds(20));
 
             // 2) Subsequent CI PASS overwrites test_case_state, while test_ci_gate='N' (default)
             TestRunRepository.Summary s1 = runs.summary(pid, msId).orElseThrow();
@@ -246,12 +269,7 @@ class DatabaseAuditRegressionTest {
             TestRunRepository.Run ciFail = new TestRunRepository.Run(code + "-TR-0002", pid, msId, 2,
                     "rk-ci-fail", Sha256.ofText("rk-cf").hex(), "ci", TestRunSource.CI, "sub", "main", "cafebabe", 1,
                     TestRunState.OPEN, null, 0, 0, 0, 0, 0, "ci:bot", T0.plusSeconds(30), null, 0);
-            runs.insertRun(ciFail);
-            List<TestRunRepository.Result> failRes = List.of(
-                    new TestRunRepository.Result(caseId, 1, TestOutcome.FAIL, false, 1, null, "ci failed"));
-            runs.insertResults(ciFail.id(), failRes);
-            runs.publish(ciFail, seq2, 0, 1, 0, 0, 0, T0.plusSeconds(30));
-            runs.applyResults(pid, msId, ciFail, failRes, seq2, T0.plusSeconds(30));
+            publishFailure(ciFail, seq2, "ci failed", T0.plusSeconds(30));
         }));
 
         // Default test_ci_gate='N': post-completion CI FAIL must NOT trigger false positives
@@ -286,6 +304,276 @@ class DatabaseAuditRegressionTest {
                 .isEmpty();
         assertThat(attention.page(project.id(), AttentionKind.DONE_THEN_FAILED, MaxRows.of(10), null).rows())
                 .isEmpty();
+    }
+
+    @Test
+    @DisplayName("for every kind of an issue, a task and a specification the filtered list, its pages, its count and the attention list have the same rows: those of the kind alone, in the milestone when one is given, and none where the project has none")
+    void filteredListsCountsAndTheAttentionListAgreeForEveryKind() {
+        String issue1 = issue.id().value();
+        String issue2 = seed.issue(project, 2, "resolved with waived tests", T0.plusSeconds(1)).id().value();
+        String issue3 = seed.issue(project, 3, "open with a deliverable", T0.plusSeconds(2)).id().value();
+        String issue4 = seed.issue(project, 4, "open", T0.plusSeconds(3)).id().value();
+        Task unknown = seed.task(project, 1, "unknown");
+        Task waived = seed.task(project, 2, "completed with waived tests");
+        Task failed = seed.task(project, 3, "completed, then failed");
+        Spec completed = seed.spec(project, 1, "completed", T0);
+        seed.spec(project, 2, "not completed", T0);
+        TaskRepository tasks = ctx.bean(TaskRepository.class);
+        MilestoneRepository milestones = ctx.bean(MilestoneRepository.class);
+        LedgerTestContext.asVoid(Seed.ALICE, () -> ctx.txVoid(() -> {
+            resolveIssue("resolved before the failure");
+            IssueRepository issues = ctx.bean(IssueRepository.class);
+            issues.save(issues.findById(IssueId.of(issue2)).orElseThrow()
+                    .transitioned(IssueStatus.RESOLVED, null, T0.plusSeconds(10)));
+            completeWithWaiver(DeliverableTarget.ISSUE, issue2, IssueStatus.OPEN.name(), IssueStatus.RESOLVED.name());
+            ctx.bean(DeliverableRepository.class).insert(Deliverable.record(ids.next(Counter.DELIVERABLE),
+                    DeliverableTarget.ISSUE, issue3, CodeValue.of("CODE_PATCH"), "d".repeat(40), null, "a deliverable",
+                    null, null, null, null, Seed.ALICE, T0));
+            tasks.save(unknown.transitioned(TaskState.UNKNOWN, T0.plusSeconds(10)));
+            tasks.save(waived.transitioned(TaskState.COMPLETED, T0.plusSeconds(10)));
+            completeWithWaiver(DeliverableTarget.TASK, waived.id().value(), TaskState.ACTIVE.name(), TaskState.COMPLETED.name());
+            tasks.save(failed.transitioned(TaskState.COMPLETED, T0.plusSeconds(10)));
+            recordTransition(HistoryEntity.TASK, failed.id().value(), TaskState.ACTIVE.name(), TaskState.COMPLETED.name(),
+                    "completed before the failure");
+            ctx.bean(SpecRepository.class).save(completed.transitioned(SpecStatus.COMPLETED, T0.plusSeconds(10)));
+
+            TestRunRepository.Summary summary = insertCaseInScope("C1", "Verify the kinds of attention", "pkg.C.t1()");
+            scopes.replaceMembers(new TestScopeRepository.Owner("TASK", failed.id().value()), pid, msId, List.of(caseId));
+            long seq = runs.nextPublishSeq(summary);
+            TestRunRepository.Run run = new TestRunRepository.Run(code + "-TR-0001", pid, msId, 1, "rk-fail",
+                    Sha256.ofText("rk-fail").hex(), "local", TestRunSource.LOCAL, null, null, null, 1, TestRunState.OPEN,
+                    null, 0, 0, 0, 0, 0, Seed.ALICE.value(), T0.plusSeconds(20), null, 0);
+            publishFailure(run, seq, "failed", T0.plusSeconds(20));
+
+            milestones.linkItem(pid, HistoryEntity.ISSUE, issue2, msId);
+            milestones.linkItem(pid, HistoryEntity.ISSUE, issue3, msId);
+            milestones.linkItem(pid, HistoryEntity.TASK, failed.id().value(), msId);
+        }));
+
+        Map<AttentionKind, List<String>> expected = Map.of(
+                AttentionKind.OPEN_WITH_DELIVERABLE, List.of(issue3),
+                AttentionKind.RESOLVED_WITHOUT_DELIVERABLE, List.of(issue1, issue2),
+                AttentionKind.OPEN_NO_OWNER, List.of(issue3, issue4),
+                AttentionKind.RESOLVED_TESTS_WAIVED, List.of(issue2),
+                AttentionKind.RESOLVED_THEN_FAILED, List.of(issue1),
+                AttentionKind.SPEC_COMPLETED_NOT_VERIFIED, List.of(completed.id().value()),
+                AttentionKind.TASK_UNKNOWN, List.of(unknown.id().value()),
+                AttentionKind.DONE_NOT_VERIFIED, List.of(waived.id().value(), failed.id().value()),
+                AttentionKind.DONE_TESTS_WAIVED, List.of(waived.id().value()),
+                AttentionKind.DONE_THEN_FAILED, List.of(failed.id().value()));
+        Set<String> inMilestone = Set.of(issue2, issue3, failed.id().value());
+        Project empty = seed.project();
+
+        assertThat(expected).allSatisfy((kind, ids) -> {
+            assertThat(attention.page(project.id(), kind, MaxRows.of(10), null).rows())
+                    .extracting(AttentionQueryRepository.Item::id).containsExactlyElementsOf(ids);
+            assertThat(filteredList(project, kind, null)).containsExactlyInAnyOrderElementsOf(ids);
+            assertThat(filteredCount(project, kind, null)).isEqualTo(ids.size());
+            List<String> linked = ids.stream().filter(inMilestone::contains).toList();
+            assertThat(filteredList(project, kind, msId)).containsExactlyInAnyOrderElementsOf(linked);
+            assertThat(filteredCount(project, kind, msId)).isEqualTo(linked.size());
+            assertThat(filteredList(empty, kind, null)).isEmpty();
+            assertThat(filteredCount(empty, kind, null)).isZero();
+        });
+    }
+
+    @Test
+    @DisplayName("the list of issues, its pages and its count have the rows that match every given condition: with no condition, with each one, with each two and with all of them")
+    void issueListsAndCountsMatchEveryCombinationOfConditions() {
+        String owner = Seed.BOB.value();
+        TaskId taskId = seed.task(project, 1, "linked task").id();
+        TaskId otherTask = seed.task(project, 2, "task of the other issues").id();
+        Set<String> linked = new HashSet<>();
+        Set<String> inMilestone = new HashSet<>();
+        ctx.txVoid(() -> {
+            for (int i = 2; i <= 25; i++) {
+                String id = seed.issue(project, i, "issue " + i, T0.plusSeconds(i)).id().value();
+                ctx.bean(JdbcClient.class).sql("UPDATE issue SET status = :status, severity = :severity, category = :category, "
+                        + "owner_actor_id = :owner, updated_at = :updated WHERE id = :id")
+                        .param("status", (i % 4 < 3 ? IssueStatus.OPEN : IssueStatus.RESOLVED).name())
+                        .param("severity", i % 3 < 2 ? "P1" : "P2").param("category", i % 5 < 3 ? "PROCESS" : "CODE")
+                        .param("owner", i % 2 == 0 ? owner : null, Types.VARCHAR)
+                        .param("updated", UtcTime.toDb(T0.plusSeconds(100 + i * 7 % 24))).param("id", id).update();
+                boolean asked = i % 7 < 4;
+                ctx.bean(LinkRepository.class).add(new IssueTaskLink(IssueId.of(id), asked ? taskId : otherTask, Seed.ALICE));
+                if (asked) {
+                    linked.add(id);
+                }
+                if (i % 8 < 5) {
+                    inMilestone.add(id);
+                    ctx.bean(MilestoneRepository.class).linkItem(pid, HistoryEntity.ISSUE, id, msId);
+                }
+            }
+        });
+        Map<String, Predicate<IssueSummary>> conditions = new LinkedHashMap<>();
+        conditions.put("status", row -> row.status() == IssueStatus.OPEN);
+        conditions.put("severity", row -> "P1".equals(row.severity().value()));
+        conditions.put("category", row -> "PROCESS".equals(row.category().value()));
+        conditions.put("from", row -> !row.createdAt().isBefore(T0.plusSeconds(4)));
+        conditions.put("to", row -> !row.createdAt().isAfter(T0.plusSeconds(22)));
+        conditions.put("owner", row -> owner.equals(row.owner()));
+        conditions.put("attention", row -> row.status() == IssueStatus.OPEN && row.owner() == null);
+        conditions.put("task", row -> linked.contains(row.id().value()));
+        conditions.put("milestone", row -> inMilestone.contains(row.id().value()));
+        conditions.put("created", row -> within(row.createdAt(), 6, 20));
+        conditions.put("updated", row -> within(row.updatedAt(), 103, 120));
+        IssueQueryRepository issues = ctx.bean(IssueQueryRepository.class);
+        List<IssueSummary> all = issues.page(project.id(), IssueQueryRepository.Filter.NONE, MaxRows.of(50),
+                IssueQueryRepository.Order.NEWEST_FIRST, null).rows();
+        assertThat(all).hasSize(25);
+
+        for (Set<String> given : combinations(conditions.keySet())) {
+            IssueQueryRepository.Filter filter = new IssueQueryRepository.Filter(
+                    given.contains("status") ? IssueStatus.OPEN : null, given.contains("severity") ? CodeValue.of("P1") : null,
+                    given.contains("category") ? CodeValue.of("PROCESS") : null, given.contains("from") ? T0.plusSeconds(4) : null,
+                    given.contains("to") ? T0.plusSeconds(22) : null, given.contains("owner") ? owner : null,
+                    given.contains("attention") ? AttentionKind.OPEN_NO_OWNER : null, given.contains("task") ? taskId : null);
+            String milestone = given.contains("milestone") ? msId : null;
+            List<String> expected = all.stream().filter(row -> given.stream().allMatch(name -> conditions.get(name).test(row)))
+                    .map(row -> row.id().value()).toList();
+            assertThat(issueIds(project, filter, dates(given), milestone)).as("the issues with %s", given)
+                    .containsExactlyElementsOf(expected);
+            assertThat(issues.count(project.id(), filter, dates(given), milestone)).as("the count with %s", given)
+                    .isEqualTo(expected.size());
+        }
+    }
+
+    @Test
+    @DisplayName("the list of tasks, its pages and its count have the rows that match every given condition: with no condition, with each one, with each two and with all of them")
+    void taskListsAndCountsMatchEveryCombinationOfConditions() {
+        String owner = Seed.BOB.value();
+        Set<String> inMilestone = new HashSet<>();
+        ctx.txVoid(() -> {
+            for (int i = 1; i <= 24; i++) {
+                String id = seed.task(project, i, "task " + i).id().value();
+                ctx.bean(JdbcClient.class).sql("UPDATE task SET state = :state, owner_actor_id = :owner, created_at = :created, "
+                        + "updated_at = :updated WHERE id = :id")
+                        .param("state", (i % 4 < 3 ? TaskState.COMPLETED : TaskState.ACTIVE).name())
+                        .param("owner", i % 2 == 0 ? owner : null, Types.VARCHAR)
+                        .param("created", UtcTime.toDb(T0.plusSeconds(i)))
+                        .param("updated", UtcTime.toDb(T0.plusSeconds(100 + i * 7 % 24))).param("id", id).update();
+                if (i % 8 < 5) {
+                    inMilestone.add(id);
+                    ctx.bean(MilestoneRepository.class).linkItem(pid, HistoryEntity.TASK, id, msId);
+                }
+            }
+        });
+        Map<String, Predicate<TaskQueryRepository.TaskSummary>> conditions = new LinkedHashMap<>();
+        conditions.put("state", row -> row.state() == TaskState.COMPLETED);
+        conditions.put("owner", row -> owner.equals(row.ownerActorId()));
+        conditions.put("attention", row -> row.state() == TaskState.COMPLETED);
+        conditions.put("milestone", row -> inMilestone.contains(row.id().value()));
+        conditions.put("created", row -> within(row.createdAt(), 6, 20));
+        conditions.put("updated", row -> within(row.updatedAt(), 103, 120));
+        TaskQueryRepository tasks = ctx.bean(TaskQueryRepository.class);
+        List<TaskQueryRepository.TaskSummary> all = tasks.page(project.id(), TaskQueryRepository.Filter.NONE, MaxRows.of(50), null)
+                .rows();
+        assertThat(all).hasSize(24);
+
+        for (Set<String> given : combinations(conditions.keySet())) {
+            TaskQueryRepository.Filter filter = new TaskQueryRepository.Filter(given.contains("state") ? TaskState.COMPLETED : null,
+                    given.contains("owner") ? owner : null, given.contains("attention") ? AttentionKind.DONE_NOT_VERIFIED : null);
+            String milestone = given.contains("milestone") ? msId : null;
+            List<String> expected = all.stream().filter(row -> given.stream().allMatch(name -> conditions.get(name).test(row)))
+                    .map(row -> row.id().value()).toList();
+            assertThat(taskIds(project, filter, dates(given), milestone)).as("the tasks with %s", given)
+                    .containsExactlyElementsOf(expected);
+            assertThat(tasks.count(project.id(), filter, dates(given), milestone)).as("the count with %s", given)
+                    .isEqualTo(expected.size());
+        }
+    }
+
+    /** No name, each name, each two names and all of them; a list has one range of dates, so not the two dates together. */
+    private static Set<Set<String>> combinations(Set<String> names) {
+        Set<Set<String>> all = new LinkedHashSet<>();
+        all.add(Set.of());
+        for (String one : names) {
+            for (String other : names) {
+                all.add(new TreeSet<>(List.of(one, other)));
+            }
+        }
+        all.remove(Set.of("created", "updated"));
+        for (String date : List.of("created", "updated")) {
+            Set<String> most = new TreeSet<>(names);
+            most.remove(date);
+            all.add(most);
+        }
+        return all;
+    }
+
+    /** The range of dates that the names ask for: from the first second on, before the last. */
+    private static DateQuery dates(Set<String> given) {
+        if (given.contains("created")) {
+            return new DateQuery(DateQuery.Column.CREATED, T0.plusSeconds(6), T0.plusSeconds(20), null, false);
+        }
+        return given.contains("updated")
+                ? new DateQuery(DateQuery.Column.UPDATED, T0.plusSeconds(103), T0.plusSeconds(120), null, false) : DateQuery.NONE;
+    }
+
+    private static boolean within(Instant at, int from, int until) {
+        return !at.isBefore(T0.plusSeconds(from)) && at.isBefore(T0.plusSeconds(until));
+    }
+
+    /** The completion of an issue or a task, with its history row, whose test gate the author waived. */
+    private void completeWithWaiver(DeliverableTarget target, String id, String from, String to) {
+        recordTransition(target.historyEntity(), id, from, to, "completed with waived tests");
+        long completion = ctx.bean(HistoryQueryRepository.class).latestTransition(target.historyEntity(), id).orElseThrow().id();
+        ctx.bean(TestCompletionWaiverRepository.class).insert(new TestCompletionWaiverRepository.Waiver(completion, pid,
+                target, id, to, msId, 1, 1, 0, 0, 0, 0, "the rig is offline", Seed.ALICE.value(), T0.plusSeconds(10)));
+    }
+
+    /** The ids of the list of issues, tasks or specifications filtered by the kind. */
+    private List<String> filteredList(Project of, AttentionKind kind, @Nullable String milestone) {
+        return switch (kind.entity()) {
+            case ISSUE -> issueIds(of, new IssueQueryRepository.Filter(null, null, null, null, null, null, kind), DateQuery.NONE,
+                    milestone);
+            case TASK -> taskIds(of, new TaskQueryRepository.Filter(null, null, kind), DateQuery.NONE, milestone);
+            default -> ctx.bean(SpecQueryRepository.class).page(of.id(),
+                    new SpecQueryRepository.Filter(null, null, null, null, kind), MaxRows.of(10), DateQuery.NONE, null, milestone)
+                    .rows().stream().map(row -> row.id().value()).toList();
+        };
+    }
+
+    /** The ids of the whole list of issues, the newest first, read two rows a page. */
+    private List<String> issueIds(Project of, IssueQueryRepository.Filter filter, DateQuery dates, @Nullable String milestone) {
+        List<String> found = new ArrayList<>();
+        IssueQueryRepository.Position after = null;
+        KeysetPage<IssueSummary> page;
+        do {
+            page = ctx.bean(IssueQueryRepository.class).page(of.id(), filter, MaxRows.of(2),
+                    IssueQueryRepository.Order.NEWEST_FIRST, dates, after, milestone);
+            for (IssueSummary row : page.rows()) {
+                found.add(row.id().value());
+                after = new IssueQueryRepository.Position(row.createdAt(), row.id());
+            }
+        } while (page.truncated());
+        return found;
+    }
+
+    /** The ids of the whole list of tasks, the newest first, read two rows a page. */
+    private List<String> taskIds(Project of, TaskQueryRepository.Filter filter, DateQuery dates, @Nullable String milestone) {
+        List<String> found = new ArrayList<>();
+        TaskQueryRepository.Position after = null;
+        KeysetPage<TaskQueryRepository.TaskSummary> page;
+        do {
+            page = ctx.bean(TaskQueryRepository.class).page(of.id(), filter, MaxRows.of(2), dates, after, milestone);
+            for (TaskQueryRepository.TaskSummary row : page.rows()) {
+                found.add(row.id().value());
+                after = new TaskQueryRepository.Position(row.createdAt(), row.id());
+            }
+        } while (page.truncated());
+        return found;
+    }
+
+    private long filteredCount(Project of, AttentionKind kind, @Nullable String milestone) {
+        return switch (kind.entity()) {
+            case ISSUE -> ctx.bean(IssueQueryRepository.class).count(of.id(),
+                    new IssueQueryRepository.Filter(null, null, null, null, null, null, kind), DateQuery.NONE, milestone);
+            case TASK -> ctx.bean(TaskQueryRepository.class).count(of.id(), new TaskQueryRepository.Filter(null, null, kind),
+                    DateQuery.NONE, milestone);
+            default -> ctx.bean(SpecQueryRepository.class).count(of.id(),
+                    new SpecQueryRepository.Filter(null, null, null, null, kind), DateQuery.NONE, milestone);
+        };
     }
 
     @Test
