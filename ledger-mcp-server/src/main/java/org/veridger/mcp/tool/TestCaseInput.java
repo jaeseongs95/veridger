@@ -23,7 +23,7 @@ public record TestCaseInput(
         @JsonProperty("preconditions") String preconditions,
         @JsonProperty("steps") String steps,
         @JsonProperty("expected_result") String expectedResult,
-        @JsonProperty("priority") @Choice(from = TestCasePriority.class) String priority,
+        @JsonProperty("priority") @Choice(fixed = "", from = TestCasePriority.class) String priority,
         @JsonProperty("framework") String framework,
         @JsonProperty("path") String path,
         @JsonProperty("tags") List<String> tags,

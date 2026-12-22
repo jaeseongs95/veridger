@@ -2,7 +2,6 @@
 
 package org.veridger.mcp.reflection;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import java.lang.reflect.InvocationTargetException;
@@ -47,11 +46,11 @@ import tools.jackson.databind.json.JsonMapper;
  * message and the message of its cause as one text, no structured content); the error token with one issue per
  * argument (path, reason, allowed values) that the ledger contract needs cannot be produced there. Evidence:
  * {@code javap} of {@code SyncMcpToolMethodCallback.apply} and {@code AbstractSyncMcpToolMethodCallback} in
- * spring-ai-mcp-annotations 2.0.2 (the class is {@code final}, {@code buildTypedArgument} is {@code protected}, the
+ * spring-ai-mcp-annotations 2.0.4 (the class is {@code final}, {@code buildTypedArgument} is {@code protected}, the
  * constructor with a {@code Class<? extends Throwable>} only stores the class for the asynchronous callback).</li>
  * <li>Its argument binding reads with a lenient mapper: an unknown key is accepted (spike report c8, section c of
  * {@code SPIKE_REPORT.md}); strict reading and the text form of an object are this class.</li>
- * <li>The SDK's own input validation ({@code McpServer.SyncSpecification#validateToolInputs}, 2.1.0) answers a
+ * <li>The SDK's own input validation ({@code McpServer.SyncSpecification#validateToolInputs}, 2.1.1) answers a
  * schema violation as one free-text error result; it is switched off in {@code McpServerConfiguration} for that
  * reason, and no Spring AI property exists for it.</li>
  * </ul>
@@ -63,7 +62,7 @@ import tools.jackson.databind.json.JsonMapper;
  * customization of the input schema ({@code additionalProperties}, enumerations); the attributes of
  * {@code @McpToolParam} are only {@code description} and {@code required}. For all of these the documentation has no
  * feature. The MCP Java SDK javadoc and the Bean Validation documentation were not opened; the statements about the
- * SDK rest on {@code javap} of the jars (spring-ai-mcp-annotations 2.0.2, mcp-core 2.1.0) and on the spike report.
+ * SDK rest on {@code javap} of the jars (spring-ai-mcp-annotations 2.0.4, mcp-core 2.1.1) and on the spike report.
  *
  * <p><b>Why the required-argument checks are not Jakarta constraints</b> (principle 2.2 category 9). The services
  * validate every field rule with Jakarta Validation. What is checked here happens before any object exists that a
@@ -245,7 +244,7 @@ public final class ToolBinding {
         if (info == null || subtypes == null) {
             return new ValidationIssue(path, ValidationReason.INVALID_JSON, List.of(), List.of());
         }
-        String at = path + "." + info.property();
+        String at = path + "." + WireNames.typeKey(info);
         if (failure.getTypeId() == null) {
             return new ValidationIssue(at, ValidationReason.REQUIRED, List.of(), List.of());
         }
@@ -321,13 +320,11 @@ public final class ToolBinding {
 
     private @Nullable Object readRecordProperty(Object record, String wireName) {
         for (RecordComponent component : record.getClass().getRecordComponents()) {
-            JsonProperty wire = component.getAnnotation(JsonProperty.class);
-            String key = wire == null || wire.value().isEmpty() ? component.getName() : wire.value();
-            if (Objects.equals(key, wireName)) {
+            if (Objects.equals(WireNames.of(component), wireName)) {
                 try {
                     return component.getAccessor().invoke(record);
                 } catch (IllegalAccessException | InvocationTargetException failure) {
-                    throw new IllegalStateException("tool " + name + " cannot read component " + key, failure);
+                    throw new IllegalStateException("tool " + name + " cannot read component " + wireName, failure);
                 }
             }
         }

@@ -170,7 +170,7 @@ class WriteSchemaTest {
         assertThat(input(session, "ledger_test_case_save").properties().get("kind").allowed())
                 .isEqualTo(activeTestCaseKinds);
         assertThat(input(session, "ledger_test_case_save").properties().get("priority").allowed())
-                .containsExactly("P1", "P2", "P3");
+                .containsExactly("", "P1", "P2", "P3");
         assertThat(input(session, "ledger_test_case_save").properties().get("state").allowed())
                 .containsExactly("ACTIVE", "RETIRED");
     }
@@ -194,7 +194,7 @@ class WriteSchemaTest {
                     .doesNotContain(testCaseKinds.stream().map(CodeListing::line).toArray(String[]::new));
         }
         // the closed sets of test_case_save stay its own as well
-        assertThat(opProperty(batch, "test_case_save", "priority").allowed()).containsExactly("P1", "P2", "P3");
+        assertThat(opProperty(batch, "test_case_save", "priority").allowed()).containsExactly("", "P1", "P2", "P3");
         assertThat(opProperty(batch, "test_case_save", "state").allowed()).containsExactly("ACTIVE", "RETIRED");
     }
 

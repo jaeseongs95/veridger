@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import java.io.IOException;
@@ -133,6 +134,30 @@ class ToolBindingEdgeTest {
         @McpTool(name = "shared_keys", description = "Variants that hold a key of the same name with another meaning.")
         public String call(@McpToolParam(required = false) List<SharedKeyOp> ops,
                 @McpToolParam(required = false) SharedKeyOp single) {
+            return "ok";
+        }
+    }
+
+    /** Components with a wire name of their own, and one whose annotation names none. */
+    public record RenamedChoices(
+            @JsonProperty("main_color") @Choice(from = Color.class) String mainColor,
+            @JsonProperty(required = true) @Choice(from = Color.class) String second) {
+    }
+
+    /** A union whose type key has the default name of Jackson. */
+    @JsonTypeInfo(use = JsonTypeInfo.Id.NAME)
+    @JsonSubTypes(@JsonSubTypes.Type(value = DefaultKeyVariant.class, name = "only"))
+    public sealed interface DefaultKeyUnion permits DefaultKeyVariant {
+    }
+
+    public record DefaultKeyVariant(@Choice(from = Color.class) String color) implements DefaultKeyUnion {
+    }
+
+    public static class WireNameAdapter {
+
+        @McpTool(name = "wire_names", description = "Keys whose wire name is not the Java name.")
+        public String call(@McpToolParam(required = false) RenamedChoices renamed,
+                @McpToolParam(required = false) DefaultKeyUnion union) {
             return "ok";
         }
     }
@@ -484,5 +509,24 @@ class ToolBindingEdgeTest {
                 .containsExactly(false, false);
         assertThatThrownBy(() -> SlotPath.parse("ops[]{op}.kind")).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> SlotPath.parse("ops[]{op=x.kind")).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("a slot is addressed by the key on the wire: the name of @JsonProperty, the component when it names none, and the "
+            + "default type key of a union that names none; an issue names the same key")
+    void slotsUseTheKeysOfTheWire() {
+        ToolBinding binding = find(new WireNameAdapter(), "wire_names");
+
+        assertThat(binding.choiceSlots()).extracting(ChoiceSlot::path)
+                .containsExactly("renamed.main_color", "renamed.second", "union{@type=only}.color");
+        assertThatThrownBy(() -> binding.call(Map.of(
+                "renamed", Map.of("main_color", "PINK", "second", "TEAL"),
+                "union", Map.of("@type", "only", "color", "GREY"))))
+                .isInstanceOfSatisfying(ValidationException.class, ex -> assertThat(ex.issues())
+                        .extracting(ValidationIssue::path)
+                        .containsExactly("renamed.main_color", "renamed.second", "union.color"));
+        assertThatThrownBy(() -> binding.call(Map.of("union", Map.of("color", "RED"))))
+                .isInstanceOfSatisfying(ValidationException.class, ex -> assertThat(ex.issues()).containsExactly(
+                        new ValidationIssue("union.@type", ValidationReason.REQUIRED, List.of(), List.of())));
     }
 }

@@ -26,11 +26,13 @@ import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.domain.model.ProjectAttrInput;
+import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.AttachmentCalls;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.Scenario;
+import org.veridger.mcp.tool.TestOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.testing.TestOwners;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -240,5 +242,51 @@ class TestIngestTransferTest {
         WriteOutputs.TestUpload syncedUpload = Objects.requireNonNull(synced.upload());
         assertThat(syncedUpload.state()).isEqualTo("PARSED");
         assertThat(syncedUpload.ticket()).isNull();
+    }
+
+    @Test
+    @DisplayName("TCM-MCP-11: a manifest staged for the union of milestone, milestone_ids and milestones is synced by ingest_id alone into each of them once, and into no other milestone")
+    void aStagedManifestKeepsEveryTargetMilestone(McpSession session, Scenario scenario,
+            @Autowired Environment environment) throws Exception {
+        String project = scenario.projectId();
+        MilestoneService milestones = scenario.bean(MilestoneService.class);
+        for (String name : List.of(MILESTONE, "M2", "M3", "M4")) {
+            milestones.add(project, name, null);
+        }
+        Map<String, String> ids = new LinkedHashMap<>();
+        milestones.list(project, true).forEach(milestone -> ids.put(milestone.name(), milestone.id()));
+        scenario.bean(ProjectAttributeService.class).set(project,
+                List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null, TestOwners.OWNER);
+        String author = scenario.actorWith("ingest", "test_sync", "test_upload");
+        byte[] bytes = """
+                {"format_version":2,"kind":"header","tool":"acme-discovery"}
+                {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"acme::one","title":"Acme one","purpose":"Verify one","framework":"junit"}
+                {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"acme::two","title":"Acme two","purpose":"Verify two","framework":"junit"}
+                """.getBytes(StandardCharsets.UTF_8);
+
+        // M1 is named twice, by its name and by its id
+        WriteOutputs.TestSynced staged = session.ok("ledger_test_sync", call(author, "project_id", project, "milestone",
+                MILESTONE, "milestone_ids", List.of(ids.get("M2"), ids.get(MILESTONE)), "milestones", List.of("M3"),
+                "upload", Map.of("size", bytes.length, "sha256", AttachmentCalls.sha256(bytes))),
+                WriteOutputs.TestSynced.class);
+        WriteOutputs.TestUpload upload = Objects.requireNonNull(staged.upload());
+        assertThat(post(environment, upload.ticket(), upload.ingestId(), 0, bytes).statusCode()).isEqualTo(200);
+
+        WriteOutputs.TestSynced synced = session.ok("ledger_test_sync", call(author, "project_id", project, "ingest_id",
+                upload.ingestId()), WriteOutputs.TestSynced.class);
+
+        assertThat(synced.milestoneIds()).containsExactlyInAnyOrder(ids.get(MILESTONE), ids.get("M2"), ids.get("M3"));
+        assertThat(synced.newCases()).isEqualTo(2);
+        assertThat(synced.linked()).as("two cases in each of three milestones").isEqualTo(6);
+        for (String name : List.of(MILESTONE, "M2", "M3")) {
+            assertThat(casesOf(session, project, name)).as(name).containsExactlyInAnyOrder("Acme one", "Acme two");
+        }
+        assertThat(casesOf(session, project, "M4")).isEmpty();
+    }
+
+    private static List<String> casesOf(McpSession session, String project, String milestone) {
+        TestOutputs.Tests catalog = session.ok("ledger_tests", Args.of().with("project", project)
+                .with("milestone", milestone).with("_hostAttestation", Scenario.AUTHOR), TestOutputs.Tests.class);
+        return Objects.requireNonNull(catalog.cases()).stream().map(TestOutputs.Case::title).toList();
     }
 }

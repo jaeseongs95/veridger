@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Stream;
 import org.assertj.core.groups.Tuple;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.MilestoneService;
@@ -20,10 +21,12 @@ import org.veridger.domain.rule.ToolContract;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.Calls;
+import org.veridger.mcp.support.Ledger;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.SchemaView;
+import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.TestOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.testing.TestOwners;
@@ -100,13 +103,14 @@ class TestCaseToolsTest {
         assertThat(save.properties()).containsKeys("id", "expected_version", "kind", "title", "purpose",
                 "preconditions", "steps", "expected_result", "priority", "test_ref", "framework", "source_path",
                 "tags", "state", "milestone_ids", "milestones", "_hostAttestation");
-        assertThat(save.at("priority").orElseThrow().allowed()).containsExactly("P1", "P2", "P3");
+        assertThat(save.at("priority").orElseThrow().allowed()).containsExactly("", "P1", "P2", "P3");
         assertThat(save.at("state").orElseThrow().allowed()).containsExactly("ACTIVE", "RETIRED");
 
         SchemaView sync = SchemaView.of(session.mapper(), session.tool("ledger_test_sync").inputSchema());
         assertThat(sync.required()).containsExactlyInAnyOrder("project_id", "reason", "operationKey");
         assertThat(sync.properties()).containsKeys("milestone_id", "milestone", "milestone_ids", "milestones",
                 "unlink_missing", "cases", "renames", "upload", "ingest_id", "source_ref", "_hostAttestation");
+        assertThat(sync.at("cases[].priority").orElseThrow().allowed()).containsExactly("", "P1", "P2", "P3");
         // a manifest file is always a manifest, so its upload names no format
         assertThat(sync.at("upload").orElseThrow().properties()).containsOnlyKeys("size", "sha256");
 
@@ -369,6 +373,47 @@ class TestCaseToolsTest {
     }
 
     @Test
+    @DisplayName("an empty priority clears the priority of a case in ledger_test_case_save and in ledger_batch, and leaves it as it "
+            + "is in ledger_test_sync; another text is refused with the allowed values")
+    void anEmptyPriorityClearsItOnEdit(McpSession session, Scenario scenario) {
+        String project = scenario.projectId();
+        enableTests(scenario);
+        String single = priorityCase(session, project, "prio.single");
+        String batched = priorityCase(session, project, "prio.batch");
+        String synced = priorityCase(session, project, "prio.sync");
+
+        session.ok("ledger_test_case_save", call(Scenario.AUTHOR, "project_id", project, "id", single,
+                "expected_version", 0L, "priority", ""), WriteOutputs.TestCaseSaved.class);
+        Map<String, Object> batchCall = call(Scenario.AUTHOR, "ops", List.of(Map.of("op", "test_case_save",
+                "project_id", project, "id", batched, "expected_version", 0L, "priority", "", "reason", Scenario.REASON)));
+        batchCall.remove("reason");
+        session.ok("ledger_batch", batchCall, JsonNode.class);
+        session.ok("ledger_test_sync", call(Scenario.AUTHOR, "project_id", project, "cases", List.of(Map.of(
+                "kind", "UNIT", "test_ref", "prio.sync", "title", "Synced again", "purpose", "Keeps its priority",
+                "priority", ""))), WriteOutputs.TestSynced.class);
+
+        assertThat(priorityOf(session, project, single)).isNull();
+        assertThat(priorityOf(session, project, batched)).isNull();
+        assertThat(priorityOf(session, project, synced)).isEqualTo("P1");
+
+        ToolError unknown = session.failed("ledger_test_case_save", call(Scenario.AUTHOR, "project_id", project,
+                "id", single, "expected_version", 1L, "priority", "P9"));
+        assertThat(unknown.code()).isEqualTo("VALIDATION_FAILED");
+        assertThat(unknown.issues()).extracting(ToolError.Issue::path).containsExactly("priority");
+    }
+
+    private static String priorityCase(McpSession session, String project, String ref) {
+        return session.ok("ledger_test_case_save", call(Scenario.AUTHOR, "project_id", project, "kind", "UNIT",
+                "title", "Case " + ref, "purpose", "Has a priority", "priority", "P1", "test_ref", ref),
+                WriteOutputs.TestCaseSaved.class).id();
+    }
+
+    private static @Nullable String priorityOf(McpSession session, String project, String id) {
+        return Objects.requireNonNull(session.ok("ledger_tests", read(project, "view", "case", "id", id),
+                TestOutputs.Tests.class).testCase()).priority();
+    }
+
+    @Test
     @DisplayName("TCM-MCP-07: ledger_link(test_case_milestone) links/unlinks across milestones, unlinked cases fail TEST_MILESTONE_EMPTY / TEST_CASE_NOT_IN_MILESTONE, and Anti-Gaming refuses unlinking/retiring unmet protected cases")
     void milestoneLinkAndAntiGamingProtection(McpSession session, Scenario scenario) {
         String project = scenario.projectId();
@@ -425,12 +470,12 @@ class TestCaseToolsTest {
         assertThat(retireRefused.code()).isEqualTo("VALIDATION_FAILED");
         assertThat(retireRefused.issues()).extracting(ToolError.Issue::path).containsExactly("state");
 
-        // 3) ledger_test_sync with unlink_missing=true omitting caseA refused
+        // 3) ledger_test_sync with unlink_missing=true omitting caseA refused, naming the option that would unlink it
         ToolError syncUnlinkRefused = session.failed("ledger_test_sync", call(Scenario.AUTHOR,
                 "project_id", project, "milestone_id", m1Id, "unlink_missing", true,
                 "cases", cases("ag.GuardTest#b")));
         assertThat(syncUnlinkRefused.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(syncUnlinkRefused.issues()).extracting(ToolError.Issue::path).containsExactly("cases");
+        assertThat(syncUnlinkRefused.issues()).extracting(ToolError.Issue::path).containsExactly("unlink_missing");
 
         // Anti-Gaming under open task scope (even when test_gate=N):
         // Link caseB to M1 and scope the task to both cases via PREFIX so removing satisfied caseA leaves caseB (afterCount=1)
@@ -635,6 +680,42 @@ class TestCaseToolsTest {
         assertThat(batch.path("results").get(0).path("title").asString()).isEqualTo("batch title");
         assertStored(Objects.requireNonNull(session.ok("ledger_tests", read(project, "view", "case", "id", batchId),
                 TestOutputs.Tests.class).testCase()), "batch", "E2E", m1Id);
+    }
+
+    @Test
+    @DisplayName("TCM-MCP-12: with the test gate on, ledger_record_deliverable and ledger_transition refuse to complete an issue and "
+            + "a task without a test scope as TESTS_INCOMPLETE and write nothing; tests_waived_reason completes them")
+    void workWithoutATestScopeCompletesOnlyWithAReason(McpSession session, Scenario scenario) {
+        String project = scenario.projectId();
+        enableTests(scenario);
+        setTestGate(scenario, true);
+        String attachment = Ledger.uploadEvidence(session, Scenario.AUTHOR);
+        String issue = session.ok("ledger_issue_save", Calls.IssueSave.create(project, "unscoped issue", Scenario.AUTHOR),
+                WriteOutputs.Saved.class).id();
+        String task = session.ok("ledger_task_save", Calls.TaskSave.create(project, "unscoped task", Scenario.AUTHOR),
+                WriteOutputs.Saved.class).id();
+        Args resolve = Ledger.withAttachment(session, Calls.RecordDeliverable.ofIssue(issue, "rev-gate-1", Scenario.AUTHOR),
+                attachment);
+        Args complete = Ledger.withAttachment(session, Calls.Transition.of("task", task, 1, "COMPLETED", Scenario.AUTHOR),
+                attachment);
+        List<ReadOutputs.History> before = Ledger.history(session, project);
+
+        ToolError issueRefused = session.failed("ledger_record_deliverable", resolve);
+        ToolError taskRefused = session.failed("ledger_transition", complete);
+
+        assertThat(issueRefused.code()).isEqualTo("TESTS_INCOMPLETE");
+        assertThat(issueRefused.details()).containsEntry("target", List.of("issue", issue))
+                .containsEntry("members", List.of("0")).doesNotContainKey("milestone_id");
+        assertThat(taskRefused.code()).isEqualTo("TESTS_INCOMPLETE");
+        assertThat(taskRefused.details()).containsEntry("target", List.of("task", task))
+                .containsEntry("members", List.of("0")).doesNotContainKey("milestone_id");
+        assertThat(Ledger.history(session, project)).isEqualTo(before);
+
+        String reason = "No automated test covers this change";
+        assertThat(session.ok("ledger_record_deliverable", resolve.with("tests_waived_reason", reason),
+                WriteOutputs.DeliverableRecorded.class).targetState()).isEqualTo("RESOLVED");
+        assertThat(session.ok("ledger_transition", complete.with("tests_waived_reason", reason),
+                WriteOutputs.Transitioned.class).to()).isEqualTo("COMPLETED");
     }
 
     @Test

@@ -2,7 +2,6 @@
 
 package org.veridger.mcp.reflection;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import java.lang.reflect.AnnotatedElement;
@@ -108,8 +107,7 @@ public final class ToolBindings {
             if (subTypes != null && typeInfo != null) {
                 // a component of a variant is the place of that variant only: two variants may hold a key of the
                 // same name with another meaning (the kind of a link is no kind of a test case)
-                String key = typeInfo.property().isEmpty() ? typeInfo.use().getDefaultPropertyName()
-                        : typeInfo.property();
+                String key = WireNames.typeKey(typeInfo);
                 for (JsonSubTypes.Type sub : subTypes.value()) {
                     if (sub.name().isEmpty()) {
                         throw new IllegalStateException("a variant of " + inner.getName() + " without a name: "
@@ -127,9 +125,7 @@ public final class ToolBindings {
     private void collectRecord(String parameter, String here, Class<?> recordType, List<CodeSlot> codes,
             List<ChoiceSlot> choices) {
         for (RecordComponent component : recordType.getRecordComponents()) {
-            JsonProperty wire = component.getAnnotation(JsonProperty.class);
-            String key = wire == null ? component.getName() : wire.value();
-            collect(parameter, here + "." + key, component, component.getGenericType(), codes, choices);
+            collect(parameter, here + "." + WireNames.of(component), component, component.getGenericType(), codes, choices);
         }
     }
 

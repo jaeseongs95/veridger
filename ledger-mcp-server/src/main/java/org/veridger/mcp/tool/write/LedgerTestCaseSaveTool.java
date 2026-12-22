@@ -44,7 +44,7 @@ public class LedgerTestCaseSaveTool implements ToolAdapter {
             @McpToolParam(description = "param.tc_steps", required = false) String steps,
             @McpToolParam(description = "param.tc_expected_result", required = false) String expected_result,
             @McpToolParam(description = "param.tc_priority", required = false)
-            @Choice(from = TestCasePriority.class) String priority,
+            @Choice(fixed = "", from = TestCasePriority.class) String priority,
             @McpToolParam(description = "param.tc_test_ref", required = false) String test_ref,
             @McpToolParam(description = "param.tc_framework", required = false) String framework,
             @McpToolParam(description = "param.tc_source_path", required = false) String source_path,

@@ -28,10 +28,10 @@ import org.springframework.util.StringUtils;
  * ({@code McpJsonSchemaGenerator}, victools with the Jackson and Swagger modules), and offers no hook to change the
  * result: the schema has no {@code additionalProperties} (spike report c8), it cannot list values that live in the
  * database and change while the server runs, and its descriptions are the annotation texts, not message-bundle
- * texts. The MCP SDK (2.1.0) takes a tool definition as given; {@code McpSyncServerCustomizer} changes the server
+ * texts. The MCP SDK (2.1.1) takes a tool definition as given; {@code McpSyncServerCustomizer} changes the server
  * specification, and the list filter ({@code McpSyncListFilter}) only decides whether a tool is visible. Evidence:
- * the bytecode of spring-ai-mcp-annotations 2.0.2, spring-ai-autoconfigure-mcp-server-common 2.0.2 and mcp-core
- * 2.1.0 ({@code javap}), and the spike report (SPIKE_REPORT.md, b and c).
+ * the bytecode of spring-ai-mcp-annotations 2.0.4, spring-ai-mcp 2.0.4 and mcp-core
+ * 2.1.1 ({@code javap}), and the spike report (SPIKE_REPORT.md, b and c).
  *
  * <p>Document (read): Spring AI reference "MCP Annotations - Server"
  * (<a href="https://docs.spring.io/spring-ai/reference/api/mcp/mcp-annotations-server.html">https://docs.spring.io/spring-ai/reference/api/mcp/mcp-annotations-server.html</a>). It does not describe a

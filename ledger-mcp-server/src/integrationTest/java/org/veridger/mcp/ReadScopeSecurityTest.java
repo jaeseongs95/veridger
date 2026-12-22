@@ -25,6 +25,7 @@ import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.ReadCase;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.Seed;
+import org.veridger.mcp.support.SharedSeed;
 import org.veridger.mcp.tool.AttachmentOutputs;
 import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.VerificationOutputs;
@@ -51,9 +52,8 @@ class ReadScopeSecurityTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.ReadCase#all")
     @DisplayName("Every read tool refuses unsigned calls (HOST_ATTESTATION_REQUIRED), zero-grant calls, and write-only calls without Scope.READ (SESSION_NOT_GRANTED)")
-    void everyReadToolEnforcesAttestationAndReadScope(ReadCase read, McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
-        String writeOnly = scenario.actorWith("writeonly", "issue", "spec", "task", "deliverable", "verify");
+    void everyReadToolEnforcesAttestationAndReadScope(ReadCase read, McpSession session, SharedSeed shared) {
+        Seed seed = shared.data();
 
         CallToolResult unsigned = session.callUnsigned(read.tool(), read.call(seed));
         assertThat(unsigned.isError()).as("%s unsigned must fail", read.tool()).isTrue();
@@ -64,7 +64,7 @@ class ReadScopeSecurityTest {
         assertThat(noGrantErr.code()).as("%s ungranted must fail", read.tool()).isEqualTo("SESSION_NOT_GRANTED");
 
         ToolError writeOnlyErr = session.failed(read.tool(),
-                Args.from(session.mapper(), read.call(seed)).with("_hostAttestation", writeOnly));
+                Args.from(session.mapper(), read.call(seed)).with("_hostAttestation", shared.writeOnly()));
         assertThat(writeOnlyErr.code()).as("%s write-only must fail", read.tool()).isEqualTo("SESSION_NOT_GRANTED");
     }
 
@@ -79,10 +79,7 @@ class ReadScopeSecurityTest {
 
     @Test
     @DisplayName("Project-taking read tools return identical SESSION_NOT_GRANTED for an existing ungranted project and a nonexistent project (zero existence oracle)")
-    void projectScopedReadsHaveNoExistenceOracle(McpSession session, Scenario projA) {
-        Seed.create(session, projA);
-        Scenario projB = projA.anotherProject();
-        Seed.create(session, projB);
+    void projectScopedReadsHaveNoExistenceOracle(McpSession session, Scenario projA, SharedSeed ungranted) {
         String readerA = projA.actorWith("readerA", "read");
         String missingProject = "NO_SUCH_PROJECT_" + UUID.randomUUID().toString().substring(0, 8);
 
@@ -91,13 +88,13 @@ class ReadScopeSecurityTest {
                 "ledger_history", "ledger_verifications");
         for (String tool : projectTools) {
             ToolError existing = session.failed(tool,
-                    Args.of().with("project", projB.projectId()).with("_hostAttestation", readerA));
+                    Args.of().with("project", ungranted.data().project()).with("_hostAttestation", readerA));
             ToolError nonexistent = session.failed(tool,
                     Args.of().with("project", missingProject).with("_hostAttestation", readerA));
             assertThat(existing.code()).as("%s on existing ungranted project", tool).isEqualTo("SESSION_NOT_GRANTED");
             assertThat(nonexistent.code()).as("%s on nonexistent project", tool).isEqualTo("SESSION_NOT_GRANTED");
         }
-        ToolError searchExisting = session.failed("ledger_search", Args.of().with("project", projB.projectId())
+        ToolError searchExisting = session.failed("ledger_search", Args.of().with("project", ungranted.data().project())
                 .with("keywords", List.of("seed")).with("_hostAttestation", readerA));
         ToolError searchMissing = session.failed("ledger_search", Args.of().with("project", missingProject)
                 .with("keywords", List.of("seed")).with("_hostAttestation", readerA));

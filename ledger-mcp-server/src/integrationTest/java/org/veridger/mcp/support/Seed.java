@@ -17,7 +17,8 @@ import org.veridger.testing.TestOwners;
  * Seeded baseline entities for parameterized read and write contract tests: an OPEN issue, a PLANNED spec, a PLANNED
  * task, an UNKNOWN criterion, a RESOLVED issue (version 2), a VERIFIED issue (with its verification history row), a
  * PROPOSED architecture decision record, a PASS verification record on the seeded spec, two automated test cases linked to
- * milestone M1 (test cases enabled), a pending work-rule proposal by {@link Scenario#RULE_PROPOSER}, and an owner
+ * milestone M1 (test cases enabled, the test gate off: the seeded issues and tasks have no test scope, and the tests complete
+ * them to see other things), a pending work-rule proposal by {@link Scenario#RULE_PROPOSER}, and an owner
  * staged work-rule draft on the project set (unpublished so head stays at rev 0).
  */
 public record Seed(String project, String setCode, String issue, long issueHistoryId, String spec, String task,
@@ -64,7 +65,8 @@ public record Seed(String project, String setCode, String issue, long issueHisto
                 Calls.RecordVerification.of(project, "spec", spec.id(), Scenario.AUTHOR),
                 WriteOutputs.VerificationRecorded.class);
         scenario.bean(ProjectAttributeService.class).set(project,
-                java.util.List.of(new ProjectAttrInput("test_cases", java.util.List.of("Y"), null)), null,
+                java.util.List.of(new ProjectAttrInput("test_cases", java.util.List.of("Y"), null),
+                        new ProjectAttrInput("test_gate", java.util.List.of("N"), null)), null,
                 TestOwners.OWNER);
         session.ok("ledger_test_sync", Calls.TestSync.of(project, TEST_MILESTONE, TEST_CASES, Scenario.AUTHOR),
                 WriteOutputs.TestSynced.class);

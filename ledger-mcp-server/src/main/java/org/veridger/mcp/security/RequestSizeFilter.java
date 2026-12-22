@@ -14,11 +14,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
 /**
- * The request body limit of the MCP server, {@code ledger.mcp.max-request-size}: the shared {@link BoundedBodyFilter} (where the
+ * The request body limit of the MCP endpoint, {@code ledger.mcp.max-request-size}: the shared {@link BoundedBodyFilter} (where the
  * reasons for a filter of ours and the reading of a body without a length are written down) with the refusal of this server,
  * {@link RequestTooLargeException}, which the one HTTP error advice renders as 413. When attachments are configured and the
  * manifest of an upload may be larger than the default limit, the limit is raised to the manifest limit plus the envelope of the
- * call, unless the operator set a limit below the default.
+ * call, unless the operator set a limit below the default. The other endpoints have {@link PublicRequestSizeFilter}.
  *
  * <p>The filter is a component; {@code McpWebConfiguration} registers it (URL pattern and order).
  */

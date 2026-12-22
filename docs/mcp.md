@@ -221,10 +221,10 @@ checked. A reviewer's `VERIFIED`, the undoing of a return, and records completed
 In `ledger_batch`, an `op=record_verification` before a transition of the same target counts for that completion.
 
 When a project has test cases and its test gate on (`tests_enabled` and `test_gate` in `ledger_projects`), the same
-completions of an issue or task that has a test scope (`op=test_scope`) also need every active enabled case linked to
-the scope's milestone to be met: passed, or waived by a reviewer, by results published after the case's `linked_seq` and
-after the last rework return.
-Otherwise, the completion is refused with `TESTS_INCOMPLETE`. Give `tests_waived_reason` to complete anyway: the reason is
+completions of an issue or task also need a test scope (`op=test_scope`) that holds at least one active enabled case linked to
+the scope's milestone, with every such case met: passed, or waived by a reviewer, by results published after the case's
+`linked_seq` and after the last rework return.
+Otherwise, also when the issue or task has no test scope, the completion is refused with `TESTS_INCOMPLETE`. Give `tests_waived_reason` to complete anyway: the reason is
 kept with the counts it was decided on, and `ledger_attention` lists the issue or task as
 `RESOLVED_TESTS_WAIVED` or `DONE_TESTS_WAIVED` until a reviewer verifies it, or until it moves again. A failure of a case of the scope
 that is published after the completion lists it as `RESOLVED_THEN_FAILED` or
@@ -345,7 +345,7 @@ A project's effective work rules merge its linked global (`all-projects`) sets, 
 | `VERIFY_NEEDS_REVIEWER_LOGIN` | Set, withdraw or correct a verification with `ledger_review` or `ledger_review_correct` from a session with a live `verify` grant on the project; `ledger_transition`, `ledger_correct` and `ledger_batch` cannot. |
 | `SAME_SESSION` | Assign a reviewer who meets the independence requirements for the record. |
 | `VERIFICATION_REQUIRED` | The project requires verification records and the issue or task has no latest record that passed. `error.details` names the gap: `NONE` (no record), `LATEST_FAILED` (the latest record failed) or `STALE_AFTER_RETURN` (the latest passing record is older than the last rework return). Check the work and record it with `ledger_record_verification` (`result` `PASS`), then complete again. To complete without a check, give `verification_waived_reason`. To record a deliverable without completing, pass `mark_done=false`. |
-| `TESTS_INCOMPLETE` | The project's test gate is on and the test scope of the issue or task has an active enabled linked case that is not met, or no matching case at all. `error.details` gives `target`, `milestone_id`, `members`, `not_run`, `fail`, `error`, `skip`, and `unstable`. Publish results, have a reviewer waive the case, or give `tests_waived_reason`. |
+| `TESTS_INCOMPLETE` | The project's test gate is on and the issue or task has no test scope, or its scope has an active enabled linked case that is not met, or no matching case at all. `error.details` gives `target`, `milestone_id` (left out without a scope), `members`, `not_run`, `fail`, `error`, `skip`, and `unstable`. Set a test scope, publish results, have a reviewer waive the case, or give `tests_waived_reason`. |
 | `MILESTONE_NOT_ACTIVE` | Target an `ACTIVE` milestone, or ask the owner to restore a `CLOSED` or `ARCHIVED` milestone in the admin web before creating or linking records. |
 | `RULES_NOT_ACKNOWLEDGED` | Read the project's published rules with `ledger_rules` and call `ledger_rules_ack` with the current `rules_rev` and `rules_sha256` before writing. |
 | `RULES_REV_MISMATCH` | A newer work-rule revision was published; fetch the latest revision with `ledger_rules` and acknowledge the new `rules_rev` and `rules_sha256`. |

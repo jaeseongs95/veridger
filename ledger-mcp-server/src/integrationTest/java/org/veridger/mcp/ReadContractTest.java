@@ -49,6 +49,7 @@ import org.veridger.mcp.support.ReadCase;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.SchemaView;
 import org.veridger.mcp.support.Seed;
+import org.veridger.mcp.support.SharedSeed;
 import org.veridger.mcp.support.ToolNames;
 import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.testing.TestOwners;
@@ -69,10 +70,10 @@ class ReadContractTest {
     @MethodSource("org.veridger.mcp.support.ReadCase#all")
     @DisplayName("MCR-001: a read tool declares a closed input with _hostAttestation, an output schema that "
             + "its result validates against, and refuses an unknown argument")
-    void aReadToolKeepsItsContract(ReadCase read, McpSession session, Scenario scenario) {
+    void aReadToolKeepsItsContract(ReadCase read, McpSession session, SharedSeed shared) {
         Tool tool = session.tool(read.tool());
         SchemaView input = SchemaView.of(session.mapper(), tool.inputSchema());
-        Seed seed = Seed.create(session, scenario);
+        Seed seed = shared.data();
 
         CallToolResult result = session.call(read.tool(), read.call(seed));
         ValidationResponse validation = McpJsonDefaults.getSchemaValidator().validate(tool.outputSchema(),
@@ -656,8 +657,8 @@ class ReadContractTest {
     }
 
     @Test
-    void mixedDetailSelectionAndPaginationAvoidLargeResponses(McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+    void mixedDetailSelectionAndPaginationAvoidLargeResponses(McpSession session, SharedSeed shared) {
+        Seed seed = shared.data();
         var ids = List.of(seed.issue(), seed.spec(), seed.task(), seed.criterion());
         var all = Args.of().with("ids", ids).with("include_details", true);
         ReadOutputs.Got data = session.ok("ledger_get", all, ReadOutputs.Got.class);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.mcp;
+package org.veridger.mcp.hook;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,7 +21,6 @@ import org.veridger.attestation.AttestationToken;
 import org.veridger.attestation.KeyBlock;
 import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.Calls;
-import org.veridger.mcp.support.HookProcess;
 import org.veridger.mcp.support.Ledger;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
@@ -45,12 +45,12 @@ class HookRoundTripTest {
     private static final TypeReference<LinkedHashMap<String, Object>> OBJECT = new TypeReference<>() {
     };
 
-    private Path residentWork;
-    private Path residentKeys;
+    private @Nullable Path residentWork;
+    private @Nullable Path residentKeys;
 
     @AfterEach
     void endTheResidentProgram() throws IOException {
-        if (residentWork != null) {
+        if (residentWork != null && residentKeys != null) {
             HookProcess.stop(residentWork, residentKeys);
         }
     }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.mcp.support;
+package org.veridger.mcp.hook;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -17,7 +17,7 @@ import org.veridger.testing.ChildEnvironment;
  * folder: {@link #start} starts the resident program of the test, which lives in that home folder and which {@link #stop} ends.
  * The path of the jar comes from the build ({@code ledger.hook.jar}).
  */
-public final class HookProcess {
+final class HookProcess {
 
     private static final Path JAR = Path.of(System.getProperty("ledger.hook.jar"));
     private static final Path JAVA = Path.of(System.getProperty("java.home"), "bin", "java");

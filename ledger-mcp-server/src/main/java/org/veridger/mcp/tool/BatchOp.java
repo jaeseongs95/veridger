@@ -151,7 +151,7 @@ public sealed interface BatchOp {
             @JsonProperty("kind") @CommonCode(group = org.veridger.domain.rule.CodeGroup.TEST_CASE_KIND) String kind, @JsonProperty("title") String title,
             @JsonProperty("purpose") String purpose, @JsonProperty("preconditions") @Nullable String preconditions,
             @JsonProperty("steps") @Nullable String steps, @JsonProperty("expected_result") @Nullable String expectedResult,
-            @JsonProperty("priority") @Choice(from = org.veridger.domain.rule.TestCasePriority.class) String priority,
+            @JsonProperty("priority") @Choice(fixed = "", from = org.veridger.domain.rule.TestCasePriority.class) String priority,
             @JsonProperty("test_ref") @Nullable String testRef,
             @JsonProperty("framework") @Nullable String framework, @JsonProperty("source_path") @Nullable String sourcePath,
             @JsonProperty("tags") @Nullable List<String> tags,

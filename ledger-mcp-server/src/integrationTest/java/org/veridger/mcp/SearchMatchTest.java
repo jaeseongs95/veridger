@@ -11,9 +11,9 @@ import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
-import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.SchemaView;
 import org.veridger.mcp.support.Seed;
+import org.veridger.mcp.support.SharedSeed;
 import org.veridger.mcp.tool.ReadOutputs;
 
 /**
@@ -41,8 +41,8 @@ class SearchMatchTest {
 
     @Test
     @DisplayName("MCC-PRN-04: match ANY (also the default) finds an item with one of the keywords, ALL only an item with all of them")
-    void mccPrn04_anyAndAllMatchDifferently(McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+    void mccPrn04_anyAndAllMatchDifferently(McpSession session, SharedSeed shared) {
+        Seed seed = shared.data();
         Args both = Args.of().with("project", seed.project()).with("keywords", List.of("open", "issue"));
 
         List<String> any = found(session, both.with("match", "ANY"));
@@ -56,8 +56,8 @@ class SearchMatchTest {
 
     @Test
     @DisplayName("MCC-PRN-04: any other match value is refused as VALIDATION_FAILED on match, naming ANY and ALL, and finds nothing")
-    void mccPrn04_anotherValueIsRefused(McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+    void mccPrn04_anotherValueIsRefused(McpSession session, SharedSeed shared) {
+        Seed seed = shared.data();
 
         for (String value : List.of("NONE", "SOME", "BOTH")) {
             ToolError error = session.failed("ledger_search",

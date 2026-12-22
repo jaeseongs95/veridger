@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
@@ -49,11 +50,15 @@ import org.veridger.domain.rule.LifecycleState;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.ToolContract;
+import org.veridger.domain.value.TestCaseId;
 import org.veridger.domain.value.TextRule;
 import org.veridger.mcp.catalog.ToolCatalog;
 import org.veridger.mcp.support.ToolNames;
 import org.veridger.mcp.tool.AttachmentOutputs;
+import org.veridger.mcp.tool.BatchOp;
+import org.veridger.mcp.tool.Choice;
 import org.veridger.mcp.tool.ReadOutputs;
+import org.veridger.mcp.tool.TestCaseInput;
 
 /**
  * what the descriptions say is what the server does. The tests read the message bundles (the English one is the text
@@ -824,5 +829,68 @@ class ToolDescriptionsTest {
                     .doesNotContainIgnoringCase("defect").doesNotContainIgnoringCase("reopen")
                     .doesNotContainPattern("\\brole\\b");
         }
+    }
+
+    @Test
+    @DisplayName("an empty priority is described where it is accepted: it clears the priority on an edit and changes nothing in a sync")
+    void theEmptyPriorityIsDescribedAndAccepted() {
+        assertThat(en("param.tc_priority")).contains("P1, P2, or P3", "\"\" clears on edit");
+        assertThat(ko("param.tc_priority")).contains("P1, P2, P3", "수정 시 \"\" 비움");
+        assertThat(en("param.test_cases")).contains("priority (P1/P2/P3; \"\" as omitted: unchanged)");
+        assertThat(ko("param.test_cases")).contains("priority(P1/P2/P3; \"\"는 생략과 같이 유지)");
+
+        List<AnnotatedElement> declared = List.of(
+                Arrays.stream(toolMethods().get("ledger_test_case_save").getParameters())
+                        .filter(parameter -> "priority".equals(parameter.getName())).findFirst().orElseThrow(),
+                component(BatchOp.TestCaseSave.class), component(TestCaseInput.class));
+        for (AnnotatedElement priority : declared) {
+            assertThat(priority.getAnnotation(Choice.class).fixed()).as("%s", priority).containsExactly("");
+        }
+    }
+
+    private static RecordComponent component(Class<?> record) {
+        return Arrays.stream(record.getRecordComponents()).filter(component -> "priority".equals(component.getName()))
+                .findFirst().orElseThrow();
+    }
+
+    @Test
+    @DisplayName("both languages say the same about a decision made on create, the milestone of a test scope, the case of a waiver "
+            + "and the IDs a test view takes")
+    void bothLanguagesStateTheSameConditions() {
+        assertThat(en("tool.ledger_adr_save")).contains("starts PROPOSED unless status is ACCEPTED or REJECTED",
+                "need adr_update, also on create");
+        assertThat(ko("tool.ledger_adr_save")).contains("status가 ACCEPTED·REJECTED가 아니면 PROPOSED로 시작",
+                "생성할 때도 adr_update 필요");
+        assertThat(en("param.adr_status")).contains("may be created ACCEPTED or REJECTED at once");
+        assertThat(ko("param.adr_status")).contains("바로 ACCEPTED 또는 REJECTED로 만들 수 있음");
+
+        assertThat(en("param.ops")).contains("defaults to the one its selectors read, else the item's only one",
+                "the item must be in that milestone", "case_id or test_ref of an active linked case",
+                "a reviewer decides with ledger_review");
+        assertThat(ko("param.ops")).contains("선택자가 읽는 마일스톤, 선택자가 없으면 항목의 유일한 마일스톤",
+                "항목이 그 마일스톤에 있어야 함", "활성 연결 케이스의 case_id 또는 test_ref", "검토자가 ledger_review로 결정");
+
+        for (ResourceBundle bundle : List.of(EN, KO)) {
+            assertThat(bundle.getString("param.test_view_id")).contains("<PROJECT_CODE>-TC-<KIND>-<NNNN>",
+                    "<PROJECT_CODE>-TR-NNNN");
+        }
+        assertThat(en("param.test_view_id")).contains("a pre-17 ID <PROJECT_CODE>-TC-<6+ digits> finds the case that replaced it");
+        assertThat(ko("param.test_view_id")).contains("17 이전 ID <PROJECT_CODE>-TC-<6자리 이상 숫자>는 이를 대체한 케이스를 찾음");
+        assertThat(TestCaseId.isPreV17Format("APP-TC-000001")).isTrue();
+        assertThat(TestCaseId.isPreV17Format("APP-TC-00001")).isFalse();
+    }
+
+    @Test
+    @DisplayName("every text of the test gate says that a completion needs a met, non-empty test scope, and that a missing, empty or "
+            + "unmet one needs tests_waived_reason")
+    void theTestGateNeedsAScope() {
+        for (String key : List.of("tool.ledger_transition", "tool.ledger_record_deliverable", "param.mark_done")) {
+            assertThat(en(key)).as(key).contains("test_gate", "a met, non-empty test scope or tests_waived_reason");
+            assertThat(ko(key)).as(key).contains("test_gate", "비어 있지 않고 충족된 테스트 범위 또는 tests_waived_reason");
+        }
+        assertThat(en("tool.ledger_projects")).contains("test_gate that completing issues and tasks needs a met, non-empty test scope");
+        assertThat(ko("tool.ledger_projects")).contains("test_gate는 이슈·작업 완료에 비어 있지 않고 충족된 테스트 범위가 필요한지");
+        assertThat(en("param.tests_waived_reason")).contains("an issue or task whose test scope is missing, empty or unmet");
+        assertThat(ko("param.tests_waived_reason")).contains("테스트 범위가 없거나 비었거나 충족되지 않은 이슈·작업");
     }
 }

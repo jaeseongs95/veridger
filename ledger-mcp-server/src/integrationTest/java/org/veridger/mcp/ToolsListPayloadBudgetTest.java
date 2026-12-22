@@ -15,8 +15,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestReporter;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
-import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.Seed;
+import org.veridger.mcp.support.SharedSeed;
 
 /**
  * Measured payload budgets for {@code tools/list} and primary read tool responses over the real MCP transport,
@@ -73,9 +73,9 @@ class ToolsListPayloadBudgetTest {
 
     @Test
     @DisplayName("primary read responses omit null/empty auxiliary envelope fields and stay compact on seeded data")
-    void primaryReadResponsesStayCompactAndOmitNullAuxiliaryFields(McpSession session, Scenario scenario,
+    void primaryReadResponsesStayCompactAndOmitNullAuxiliaryFields(McpSession session, SharedSeed shared,
             TestReporter reporter) {
-        Seed seed = Seed.create(session, scenario);
+        Seed seed = shared.data();
 
         CallToolResult projects = session.call("ledger_projects", Map.of("project", seed.project(), "include_milestones", true));
         CallToolResult got = session.call("ledger_get", Map.of(
