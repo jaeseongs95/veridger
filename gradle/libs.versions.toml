@@ -37,6 +37,13 @@ jna = "5.19.1"
 # CommonMark Java 0.33.0 (BSD-2-Clause, zero transitive dependencies): safe server-side GFM rendering in ledger-admin-web.
 commonmark = "0.33.0"
 
+# Apache Maven and the two plugins that the profiles of adapters/maven name (test-only; on no classpath): the process tests of
+# ledger-test-adapter run those profiles with them. The plugin versions are those of adapters/maven/veridger-profile.xml; what the
+# plugins need is listed in ledger-test-adapter/maven-test-repository.txt.
+maven = "3.10.3"
+mavenSurefire = "3.5.2"
+mavenExec = "3.6.4"
+
 [plugins]
 spring-boot = { id = "org.springframework.boot", version.ref = "springBoot" }
 spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
@@ -84,3 +91,8 @@ commonmark-ext-gfm-tables = { module = "org.commonmark:commonmark-ext-gfm-tables
 commonmark-ext-gfm-strikethrough = { module = "org.commonmark:commonmark-ext-gfm-strikethrough", version.ref = "commonmark" }
 # CommonMark GFM task list items extension (BSD-2-Clause).
 commonmark-ext-task-list-items = { module = "org.commonmark:commonmark-ext-task-list-items", version.ref = "commonmark" }
+# The Maven distribution (its bin zip) and the plugins of the Maven profiles (test-only): see the comment above the version of Maven.
+maven-distribution = { module = "org.apache.maven:apache-maven", version.ref = "maven" }
+maven-surefire-plugin = { module = "org.apache.maven.plugins:maven-surefire-plugin", version.ref = "mavenSurefire" }
+maven-surefire-junit-platform = { module = "org.apache.maven.surefire:surefire-junit-platform", version.ref = "mavenSurefire" }
+maven-exec-plugin = { module = "org.codehaus.mojo:exec-maven-plugin", version.ref = "mavenExec" }

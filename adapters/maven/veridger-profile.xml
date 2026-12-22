@@ -36,7 +36,7 @@
   <properties>
     <veridger.adapter.version>18.0.0</veridger.adapter.version>
     <veridger.surefire.version>3.5.2</veridger.surefire.version>
-    <veridger.exec.plugin.version>3.5.0</veridger.exec.plugin.version>
+    <veridger.exec.plugin.version>3.6.4</veridger.exec.plugin.version>
     <veridger.manifest.out>${project.build.directory}/veridger/manifest.ndjson</veridger.manifest.out>
     <veridger.results.out>${project.build.directory}/veridger/results.ndjson</veridger.results.out>
     <veridger.framework>junit5</veridger.framework>

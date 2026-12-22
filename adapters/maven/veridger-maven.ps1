@@ -7,7 +7,8 @@
 # veridger-tests profile (pass -Pveridger-tests as an extra argument). It deletes the named files before Maven runs and
 # fails when Maven ends without writing them, so a file of an earlier run never passes for this one.
 
-[CmdletBinding()]
+# Without positional binding, a goal among the extra arguments (exec:java@veridger-discover) goes to Maven and to no parameter.
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [string]$ManifestOut = "",
     [string]$ResultsOut = "",
