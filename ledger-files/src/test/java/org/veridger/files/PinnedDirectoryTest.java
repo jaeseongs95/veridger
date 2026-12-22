@@ -11,23 +11,34 @@ import com.sun.jna.ptr.IntByReference;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.ClosedDirectoryStreamException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jspecify.annotations.Nullable;
+import org.veridger.testing.files.InMemoryFileSystem;
 
 class PinnedDirectoryTest {
+
+    /** The folder of the fake kernel. */
+    private static final Path STAGED = Path.of("C:\\staged");
+    /** {@link #STAGED} as the kernel is asked for it, and as it names it. */
+    private static final String STAGED_FINAL = "\\\\?\\C:\\staged";
 
     @Test
     @DisplayName("open, writeAtomic, readAllBytes, moveWithin, openDirectory, listNames, deleteIfExists and idempotent close work")
@@ -144,7 +155,7 @@ class PinnedDirectoryTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "", "   ", ".", "..", "a/b", "a\\b", "a:b", "a\0b", "../escape", "file.", "file ", "CON", "NUL.txt", "COM1",
-            "LPT¹"
+            "LPT¹", "CLOCK$", "clock$.txt", "a\u202Etxt.exe", "\u2066a", "a\u200F"
     })
     @DisplayName("child operations reject unsafe single-segment names")
     void rejectsUnsafeChildNames(String badName, @TempDir Path temp) throws IOException {
@@ -195,10 +206,8 @@ class PinnedDirectoryTest {
     @DisplayName("WindowsPinnedDirectory seam enforces share flags, reparse refusal, atomic write, disposition delete and swap detection")
     void windowsBoundarySeamChecksContract() throws IOException {
         FakeKernel32 fake = new FakeKernel32();
-        Path logical = Path.of("C:\\staged");
-        fake.addDirectory("C:\\staged", "\\\\?\\C:\\staged", 101, 2, 3, false);
 
-        try (PinnedDirectory pinned = WindowsPinnedDirectory.open(fake, logical)) {
+        try (PinnedDirectory pinned = WindowsPinnedDirectory.open(fake, STAGED)) {
             assertThat(fake.lastDirShareMode & WindowsPinnedDirectory.FILE_SHARE_DELETE).isZero();
             assertThat(fake.lastDirFlags & WindowsPinnedDirectory.FILE_FLAG_BACKUP_SEMANTICS).isNotZero();
             assertThat(fake.lastDirFlags & WindowsPinnedDirectory.FILE_FLAG_OPEN_REPARSE_POINT).isNotZero();
@@ -206,15 +215,15 @@ class PinnedDirectoryTest {
             fake.partialWriteStep = 3;
             byte[] payload = "0123456789".getBytes(StandardCharsets.UTF_8);
             pinned.writeAtomic("item.bin", payload);
-            assertThat(fake.lastMoveFlags).isEqualTo(
-                    WindowsPinnedDirectory.MOVEFILE_REPLACE_EXISTING | WindowsPinnedDirectory.MOVEFILE_WRITE_THROUGH);
+            assertThat(fake.renames).as("nothing was there, so the rename has no right to replace").containsExactly(
+                    new Rename(WindowsPinnedDirectory.FILE_RENAME_INFO_EX,
+                            WindowsPinnedDirectory.FILE_RENAME_FLAG_POSIX_SEMANTICS, STAGED_FINAL + "\\item.bin"));
             assertThat(fake.flushCount).isEqualTo(1);
             assertThat(pinned.readAllBytes("item.bin", 10)).isEqualTo(payload);
             assertThatThrownBy(() -> pinned.readAllBytes("item.bin", 5)).isInstanceOf(FileSystemException.class);
 
-            fake.addEntry("\\\\?\\C:\\staged\\linkdir",
-                    WindowsPinnedDirectory.FILE_ATTRIBUTE_DIRECTORY | WindowsPinnedDirectory.FILE_ATTRIBUTE_REPARSE_POINT,
-                    new byte[0], 101, 9, 9);
+            fake.addDirectory("\\\\?\\C:\\staged\\linkdir", "\\\\?\\C:\\staged\\linkdir", 9).attributes |=
+                    WindowsPinnedDirectory.FILE_ATTRIBUTE_REPARSE_POINT;
             assertThat(pinned.isDirectory("linkdir")).isFalse();
             assertThat(pinned.isRegularFile("linkdir")).isFalse();
             assertThatThrownBy(() -> pinned.openDirectory("linkdir")).isInstanceOf(FileSystemException.class);
@@ -235,9 +244,9 @@ class PinnedDirectoryTest {
             assertThat(fake.entries).doesNotContainKey("\\\\?\\C:\\staged\\item.bin");
 
             // Flush failure cleans up temp file without leaving partial entries behind.
-            fake.failFlush = true;
+            fake.failFlush = 5;
             assertThatThrownBy(() -> pinned.writeAtomic("broken.bin", payload)).isInstanceOf(IOException.class);
-            fake.failFlush = false;
+            fake.failFlush = 0;
             assertThat(fake.entries.keySet())
                     .noneMatch(key -> key.contains(".pinned-") || key.endsWith("broken.bin"));
 
@@ -270,9 +279,218 @@ class PinnedDirectoryTest {
         })).isInstanceOf(IllegalStateException.class);
     }
 
+    @Test
+    @DisplayName("a file that has another name is refused by its open handle: read, moved, replaced, deleted and asked for as a file, "
+            + "and nothing is renamed or deleted")
+    void windowsBoundaryRefusesHardLinks() throws IOException {
+        FakeKernel32 fake = new FakeKernel32();
+        fake.addFile("plain.bin", 1);
+        fake.addFile("linked.bin", 2);
+        try (PinnedDirectory pinned = WindowsPinnedDirectory.open(fake, STAGED)) {
+            for (ThrowingCallable refused : new ThrowingCallable[] {() -> pinned.readAllBytes("linked.bin", 10),
+                    () -> pinned.isRegularFile("linked.bin"), () -> pinned.moveWithin("linked.bin", "other.bin"),
+                    () -> pinned.moveWithin("linked.bin", "linked.bin"), () -> pinned.moveWithin("plain.bin", "linked.bin"),
+                    () -> pinned.writeAtomic("linked.bin", new byte[] {1}), () -> pinned.deleteIfExists("linked.bin")}) {
+                assertThatThrownBy(refused).isInstanceOf(FileSystemException.class).hasMessageContaining("hard link");
+            }
+            assertThat(pinned.isRegularFile("plain.bin")).isTrue();
+            assertThat(pinned.isDirectory("linked.bin")).isFalse();
+        }
+        assertThat(fake.renames).isEmpty();
+        assertThat(fake.dispositionDeletes).isZero();
+        assertThat(fake.handles).as("every handle is closed").isEmpty();
+    }
+
+    @Test
+    @DisplayName("an entry that takes the name of the target after it was looked at is looked at as well: a link or a second name is "
+            + "refused and the temporary file is gone, a plain file is replaced, and a name that keeps coming and going is an error")
+    void windowsBoundaryLooksAtATargetThatAppears() throws IOException {
+        String target = STAGED_FINAL + "\\item.bin";
+        for (Entry intruder : new Entry[] {
+                new Entry(WindowsPinnedDirectory.FILE_ATTRIBUTE_REPARSE_POINT, new byte[0], 101, 8, 1, target),
+                new Entry(WindowsPinnedDirectory.FILE_ATTRIBUTE_DIRECTORY, new byte[0], 101, 8, 2, target),
+                new Entry(WindowsPinnedDirectory.FILE_ATTRIBUTE_NORMAL, new byte[0], 101, 8, 3, target).named(2)}) {
+            FakeKernel32 fake = new FakeKernel32();
+            fake.beforeRename = () -> fake.entries.put(target, intruder);
+            try (PinnedDirectory pinned = WindowsPinnedDirectory.open(fake, STAGED)) {
+                assertThatThrownBy(() -> pinned.writeAtomic("item.bin", new byte[] {1})).isInstanceOf(FileSystemException.class);
+            }
+            assertThat(fake.entries).containsEntry(target, intruder);
+            assertThat(fake.entries.keySet()).noneMatch(key -> key.contains(".pinned-"));
+            assertThat(fake.handles).isEmpty();
+        }
+
+        FakeKernel32 plain = new FakeKernel32();
+        plain.beforeRename = () -> plain.addFile("item.bin", 1);
+        try (PinnedDirectory pinned = WindowsPinnedDirectory.open(plain, STAGED)) {
+            pinned.writeAtomic("item.bin", new byte[] {7});
+            assertThat(pinned.readAllBytes("item.bin", 1)).containsExactly(7);
+        }
+
+        FakeKernel32 flapping = new FakeKernel32();
+        flapping.addFile("source.bin", 1);
+        flapping.renameErrors.put(WindowsPinnedDirectory.FILE_RENAME_INFO_EX, WindowsPinnedDirectory.ERROR_ALREADY_EXISTS);
+        try (PinnedDirectory pinned = WindowsPinnedDirectory.open(flapping, STAGED)) {
+            assertThatThrownBy(() -> pinned.moveWithin("source.bin", "item.bin")).isInstanceOf(FileAlreadyExistsException.class);
+        }
+        assertThat(flapping.renames).hasSize(3);
+    }
+
+    @Test
+    @DisplayName("a volume without POSIX renames is asked for the plain rename; another error of the rename is told with its number "
+            + "and leaves neither a temporary file nor an open handle")
+    void windowsBoundaryFallsBackToThePlainRename() throws IOException {
+        for (int unsupported : new int[] {WindowsPinnedDirectory.ERROR_INVALID_FUNCTION,
+                WindowsPinnedDirectory.ERROR_NOT_SUPPORTED, WindowsPinnedDirectory.ERROR_INVALID_PARAMETER}) {
+            FakeKernel32 fake = new FakeKernel32();
+            fake.addFile("item.bin", 1);
+            fake.renameErrors.put(WindowsPinnedDirectory.FILE_RENAME_INFO_EX, unsupported);
+            try (PinnedDirectory pinned = WindowsPinnedDirectory.open(fake, STAGED)) {
+                pinned.writeAtomic("item.bin", new byte[] {7});
+                assertThat(pinned.readAllBytes("item.bin", 1)).containsExactly(7);
+            }
+            assertThat(fake.renames.getLast()).isEqualTo(new Rename(WindowsPinnedDirectory.FILE_RENAME_INFO,
+                    WindowsPinnedDirectory.FILE_RENAME_FLAG_REPLACE_IF_EXISTS, STAGED_FINAL + "\\item.bin"));
+        }
+
+        FakeKernel32 denied = new FakeKernel32();
+        denied.renameErrors.put(WindowsPinnedDirectory.FILE_RENAME_INFO_EX, 5);
+        try (PinnedDirectory pinned = WindowsPinnedDirectory.open(denied, STAGED)) {
+            assertThatThrownBy(() -> pinned.writeAtomic("item.bin", new byte[] {7})).isInstanceOf(FileSystemException.class)
+                    .hasMessageContaining("rename").hasMessageContaining("error 5");
+        }
+        assertThat(denied.renames).hasSize(1);
+        assertThat(denied.entries.keySet()).noneMatch(key -> key.contains(".pinned-") || key.endsWith("item.bin"));
+        assertThat(denied.handles).isEmpty();
+    }
+
+    @Test
+    @DisplayName("a failure to close or to clean up is kept as a suppressed exception of what failed before, with its error number, "
+            + "and is thrown itself when nothing else failed")
+    void windowsBoundaryKeepsTheFirstFailure() throws IOException {
+        FakeKernel32 fake = new FakeKernel32();
+        fake.addFile("item.bin", 1);
+        fake.addFile("linked.bin", 2);
+        try (PinnedDirectory pinned = WindowsPinnedDirectory.open(fake, STAGED)) {
+            fake.failClose = path -> path.contains(".pinned-");
+            fake.failFlush = 1117;
+            fake.failDisposition = 5;
+            assertThatThrownBy(() -> pinned.writeAtomic("new.bin", new byte[] {1}))
+                    .hasMessageContaining("FlushFileBuffers failed with error 1117")
+                    .satisfies(failure -> assertThat(failure.getSuppressed()).extracting(Throwable::getMessage).satisfiesExactly(
+                            delete -> assertThat(delete).contains("(delete) failed with error 5"),
+                            close -> assertThat(close).contains("CloseHandle failed with error 6")));
+            fake.failFlush = 0;
+            fake.failDisposition = 0;
+
+            fake.failClose = path -> path.endsWith(".bin");
+            assertThatThrownBy(() -> pinned.readAllBytes("linked.bin", 10)).hasMessageContaining("hard link")
+                    .satisfies(PinnedDirectoryTest::suppressesTheCloseFailure);
+            assertThatThrownBy(() -> pinned.moveWithin("linked.bin", "other.bin")).hasMessageContaining("hard link")
+                    .satisfies(PinnedDirectoryTest::suppressesTheCloseFailure);
+            assertThatThrownBy(() -> pinned.deleteIfExists("linked.bin")).hasMessageContaining("hard link")
+                    .satisfies(PinnedDirectoryTest::suppressesTheCloseFailure);
+            fake.readFailure = new IllegalStateException("read broke");
+            assertThatThrownBy(() -> pinned.readAllBytes("item.bin", 10)).isSameAs(fake.readFailure)
+                    .satisfies(PinnedDirectoryTest::suppressesTheCloseFailure);
+            fake.readFailure = null;
+            for (ThrowingCallable done : new ThrowingCallable[] {() -> pinned.readAllBytes("item.bin", 10),
+                    () -> pinned.isRegularFile("item.bin"), () -> pinned.deleteIfExists("item.bin")}) {
+                assertThatThrownBy(done).isInstanceOf(FileSystemException.class)
+                        .hasMessageContaining("CloseHandle failed with error 6")
+                        .satisfies(failure -> assertThat(failure.getSuppressed()).isEmpty());
+            }
+            fake.failClose = _ -> false;
+            fake.failFindClose = true;
+            assertThatThrownBy(pinned::listNames).hasMessageContaining("FindClose failed with error 6");
+            fake.failClose = STAGED_FINAL::equals;
+            assertThatThrownBy(pinned::close).hasMessageContaining("CloseHandle failed with error 6");
+        }
+
+        FakeKernel32 aFile = new FakeKernel32();
+        aFile.entries.put(STAGED_FINAL,
+                new Entry(WindowsPinnedDirectory.FILE_ATTRIBUTE_NORMAL, new byte[0], 101, 2, 3, STAGED_FINAL));
+        aFile.failClose = STAGED_FINAL::equals;
+        assertThatThrownBy(() -> openAndFail(aFile, STAGED)).hasMessageContaining("not a directory")
+                .satisfies(PinnedDirectoryTest::suppressesTheCloseFailure);
+    }
+
+    private static void suppressesTheCloseFailure(Throwable failure) {
+        assertThat(failure.getSuppressed()).singleElement()
+                .satisfies(close -> assertThat(close).hasMessageContaining("CloseHandle failed with error 6"));
+    }
+
+    @Test
+    @DisplayName("a handle whose final path is not the entry the path names, or whose identity is not that of the path, is refused at "
+            + "once and closed; a substituted drive, another case and a short name are the same place")
+    void windowsBoundaryChecksWhereAHandleLed() throws IOException {
+        Path nested = Path.of("C:\\safe\\staged");
+        for (String elsewhere : new String[] {"\\\\?\\D:\\evil\\target", "\\\\?\\D:\\safe\\staged", "\\\\?\\C:\\staged",
+                "\\\\?\\C:\\safe\\other", "\\\\?\\C:\\safe\\staged\\deeper", "\\\\?\\C:\\safe", "\\\\?\\C:\\safe\\",
+                "\\\\?\\C:\\safest\\staged"}) {
+            FakeKernel32 fake = new FakeKernel32();
+            fake.addDirectory("\\\\?\\C:\\safe", "\\\\?\\C:\\safe", 4);
+            fake.addDirectory("\\\\?\\C:\\safe\\staged", elsewhere, 5);
+            assertOpenRefused(fake, nested, "not the one the path names");
+            assertThat(fake.handles).as(elsewhere).isEmpty();
+        }
+
+        FakeKernel32 aboveIsAJunction = new FakeKernel32();
+        aboveIsAJunction.addDirectory("\\\\?\\C:\\safe", "\\\\?\\C:\\safe", 4).attributes |=
+                WindowsPinnedDirectory.FILE_ATTRIBUTE_REPARSE_POINT;
+        aboveIsAJunction.addDirectory("\\\\?\\C:\\safe\\staged", "\\\\?\\C:\\safe\\staged", 5);
+        assertOpenRefused(aboveIsAJunction, nested, "symbolic link or reparse point");
+
+        FakeKernel32 swapped = new FakeKernel32();
+        swapped.probeFileIndexLow = 999;
+        assertOpenRefused(swapped, STAGED, "changed on disk");
+        assertThat(swapped.handles).isEmpty();
+
+        FakeKernel32 same = new FakeKernel32();
+        same.addDirectory("\\\\?\\X:\\", "\\\\?\\C:\\real", 6);
+        same.addDirectory("\\\\?\\X:\\SHORTN~1", "\\\\?\\C:\\real\\short name", 7);
+        same.addDirectory("\\\\?\\X:\\SHORTN~1\\CASE", "\\\\?\\C:\\real\\short name\\Case", 8);
+        try (PinnedDirectory pinned = WindowsPinnedDirectory.open(same, Path.of("X:\\SHORTN~1\\CASE"))) {
+            pinned.verifyUnchanged();
+        }
+        assertThat(same.handles).isEmpty();
+    }
+
+    @Test
+    @DisplayName("the kernel is given every path in its extended-length form: a drive path, a path of a share and a path that is one already")
+    void windowsBoundaryOpensExtendedLengthPaths() throws IOException {
+        FakeKernel32 fake = new FakeKernel32();
+        fake.addDirectory("\\\\?\\UNC\\host\\share\\", "\\\\?\\UNC\\host\\share", 4);
+        fake.addDirectory("\\\\?\\UNC\\host\\share\\folder", "\\\\?\\UNC\\host\\share\\folder", 5);
+        // the paths of the file system in memory keep their text on every host
+        try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL)) {
+            for (String given : new String[] {"C:\\staged", "C:\\", "\\\\?\\C:\\staged", "\\\\host\\share\\folder",
+                    "\\\\host\\share\\"}) {
+                try (PinnedDirectory pinned = WindowsPinnedDirectory.open(fake, files.path(given))) {
+                    pinned.verifyUnchanged();
+                }
+            }
+            assertThat(fake.opened).isNotEmpty().allMatch(path -> path.startsWith("\\\\?\\"));
+            for (String noShare : new String[] {"\\\\host", "\\\\host\\share"}) {
+                assertThatThrownBy(() -> openAndFail(fake, files.path(noShare))).isInstanceOf(NoSuchFileException.class);
+            }
+        }
+    }
+
+    private static void assertOpenRefused(FakeKernel32 fake, Path directory, String reason) {
+        assertThatThrownBy(() -> openAndFail(fake, directory)).isInstanceOf(FileSystemException.class).hasMessageContaining(reason);
+    }
+
+    private static void openAndFail(FakeKernel32 fake, Path directory) throws IOException {
+        try (PinnedDirectory opened = WindowsPinnedDirectory.open(fake, directory)) {
+            throw new AssertionError("expected open to fail for " + opened.path());
+        }
+    }
+
     private static final class Entry {
         int attributes;
         byte[] data;
+        int links = 1;
         final int volumeSerial;
         final int indexHigh;
         final int indexLow;
@@ -286,10 +504,19 @@ class PinnedDirectoryTest {
             this.indexLow = indexLow;
             this.finalPath = finalPath;
         }
+
+        Entry named(int names) {
+            links = names;
+            return this;
+        }
+    }
+
+    /** One rename the kernel was asked for: the information class, the flags and the full name of the target. */
+    private record Rename(int informationClass, int flags, String target) {
     }
 
     private static final class HandleState {
-        final String key;
+        String key;
         final boolean probe;
         int readOffset;
         boolean deleteOnClose;
@@ -300,34 +527,46 @@ class PinnedDirectoryTest {
         }
     }
 
+    /** The folder {@code C:\staged} of a volume, with the faults a test asks for. */
     private static final class FakeKernel32 implements WindowsPinnedDirectory.Kernel32 {
 
         private final Map<String, Entry> entries = new HashMap<>();
         private final Map<Long, HandleState> handles = new HashMap<>();
         private final AtomicInteger nextHandle = new AtomicInteger(10);
+        private final List<String> opened = new ArrayList<>();
+        private final List<Rename> renames = new ArrayList<>();
+        private final Map<Integer, Integer> renameErrors = new HashMap<>();
         int lastDirShareMode;
         int lastDirFlags;
-        int lastMoveFlags;
         int flushCount;
         int dispositionDeletes;
-        boolean failFlush;
+        int failFlush;
+        int failDisposition;
+        boolean failFindClose;
+        Predicate<String> failClose = _ -> false;
+        @Nullable RuntimeException readFailure;
+        @Nullable Runnable beforeRename;
         int partialWriteStep = Integer.MAX_VALUE;
         @Nullable Integer probeFileIndexLow;
         @Nullable Integer probeVolumeSerial;
         @Nullable Integer probeAttributes;
         @Nullable String probeFinalPath;
 
-        void addDirectory(String logicalPath, String finalPath, int volume, int indexHigh, int indexLow,
-                boolean reparse) {
-            int attrs = WindowsPinnedDirectory.FILE_ATTRIBUTE_DIRECTORY
-                    | (reparse ? WindowsPinnedDirectory.FILE_ATTRIBUTE_REPARSE_POINT : 0);
-            Entry entry = new Entry(attrs, new byte[0], volume, indexHigh, indexLow, finalPath);
-            entries.put(logicalPath, entry);
-            entries.put(finalPath, entry);
+        FakeKernel32() {
+            addDirectory("\\\\?\\C:\\", "\\\\?\\C:\\", 1);
+            addDirectory(STAGED_FINAL, STAGED_FINAL, 3);
         }
 
-        void addEntry(String path, int attrs, byte[] data, int volume, int indexHigh, int indexLow) {
-            entries.put(path, new Entry(attrs, data, volume, indexHigh, indexLow, path));
+        Entry addDirectory(String openedPath, String finalPath, int indexLow) {
+            Entry entry = new Entry(WindowsPinnedDirectory.FILE_ATTRIBUTE_DIRECTORY, new byte[0], 101, 2, indexLow, finalPath);
+            entries.put(openedPath, entry);
+            return entry;
+        }
+
+        void addFile(String name, int names) {
+            String path = STAGED_FINAL + "\\" + name;
+            entries.put(path, new Entry(WindowsPinnedDirectory.FILE_ATTRIBUTE_NORMAL, new byte[] {1}, 101, 7,
+                    nextHandle.getAndIncrement(), path).named(names));
         }
 
         @Override
@@ -335,6 +574,7 @@ class PinnedDirectoryTest {
                 @Nullable Pointer lpSecurityAttributes, int dwCreationDisposition, int dwFlagsAndAttributes,
                 @Nullable Pointer hTemplateFile) {
             String path = lpFileName.getWideString(0);
+            opened.add(path);
             if ((dwDesiredAccess & WindowsPinnedDirectory.FILE_LIST_DIRECTORY) != 0) {
                 lastDirShareMode = dwShareMode;
                 lastDirFlags = dwFlagsAndAttributes;
@@ -356,7 +596,7 @@ class PinnedDirectoryTest {
             }
             boolean isProbe = dwDesiredAccess == WindowsPinnedDirectory.FILE_READ_ATTRIBUTES
                     && (dwShareMode & WindowsPinnedDirectory.FILE_SHARE_DELETE) != 0
-                    && !path.startsWith("\\\\?\\");
+                    && STAGED_FINAL.equals(path);
             long id = nextHandle.getAndIncrement();
             handles.put(id, new HandleState(path, isProbe));
             return Pointer.createConstant(id);
@@ -380,7 +620,7 @@ class PinnedDirectoryTest {
             info.nFileIndexLow = state.probe && probeFileIndexLow != null ? probeFileIndexLow : entry.indexLow;
             info.nFileSizeHigh = 0;
             info.nFileSizeLow = entry.data.length;
-            info.nNumberOfLinks = 1;
+            info.nNumberOfLinks = entry.links;
             return 1;
         }
 
@@ -404,6 +644,9 @@ class PinnedDirectoryTest {
         @Override
         public int ReadFile(Pointer hFile, Pointer lpBuffer, int nNumberOfBytesToRead,
                 IntByReference lpNumberOfBytesRead, @Nullable Pointer lpOverlapped) {
+            if (readFailure != null) {
+                throw readFailure;
+            }
             HandleState state = handles.get(Pointer.nativeValue(hFile));
             Entry entry = entries.get(state.key);
             int remaining = entry.data.length - state.readOffset;
@@ -434,8 +677,8 @@ class PinnedDirectoryTest {
 
         @Override
         public int FlushFileBuffers(Pointer hFile) {
-            if (failFlush) {
-                Native.setLastError(5);
+            if (failFlush != 0) {
+                Native.setLastError(failFlush);
                 return 0;
             }
             flushCount++;
@@ -443,34 +686,58 @@ class PinnedDirectoryTest {
         }
 
         @Override
-        public int SetFileInformationByHandle(Pointer hFile, int fileInformationClass,
-                WindowsPinnedDirectory.FileDispositionInfo lpFileInformation, int dwBufferSize) {
+        public int SetFileInformationByHandle(Pointer hFile, int fileInformationClass, Pointer lpFileInformation,
+                int dwBufferSize) {
             HandleState state = handles.get(Pointer.nativeValue(hFile));
-            if (fileInformationClass == WindowsPinnedDirectory.FILE_DISPOSITION_INFO
-                    && lpFileInformation.deleteFile != 0) {
+            int error = fileInformationClass == WindowsPinnedDirectory.FILE_DISPOSITION_INFO
+                    ? dispose(state, lpFileInformation, dwBufferSize)
+                    : rename(state, fileInformationClass, lpFileInformation, dwBufferSize);
+            Native.setLastError(error);
+            return error == 0 ? 1 : 0;
+        }
+
+        private int dispose(HandleState state, Pointer disposition, int size) {
+            assertThat(size).isEqualTo(1);
+            assertThat(disposition.getByte(0)).isEqualTo((byte) 1);
+            if (failDisposition == 0) {
                 state.deleteOnClose = true;
                 dispositionDeletes++;
             }
-            return 1;
+            return failDisposition;
         }
 
-        @Override
-        public int MoveFileExW(Pointer lpExistingFileName, Pointer lpNewFileName, int dwFlags) {
-            String src = lpExistingFileName.getWideString(0);
-            String dst = lpNewFileName.getWideString(0);
-            lastMoveFlags = dwFlags;
-            Entry entry = entries.remove(src);
-            if (entry == null) {
-                Native.setLastError(WindowsPinnedDirectory.ERROR_FILE_NOT_FOUND);
-                return 0;
+        /** Reads {@code FILE_RENAME_INFO} by the offsets that the Windows headers give it for this pointer size. */
+        private int rename(HandleState state, int informationClass, Pointer information, int size) {
+            int nameOffset = Native.POINTER_SIZE == 8 ? 20 : 12;
+            int nameBytes = information.getInt(nameOffset - 4);
+            assertThat(size).isGreaterThanOrEqualTo(Math.max(nameOffset + nameBytes, Native.POINTER_SIZE == 8 ? 24 : 16));
+            assertThat(Pointer.nativeValue(information.getPointer(Native.POINTER_SIZE))).as("no root directory").isZero();
+            String target = StandardCharsets.UTF_16LE.decode(information.getByteBuffer(nameOffset, nameBytes)).toString();
+            int flags = information.getInt(0);
+            renames.add(new Rename(informationClass, flags, target));
+            if (beforeRename != null) {
+                beforeRename.run();
+                beforeRename = null;
             }
-            entries.put(dst, new Entry(entry.attributes, entry.data, entry.volumeSerial,
-                    entry.indexHigh, entry.indexLow, dst));
-            return 1;
+            int error = renameErrors.getOrDefault(informationClass, 0);
+            if (error != 0) {
+                return error;
+            }
+            if (entries.containsKey(target) && (flags & WindowsPinnedDirectory.FILE_RENAME_FLAG_REPLACE_IF_EXISTS) == 0) {
+                return WindowsPinnedDirectory.ERROR_ALREADY_EXISTS;
+            }
+            Entry entry = entries.remove(state.key);
+            entries.put(target, new Entry(entry.attributes, entry.data, entry.volumeSerial, entry.indexHigh, entry.indexLow,
+                    target));
+            state.key = target;
+            return 0;
         }
 
         @Override
         public Pointer FindFirstFileW(Pointer lpFileName, WindowsPinnedDirectory.Win32FindDataW lpFindFileData) {
+            if (failFindClose) {
+                return Pointer.createConstant(9L);
+            }
             Native.setLastError(WindowsPinnedDirectory.ERROR_FILE_NOT_FOUND);
             return Pointer.createConstant(-1L);
         }
@@ -483,7 +750,8 @@ class PinnedDirectoryTest {
 
         @Override
         public int FindClose(Pointer hFindFile) {
-            return 1;
+            Native.setLastError(6);
+            return failFindClose ? 0 : 1;
         }
 
         @Override
@@ -491,6 +759,10 @@ class PinnedDirectoryTest {
             HandleState removed = handles.remove(Pointer.nativeValue(hObject));
             if (removed != null && removed.deleteOnClose) {
                 entries.remove(removed.key);
+            }
+            if (removed == null || failClose.test(removed.key)) {
+                Native.setLastError(6);
+                return 0;
             }
             return 1;
         }

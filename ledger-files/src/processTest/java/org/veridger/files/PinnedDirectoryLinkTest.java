@@ -5,21 +5,185 @@ package org.veridger.files;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.sun.jna.Native;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.function.BooleanSupplier;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.testing.DirectoryLinks;
 
 /**
- * Verifies {@link PinnedDirectory} refuses real host directory links (symbolic links where permitted, otherwise NTFS
- * directory junctions) without following or deleting the link or its target.
+ * Verifies {@link PinnedDirectory} on the real file system of the host: directory links (symbolic links where permitted,
+ * otherwise NTFS directory junctions) are refused without following or deleting the link or its target, and the Win32 boundary
+ * refuses hard links, renames by handle and works on paths of any length.
  */
 class PinnedDirectoryLinkTest {
+
+    private static final String WIN32_ONLY = "this host has no Win32 boundary";
+
+    /** The real kernel; {@code fails} is asked before each call of {@code function}, which is made and then told as failed. */
+    private static WindowsPinnedDirectory.Kernel32 kernel(String function, BooleanSupplier fails) {
+        WindowsPinnedDirectory.Kernel32 real = Native.load("kernel32", WindowsPinnedDirectory.Kernel32.class);
+        return (WindowsPinnedDirectory.Kernel32) Proxy.newProxyInstance(PinnedDirectoryLinkTest.class.getClassLoader(),
+                new Class<?>[] {WindowsPinnedDirectory.Kernel32.class}, (_, method, args) -> {
+                    boolean told = function.equals(method.getName()) && fails.getAsBoolean();
+                    try {
+                        Object result = method.invoke(real, args);
+                        if (told) {
+                            Native.setLastError(6);
+                            return 0;
+                        }
+                        return result;
+                    } catch (InvocationTargetException failed) {
+                        throw failed.getCause();
+                    }
+                });
+    }
+
+    private static byte[] bytes(String text) {
+        return text.getBytes(StandardCharsets.UTF_8);
+    }
+
+    @Test
+    @DisplayName("a real hard link is refused as the source, the target and the file to read or delete, and the other name keeps its "
+            + "content; once the other name is gone the file is plain again")
+    void hardLinksAreRefused(@TempDir Path temp) throws IOException {
+        Assumptions.assumeTrue(WindowsPinnedDirectory.isSupported(), WIN32_ONLY);
+        Path outside = Files.writeString(temp.resolve("outside.txt"), "keep");
+        Path root = Files.createDirectory(temp.resolve("pinned"));
+        Files.createLink(root.resolve("linked.txt"), outside);
+
+        try (PinnedDirectory pinned = PinnedDirectory.open(root)) {
+            pinned.writeAtomic("plain.txt", bytes("data"));
+            for (ThrowingCallable refused : new ThrowingCallable[] {() -> pinned.readAllBytes("linked.txt", 64),
+                    () -> pinned.isRegularFile("linked.txt"), () -> pinned.writeAtomic("linked.txt", bytes("changed")),
+                    () -> pinned.moveWithin("linked.txt", "moved.txt"), () -> pinned.moveWithin("plain.txt", "linked.txt"),
+                    () -> pinned.deleteIfExists("linked.txt")}) {
+                assertThatThrownBy(refused).isInstanceOf(FileSystemException.class).hasMessageContaining("hard link");
+            }
+            assertThat(pinned.listNames()).containsExactly("linked.txt", "plain.txt");
+            assertThat(outside).hasContent("keep");
+
+            Files.delete(outside);
+            pinned.moveWithin("plain.txt", "linked.txt");
+            assertThat(pinned.readAllBytes("linked.txt", 64)).isEqualTo(bytes("data"));
+            assertThat(pinned.listNames()).containsExactly("linked.txt");
+        }
+    }
+
+    /** Makes a link; a proxy of the kernel can only pass an unchecked failure on. */
+    private interface LinkMaker {
+
+        void make() throws IOException;
+
+        default void makeUnchecked() {
+            try {
+                make();
+            } catch (IOException failed) {
+                throw new UncheckedIOException(failed);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("a junction or a hard link that takes the name of the target right before the rename is refused: it stays, what it "
+            + "names is unchanged, and no temporary file is left")
+    void aTargetThatAppearsBeforeTheRenameIsRefused(@TempDir Path temp) throws IOException {
+        Assumptions.assumeTrue(WindowsPinnedDirectory.isSupported(), WIN32_ONLY);
+        Path outside = Files.createDirectory(temp.resolve("outside"));
+        Path secret = Files.writeString(outside.resolve("secret.txt"), "keep");
+        Path root = Files.createDirectory(temp.resolve("pinned"));
+        Path target = root.resolve("target.txt");
+
+        for (LinkMaker maker : new LinkMaker[] {() -> DirectoryLinks.createDirectoryLink(target, outside),
+                () -> Files.createLink(target, secret)}) {
+            BooleanSupplier linkFirst = () -> {
+                if (!Files.exists(target)) {
+                    maker.makeUnchecked();
+                }
+                return false;
+            };
+            try (PinnedDirectory pinned = WindowsPinnedDirectory.open(kernel("SetFileInformationByHandle", linkFirst), root)) {
+                assertThatThrownBy(() -> pinned.writeAtomic("target.txt", bytes("changed"))).isInstanceOf(FileSystemException.class)
+                        .hasMessageContaining("link");
+                assertThat(pinned.listNames()).containsExactly("target.txt");
+            }
+            assertThat(secret).hasContent("keep");
+            Files.delete(target);
+        }
+    }
+
+    @Test
+    @DisplayName("a file that a reader has open is replaced, and the reader keeps the content it opened")
+    void anOpenTargetIsReplaced(@TempDir Path temp) throws IOException {
+        try (PinnedDirectory pinned = PinnedDirectory.open(temp)) {
+            pinned.writeAtomic("target.txt", bytes("old"));
+            try (InputStream reader = Files.newInputStream(temp.resolve("target.txt"))) {
+                pinned.writeAtomic("target.txt", bytes("new"));
+                assertThat(reader.readAllBytes()).isEqualTo(bytes("old"));
+            }
+            assertThat(pinned.readAllBytes("target.txt", 64)).isEqualTo(bytes("new"));
+        }
+    }
+
+    @Test
+    @DisplayName("every operation works in a folder whose path is longer than 260 characters, and a link above it is still refused")
+    void longPathsWork(@TempDir Path temp) throws IOException {
+        String name = "folder-with-a-long-name-0123456789";
+        Path below = Path.of(name, name, name, name, name, name, name, name, name);
+        Path deep = Files.createDirectories(temp.resolve("first").resolve(below));
+        Files.createDirectory(deep.resolve("child"));
+        DirectoryLinks.createDirectoryLink(temp.resolve("link"), temp.resolve("first"));
+
+        PathGuards.requirePlainDirectories(deep, true);
+        try (PinnedDirectory pinned = PinnedDirectory.open(deep)) {
+            assertThat(pinned.path().toString()).hasSizeGreaterThan(300).isEqualTo(deep.toAbsolutePath().toString());
+            pinned.writeAtomic("a.txt", bytes("data"));
+            pinned.writeAtomic("a.txt", bytes("more"));
+            pinned.moveWithin("a.txt", "b.txt");
+            assertThat(pinned.readAllBytes("b.txt", 64)).isEqualTo(bytes("more"));
+            assertThat(pinned.isDirectory("child")).isTrue();
+            try (PinnedDirectory child = pinned.openDirectory("child")) {
+                child.writeAtomic("c.txt", bytes("inner"));
+                child.verifyUnchanged();
+                child.deleteIfExists("c.txt");
+                assertThat(child.listNames()).isEmpty();
+            }
+            pinned.deleteIfExists("b.txt");
+            assertThat(pinned.listNames()).containsExactly("child");
+        }
+        assertThatThrownBy(() -> {
+            try (PinnedDirectory opened = PinnedDirectory.open(temp.resolve("link").resolve(below))) {
+                throw new AssertionError("expected open to fail for " + opened.path());
+            }
+        }).isInstanceOf(FileSystemException.class).hasMessageContaining("link");
+    }
+
+    @Test
+    @DisplayName("on the real kernel, a handle that fails to close is told, and the pinned directory can be used further")
+    void aFailureToCloseIsTold(@TempDir Path temp) throws IOException {
+        Assumptions.assumeTrue(WindowsPinnedDirectory.isSupported(), WIN32_ONLY);
+        boolean[] failing = {false};
+        try (PinnedDirectory pinned = WindowsPinnedDirectory.open(kernel("CloseHandle", () -> failing[0]), temp)) {
+            pinned.writeAtomic("a.txt", bytes("data"));
+            failing[0] = true;
+            assertThatThrownBy(pinned::verifyUnchanged).isInstanceOf(FileSystemException.class)
+                    .hasMessageContaining("CloseHandle failed with error 6");
+            failing[0] = false;
+            assertThat(pinned.readAllBytes("a.txt", 64)).isEqualTo(bytes("data"));
+        }
+    }
 
     @Test
     @DisplayName("open rejects a directory link and a directory beneath an ancestor link")

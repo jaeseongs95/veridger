@@ -25,9 +25,12 @@ import org.jspecify.annotations.Nullable;
  * {@code FILE_SHARE_DELETE} and opens every child with {@code FILE_FLAG_OPEN_REPARSE_POINT}. Hosts offering neither
  * capability throw {@link UnsupportedOperationException} rather than silently downgrading to path-based operations.
  *
+ * <p>The Win32 boundary also refuses a file that has another name (a hard link) wherever a file is read, moved, replaced,
+ * deleted or asked for with {@link #isRegularFile}. A {@link SecureDirectoryStream} does not tell how many names a file has.
+ *
  * <p>Every method accepting a child name requires a single safe path segment: blank names, {@code .}, {@code ..},
- * separators ({@code /}, {@code \}), colons, NUL and control characters, trailing dots or spaces, and reserved device
- * names are rejected with {@link InvalidPathException}.
+ * separators ({@code /}, {@code \}), colons, NUL and control characters, characters that change the direction of text,
+ * trailing dots or spaces, and reserved device names are rejected with {@link InvalidPathException}.
  */
 public sealed interface PinnedDirectory extends AutoCloseable
         permits SecureDirectoryStreamPinnedDirectory, WindowsPinnedDirectory {
@@ -85,8 +88,8 @@ public sealed interface PinnedDirectory extends AutoCloseable
     void writeAtomic(String name, byte[] content) throws IOException;
 
     /**
-     * Atomically moves a plain regular file {@code sourceName} to {@code targetName} within this directory, refusing
-     * symbolic links, reparse points, and directories as either source or existing target.
+     * Atomically moves a plain regular file {@code sourceName} to {@code targetName} within this directory, replacing a plain
+     * file of that name and refusing symbolic links, reparse points, and directories as either source or existing target.
      */
     void moveWithin(String sourceName, String targetName) throws IOException;
 
@@ -98,7 +101,7 @@ public sealed interface PinnedDirectory extends AutoCloseable
 
     /**
      * Returns {@code true} only when {@code name} exists as a direct regular file that is neither a symbolic link nor a
-     * reparse point.
+     * reparse point. A regular file refused for a second name is a {@link FileSystemException}, not {@code false}: it is there.
      */
     boolean isRegularFile(String name) throws IOException;
 
@@ -136,6 +139,9 @@ public sealed interface PinnedDirectory extends AutoCloseable
             if (c == '/' || c == '\\' || c == ':' || c < 0x20 || c == 0x7F) {
                 throw new InvalidPathException(name, "invalid character in child name");
             }
+        }
+        if (PathGuards.hasDirectionControl(name)) {
+            throw new InvalidPathException(name, "text direction control in child name");
         }
         char last = name.charAt(name.length() - 1);
         if (last == '.' || last == ' ') {

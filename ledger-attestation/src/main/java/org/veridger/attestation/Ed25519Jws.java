@@ -173,14 +173,20 @@ public final class Ed25519Jws {
         }
     }
 
-    /** Decodes a canonical PKCS#8 Ed25519 private key from standard base64. */
+    /**
+     * Decodes a canonical PKCS#8 Ed25519 private key from exactly the text that {@link #encodePrivateKey} writes: white space
+     * around it is refused as well (the 48 bytes of such a key fill their base64 text, so one key has one text). A caller that
+     * reads the key from a line of a file takes the text out of the line itself.
+     *
+     * @throws AttestationException {@code KEY_INVALID} otherwise
+     */
     public static PrivateKey decodePrivateKey(@Nullable String base64) {
         if (base64 == null) {
             throw new AttestationException(AttestationException.Reason.KEY_INVALID);
         }
         byte[] der = null;
         try {
-            der = Base64.getDecoder().decode(base64.strip());
+            der = Base64.getDecoder().decode(base64);
             PrivateKey key = KeyFactory.getInstance(ALGORITHM).generatePrivate(new PKCS8EncodedKeySpec(der));
             byte[] reencoded = key.getEncoded();
             try {

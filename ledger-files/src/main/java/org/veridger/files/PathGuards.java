@@ -31,11 +31,13 @@ public final class PathGuards {
     /**
      * A device name of Windows, also with an extension, a stream or trailing spaces and dots ({@code NUL}, {@code con .txt},
      * {@code nul:x}, {@code NUL.}): every name that Microsoft's naming rules for files reserve, the console names
-     * {@code CONIN$} and {@code CONOUT$}, and the ports {@code COM0} to {@code COM9} and {@code LPT0} to {@code LPT9} with the
-     * superscript digits ({@code COM¹}, {@code LPT³}). Refused on every system, so that a path names the same thing everywhere.
+     * {@code CONIN$} and {@code CONOUT$}, the clock {@code CLOCK$}, and the ports {@code COM0} to {@code COM9} and {@code LPT0}
+     * to {@code LPT9} with the superscript digits ({@code COM¹}, {@code LPT³}). Refused on every system, so that a path names
+     * the same thing everywhere.
      */
     private static final Pattern RESERVED_NAME = Pattern.compile(
-            "^(?:CON|PRN|AUX|NUL|CONIN\\$|CONOUT\\$|COM[0-9\\u00B9\\u00B2\\u00B3]|LPT[0-9\\u00B9\\u00B2\\u00B3]) *(?:[.:].*)?$",
+            "^(?:CON|PRN|AUX|NUL|CONIN\\$|CONOUT\\$|CLOCK\\$|COM[0-9\\u00B9\\u00B2\\u00B3]|LPT[0-9\\u00B9\\u00B2\\u00B3])"
+                    + " *(?:[.:].*)?$",
             Pattern.CASE_INSENSITIVE);
 
     /** A drive of Windows as the first segment of a path ({@code C:}); a colon anywhere else names a data stream. */
@@ -44,24 +46,55 @@ public final class PathGuards {
     /** The prefix {@code \??\} that Windows passes through as a path of the object manager, in any mix of separators. */
     private static final Pattern OBJECT_MANAGER_PREFIX = Pattern.compile("^[\\\\/]\\?\\?(?:[\\\\/]|$)");
 
+    /** A character that embeds, overrides or isolates the direction of text, so that a name reads as another one. */
+    private static final Pattern DIRECTION_CONTROL = Pattern.compile("[\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]");
+
     private PathGuards() {
     }
 
     /**
      * The normalized path of {@code raw}, a path that a person gave, relative when it was given relative (the caller decides
-     * what it is relative to: the current directory, or the folder of a list that names it): refused ({@link InvalidPathException}) when it is
-     * blank, holds a NUL, is a UNC or device path (two leading separators in any mix of {@code /} and {@code \\}, also after
-     * normalization, or the prefix {@code \??\}), is relative to the current directory of a drive ({@code C:foo}), or names a
-     * device ({@link #RESERVED_NAME})
-     * or an alternate data stream (a colon anywhere but in the drive of the first segment, {@code file.txt:stream}) in any
-     * segment. Links are not looked at here: see {@link #requirePlainDirectories}.
+     * what it is relative to): refused ({@link InvalidPathException}) when its text is ({@link #requireSafeText}), when it is a
+     * UNC or device path after normalization, or when a {@code ..} in it steps back over a link, a reparse point or a file.
+     *
+     * <p>Normalizing drops {@code link/..} from the path, so no later check could see that link, while the file system may have
+     * gone to the parent of what the link names. A {@code ..} is therefore dropped only with a plain directory or with a segment
+     * that is not there; a relative path is looked at from the current directory. The links that stay in the path are not looked
+     * at here: see {@link #requirePlainDirectories}.
      */
     public static Path userPath(@Nullable String raw) {
+        String text = requireSafeText(raw);
+        Path given = Path.of(text);
+        requirePlainStepsBack(text, given.toAbsolutePath());
+        Path normalized = given.toAbsolutePath().normalize();
+        Path root = normalized.getRoot();
+        if (root != null && isUncOrDevicePrefix(root.toString())) {
+            throw new InvalidPathException(text, "UNC or device path");
+        }
+        for (int i = 0; i < normalized.getNameCount(); i++) {
+            if (isReservedName(normalized.getName(i).toString())) {
+                throw new InvalidPathException(text, "device name");
+            }
+        }
+        return given.normalize();
+    }
+
+    /**
+     * Checks the text of a path (or of a pattern of paths, which is no path of the host) that a person gave, and gives it back:
+     * refused ({@link InvalidPathException}) when it is blank, holds a NUL or a character that changes the direction of text, is
+     * a UNC or device path (two leading separators in any mix of {@code /} and {@code \\}, or the prefix {@code \??\}), is
+     * relative to the current directory of a drive ({@code C:foo}), or names a device ({@link #RESERVED_NAME}) or an alternate
+     * data stream (a colon anywhere but in the drive of the first segment, {@code file.txt:stream}) in any segment.
+     */
+    public static String requireSafeText(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             throw new InvalidPathException(String.valueOf(raw), "blank path");
         }
         if (raw.indexOf('\0') >= 0) {
             throw new InvalidPathException(raw, "Nul character not allowed");
+        }
+        if (hasDirectionControl(raw)) {
+            throw new InvalidPathException(raw, "text direction control");
         }
         String trimmed = raw.strip();
         if (isUncOrDevicePrefix(raw) || isUncOrDevicePrefix(trimmed) || OBJECT_MANAGER_PREFIX.matcher(trimmed).find()) {
@@ -80,18 +113,38 @@ public final class PathGuards {
                 throw new InvalidPathException(raw, "alternate data stream");
             }
         }
-        Path given = Path.of(raw).normalize();
-        Path normalized = given.toAbsolutePath().normalize();
-        Path root = normalized.getRoot();
-        if (root != null && isUncOrDevicePrefix(root.toString())) {
-            throw new InvalidPathException(raw, "UNC or device path");
-        }
-        for (int i = 0; i < normalized.getNameCount(); i++) {
-            if (isReservedName(normalized.getName(i).toString())) {
-                throw new InvalidPathException(raw, "device name");
+        return raw;
+    }
+
+    /** Requires every segment that a {@code ..} of {@code absolute} steps back over to be a plain directory, or not there. */
+    private static void requirePlainStepsBack(String raw, Path absolute) {
+        Path current = absolute.getRoot();
+        for (Path segment : absolute) {
+            String name = segment.toString();
+            if ("..".equals(name)) {
+                current = stepBack(raw, current);
+            } else if (!".".equals(name)) {
+                current = current == null ? segment : current.resolve(segment);
             }
         }
-        return given;
+    }
+
+    /** The parent of {@code folder}, or the root itself for a root. */
+    private static @Nullable Path stepBack(String raw, @Nullable Path folder) {
+        if (folder == null || folder.getParent() == null) {
+            return folder;
+        }
+        try {
+            Optional<BasicFileAttributes> attributes = readPlainIfPresent(folder);
+            if (attributes.isPresent() && !attributes.orElseThrow().isDirectory()) {
+                throw new InvalidPathException(raw, "steps back over a file");
+            }
+        } catch (IOException refused) {
+            InvalidPathException invalid = new InvalidPathException(raw, "steps back over a link or an unreadable folder");
+            invalid.initCause(refused);
+            throw invalid;
+        }
+        return folder.getParent();
     }
 
     /** Whether {@code raw} starts with a drive letter and a colon that no separator follows ({@code C:}, {@code c:foo}). */
@@ -103,6 +156,11 @@ public final class PathGuards {
     /** Whether {@code segment} is a device name of Windows ({@link #RESERVED_NAME}). */
     public static boolean isReservedName(String segment) {
         return !segment.isEmpty() && RESERVED_NAME.matcher(segment).matches();
+    }
+
+    /** Whether {@code text} holds a character that changes the direction of text ({@link #DIRECTION_CONTROL}). */
+    static boolean hasDirectionControl(String text) {
+        return DIRECTION_CONTROL.matcher(text).find();
     }
 
     private static boolean isUncOrDevicePrefix(String text) {
@@ -120,11 +178,12 @@ public final class PathGuards {
     /**
      * Requires every segment of {@code directory}, from its root down to itself, to be a plain directory: never a symbolic link,
      * a reparse point or another kind of file. A segment that does not exist is refused ({@link NoSuchFileException}) when
-     * {@code requireExisting}, else it and what lies below it are taken as to be created.
+     * {@code requireExisting}, else it is taken as to be created; a {@code ..} after it leads back to folders that may exist, so
+     * the walk goes on.
      *
      * <p>The path is walked as given, not normalized first: a {@code ..} steps back only over a segment already found to be a
-     * plain directory, so it means the same here as in the file system. Normalizing first would drop {@code link/..} before the
-     * link is looked at, while a POSIX system resolves the link and then its parent.
+     * plain directory (or missing), so it means the same here as in the file system. Normalizing first would drop
+     * {@code link/..} before the link is looked at, while a POSIX system resolves the link and then its parent.
      */
     public static void requirePlainDirectories(Path directory, boolean requireExisting) throws IOException {
         Path absolute = directory.toAbsolutePath();
@@ -148,7 +207,7 @@ public final class PathGuards {
                 if (requireExisting) {
                     throw new NoSuchFileException(current.toString());
                 }
-                return;
+                continue;
             }
             if (!attributes.orElseThrow().isDirectory()) {
                 throw new FileSystemException(current.toString(), null, "not a directory");

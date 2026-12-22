@@ -99,7 +99,6 @@ class Ed25519JwsTest {
         byte[] padded = java.util.Arrays.copyOf(SIGNER.getPrivate().getEncoded(), SIGNER.getPrivate().getEncoded().length + 1);
 
         assertThat(Ed25519Jws.decodePrivateKey(encoded).getEncoded()).isEqualTo(SIGNER.getPrivate().getEncoded());
-        assertThat(Ed25519Jws.decodePrivateKey(" " + encoded + "\n").getEncoded()).isEqualTo(SIGNER.getPrivate().getEncoded());
         assertThat(Base64.getUrlDecoder().decode(Ed25519Jws.jwkThumbprintX(SIGNER.getPublic()))).hasSize(32)
                 .isEqualTo(java.util.Arrays.copyOfRange(SIGNER.getPublic().getEncoded(), 12, 44));
         assertThat(Ed25519Jws.keyIdOf(SIGNER.getPublic())).isEqualTo(PublicKeys.fingerprint(SIGNER.getPublic()).substring(0, 32));
@@ -107,6 +106,16 @@ class Ed25519JwsTest {
         assertRefused(() -> Ed25519Jws.decodePrivateKey(Base64.getEncoder().encodeToString(padded)), Reason.KEY_INVALID);
         assertRefused(() -> Ed25519Jws.decodePrivateKey(Base64.getEncoder().encodeToString(FOREIGN.getPrivate().getEncoded())),
                 Reason.KEY_INVALID);
+    }
+
+    @Test
+    @DisplayName("OAUTH-ATT-01 a private key has one text: white space around or inside it and padding after it are KEY_INVALID")
+    void aPrivateKeyHasOneText() {
+        String encoded = Ed25519Jws.encodePrivateKey(SIGNER.getPrivate());
+        for (String other : new String[] {" " + encoded, encoded + "\n", encoded + " ", "\t" + encoded, encoded + "=",
+                encoded.substring(0, 8) + "\n" + encoded.substring(8)}) {
+            assertRefused(() -> Ed25519Jws.decodePrivateKey(other), Reason.KEY_INVALID);
+        }
     }
 
     @Test

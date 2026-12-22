@@ -93,10 +93,19 @@ class PathGuardsTest {
                 "/\\host/share", " \\\\?\\C:\\x", "\\\\.\\pipe\\x", "C:", "c:foo", "x/NUL", "NUL .ndjson", "con.txt",
                 "dir/LPT9   ", "a\\COM1.log", "CONIN$", "out/conout$.txt", "COM¹", "lpt³.log", "NUL:stream",
                 "nul.", "x/AUX . log", "report.txt:hidden", "dir:stream/x", "out/file.ndjson:$DATA", "x/C:y", "COM0", "lpt0.txt",
-                "\\??\\C:\\x", "/??/UNC/host/share", "\\??"}) {
+                "\\??\\C:\\x", "/??/UNC/host/share", "\\??", "CLOCK$", "x/clock$.txt", "report\u202Etxt.exe", "\u2066a/b",
+                "a\u200F", "\u061Cx"}) {
             assertThatThrownBy(() -> PathGuards.userPath(refused)).as("%s", refused)
                     .isInstanceOf(java.nio.file.InvalidPathException.class);
+            assertThatThrownBy(() -> PathGuards.requireSafeText(refused)).as("%s", refused)
+                    .isInstanceOf(java.nio.file.InvalidPathException.class);
         }
+        // the text of a pattern is no path of every host, and is checked by the same rule
+        for (String refused : new String[] {"C:*.xml", "\\/*.xml", "//*.xml", "foo/*.xml:stream", "foo/CON:*.xml", "foo/NUL .*.xml"}) {
+            assertThatThrownBy(() -> PathGuards.requireSafeText(refused)).as(refused)
+                    .isInstanceOf(java.nio.file.InvalidPathException.class);
+        }
+        assertThat(PathGuards.requireSafeText("C:/reports/**/TEST-*.xml")).isEqualTo("C:/reports/**/TEST-*.xml");
         Path plain = temp.resolve("sub").resolve("..").resolve("out.ndjson");
         assertThat(PathGuards.userPath(plain.toString())).isEqualTo(temp.resolve("out.ndjson").toAbsolutePath().normalize());
         // a relative path stays relative: the caller knows what it is relative to (a list names files next to itself)
@@ -109,6 +118,33 @@ class PathGuardsTest {
         assertThat(PathGuards.isDriveRelative("C:/abs")).isFalse();
         assertThat(PathGuards.isDriveRelative("1:foo")).isFalse();
         assertThat(PathGuards.isReservedName("")).isFalse();
+    }
+
+    @Test
+    @DisplayName("userPath refuses a .. that steps back over a link, a junction or a file, wherever it stands in the path and with any "
+            + "separator, and drops one that steps back over a plain or a missing folder")
+    void userPathStepsBackOverPlainFoldersOnly(@TempDir Path temp) throws IOException {
+        Path outside = Files.createDirectories(temp.resolve("outside").resolve("deep"));
+        Files.writeString(temp.resolve("outside").resolve("secret.txt"), "secret");
+        Path base = Files.createDirectories(temp.resolve("base").resolve("plain")).getParent();
+        Files.writeString(base.resolve("file.txt"), "x");
+        DirectoryLinks.createDirectoryLink(base.resolve("junc"), outside);
+
+        String separator = temp.getFileSystem().getSeparator();
+        for (String refused : new String[] {"junc/../secret.txt", "junc/../../outside/secret.txt", "junc/..", "junc/./../file.txt",
+                "plain/../junc/../file.txt", "missing/../junc/../file.txt", "file.txt/../plain"}) {
+            for (String spelled : new String[] {refused, refused.replace("/", separator), refused.replace("/", "//")}) {
+                assertThatThrownBy(() -> PathGuards.userPath(base + separator + spelled)).as(spelled)
+                        .isInstanceOf(java.nio.file.InvalidPathException.class).hasMessageContaining("steps back over");
+            }
+        }
+        for (String kept : new String[] {"plain/../file.txt", "missing/deeper/../../file.txt", "plain/./../missing/../file.txt"}) {
+            assertThat(PathGuards.userPath(base + separator + kept)).as(kept).isEqualTo(base.resolve("file.txt"));
+        }
+        assertThat(PathGuards.userPath(base + separator + "junc")).as("a link that stays in the path is left to the next check")
+                .isEqualTo(base.resolve("junc"));
+        Path root = temp.toAbsolutePath().getRoot();
+        assertThat(PathGuards.userPath(root + ".." + separator + "x")).isEqualTo(root.resolve("x"));
     }
 
     @Test
@@ -128,7 +164,7 @@ class PathGuardsTest {
             assertThatThrownBy(() -> PathGuards.requirePlainDirectories(files.path("/a/b/new"), true))
                     .isInstanceOf(NoSuchFileException.class);
             for (String refused : new String[] {"/a/link/x", "/a/junction", "/a/junction/x/y", "/a/file/x", "/a/link/../b",
-                    "/a/junction/../b", "/a/b/../link/x"}) {
+                    "/a/junction/../b", "/a/b/../link/x", "/a/new/../link/x", "/a/new/../junction/../b"}) {
                 assertThatThrownBy(() -> PathGuards.requirePlainDirectories(files.path(refused), false)).as(refused)
                         .isInstanceOf(FileSystemException.class);
             }

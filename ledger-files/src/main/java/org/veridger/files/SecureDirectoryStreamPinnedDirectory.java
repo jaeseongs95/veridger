@@ -50,8 +50,7 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
 
     static SecureDirectoryStreamPinnedDirectory create(Path path, BasicFileAttributes expected,
             SecureDirectoryStream<Path> stream) throws IOException {
-        boolean owned = false;
-        try {
+        try (Unowned unowned = new Unowned(stream)) {
             BasicFileAttributes opened = stream.getFileAttributeView(BasicFileAttributeView.class).readAttributes();
             if (PathGuards.isLinkOrReparse(opened)) {
                 throw new FileSystemException(path.toString(), null, "symbolic link or reparse point");
@@ -64,10 +63,28 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
             if (expectedKey == null || openedKey == null || !Objects.equals(expectedKey, openedKey)) {
                 throw new FileSystemException(path.toString(), null, "pinned directory identity mismatch");
             }
-            owned = true;
-            return new SecureDirectoryStreamPinnedDirectory(path, openedKey, stream);
-        } finally {
-            if (!owned) {
+            return new SecureDirectoryStreamPinnedDirectory(path, openedKey, unowned.take());
+        }
+    }
+
+    /** A stream that no pinned directory owns yet: closed when the checks of {@link #create} do not end in one. */
+    private static final class Unowned implements AutoCloseable {
+
+        private final SecureDirectoryStream<Path> stream;
+        private boolean taken;
+
+        Unowned(SecureDirectoryStream<Path> stream) {
+            this.stream = stream;
+        }
+
+        SecureDirectoryStream<Path> take() {
+            taken = true;
+            return stream;
+        }
+
+        @Override
+        public void close() throws IOException {
+            if (!taken) {
                 stream.close();
             }
         }
@@ -146,9 +163,7 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
         requireReplaceableTarget(target);
         Path temp = Path.of(".pinned-" + UUID.randomUUID() + ".tmp");
         FileAttribute<?>[] creation = FileModes.creation(path, FileModes.PRIVATE);
-        boolean moved = false;
-        IOException primary = null;
-        try {
+        try (Unfinished unfinished = new Unfinished(temp)) {
             try (SeekableByteChannel channel = stream.newByteChannel(
                     temp,
                     Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS),
@@ -164,14 +179,7 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
             verifyUnchanged();
             requireReplaceableTarget(target);
             stream.move(temp, stream, target);
-            moved = true;
-        } catch (IOException failure) {
-            primary = failure;
-            throw failure;
-        } finally {
-            if (!moved) {
-                cleanupTempFile(temp, primary);
-            }
+            unfinished.finish();
         }
     }
 
@@ -330,15 +338,31 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
         }
     }
 
-    private void cleanupTempFile(Path temp, @Nullable IOException primary) {
-        try {
+    /**
+     * The temporary file of a write, deleted unless the write finished; a failure to delete it is kept as a suppressed exception
+     * of what stopped the write.
+     */
+    private final class Unfinished implements AutoCloseable {
+
+        private final Path temp;
+        private boolean finished;
+
+        Unfinished(Path temp) {
+            this.temp = temp;
+        }
+
+        void finish() {
+            finished = true;
+        }
+
+        @Override
+        public void close() throws IOException {
+            if (finished) {
+                return;
+            }
             BasicFileAttributes attrs = readChildAttributesIfPresent(temp);
             if (attrs != null && !PathGuards.isLinkOrReparse(attrs) && !attrs.isDirectory()) {
                 stream.deleteFile(temp);
-            }
-        } catch (IOException cleanupFailure) {
-            if (primary != null) {
-                primary.addSuppressed(cleanupFailure);
             }
         }
     }

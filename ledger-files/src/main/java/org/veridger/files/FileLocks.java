@@ -18,6 +18,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Waits for the exclusive lock of a lock file, without polling: the caller sleeps until the lock is free or the limit is reached.
@@ -83,6 +84,49 @@ public final class FileLocks {
         }
     }
 
+    /**
+     * What a lock that is being taken has so far: its use of the turn, the semaphore, the channel. All of it is given back when
+     * the lock is not reached, whatever stopped it (an {@code Error} as well as an exception); a failure to close the channel is
+     * kept as a suppressed exception of that.
+     */
+    private static final class Taking implements java.io.Closeable {
+
+        private final Path key;
+        private final Turn turn;
+        private boolean ours;
+        private @Nullable AsynchronousFileChannel channel;
+        private boolean held;
+
+        Taking(Path key) {
+            this.key = key;
+            this.turn = enter(key);
+        }
+
+        Held hold(AsynchronousFileChannel locked, FileLock lock) {
+            Held result = new Held(locked, lock, key, turn);
+            held = true;
+            return result;
+        }
+
+        @Override
+        public void close() throws IOException {
+            if (held) {
+                return;
+            }
+            try {
+                if (channel != null) {
+                    channel.close();
+                }
+            } finally {
+                if (ours) {
+                    release(key, turn);
+                } else {
+                    leave(key);
+                }
+            }
+        }
+    }
+
     /** The limit of a wait ran out while another program or thread kept the lock. */
     public static final class Busy extends IOException {
 
@@ -108,37 +152,24 @@ public final class FileLocks {
         long started = System.nanoTime();
         long limitNanos = nanosOf(limit);
         Path key = realName(file);
-        Turn turn = enter(key);
-        boolean ours;
+        try (Taking taking = new Taking(key)) {
+            taking.ours = acquire(taking.turn, key, remaining(started, limitNanos));
+            if (!taking.ours) {
+                throw new Busy(key, limit);
+            }
+            AsynchronousFileChannel channel = AsynchronousFileChannel.open(key, StandardOpenOption.READ, StandardOpenOption.WRITE,
+                    LinkOption.NOFOLLOW_LINKS);
+            taking.channel = channel;
+            return taking.hold(channel, processLock(key, channel, limit, remaining(started, limitNanos)));
+        }
+    }
+
+    private static boolean acquire(Turn turn, Path key, long remainingNanos) throws IOException {
         try {
-            ours = turn.semaphore.tryAcquire(remaining(started, limitNanos), TimeUnit.NANOSECONDS);
+            return turn.semaphore.tryAcquire(remainingNanos, TimeUnit.NANOSECONDS);
         } catch (InterruptedException interrupted) {
-            leave(key);
             Thread.currentThread().interrupt();
             throw new IOException("interrupted while waiting for the lock " + key, interrupted);
-        }
-        if (!ours) {
-            leave(key);
-            throw new Busy(key, limit);
-        }
-        AsynchronousFileChannel channel;
-        try {
-            channel = AsynchronousFileChannel.open(key, StandardOpenOption.READ, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
-        } catch (IOException | RuntimeException failure) {
-            release(key, turn);
-            throw failure;
-        }
-        try {
-            return new Held(channel, processLock(key, channel, limit, remaining(started, limitNanos)), key, turn);
-        } catch (IOException | RuntimeException failure) {
-            try {
-                channel.close();
-            } catch (IOException closeFailure) {
-                failure.addSuppressed(closeFailure);
-            } finally {
-                release(key, turn);
-            }
-            throw failure;
         }
     }
 
@@ -211,6 +242,7 @@ public final class FileLocks {
             case AsynchronousCloseException _ -> new Busy(key, limit);
             case IOException io -> io;
             case RuntimeException runtime -> throw runtime;
+            case Error error -> throw error;
             default -> new IOException(cause);
         };
     }

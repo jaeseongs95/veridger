@@ -20,6 +20,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -141,5 +142,33 @@ class FileLocksTest {
         }
         assertThat(files.asynchronousChannels()).hasSize(1).noneMatch(AsynchronousFileChannel::isOpen);
         assertThat(FileLocks.hasTurn(file)).isFalse();
+    }
+
+    @Test
+    @DisplayName("an Error while the channel is opened or the lock is waited for is thrown as it is, closes the channel, gives the turn "
+            + "back and keeps a failure to close as suppressed")
+    void anErrorGivesTheTurnBack() throws Exception {
+        Path real = Files.createFile(dir.resolve("error.lck"));
+        LinkageError broken = new LinkageError("broken");
+        FaultFileSystem opening = new FaultFileSystem(FileSystems.getDefault()).failing(FaultFileSystem.Operation.WRITE, _ -> {
+            throw broken;
+        });
+        assertThatThrownBy(lockAndFail(opening.wrap(real))).isSameAs(broken);
+        assertThat(FileLocks.hasTurn(opening.wrap(real))).isFalse();
+
+        FaultFileSystem waiting = new FaultFileSystem(FileSystems.getDefault()).failingLocks(broken);
+        assertThatThrownBy(lockAndFail(waiting.wrap(real))).isSameAs(broken)
+                .satisfies(failure -> assertThat(failure.getSuppressed()).extracting(Throwable::getMessage)
+                        .containsExactly("simulated CLOSE failure"));
+        assertThat(waiting.asynchronousChannels()).hasSize(1).noneMatch(AsynchronousFileChannel::isOpen);
+        assertThat(FileLocks.hasTurn(waiting.wrap(real))).isFalse();
+    }
+
+    private static ThrowingCallable lockAndFail(Path file) {
+        return () -> {
+            try (FileLocks.Held unexpected = FileLocks.lock(file, Duration.ofSeconds(5))) {
+                throw new AssertionError("expected lock to fail: " + unexpected.lock());
+            }
+        };
     }
 }

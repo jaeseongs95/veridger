@@ -4,9 +4,15 @@ package org.veridger.testing.files;
 
 import java.io.IOException;
 import java.net.URI;
+import java.nio.ByteBuffer;
+import java.nio.MappedByteBuffer;
 import java.nio.channels.AsynchronousFileChannel;
+import java.nio.channels.CompletionHandler;
 import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.ReadableByteChannel;
 import java.nio.channels.SeekableByteChannel;
+import java.nio.channels.WritableByteChannel;
 import java.nio.file.AccessMode;
 import java.nio.file.CopyOption;
 import java.nio.file.DirectoryStream;
@@ -41,8 +47,10 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -77,6 +85,9 @@ public final class FaultFileSystem extends FileSystem {
     private Function<String, @Nullable IOException> lookupFailure = _ -> null;
     private final List<String> calls = new ArrayList<>();
     private final List<AsynchronousFileChannel> asynchronousChannels = new CopyOnWriteArrayList<>();
+    private @Nullable Throwable lockFailure;
+    private final List<FileChannel> fileChannels = new CopyOnWriteArrayList<>();
+    private boolean closeFails;
 
     public FaultFileSystem(FileSystem delegate) {
         this.delegate = delegate;
@@ -153,6 +164,26 @@ public final class FaultFileSystem extends FileSystem {
     /** Every asynchronous file channel opened on this file system, in order, so a test can see which were closed. */
     public List<AsynchronousFileChannel> asynchronousChannels() {
         return List.copyOf(asynchronousChannels);
+    }
+
+    /**
+     * A lock asked for on an asynchronous file channel opened from now on ends with {@code failure}, and closing that channel
+     * closes the real one and then fails.
+     */
+    public FaultFileSystem failingLocks(Throwable failure) {
+        this.lockFailure = failure;
+        return this;
+    }
+
+    /** Every file channel opened on this file system, in order, so a test can see which were closed. */
+    public List<FileChannel> fileChannels() {
+        return List.copyOf(fileChannels);
+    }
+
+    /** Closing a file channel opened from now on closes the real one and then fails. */
+    public FaultFileSystem failingCloses() {
+        this.closeFails = true;
+        return this;
     }
 
     private void check(Operation operation, Path path) throws IOException {
@@ -283,7 +314,9 @@ public final class FaultFileSystem extends FileSystem {
                 throws IOException {
             boolean writes = options.contains(StandardOpenOption.WRITE) || options.contains(StandardOpenOption.APPEND);
             check(writes ? Operation.WRITE : Operation.READ, path);
-            return real.newFileChannel(real(path), options, attrs);
+            FileChannel channel = real.newFileChannel(real(path), options, attrs);
+            fileChannels.add(channel);
+            return closeFails ? new UnclosableChannel(channel) : channel;
         }
 
         @Override
@@ -293,7 +326,7 @@ public final class FaultFileSystem extends FileSystem {
             check(writes ? Operation.WRITE : Operation.READ, path);
             AsynchronousFileChannel channel = real.newAsynchronousFileChannel(real(path), options, executor, attrs);
             asynchronousChannels.add(channel);
-            return channel;
+            return lockFailure == null ? channel : new UnlockableChannel(channel, lockFailure);
         }
 
         @Override
@@ -408,6 +441,178 @@ public final class FaultFileSystem extends FileSystem {
         @Override
         public void setAttribute(Path path, String attribute, Object value, LinkOption... options) throws IOException {
             real.setAttribute(real(path), attribute, value, options);
+        }
+    }
+
+    /** A file channel whose close fails after it closed the real channel. */
+    private static final class UnclosableChannel extends FileChannel {
+
+        private final FileChannel real;
+
+        UnclosableChannel(FileChannel real) {
+            this.real = real;
+        }
+
+        @Override
+        protected void implCloseChannel() throws IOException {
+            real.close();
+            throw new IOException("simulated CLOSE failure");
+        }
+
+        @Override
+        public int read(ByteBuffer into) throws IOException {
+            return real.read(into);
+        }
+
+        @Override
+        public long read(ByteBuffer[] into, int offset, int length) throws IOException {
+            return real.read(into, offset, length);
+        }
+
+        @Override
+        public int read(ByteBuffer into, long position) throws IOException {
+            return real.read(into, position);
+        }
+
+        @Override
+        public int write(ByteBuffer from) throws IOException {
+            return real.write(from);
+        }
+
+        @Override
+        public long write(ByteBuffer[] from, int offset, int length) throws IOException {
+            return real.write(from, offset, length);
+        }
+
+        @Override
+        public int write(ByteBuffer from, long position) throws IOException {
+            return real.write(from, position);
+        }
+
+        @Override
+        public long position() throws IOException {
+            return real.position();
+        }
+
+        @Override
+        public FileChannel position(long position) throws IOException {
+            real.position(position);
+            return this;
+        }
+
+        @Override
+        public long size() throws IOException {
+            return real.size();
+        }
+
+        @Override
+        public FileChannel truncate(long size) throws IOException {
+            real.truncate(size);
+            return this;
+        }
+
+        @Override
+        public void force(boolean metaData) throws IOException {
+            real.force(metaData);
+        }
+
+        @Override
+        public long transferTo(long position, long count, WritableByteChannel target) throws IOException {
+            return real.transferTo(position, count, target);
+        }
+
+        @Override
+        public long transferFrom(ReadableByteChannel source, long position, long count) throws IOException {
+            return real.transferFrom(source, position, count);
+        }
+
+        @Override
+        public MappedByteBuffer map(MapMode mode, long position, long size) throws IOException {
+            return real.map(mode, position, size);
+        }
+
+        @Override
+        public FileLock lock(long position, long size, boolean shared) throws IOException {
+            return real.lock(position, size, shared);
+        }
+
+        @Override
+        public @Nullable FileLock tryLock(long position, long size, boolean shared) throws IOException {
+            return real.tryLock(position, size, shared);
+        }
+    }
+
+    /** A channel whose locks end with {@code failure} and whose close fails after it closed the real channel. */
+    private static final class UnlockableChannel extends AsynchronousFileChannel {
+
+        private final AsynchronousFileChannel real;
+        private final Throwable failure;
+
+        UnlockableChannel(AsynchronousFileChannel real, Throwable failure) {
+            this.real = real;
+            this.failure = failure;
+        }
+
+        @Override
+        public Future<FileLock> lock(long position, long size, boolean shared) {
+            return CompletableFuture.failedFuture(failure);
+        }
+
+        @Override
+        public <A> void lock(long position, long size, boolean shared, A attachment,
+                CompletionHandler<FileLock, ? super A> handler) {
+            handler.failed(failure, attachment);
+        }
+
+        @Override
+        public FileLock tryLock(long position, long size, boolean shared) throws IOException {
+            throw new IOException(failure);
+        }
+
+        @Override
+        public void close() throws IOException {
+            real.close();
+            throw new IOException("simulated CLOSE failure");
+        }
+
+        @Override
+        public boolean isOpen() {
+            return real.isOpen();
+        }
+
+        @Override
+        public long size() throws IOException {
+            return real.size();
+        }
+
+        @Override
+        public AsynchronousFileChannel truncate(long size) throws IOException {
+            return real.truncate(size);
+        }
+
+        @Override
+        public void force(boolean metaData) throws IOException {
+            real.force(metaData);
+        }
+
+        @Override
+        public <A> void read(ByteBuffer into, long position, A attachment, CompletionHandler<Integer, ? super A> handler) {
+            real.read(into, position, attachment, handler);
+        }
+
+        @Override
+        public Future<Integer> read(ByteBuffer into, long position) {
+            return real.read(into, position);
+        }
+
+        @Override
+        public <A> void write(ByteBuffer from, long position, A attachment, CompletionHandler<Integer, ? super A> handler) {
+            real.write(from, position, attachment, handler);
+        }
+
+        @Override
+        public Future<Integer> write(ByteBuffer from, long position) {
+            return real.write(from, position);
         }
     }
 
