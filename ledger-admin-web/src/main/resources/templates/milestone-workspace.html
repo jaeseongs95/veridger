@@ -27,8 +27,8 @@
     <div class="page-header-text">
       <h1 th:text="${milestone.name()}">Milestone</h1>
       <div class="form-actions">
-        <span th:class="'badge badge-' + ${milestone.status().name()}" th:text="${@labels.milestoneStatus(milestone.status().name())}">Active</span>
-        <span th:if="${readiness != null}" th:class="'badge badge-' + ${readiness.readinessState().name()}"
+        <span class="badge" th:data-state="${milestone.status().name()}" th:text="${@labels.milestoneStatus(milestone.status().name())}">Active</span>
+        <span th:if="${readiness != null}" class="badge" th:data-state="${readiness.readinessState().name()}"
               th:text="${@labels.milestoneReadiness(readiness.readinessState().name())}">Ready</span>
         <form th:if="${milestone.status().name() == 'ACTIVE'}" method="post" th:action="@{/milestones/workspace/status}"
               data-milestone-single-form
@@ -153,7 +153,7 @@
       <li th:each="item : ${workspace.items()}" class="version-summary">
         <div>
           <a class="code" th:with="page=${@links.itemPage(kind)}" th:href="@{${page}(id=${item.id()})}" th:text="${item.id()}">Item ID</a>
-          <span th:class="'badge badge-' + ${item.state()}" th:text="${@labels.historyState(kind, item.state())}">STATE</span>
+          <span class="badge" th:data-state="${item.state()}" th:text="${@labels.historyState(kind, item.state())}">STATE</span>
           <p class="prewrap" th:text="${item.title()}">Title</p>
         </div>
         <form th:if="${kind != 'criterion'}" method="post" th:action="@{/milestones/workspace/relationships}">
@@ -272,8 +272,8 @@
 <th:block th:replace="~{fragments :: footer}"></th:block>
 <template th:remove="all">
   <div th:fragment="textField(field, label, value, required)" class="form-field">
-    <label th:for="|item-${field}|" th:text="${label}">Details</label>
-    <textarea th:id="|item-${field}|" th:name="${field}" rows="3" maxlength="20000"
+    <label for="item-field" th:for="|item-${field}|" th:text="${label}">Details</label>
+    <textarea id="item-field" th:id="|item-${field}|" th:name="${field}" rows="3" maxlength="20000"
               th:required="${required}" th:text="${value}"></textarea>
   </div>
 </template>

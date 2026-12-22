@@ -75,7 +75,7 @@ import org.veridger.application.admin.StepUpState;
 @Component
 public final class OidcReauthSupport {
 
-    /** Minimal allowed clock skew between this relying party and the OIDC provider when checking {@code auth_time}. */
+    /** Minimal allowed clock skew between this application and the OIDC provider when checking {@code auth_time}. */
     static final Duration AUTH_TIME_CLOCK_SKEW = Duration.ofSeconds(5);
 
     /** Maximum age of an {@code auth_time} claim accepted for a {@code max_age=0} step-up authentication. */

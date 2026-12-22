@@ -44,7 +44,7 @@ function syncMatrix(form) {
   const dirty = added > 0 || removed > 0;
 
   if (statusEl) {
-    statusEl.classList.toggle("is-dirty", dirty);
+    statusEl.toggleAttribute("data-dirty", dirty);
     statusEl.classList.toggle("muted", !dirty);
     if (!dirty) {
       statusEl.textContent = form.dataset.msgUnchanged || "No changes";

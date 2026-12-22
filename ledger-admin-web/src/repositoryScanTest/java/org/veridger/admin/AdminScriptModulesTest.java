@@ -45,7 +45,7 @@ class AdminScriptModulesTest {
             Matcher matcher = TOP_LEVEL_FUNCTION.matcher(read(module));
             while (matcher.find()) {
                 String name = matcher.group(1) != null ? matcher.group(1) : matcher.group(2);
-                definitions.computeIfAbsent(name, key -> new ArrayList<>()).add(module.getFileName().toString());
+                definitions.computeIfAbsent(name, _ -> new ArrayList<>()).add(module.getFileName().toString());
             }
         }
         assertThat(definitions).as("functions of the module tree").containsKeys("showToast", "syncScrollLock",

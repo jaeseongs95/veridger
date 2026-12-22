@@ -8,11 +8,11 @@ import org.veridger.application.attachment.AttachmentConsole;
 import org.veridger.application.attachment.AttachmentLocations.Change;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /**
@@ -34,9 +34,8 @@ public class AttachmentsController {
 
     /** The attachment settings: where new uploads go and the size limit of their file list (no attachment file is read). */
     @GetMapping("/attachments")
-    String settings(Model model) {
-        pages.fill(model, attachments.settings());
-        return "attachments";
+    ModelAndView settings() {
+        return pages.page("attachments", attachments.settings());
     }
 
     @PostMapping("/attachments/storage")
@@ -75,17 +74,16 @@ public class AttachmentsController {
     }
 
     @GetMapping(value = "/attachments/{id}/details", headers = "X-Veridger-Partial=1")
-    String detailsFragment(@PathVariable("id") String id,
-            @RequestParam(name = "preview", defaultValue = "true") boolean preview, Model model) {
-        pages.fill(model, attachments.details(AttachmentRequests.attachmentId(id), preview));
-        return "attachment-details";
+    ModelAndView detailsFragment(@PathVariable("id") String id,
+            @RequestParam(name = "preview", defaultValue = "true") boolean preview) {
+        return pages.page("attachment-details", attachments.details(AttachmentRequests.attachmentId(id), preview));
     }
 
     @GetMapping("/attachments/{id}/details")
-    String detailsPage(@PathVariable("id") String id,
-            @RequestParam(name = "preview", defaultValue = "true") boolean preview, Model model) {
-        pages.fill(model, attachments.details(AttachmentRequests.attachmentId(id), preview));
-        return "attachment-details-page";
+    ModelAndView detailsPage(@PathVariable("id") String id,
+            @RequestParam(name = "preview", defaultValue = "true") boolean preview) {
+        return pages.page("attachment-details-page",
+                attachments.details(AttachmentRequests.attachmentId(id), preview));
     }
 
     @GetMapping("/attachments/{id}/download")

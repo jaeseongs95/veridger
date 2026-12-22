@@ -120,9 +120,9 @@
           <legend th:text="#{tests.cases.includeMilestones}">Link to active milestones (optional)</legend>
           <div class="filter-field-check">
             <div th:each="m : ${activeMilestones}" class="filter-check-row">
-              <input th:id="${'case-ms-' + m.id()}" name="milestoneIds" type="checkbox" th:value="${m.id()}"
+              <input id="case-ms" th:id="${'case-ms-' + m.id()}" name="milestoneIds" type="checkbox" th:value="${m.id()}"
                      th:checked="${caseForm.milestoneIds().contains(m.id())}">
-              <label th:for="${'case-ms-' + m.id()}" th:text="${m.name()}">1.0.0</label>
+              <label for="case-ms" th:for="${'case-ms-' + m.id()}" th:text="${m.name()}">1.0.0</label>
             </div>
           </div>
           <p class="hint" th:text="#{tests.cases.includeMilestoneHelp}">Leave unchecked to register in the project catalog only.</p>

@@ -7,7 +7,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ConflictCode;
@@ -47,10 +46,10 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
  * id and answers with a plain sentence.
  *
  * <p>A browser that navigates (the request accepts {@code text/html}) gets the {@code error} page with the same
- * status — or, when a POST form handler registered an HTML recovery target via {@link #recoverHtml} and the failure is
- * a 4xx client error, re-renders that form page with the inline error banner and preserved user input. Everything else
+ * status. When a POST form handler registered an HTML recovery target via {@link #recoverHtml} and the failure is a 4xx
+ * client error, it gets that form page again, with the inline error banner and the preserved user input. Everything else
  * gets the problem detail. The page can only be rendered inside the dispatcher: a failure that a filter hands over
- * before the dispatcher runs is always a problem detail. A standard exception of Spring that a navigation meets gets the
+ * before the dispatcher runs is always a problem detail. A standard Spring exception that a navigation meets gets the
  * page before it reaches this class ({@link NavigationErrorPages}).
  */
 @RestControllerAdvice
@@ -62,7 +61,7 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     /** In the inputs of a form that marks them: the input whose value has to be free, marked when the value is taken. */
     public static final String TAKEN_VALUE = ConflictCode.DUPLICATE_KEY.token();
     /**
-     * The headers that a problem of a standard exception of Spring carries: the methods of a 405 ({@code Allow}) and the
+     * The headers that the problem of a standard Spring exception carries: the methods of a 405 ({@code Allow}) and the
      * media types of a 415 or a 406 ({@code Accept}, {@code Accept-Patch}). No other header of the base handler's response
      * is copied into the problem response.
      */
@@ -79,9 +78,9 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
 
     public AdminHttpExceptionAdvice(AdminProblems problems, LocaleResolver localeResolver,
             SecurityErrorPages securityPages) {
-        this.problems = Objects.requireNonNull(problems, "problems");
-        this.locales = Objects.requireNonNull(localeResolver, "localeResolver");
-        this.securityPages = Objects.requireNonNull(securityPages, "securityPages");
+        this.problems = problems;
+        this.locales = localeResolver;
+        this.securityPages = securityPages;
     }
 
     /**

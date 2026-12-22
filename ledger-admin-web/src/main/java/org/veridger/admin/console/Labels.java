@@ -2,6 +2,7 @@
 
 package org.veridger.admin.console;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -939,12 +940,20 @@ public class Labels {
         return value == null ? "" : value;
     }
 
-    /** Display label for a session host token resolved from the message bundles, falling back to the raw host. */
+    /**
+     * The display name of a session host, or the host as it is when the message bundles name no such host. The server code knows
+     * no host by name: the message {@code grants.hostNames} lists every host with its name.
+     */
     public String sessionHost(@Nullable String host) {
         if (!StringUtils.hasText(host)) {
             return "";
         }
-        return message("grants.hostName." + host.strip().toLowerCase(Locale.ROOT), host);
+        String token = host.strip().toLowerCase(Locale.ROOT);
+        return Arrays.stream(message("grants.hostNames", "").split(";"))
+                .map(entry -> entry.split(":", 2))
+                .filter(entry -> entry.length == 2 && Objects.equals(token, entry[0].strip()))
+                .map(entry -> entry[1].strip())
+                .findFirst().orElse(host);
     }
 
     /** Canonical display name for a test framework token ({@code junit}, {@code pytest}, {@code node-test}, etc.). */

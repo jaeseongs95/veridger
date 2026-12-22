@@ -226,7 +226,7 @@ class RealServerTest {
         assertThat(answer).doesNotContain("spring:").doesNotContain("root:");
     }
 
-    /** A request exactly as written (the JDK client normalises what is sent), and the whole answer. */
+    /** A request exactly as written (the JDK client normalizes what is sent), and the whole answer. */
     private String rawRequest(String request) throws IOException {
         try (Socket socket = new Socket(InetAddress.getLoopbackAddress(), port)) {
             OutputStream out = socket.getOutputStream();

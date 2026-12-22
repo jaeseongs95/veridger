@@ -3,7 +3,9 @@
 // Shows every <time datetime="...Z"> (UTC from the server) in the time zone of the browser, and fills the time zone fields of
 // the date filters. The server never converts a time zone; without this script the pages show the UTC text.
 
-const format = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
+/** @type {Intl.DateTimeFormatOptions} */
+const MEDIUM = { dateStyle: "medium", timeStyle: "medium" };
+const format = new Intl.DateTimeFormat(undefined, MEDIUM);
 const zone = format.resolvedOptions().timeZone;
 
 /** Shows the times inside {@code root} (the whole page by default) in the time zone of the browser. */

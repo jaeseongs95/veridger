@@ -58,7 +58,7 @@ class StepUpReauthPolicyTest {
     private static final String OWNER_TOKEN = "owner-secret-token-123456";
     private static final String AGENT_TOKEN = "agent-secret-token-654321";
     private static final String SET = "SEC";
-    private static final FailurePage<PageModel> NO_RECOVERY = recovery -> {
+    private static final FailurePage<PageModel> NO_RECOVERY = _ -> {
     };
     private static final LoginDelay NO_DELAY = new LoginDelay() {
         @Override

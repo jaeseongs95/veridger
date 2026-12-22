@@ -54,27 +54,6 @@ class RequestSizeFilterUnitTest {
         return new RequestSizeFilter(props, resolver);
     }
 
-    @Test
-    @DisplayName("the filter refuses to be made without its settings or without the resolver that renders its refusals")
-    void filterRefusesAMissingCollaborator() {
-        HandlerExceptionResolver resolver = (_, _, _, _) -> null;
-        LedgerAdminProperties props = new LedgerAdminProperties(
-                "admin-token-0123456789", "agent-token-0123456789", List.of("127.0.0.1"),
-                DataSize.ofBytes(64), Path.of("/tmp/d.yaml"), Path.of("/tmp/d"),
-                new LedgerAdminProperties.Lockout(Duration.ofSeconds(60), 50, Duration.ofSeconds(1)),
-                new LedgerAdminProperties.Oidc(null, null),
-                new LedgerAdminProperties.Mcp(null, Duration.ofSeconds(2)),
-                SignInMethod.TOKEN,
-                new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"),
-                new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com",
-                        List.of("github.com"), Path.of("/tmp/u"), Duration.ofSeconds(10), "4.3.1", null));
-
-        assertThatThrownBy(() -> new RequestSizeFilter(null, resolver))
-                .isInstanceOf(NullPointerException.class).hasMessage("properties");
-        assertThatThrownBy(() -> new RequestSizeFilter(props, null))
-                .isInstanceOf(NullPointerException.class).hasMessage("errors");
-    }
-
     private static MockHttpServletRequest chunkedRequest(@Nullable String contentType, byte[] bytes) {
         return new MockHttpServletRequest("POST", "/console") {
             {

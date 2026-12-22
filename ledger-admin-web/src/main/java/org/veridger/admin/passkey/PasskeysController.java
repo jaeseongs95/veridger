@@ -9,11 +9,11 @@ import org.veridger.application.admin.PasskeyService;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.SessionAttribute;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /**
@@ -41,9 +41,8 @@ public class PasskeysController {
     }
 
     @GetMapping("/passkeys")
-    String page(HttpServletRequest request, Authentication authentication, Model model) {
-        model.addAllAttributes(view.model(passkeys.live(), authentication, request));
-        return "passkeys";
+    ModelAndView page(HttpServletRequest request, Authentication authentication) {
+        return new ModelAndView("passkeys", view.model(passkeys.live(), authentication, request));
     }
 
     @PostMapping("/passkeys/revoke")

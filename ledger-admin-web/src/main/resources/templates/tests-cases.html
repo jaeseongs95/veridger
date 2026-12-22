@@ -130,7 +130,7 @@
               <span class="cell-label" th:text="#{col.title}">Title</span>
               <div>
                 <a th:href="@{/tests/{id}(id=${c.id()}, from=${listHref})}" th:text="${c.title()}">Title</a>
-                <span th:if="${c.priority() != null}" th:class="${@testPages.badgeClass(c.priority())}"
+                <span th:if="${c.priority() != null}" class="badge" th:data-state="${c.priority()}"
                       th:text="${@labels.testCasePriority(c.priority())}">P1</span>
                 <span th:if="${c.unbackfilled()}" class="badge badge-PENDING"
                       th:text="#{tests.cases.unbackfilledBadge}">Migration pending</span>

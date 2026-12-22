@@ -281,8 +281,8 @@ class OidcTest {
     }
 
     @Test
-    @DisplayName("a step-up that the provider answers with another account leaves the owner signed in as before and returns to "
-            + "the page with the reason, with a fresh auth_time and with a stale one")
+    @DisplayName("a step-up that the provider answers with another account leaves the owner signed in as before, and the page "
+            + "shows the reason, with a fresh auth_time and with a stale one")
     void aStepUpOfAnotherAccountChangesNothing() throws Exception {
         Browser browser = signedIn(Date.from(clock.instant().minusSeconds(30)));
         for (Date authTime : List.of(Date.from(clock.instant()), Date.from(clock.instant().minusSeconds(7200)))) {

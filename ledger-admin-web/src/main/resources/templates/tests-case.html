@@ -37,7 +37,7 @@
         <span class="badge" th:title="${testCase.kindCode()}"
               th:text="${@labels.codeName('TEST_CASE_KIND', testCase.kindCode())}">Unit</span>
         <span th:class="${@testPages.badgeClass(testCase.state())}" th:text="${@labels.testCaseState(testCase.state())}">Active</span>
-        <span th:if="${testCase.priority() != null}" th:class="${@testPages.badgeClass(testCase.priority())}"
+        <span th:if="${testCase.priority() != null}" class="badge" th:data-state="${testCase.priority()}"
               th:text="${@labels.testCasePriority(testCase.priority())}">P1</span>
         <span th:if="${testCase.framework() != null}" class="badge" th:title="${testCase.framework()}"
               th:text="${@labels.testFramework(testCase.framework())}">JUnit</span>
@@ -65,7 +65,7 @@
           <dt th:text="#{tests.cases.kind}">Kind</dt>
           <dd><span th:text="${@labels.codeName('TEST_CASE_KIND', testCase.kindCode())}">Unit</span> (<code th:text="${testCase.kindCode()}">UNIT</code>)</dd>
           <dt th:if="${testCase.priority() != null}" th:text="#{tests.cases.priority}">Priority</dt>
-          <dd th:if="${testCase.priority() != null}"><span th:class="${@testPages.badgeClass(testCase.priority())}" th:text="${@labels.testCasePriority(testCase.priority())}">P1</span></dd>
+          <dd th:if="${testCase.priority() != null}"><span class="badge" th:data-state="${testCase.priority()}" th:text="${@labels.testCasePriority(testCase.priority())}">P1</span></dd>
           <dt th:if="${testCase.priorId() != null}" th:text="#{tests.cases.priorId}">Previous ID</dt>
           <dd th:if="${testCase.priorId() != null}"><code th:text="${testCase.priorId()}">PRJ-TC-000001</code></dd>
           <dt th:text="#{item.createdBy}">Created by</dt>

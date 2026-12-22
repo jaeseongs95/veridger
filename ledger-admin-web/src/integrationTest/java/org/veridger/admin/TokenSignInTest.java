@@ -35,8 +35,8 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * PSK-TOK-01 .. PSK-TOK-04: {@code ledger.admin.sign-in=token}, the personal edition: the fixed admin token signs a browser in
- * through the application's own login page, and a write of that session still needs the approval of a passkey.
+ * PSK-TOK-01 to PSK-TOK-04: {@code ledger.admin.sign-in=token}, the personal edition: the fixed admin token signs a browser in
+ * through the application's own login page, and every change in that session still needs the approval of a passkey.
  */
 @AdminTest
 class TokenSignInTest {

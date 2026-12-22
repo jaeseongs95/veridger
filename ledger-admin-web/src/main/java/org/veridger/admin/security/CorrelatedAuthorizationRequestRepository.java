@@ -43,9 +43,9 @@ import tools.jackson.databind.json.JsonMapper;
  * request although the session cookie is {@code SameSite=Strict} and is not sent with it. No HTTP session is made or read,
  * and the server keeps nothing per sign-in: any number of sign-ins may be started without one pushing out another.
  *
- * <p>Every start of a sign-in gets a cookie of its own, named after its {@code state} ({@link #cookieName}) and scoped to
- * {@code /login/oauth2/code}, the one path that reads it (the start itself never does), so the login tabs of one browser
- * never share or overwrite a cookie. Where cookies are {@code Secure} the name starts with {@code __Secure-}, so a browser
+ * <p>Every start of a sign-in gets a cookie of its own, named after its {@code state} ({@link #cookieName}), so the login
+ * tabs of one browser never share or overwrite a cookie. It is scoped to {@code /login/oauth2/code}, the one path that reads
+ * it (the start itself never does). Where cookies are {@code Secure} the name starts with {@code __Secure-}, so a browser
  * takes the cookie only from a secure origin (RFC 6265bis, section 4.1.3.1); {@code __Host-} would need the path {@code /}.
  * The value is what the callback reads of the request (with the PKCE verifier and the nonce; not the parameters sent to the
  * provider, such as the code challenge, nor the authorization URI built from them) and the end of its life {@link #TTL}
@@ -61,12 +61,12 @@ import tools.jackson.databind.json.JsonMapper;
  * authorization code once, and the code is bound to the PKCE verifier and the nonce of this one request (RFC 9700, section
  * 2.1), so a value sent again brings nothing without a fresh code of the same request.
  *
- * <p>The request taken by the callback stays readable for the rest of that request ({@link #taken}), so the success handler
+ * <p>The request taken by the callback stays readable for the rest of that request ({@link #taken}). The success handler
  * reads what the start of the sign-in attached to it (the step-up re-authentication of {@code OidcReauthSupport}) without a
- * session the callback does not bring. The attributes of a request are text: a request that carries anything else is
+ * session, which the callback does not bring. The attributes of a request are text: a request that carries anything else is
  * refused when it is saved, rather than coming back changed. A browser that starts sign-ins and does not finish them keeps
- * one cookie of under 1 KB for each until its end, so several unfinished starts within {@link #TTL} still leave the
- * callback within the request headers a server takes by default (8 KB).
+ * one cookie of under 1 KB for each until its end. Several unfinished starts within {@link #TTL} still leave the callback
+ * within the request headers a server takes by default (8 KB).
  */
 @Component
 public class CorrelatedAuthorizationRequestRepository implements AuthorizationRequestRepository<OAuth2AuthorizationRequest> {

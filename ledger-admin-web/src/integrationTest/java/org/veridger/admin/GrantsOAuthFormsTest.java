@@ -32,7 +32,7 @@ import org.veridger.application.admin.SessionAliasService;
 import org.veridger.testing.TestOwners;
 
 /**
- * GRX-14 .. GRX-16: the forms of the session grants page and of the OAuth console against the server. Each change goes back to
+ * GRX-14 to GRX-16: the forms of the session grants page and of the OAuth console against the server. Each change goes back to
  * the page of the list it was sent from (its narrowing, order, page and selected session), and only to that page of that list;
  * a refusal shows the same page again with the form open; the dangerous changes need the name typed again, also when the
  * browser's check is passed by.
@@ -180,7 +180,7 @@ class GrantsOAuthFormsTest {
                         "https://ok.example/cb\nftp://bad.example/cb\nhttp://remote.example/cb\n\nhttp://127.0.0.1:9/cb",
                         "authMethod", "none", "returnTo", "/oauth?clients=all&limit=25"), csrf))
                 .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
-        assertThat(refused).contains("Line 2, 3: use an https:// address", "id=\"modal-register-client\"",
+        assertThat(refused).contains("Line 2, 3: use the scheme https", "id=\"modal-register-client\"",
                 "data-open-on-load=\"true\"", "ftp://bad.example/cb", "aria-invalid=\"true\"",
                 "name=\"returnTo\" value=\"/oauth?clients=all&amp;limit=25\"");
         String korean = owner.perform(owner.form("/oauth/clients", Form.of("clientName", name, "redirectUrisText",

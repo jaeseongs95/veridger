@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Small behaviours that any page may use: the back button of the error page, one-click copy to the clipboard, the UTF-8
+// Small behaviors that any page may use: the back button of the error page, one-click copy to the clipboard, the UTF-8
 // length limit of an input, and the collapse of a very long code or JSON block.
 
 import { appBase, isSafeInternalHref, message, showToast } from "./dom.js";

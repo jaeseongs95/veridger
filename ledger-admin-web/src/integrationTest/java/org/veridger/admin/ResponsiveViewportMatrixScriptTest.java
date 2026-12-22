@@ -256,7 +256,7 @@ class ResponsiveViewportMatrixScriptTest {
                 }
                 const controls = document.querySelectorAll(
                     "button, a.button, .btn, summary, summary.button, a.code, .history-table .cell-target > a, "
-                    + ".pager a[rel], .nav-list a, .bottom-nav-item, .filter-chip, .rollup-chip, "
+                    + ".pager a[rel], .nav-list a, .bottom-nav-item, [data-filter-chip], .rollup-chip, "
                     + "input:not([type=hidden]):not([type=checkbox]):not([type=radio]), select, textarea");
                 for (const el of controls) {
                   if (el.closest(".sr-only, [hidden], dialog:not([open]), .sidebar[data-open='false']")) continue;
@@ -543,7 +543,7 @@ class ResponsiveViewportMatrixScriptTest {
                 const min = (fs >= 24 || (fs >= 18.66 && fw >= 700)) ? 3.0 : 4.5;
                 if (worst < min - 0.01) {
                   const kind = el.closest(".badge") ? "badge"
-                    : el.closest(".vg-row-selected, .session-row.is-selected") ? "selected-row"
+                    : el.closest("[data-vg-selected], .session-row.is-selected") ? "selected-row"
                     : "text";
                   pushProblem(theme + " " + kind + "-contrast: " + describe(el)
                     + " ratio=" + worst.toFixed(2) + " (< " + min.toFixed(1) + ")"
@@ -814,7 +814,7 @@ class ResponsiveViewportMatrixScriptTest {
             steps.add(refusedStep(browser, "refused edit of a test case",
                     () -> verifyRefusedCaseEditKeepsTheTypedValues(browser, base, data)));
 
-            // 13. Positive control: prove the pre-load CSP violation detector catches an intentionally blocked inline script
+            // 13. Positive control: prove the preload CSP violation detector catches an intentionally blocked inline script
             steps.add(step(browser, "CSP violation detector",
                     () -> verifyCspViolationDetectorCatchesBlockedScript(browser, base)));
 
@@ -1667,7 +1667,7 @@ class ResponsiveViewportMatrixScriptTest {
                   toggle.click();
                   const opened = sidebar.dataset.open === "true";
                   const mainInert = Boolean(main.inert);
-                  const locked = document.documentElement.classList.contains("has-scroll-lock");
+                  const locked = document.documentElement.hasAttribute("data-scroll-lock");
                   // IME Escape must be ignored
                   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true }));
                   const stillOpenAfterIme = sidebar.dataset.open === "true";
@@ -1675,7 +1675,7 @@ class ResponsiveViewportMatrixScriptTest {
                   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
                   const closed = sidebar.dataset.open === "false";
                   const focusRestored = document.activeElement === toggle;
-                  const unlocked = !document.documentElement.classList.contains("has-scroll-lock");
+                  const unlocked = !document.documentElement.hasAttribute("data-scroll-lock");
                   return { toggleVisible, opened, mainInert, locked, stillOpenAfterIme, closed, focusRestored, unlocked };
                 })()""");
         assertThat(at1199.path("toggleVisible").asBoolean()).as("1199px menu toggle visible").isTrue();
@@ -1732,6 +1732,8 @@ class ResponsiveViewportMatrixScriptTest {
             browser.open(base + path);
             auditContrastThemes(browser, path, failures);
             if (path.startsWith("/grants?")) {
+                assertThat(browser.evaluate("document.querySelectorAll('.tabulator-row[data-vg-selected]').length").asInt())
+                        .as("the selected row whose contrast is checked").isPositive();
                 boolean opened = browser.evaluate("""
                         (() => {
                           const fold = document.querySelector("[data-grants-filter-fold]");
@@ -2095,7 +2097,7 @@ class ResponsiveViewportMatrixScriptTest {
                   const minW = Math.min(...items.map((el) => el.getBoundingClientRect().width));
                   const issuesTab = nav.querySelector('a[href="/issues"]');
                   const currentOk = issuesTab && issuesTab.getAttribute("aria-current") === "page";
-                  const search = document.querySelector(".filter-compact-primary input, form.list-filters input[type='search'], form.list-filters input[type='text']");
+                  const search = document.querySelector("[data-filter-primary] input");
                   search.focus();
                   const hiddenOnInput = getComputedStyle(nav).display === "none";
                   search.blur();
@@ -2123,7 +2125,7 @@ class ResponsiveViewportMatrixScriptTest {
                   const dialog = document.getElementById("modal-status-change");
                   openBtn.click();
                   const rect = dialog.getBoundingClientRect();
-                  const locked = document.documentElement.classList.contains("has-scroll-lock");
+                  const locked = document.documentElement.hasAttribute("data-scroll-lock");
                   const submit = dialog.querySelector('button[type="submit"]');
                   const cancel = dialog.querySelector('[data-modal-close]:not(.modal-close)');
                   const submitRect = submit.getBoundingClientRect();
@@ -2156,14 +2158,14 @@ class ResponsiveViewportMatrixScriptTest {
                   // Header close button on dirty form shows inline confirmation
                   const headerClose = dialog.querySelector(".modal-close");
                   headerClose.click();
-                  const dirtyBannerVisible = Boolean(dialog.querySelector(".modal-dirty-confirm")) && dialog.open;
+                  const dirtyBannerVisible = Boolean(dialog.querySelector("[data-dirty-confirm]")) && dialog.open;
                   // Keep editing dismisses banner and stays open
-                  dialog.querySelector(".modal-dirty-actions button.secondary").click();
-                  const keptOpen = dialog.open && !dialog.querySelector(".modal-dirty-confirm");
+                  dialog.querySelector("[data-dirty-actions] button.secondary").click();
+                  const keptOpen = dialog.open && !dialog.querySelector("[data-dirty-confirm]");
                   // Explicit footer cancel closes immediately
                   cancel.click();
                   const closedByCancel = !dialog.open;
-                  const unlocked = !document.documentElement.classList.contains("has-scroll-lock");
+                  const unlocked = !document.documentElement.hasAttribute("data-scroll-lock");
 
                   return {
                     dialogWidth: Math.round(rect.width),
@@ -2195,9 +2197,9 @@ class ResponsiveViewportMatrixScriptTest {
         browser.open(base + "/issues?project=" + project + "&status=OPEN");
         JsonNode result = browser.evaluate("""
                 (() => {
-                  const toggle = document.querySelector(".filter-sheet-trigger");
-                  const chips = [...document.querySelectorAll(".filter-chip")];
-                  const search = document.querySelector(".filter-compact-primary input");
+                  const toggle = document.querySelector("[data-filter-sheet-open]");
+                  const chips = [...document.querySelectorAll("[data-filter-chip]")];
+                  const search = document.querySelector("[data-filter-primary] input");
                   let submitted = false;
                   const form = document.querySelector("form.list-filters");
                   form.addEventListener("submit", (e) => { submitted = true; e.preventDefault(); }, { once: true });
@@ -2206,11 +2208,13 @@ class ResponsiveViewportMatrixScriptTest {
                   return {
                     hasToggle: Boolean(toggle) && getComputedStyle(toggle).display !== "none",
                     chipCount: chips.length,
+                    chipHeight: Math.min(...chips.map((chip) => chip.getBoundingClientRect().height)),
                     imePreventedSubmit: !submitted && imeEv.defaultPrevented
                   };
                 })()""");
         assertThat(result.path("hasToggle").asBoolean()).as("compact filter sheet toggle visible").isTrue();
         assertThat(result.path("chipCount").asInt()).as("active filter chips rendered").isGreaterThanOrEqualTo(1);
+        assertThat(result.path("chipHeight").asDouble()).as("filter chip height on a touch screen").isGreaterThanOrEqualTo(43.5);
         assertThat(result.path("imePreventedSubmit").asBoolean()).as("IME Enter prevented search submit").isTrue();
     }
 

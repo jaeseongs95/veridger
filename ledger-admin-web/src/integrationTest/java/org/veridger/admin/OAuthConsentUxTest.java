@@ -35,7 +35,7 @@ import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
- * OAW-06 .. OAW-09: what the consent screen shows the owner and how it reacts to the keyboard and to a refused author,
+ * OAW-06 to OAW-09: what the consent screen shows the owner and how it reacts to the keyboard and to a refused author,
  * and the error page that a browser that is not signed in sees.
  */
 @AdminTest

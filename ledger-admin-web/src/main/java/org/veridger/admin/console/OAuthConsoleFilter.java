@@ -39,14 +39,11 @@ public record OAuthConsoleFilter(@Nullable String clients, @Nullable String curs
 
     /** The console page a form goes back to: the address it carried when it is a page of the console, else the first. */
     static OAuthConsoleFilter returnedTo(@Nullable String returnTo) {
-        return ReturnTo.parameters(returnTo, PATH, PARAMETERS).map(parameters -> new OAuthConsoleFilter(
-                ReturnTo.first(parameters, "clients"), ReturnTo.first(parameters, "cursor"),
-                ReturnTo.first(parameters, "back"), ReturnTo.first(parameters, "connections"),
-                ReturnTo.first(parameters, "ccursor"), ReturnTo.first(parameters, "cback"),
-                ReturnTo.limit(parameters), ReturnTo.first(parameters, "tab"),
-                ReturnTo.first(parameters, "clientId"), ReturnTo.first(parameters, "authorId"),
-                ReturnTo.first(parameters, "projectId"), ReturnTo.first(parameters, "refreshed"),
-                ReturnTo.first(parameters, "auditAfter"))).orElse(NONE);
+        return ReturnTo.parse(returnTo, PATH, PARAMETERS).map(page -> new OAuthConsoleFilter(
+                page.first("clients"), page.first("cursor"), page.first("back"), page.first("connections"),
+                page.first("ccursor"), page.first("cback"), page.limit(), page.first("tab"), page.first("clientId"),
+                page.first("authorId"), page.first("projectId"), page.first("refreshed"), page.first("auditAfter")))
+                .orElse(NONE);
     }
 
     public boolean allClients() {

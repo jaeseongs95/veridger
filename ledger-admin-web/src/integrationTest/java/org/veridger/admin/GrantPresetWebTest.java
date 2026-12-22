@@ -13,6 +13,7 @@ import java.security.MessageDigest;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -46,6 +47,10 @@ import org.veridger.testing.TestOwners;
 @AdminTest
 @TestPropertySource(properties = "ledger.admin.oauth.enabled=true")
 class GrantPresetWebTest {
+
+    /** The button of a saved preset with the scopes read and verify, marked as sensitive. */
+    private static final Pattern SENSITIVE_PRESET_BUTTON = Pattern.compile(
+            "<button(?=[^>]*\\sdata-sensitive=\"true\")[^>]*\\sdata-custom-preset-scopes=\"read,verify\"");
 
     @Autowired
     private MockMvc mvc;
@@ -144,8 +149,7 @@ class GrantPresetWebTest {
 
             String afterEditHtml = owner.perform(owner.get("/grants")).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
-            assertThat(afterEditHtml).contains(editedName, "custom-preset-btn-sensitive",
-                    "data-custom-preset-scopes=\"read,verify\"");
+            assertThat(afterEditHtml).contains(editedName).containsPattern(SENSITIVE_PRESET_BUTTON);
 
             // 7. Stale version delete -> 409 Conflict; matching version deletes
             owner.perform(owner.form("/grants/presets/delete",
@@ -179,7 +183,7 @@ class GrantPresetWebTest {
         GrantPreset preset = presetService.create(
                 new CreateCommand(presetName, "Read + verify", List.of("read", "verify"), 14), TestOwners.OWNER);
         try {
-            // Unauthenticated POST is rejected (403 CSRF / redirect to login)
+            // Unauthenticated POST is rejected (403, no CSRF token)
             Browser anon = new Browser(mvc);
             anon.perform(post("/grants/presets").param("name", "unauth").param("scopes", "read"))
                     .andExpect(status().isForbidden());
@@ -211,8 +215,7 @@ class GrantPresetWebTest {
 
             String html = owner.perform(owner.get(consentUrl)).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
-            assertThat(html).contains(presetName, "custom-preset-btn-sensitive",
-                    "data-custom-preset-scopes=\"read,verify\"", project.project());
+            assertThat(html).contains(presetName, project.project()).containsPattern(SENSITIVE_PRESET_BUTTON);
         } finally {
             presetService.delete(new DeleteCommand(preset.id(), preset.version()), TestOwners.OWNER);
         }

@@ -100,7 +100,12 @@ class McpHealthTest {
                 .andExpect(jsonPath("$.mcp.state").value(expected.state().name()))
                 .andExpect(jsonPath("$.mcp.reason").value(expected.reason().name()));
 
-        assertThat(page).contains("status-" + expected.state().name()).contains(expected.text());
+        // a small mark beside the title while the server is up, a banner with the reason while it is down, never both
+        String mark = "class=\"mcp-pill\"";
+        String banner = "class=\"alert alert-danger mcp-banner\"";
+        boolean up = expected.state() == McpStatus.State.UP;
+        assertThat(page).contains(up ? mark : banner).doesNotContain(up ? banner : mark)
+                .contains(up ? "data-state=\"UP\"" : "class=\"badge badge-DOWN\"").contains(expected.text());
     }
 
     @Test

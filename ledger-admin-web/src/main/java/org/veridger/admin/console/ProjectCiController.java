@@ -6,11 +6,11 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.admin.reauth.StepUpReauthResolver;
 import org.veridger.application.admin.FailurePage;
@@ -91,9 +91,9 @@ public class ProjectCiController {
     }
 
     @GetMapping("/projects/{id}/ci")
-    String page(@PathVariable("id") String projectId, StepUpState stepUp, Model model) {
-        pages.fill(model, ciPages.page(projectId, screens.page(projectId, oauthProperties.mcpResourceUrl()), stepUp));
-        return "project-ci";
+    ModelAndView page(@PathVariable("id") String projectId, StepUpState stepUp) {
+        return pages.page("project-ci",
+                ciPages.page(projectId, screens.page(projectId, oauthProperties.mcpResourceUrl()), stepUp));
     }
 
     @PostMapping("/projects/{id}/ci/tokens")
@@ -101,10 +101,9 @@ public class ProjectCiController {
             HttpServletRequest request, RedirectAttributes flash) {
         CreatedCiToken created = screens.issueToken(projectId, form.input(), oauthProperties.mcpResourceUrl(), actor,
                 failure(request, projectId, TOKEN_INPUTS));
-        flash.addFlashAttribute("flashKey", "flash.ciTokenIssued");
         flash.addFlashAttribute("createdCiToken", created);
         flash.addAttribute("id", projectId);
-        return "redirect:/projects/{id}/ci";
+        return FlashKeys.redirect(flash, "flash.ciTokenIssued", "/projects/{id}/ci");
     }
 
     @PostMapping("/projects/{id}/ci/tokens/revoke")
@@ -112,9 +111,8 @@ public class ProjectCiController {
             HttpServletRequest request, RedirectAttributes flash) {
         screens.revokeToken(projectId, form.tokenId(), oauthProperties.mcpResourceUrl(), actor,
                 failure(request, projectId, null));
-        flash.addFlashAttribute("flashKey", "flash.ciTokenRevoked");
         flash.addAttribute("id", projectId);
-        return "redirect:/projects/{id}/ci";
+        return FlashKeys.redirect(flash, "flash.ciTokenRevoked", "/projects/{id}/ci");
     }
 
     @PostMapping("/projects/{id}/ci/trust")
@@ -122,9 +120,8 @@ public class ProjectCiController {
             OwnerIdentity actor, StepUpState stepUp, HttpServletRequest request, RedirectAttributes flash) {
         screens.saveTrustPolicy(projectId, form.input(), oauthProperties.mcpResourceUrl(), actor, stepUp,
                 failure(request, projectId, TRUST_INPUTS));
-        flash.addFlashAttribute("flashKey", "flash.ciTrustSaved");
         flash.addAttribute("id", projectId);
-        return "redirect:/projects/{id}/ci";
+        return FlashKeys.redirect(flash, "flash.ciTrustSaved", "/projects/{id}/ci");
     }
 
     @PostMapping("/projects/{id}/ci/trust/state")
@@ -132,9 +129,8 @@ public class ProjectCiController {
             OwnerIdentity actor, StepUpState stepUp, HttpServletRequest request, RedirectAttributes flash) {
         screens.setTrustPolicyState(projectId, form.policyId(), form.state(), form.version(),
                 oauthProperties.mcpResourceUrl(), actor, stepUp, failure(request, projectId, null));
-        flash.addFlashAttribute("flashKey", "flash.ciTrustUpdated");
         flash.addAttribute("id", projectId);
-        return "redirect:/projects/{id}/ci";
+        return FlashKeys.redirect(flash, "flash.ciTrustUpdated", "/projects/{id}/ci");
     }
 
     /**

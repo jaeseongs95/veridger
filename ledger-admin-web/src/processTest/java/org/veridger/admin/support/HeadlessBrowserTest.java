@@ -123,9 +123,9 @@ class HeadlessBrowserTest {
         AtomicReference<@Nullable Throwable> failure = new AtomicReference<>();
         Set<ProcessHandle> before = descendants();
         Instant start = Instant.now();
-        // Until it is stopped (bounded to 30 iterations with a 1-second ping interval via -n 2 so the loop never
-        // fork-bombs the host), the shell starts a child that lives for a minute in the background, pauses briefly, and
-        // starts the next one, so children are still being spawned while the tree is read and stopped.
+        // Until it is stopped, the shell starts a child that lives for a minute in the background, pauses briefly, and
+        // starts the next one, so children are still being spawned while the tree is read and stopped. The loop ends
+        // after 30 rounds with a pause of one second (ping -n 2), so it can never flood the host with processes.
         List<String> command = List.of(systemTool("cmd.exe"), "/d", "/c", "for", "/l", "%i", "in", "(1,1,30)", "do", "@(",
                 "start", "/b", systemTool("PING.EXE"), "-n", "60", "127.0.0.1", "&", systemTool("PING.EXE"), "-n", "2",
                 "127.0.0.1", "1>nul", ")");

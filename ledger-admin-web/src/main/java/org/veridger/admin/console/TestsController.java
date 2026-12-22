@@ -7,7 +7,6 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.propertyeditors.StringTrimmerEditor;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.InitBinder;
@@ -15,6 +14,7 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.admin.web.AdminHttpExceptionAdvice;
 import org.veridger.application.admin.TestScreens;
@@ -133,32 +133,29 @@ public class TestsController {
     }
 
     @GetMapping("/tests")
-    String cases(@ModelAttribute("filter") CasesFilter filter, Model model) {
-        pages.fill(model, testPages.cases(filter, screens.cases(filter.request())));
-        return "tests-cases";
+    ModelAndView cases(@ModelAttribute("filter") CasesFilter filter) {
+        return pages.page("tests-cases", testPages.cases(filter, screens.cases(filter.request())));
     }
 
     @GetMapping("/tests/new")
-    String newCaseForm(@RequestParam(required = false) String project, Model model) {
-        pages.fill(model, screens.newCaseForm(project));
-        return "tests-case-new";
+    ModelAndView newCaseForm(@RequestParam(required = false) String project) {
+        return pages.page("tests-case-new", screens.newCaseForm(project));
     }
 
     @PostMapping("/tests")
     String createCase(@ModelAttribute("caseForm") NewCaseInput input, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
         String caseId = screens.createCase(owner, input.toForm(), pages.failure(request, "tests-case-new", CASE_INPUTS));
-        flash.addFlashAttribute("flashKey", "tests.cases.created");
         flash.addAttribute("id", caseId);
-        return "redirect:/tests/{id}";
+        return FlashKeys.redirect(flash, "tests.cases.created", "/tests/{id}");
     }
 
     @GetMapping("/tests/{id:[A-Za-z0-9_]+-TC-[A-Za-z0-9_-]+}")
-    String caseDetail(@PathVariable("id") String id, @RequestParam(required = false) Integer limit,
+    ModelAndView caseDetail(@PathVariable("id") String id, @RequestParam(required = false) Integer limit,
             @RequestParam(required = false) String cursor, @RequestParam(required = false) String back,
-            @RequestParam(required = false) String from, Model model, RedirectAttributes redirect) {
+            @RequestParam(required = false) String from) {
         CaseDetailResult resolved = screens.caseDetail(id, Paging.limitOf(limit), cursor);
-        return testPages.caseDetailView(id, resolved, limit, cursor, back, from, model, redirect, pages);
+        return testPages.caseDetailView(id, resolved, limit, cursor, back, from, pages);
     }
 
     @PostMapping("/tests/{id:[A-Za-z0-9_]+-TC-[A-Za-z0-9_-]+}/edit")
@@ -167,9 +164,8 @@ public class TestsController {
         String caseId = screens.editCase(owner, input.toForm(id),
                 pages.failureFrom(request, "tests-case", CASE_INPUTS,
                         page -> testPages.caseDetail(id, page, null, null, null, null)));
-        flash.addFlashAttribute("flashKey", "tests.cases.updated");
         flash.addAttribute("id", caseId);
-        return "redirect:/tests/{id}";
+        return FlashKeys.redirect(flash, "tests.cases.updated", "/tests/{id}");
     }
 
     @PostMapping("/tests/{id:[A-Za-z0-9_]+-TC-[A-Za-z0-9_-]+}/milestones")
@@ -179,15 +175,13 @@ public class TestsController {
         String caseId = screens.changeCaseMilestone(owner, id, milestoneId, remove, operationKey,
                 pages.failureFrom(request, "tests-case",
                         page -> testPages.caseDetail(id, page, null, null, null, null)));
-        flash.addFlashAttribute("flashKey", testPages.caseMilestoneFlashKey(remove));
         flash.addAttribute("id", caseId);
-        return "redirect:/tests/{id}";
+        return FlashKeys.redirect(flash, testPages.caseMilestoneFlashKey(remove), "/tests/{id}");
     }
 
     @GetMapping("/tests/waivers")
-    String waivers(@ModelAttribute("filter") WaiversFilter filter, Model model) {
-        pages.fill(model, testPages.waivers(filter, screens.waivers(filter.request())));
-        return "tests-waivers";
+    ModelAndView waivers(@ModelAttribute("filter") WaiversFilter filter) {
+        return pages.page("tests-waivers", testPages.waivers(filter, screens.waivers(filter.request())));
     }
 
     @PostMapping("/tests/waivers/{id}/decision")
@@ -233,14 +227,12 @@ public class TestsController {
     }
 
     @GetMapping("/tests/runs")
-    String runs(@ModelAttribute("filter") RunsFilter filter, Model model) {
-        pages.fill(model, testPages.runs(filter, screens.runs(filter.request())));
-        return "tests-runs";
+    ModelAndView runs(@ModelAttribute("filter") RunsFilter filter) {
+        return pages.page("tests-runs", testPages.runs(filter, screens.runs(filter.request())));
     }
 
     @GetMapping("/tests/runs/{id}")
-    String runDetail(@PathVariable("id") String id, @ModelAttribute("filter") RunResultsFilter filter, Model model) {
-        pages.fill(model, testPages.runDetail(id, filter, screens.runDetail(filter.request(id))));
-        return "tests-run";
+    ModelAndView runDetail(@PathVariable("id") String id, @ModelAttribute("filter") RunResultsFilter filter) {
+        return pages.page("tests-run", testPages.runDetail(id, filter, screens.runDetail(filter.request(id))));
     }
 }

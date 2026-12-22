@@ -13,8 +13,8 @@ import org.veridger.domain.value.Sha256;
 /**
  * A one-time registration code for a test that is about the enrolment session (the sign-in with the code, its narrow reach, the
  * budget of the credential checks) and not about the registration. {@code PasskeyService.issueCode} issues no code while a
- * passkey is live, and the contexts of these tests have the one passkey of {@link TestPasskeys#OWNER}, so the code is stored the
- * way the service stores it (the SHA-256 of the code, the earlier open code ended, {@link PasskeyService#CODE_TTL}), directly.
+ * passkey is live, and the contexts of these tests have the one passkey of {@link TestPasskeys#OWNER}. So the code is stored
+ * directly, the way the service stores it (the SHA-256 of the code, the earlier open code ended, {@link PasskeyService#CODE_TTL}).
  * The tests of the registration itself run in a context without that passkey and ask the service for their code.
  */
 public final class EnrolmentCodes {

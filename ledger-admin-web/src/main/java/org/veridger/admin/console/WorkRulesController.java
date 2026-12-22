@@ -5,12 +5,12 @@ package org.veridger.admin.console;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.application.admin.WorkRuleScreens.CreateSetForm;
 import org.veridger.application.admin.WorkRuleScreens.DraftForm;
@@ -40,30 +40,26 @@ public class WorkRulesController {
     }
 
     @GetMapping("/projects/{id}/rules")
-    String projectRules(@PathVariable("id") String id,
+    ModelAndView projectRules(@PathVariable("id") String id,
             @RequestParam(name = "tab", required = false) String tab,
             @ModelAttribute("filter") RuleFilter filter,
             @RequestParam(name = "fromRev", required = false) Long fromRev,
-            @RequestParam(name = "toRev", required = false) Long toRev,
-            Model model) {
-        pages.fill(model, rules.projectRulesPage(id, tab, filter, fromRev, toRev));
-        return PROJECT_VIEW;
+            @RequestParam(name = "toRev", required = false) Long toRev) {
+        return pages.page(PROJECT_VIEW, rules.projectRulesPage(id, tab, filter, fromRev, toRev));
     }
 
     @PostMapping("/projects/{id}/rules/drafts")
     String saveProjectDraft(@PathVariable("id") String id, @ModelAttribute DraftForm form, OwnerIdentity actor,
             HttpServletRequest request, RedirectAttributes flash) {
         rules.saveProjectDraft(id, form, actor, pages.failure(request, PROJECT_VIEW));
-        flash.addFlashAttribute("flashKey", "rules.flash.draftSaved");
-        return "redirect:/projects/{id}/rules?tab=rules";
+        return FlashKeys.redirect(flash, "rules.flash.draftSaved", "/projects/{id}/rules?tab=rules");
     }
 
     @PostMapping("/projects/{id}/rules/drafts/delete")
     String deleteProjectDraft(@PathVariable("id") String id, @RequestParam("ruleId") String ruleId,
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
         rules.deleteProjectDraft(id, ruleId, actor, pages.failure(request, PROJECT_VIEW));
-        flash.addFlashAttribute("flashKey", "rules.flash.draftDeleted");
-        return "redirect:/projects/{id}/rules?tab=rules";
+        return FlashKeys.redirect(flash, "rules.flash.draftDeleted", "/projects/{id}/rules?tab=rules");
     }
 
     @PostMapping("/projects/{id}/rules/publish")
@@ -73,16 +69,14 @@ public class WorkRulesController {
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
         PublishResult result = rules.publishProjectSet(id, expectedDraftRev, reason, actor,
                 pages.failure(request, PROJECT_VIEW));
-        FlashKeys.apply(flash, FlashKeys.rulePublished(result));
-        return "redirect:/projects/{id}/rules?tab=revisions";
+        return FlashKeys.redirect(flash, FlashKeys.rulePublished(result), "/projects/{id}/rules?tab=revisions");
     }
 
     @PostMapping("/projects/{id}/rules/revert")
     String revertProjectDrafts(@PathVariable("id") String id, @RequestParam("revNo") long revNo,
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
         RevertResult result = rules.revertProjectDrafts(id, revNo, actor, pages.failure(request, PROJECT_VIEW));
-        FlashKeys.apply(flash, FlashKeys.ruleReverted(result));
-        return "redirect:/projects/{id}/rules?tab=publish";
+        return FlashKeys.redirect(flash, FlashKeys.ruleReverted(result), "/projects/{id}/rules?tab=publish");
     }
 
     @PostMapping("/projects/{id}/rules/proposals/{proposalId}/decide")
@@ -93,8 +87,7 @@ public class WorkRulesController {
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
         rules.decideProjectProposal(id, proposalId, decision, reason, expectedVersion, actor,
                 pages.failure(request, PROJECT_VIEW));
-        flash.addFlashAttribute("flashKey", "rules.flash.proposalDecided");
-        return "redirect:/projects/{id}/rules?tab=proposals";
+        return FlashKeys.redirect(flash, "rules.flash.proposalDecided", "/projects/{id}/rules?tab=proposals");
     }
 
     @PostMapping("/projects/{id}/rules/sets/link")
@@ -102,65 +95,57 @@ public class WorkRulesController {
             @RequestParam(name = "sortOrder", required = false) Integer sortOrder,
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
         rules.linkSetToProject(id, setCode, sortOrder, actor, pages.failure(request, PROJECT_VIEW));
-        flash.addFlashAttribute("flashKey", "rules.flash.setLinked");
-        return "redirect:/projects/{id}/rules?tab=rules";
+        return FlashKeys.redirect(flash, "rules.flash.setLinked", "/projects/{id}/rules?tab=rules");
     }
 
     @PostMapping("/projects/{id}/rules/sets/unlink")
     String unlinkSet(@PathVariable("id") String id, @RequestParam("setCode") String setCode,
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
         rules.unlinkSetFromProject(id, setCode, actor, pages.failure(request, PROJECT_VIEW));
-        flash.addFlashAttribute("flashKey", "rules.flash.setUnlinked");
-        return "redirect:/projects/{id}/rules?tab=rules";
+        return FlashKeys.redirect(flash, "rules.flash.setUnlinked", "/projects/{id}/rules?tab=rules");
     }
 
     @PostMapping("/projects/{id}/rules/sets/reorder")
     String reorderSets(@PathVariable("id") String id, @RequestParam("orderedCodes") String orderedCodes,
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
         rules.reorderProjectSets(id, orderedCodes, actor, pages.failure(request, PROJECT_VIEW));
-        flash.addFlashAttribute("flashKey", "rules.flash.setsReordered");
-        return "redirect:/projects/{id}/rules?tab=rules";
+        return FlashKeys.redirect(flash, "rules.flash.setsReordered", "/projects/{id}/rules?tab=rules");
     }
 
     @GetMapping("/rule-sets")
-    String sharedSets(HttpServletRequest request, Model model) {
-        pages.fill(model, rules.sharedSetsPage(request));
-        return SETS_VIEW;
+    ModelAndView sharedSets(HttpServletRequest request) {
+        return pages.page(SETS_VIEW, rules.sharedSetsPage(request));
     }
 
     @PostMapping("/rule-sets")
     String createSharedSet(@ModelAttribute CreateSetForm form, OwnerIdentity actor, HttpServletRequest request,
             RedirectAttributes flash) {
         rules.createSharedSet(form, actor, request, pages.failure(request, SETS_VIEW));
-        flash.addFlashAttribute("flashKey", "rules.flash.setCreated");
-        return "redirect:/rule-sets";
+        return FlashKeys.redirect(flash, "rules.flash.setCreated", "/rule-sets");
     }
 
     @GetMapping("/rule-sets/{code}")
-    String sharedSetDetail(@PathVariable("code") String code,
+    ModelAndView sharedSetDetail(@PathVariable("code") String code,
             @RequestParam(name = "tab", required = false) String tab,
             @ModelAttribute("filter") RuleFilter filter,
             @RequestParam(name = "fromRev", required = false) Long fromRev,
             @RequestParam(name = "toRev", required = false) Long toRev,
-            HttpServletRequest request, Model model) {
-        pages.fill(model, rules.sharedSetDetailPage(code, tab, filter, fromRev, toRev, request));
-        return SET_DETAIL_VIEW;
+            HttpServletRequest request) {
+        return pages.page(SET_DETAIL_VIEW, rules.sharedSetDetailPage(code, tab, filter, fromRev, toRev, request));
     }
 
     @PostMapping("/rule-sets/{code}/rename")
     String renameSharedSet(@PathVariable("code") String code, @RequestParam("name") String name,
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
         rules.renameSharedSet(code, name, actor, request, pages.failure(request, SET_DETAIL_VIEW));
-        flash.addFlashAttribute("flashKey", "rules.flash.setRenamed");
-        return "redirect:/rule-sets/{code}";
+        return FlashKeys.redirect(flash, "rules.flash.setRenamed", "/rule-sets/{code}");
     }
 
     @PostMapping("/rule-sets/{code}/retire")
     String retireSharedSet(@PathVariable("code") String code, OwnerIdentity actor, HttpServletRequest request,
             RedirectAttributes flash) {
         rules.retireSharedSet(code, actor, request, pages.failure(request, SETS_VIEW));
-        flash.addFlashAttribute("flashKey", "rules.flash.setRetired");
-        return "redirect:/rule-sets";
+        return FlashKeys.redirect(flash, "rules.flash.setRetired", "/rule-sets");
     }
 
     @PostMapping("/rule-sets/{code}/all-projects")
@@ -170,24 +155,21 @@ public class WorkRulesController {
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
         List<AffectedProjectRev> affected = rules.toggleAllProjects(code, allProjects, reason, reauthToken, actor,
                 request, pages.failure(request, SET_DETAIL_VIEW));
-        FlashKeys.apply(flash, FlashKeys.ruleAllProjectsToggled(allProjects, affected));
-        return "redirect:/rule-sets/{code}";
+        return FlashKeys.redirect(flash, FlashKeys.ruleAllProjectsToggled(allProjects, affected), "/rule-sets/{code}");
     }
 
     @PostMapping("/rule-sets/{code}/drafts")
     String saveSharedDraft(@PathVariable("code") String code, @ModelAttribute DraftForm form, OwnerIdentity actor,
             HttpServletRequest request, RedirectAttributes flash) {
         rules.saveSharedDraft(code, form, actor, request, pages.failure(request, SET_DETAIL_VIEW));
-        flash.addFlashAttribute("flashKey", "rules.flash.draftSaved");
-        return "redirect:/rule-sets/{code}?tab=rules";
+        return FlashKeys.redirect(flash, "rules.flash.draftSaved", "/rule-sets/{code}?tab=rules");
     }
 
     @PostMapping("/rule-sets/{code}/drafts/delete")
     String deleteSharedDraft(@PathVariable("code") String code, @RequestParam("ruleId") String ruleId,
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
         rules.deleteSharedDraft(code, ruleId, actor, request, pages.failure(request, SET_DETAIL_VIEW));
-        flash.addFlashAttribute("flashKey", "rules.flash.draftDeleted");
-        return "redirect:/rule-sets/{code}?tab=rules";
+        return FlashKeys.redirect(flash, "rules.flash.draftDeleted", "/rule-sets/{code}?tab=rules");
     }
 
     @PostMapping("/rule-sets/{code}/publish")
@@ -198,8 +180,7 @@ public class WorkRulesController {
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
         PublishResult result = rules.publishSharedSet(code, expectedDraftRev, reason, reauthToken, actor, request,
                 pages.failure(request, SET_DETAIL_VIEW));
-        FlashKeys.apply(flash, FlashKeys.rulePublished(result));
-        return "redirect:/rule-sets/{code}?tab=revisions";
+        return FlashKeys.redirect(flash, FlashKeys.rulePublished(result), "/rule-sets/{code}?tab=revisions");
     }
 
     @PostMapping("/rule-sets/{code}/revert")
@@ -207,8 +188,7 @@ public class WorkRulesController {
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
         RevertResult result = rules.revertSharedDrafts(code, revNo, actor, request,
                 pages.failure(request, SET_DETAIL_VIEW));
-        FlashKeys.apply(flash, FlashKeys.ruleReverted(result));
-        return "redirect:/rule-sets/{code}?tab=publish";
+        return FlashKeys.redirect(flash, FlashKeys.ruleReverted(result), "/rule-sets/{code}?tab=publish");
     }
 
     @PostMapping("/rule-sets/{code}/proposals/{proposalId}/decide")
@@ -219,7 +199,6 @@ public class WorkRulesController {
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
         rules.decideSharedProposal(code, proposalId, decision, reason, expectedVersion, actor, request,
                 pages.failure(request, SET_DETAIL_VIEW));
-        flash.addFlashAttribute("flashKey", "rules.flash.proposalDecided");
-        return "redirect:/rule-sets/{code}?tab=proposals";
+        return FlashKeys.redirect(flash, "rules.flash.proposalDecided", "/rule-sets/{code}?tab=proposals");
     }
 }

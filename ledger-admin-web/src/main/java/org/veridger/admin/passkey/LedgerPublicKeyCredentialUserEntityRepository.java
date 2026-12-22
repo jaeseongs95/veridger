@@ -13,7 +13,7 @@ import org.springframework.security.web.webauthn.management.PublicKeyCredentialU
 import org.springframework.stereotype.Component;
 
 /**
- * The user entity of WebAuthn on the ledger database: there is one owner, so there is one entity, whatever user name asks for
+ * The user entity of WebAuthn on the ledger database: there is one owner, so there is one entity, whatever username asks for
  * it (a passkey of the owner is found whether the owner is signed in with a code, with OpenID Connect or with a passkey). The
  * entity is made by the first registration and carries the fixed name {@link #OWNER}: the name a passkey sign-in loads the
  * account of ({@code OwnerAccounts}), never the name of the session that registered it. The framework's JDBC implementation is
@@ -22,7 +22,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class LedgerPublicKeyCredentialUserEntityRepository implements PublicKeyCredentialUserEntityRepository {
 
-    /** The user name of the one owner. */
+    /** The username of the one owner. */
     public static final String OWNER = "owner";
 
     private final PasskeyService passkeys;

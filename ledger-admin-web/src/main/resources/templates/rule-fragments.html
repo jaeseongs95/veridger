@@ -492,7 +492,7 @@
   <!--/*@thymesVar id="decidedProposals" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.ProposalView>"*/-->
   <!--/*@thymesVar id="decideBaseUrl" type="java.lang.String"*/-->
   <h2 th:text="#{rules.proposals.pendingTitle}">Pending proposals</h2>
-  <p th:if="${pendingProposals.isEmpty()}" class="hint" th:text="#{rules.proposals.pendingEmpty}">No pending proposals.</p>
+  <p th:if="${pendingProposals.isEmpty()}" class="hint" th:text="#{rules.proposals.pendingEmpty}">There are no pending proposals.</p>
 
   <div th:unless="${pendingProposals.isEmpty()}" class="deliverable-list">
     <article th:each="p : ${pendingProposals}" class="deliverable-card">

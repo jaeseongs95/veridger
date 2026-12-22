@@ -36,7 +36,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * GRX-10 .. GRX-13: the session grants page and the OAuth console as a browser lays them out and runs their scripts, at a
+ * GRX-10 to GRX-13: the session grants page and the OAuth console as a browser lays them out and runs their scripts, at a
  * desktop width (1280 by 800) and at a phone width (390 by 844). The page is rendered by the application (MockMvc, an owner
  * session), saved with the scripts and styles of the application, and shown in a frame of that size inside a page that a
  * headless Chrome or Edge opens from the disk ({@link HeadlessBrowser}); a headless window is never narrower than 500 pixels,
@@ -282,7 +282,7 @@ class GrantsOAuthScriptTest {
                 box.dispatchEvent(new Event("change", { bubbles: true }));
                 awm.q("[data-revoke-project-from-editor]").click();
                 r.dirtyEditorOpen = awm.q("#modal-edit-scopes").open;
-                r.dirtyQuestion = Boolean(awm.q("#modal-edit-scopes .modal-dirty-confirm"));
+                r.dirtyQuestion = Boolean(awm.q("#modal-edit-scopes [data-dirty-confirm]"));
                 r.dirtyRevokeOpen = awm.q("#modal-confirm-revoke").open;
                 awm.done(r);
                 """);

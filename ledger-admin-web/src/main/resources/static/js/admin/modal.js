@@ -40,18 +40,13 @@ export function setDialogTitle(id, edit) {
   }
 }
 
-/** Makes {@code element} the one that gets the focus back when {@code dialog} closes. */
-export function setTrigger(dialog, element) {
-  dialogTriggers.set(dialog, element);
-}
-
 function clearModalStatus(dialog) {
   const modalStatus = dialog.querySelector("[data-modal-status]");
   if (modalStatus) {
     modalStatus.hidden = true;
     modalStatus.textContent = "";
   }
-  dialog.querySelector(".modal-dirty-confirm")?.remove();
+  dialog.querySelector("[data-dirty-confirm]")?.remove();
 }
 
 /**
@@ -84,10 +79,11 @@ function hasDirtyGuard(dialog) {
 function promptDirtyClose(dialog) {
   const body = dialog.querySelector(".modal-body");
   if (!body) { closeModal(dialog, { force: true }); return; }
-  let banner = dialog.querySelector(".modal-dirty-confirm");
+  let banner = dialog.querySelector("[data-dirty-confirm]");
   if (!banner) {
     banner = document.createElement("div");
-    banner.className = "alert alert-warning modal-dirty-confirm";
+    banner.className = "alert alert-warning";
+    banner.dataset.dirtyConfirm = "";
     banner.setAttribute("role", "alert");
 
     const text = document.createElement("p");
@@ -95,7 +91,7 @@ function promptDirtyClose(dialog) {
     banner.appendChild(text);
 
     const actions = document.createElement("div");
-    actions.className = "modal-dirty-actions";
+    actions.dataset.dirtyActions = "";
 
     const discardBtn = document.createElement("button");
     discardBtn.type = "button";
@@ -126,7 +122,7 @@ function promptDirtyClose(dialog) {
  */
 export function openModal(dialog, triggerEl) {
   if (!dialog) { return; }
-  dialog.querySelector(".modal-dirty-confirm")?.remove();
+  dialog.querySelector("[data-dirty-confirm]")?.remove();
   delete dialog.dataset.dirty;
   dialogTriggers.set(dialog, triggerEl || null);
   if (!dialog.open) {

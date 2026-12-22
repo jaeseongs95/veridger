@@ -46,7 +46,7 @@ import org.springframework.web.servlet.LocaleResolver;
 public final class SecurityFailures implements AuthenticationEntryPoint, AuthenticationFailureHandler,
         AccessDeniedHandler {
 
-    /** The provider answered with {@code access_denied}: the person cancelled or the provider refused. */
+    /** The provider answered with {@code access_denied}: the person canceled or the provider refused. */
     static final String OIDC_CANCELLED = "OIDC_CANCELLED";
     /** The provider did not verify the e-mail address. */
     static final String OIDC_EMAIL_UNVERIFIED = "OIDC_EMAIL_UNVERIFIED";

@@ -89,7 +89,7 @@
             <td class="cell-nowrap col-p1" role="cell">
               <span class="cell-label" th:text="#{common.status}">Status</span>
               <span>
-                <span th:class="'badge badge-' + ${a.status()}" th:text="${@labels.adrStatus(a.status())}">Accepted</span>
+                <span class="badge" th:data-state="${a.status()}" th:text="${@labels.adrStatus(a.status())}">Accepted</span>
                 <a th:if="${a.supersededBy() != null}" class="code adr-successor" th:href="@{/adrs/{id}(id=${a.supersededBy()})}"
                    th:text="|&rarr; ${a.supersededBy()}|" th:attr="aria-label=#{adrs.supersededBy(${a.supersededBy()})}">&rarr; ID</a>
               </span>

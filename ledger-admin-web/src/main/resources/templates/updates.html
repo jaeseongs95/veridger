@@ -26,7 +26,7 @@
     <div class="card-header">
       <h2 id="update-version-title" th:text="#{updates.section.version}">Version status</h2>
       <span class="badge"
-            th:classappend="${update.availability().name() == 'UPDATE_AVAILABLE'} ? ' badge-OPEN' : (${update.availability().name() == 'SCHEMA_MIGRATION_REQUIRED' or update.availability().name() == 'CHECK_FAILED'} ? ' badge-DISPUTED' : ' badge-neutral')"
+            th:classappend="${update.availability().name() == 'UPDATE_AVAILABLE'} ? 'badge-WARNING' : (${update.availability().name() == 'SCHEMA_MIGRATION_REQUIRED' or update.availability().name() == 'CHECK_FAILED'} ? 'badge-FAIL' : 'badge-neutral')"
             th:text="${@labels.updateAvailability(update.availability().name())}">Up to date</span>
     </div>
 
@@ -66,7 +66,7 @@
     <div class="card-header">
       <h2 id="update-queue-title" th:text="#{updates.section.hostUpdater}">Host updater status</h2>
       <span class="badge"
-            th:classappend="${update.queueStatus().state().name() == 'STAGING' or update.queueStatus().state().name() == 'PENDING'} ? ' badge-OPEN' : (${update.queueStatus().state().name() == 'FAILED' or update.queueStatus().state().name() == 'ROLLED_BACK' or update.queueStatus().state().name() == 'RECOVERY_REQUIRED' or update.queueStatus().state().name() == 'UNKNOWN'} ? ' badge-DISPUTED' : ' badge-neutral')"
+            th:classappend="${update.queueStatus().state().name() == 'STAGING' or update.queueStatus().state().name() == 'PENDING'} ? 'badge-WARNING' : (${update.queueStatus().state().name() == 'FAILED' or update.queueStatus().state().name() == 'ROLLED_BACK' or update.queueStatus().state().name() == 'RECOVERY_REQUIRED' or update.queueStatus().state().name() == 'UNKNOWN'} ? 'badge-FAIL' : 'badge-neutral')"
             th:text="${@labels.updateQueue(update.queueStatus().state().name())}">Idle</span>
     </div>
 

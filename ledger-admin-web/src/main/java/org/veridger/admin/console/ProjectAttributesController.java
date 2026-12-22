@@ -10,18 +10,18 @@ import org.veridger.application.admin.ProjectAttributeService.DefinitionCommand;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.beans.propertyeditors.StringTrimmerEditor;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.InitBinder;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.admin.web.AdminHttpExceptionAdvice;
 
 /**
  * The definitions of the project attributes (owner only): the list, retired ones included, and the form that adds or changes
- * one. A definition is never deleted; one that is not used any more is set to INACTIVE. The system attributes keep their name,
+ * one. A definition is never deleted; one that is no longer used is set to INACTIVE. The system attributes keep their name,
  * format and code group.
  */
 @Controller
@@ -68,16 +68,14 @@ public class ProjectAttributesController {
     }
 
     @GetMapping("/project-attributes")
-    String page(Model model) {
-        pages.fill(model, screens.page());
-        return "project-attributes";
+    ModelAndView page() {
+        return pages.page("project-attributes", screens.page());
     }
 
     @PostMapping("/project-attributes")
     String define(@ModelAttribute DefinitionForm form, OwnerIdentity actor, HttpServletRequest request,
             RedirectAttributes flash) {
         screens.define(form.command(), actor, form, pages.failure(request, "project-attributes", INPUTS));
-        flash.addFlashAttribute("flashKey", "flash.attributeSaved");
-        return "redirect:/project-attributes";
+        return FlashKeys.redirect(flash, "flash.attributeSaved", "/project-attributes");
     }
 }

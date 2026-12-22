@@ -38,8 +38,8 @@ import org.springframework.test.web.servlet.MockMvc;
 /**
  * ADM-PRN-02 (plan 2, F3): a console with its database whose registration file cannot be replaced (the setting names a
  * directory that is not empty, so the atomic move fails after the commit). The registration is an error to the caller
- * (500, the code INTERNAL_ERROR and a trace id), the audit row that was committed stays and records the attempt, and
- * nothing of the new file is left next to the registration file.
+ * (500, the code INTERNAL_ERROR and a trace id). The audit row that was committed stays and records the attempt. Nothing
+ * of the new file is left next to the registration file.
  */
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class,

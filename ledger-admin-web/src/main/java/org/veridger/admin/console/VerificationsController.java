@@ -7,12 +7,12 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.VerificationScreens;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /**
@@ -43,16 +43,15 @@ public class VerificationsController {
     }
 
     @GetMapping("/verifications")
-    String list(@ModelAttribute("filter") VerificationFilter filter, Model model) {
-        pages.fill(model, listPages.verifications(filter, screens.verifications(filter.request())));
-        return "verifications";
+    ModelAndView list(@ModelAttribute("filter") VerificationFilter filter) {
+        return pages.page("verifications",
+                listPages.verifications(filter, screens.verifications(filter.request())));
     }
 
     /** One record; {@code from} is the address of the list page it was opened from, for the way back. */
     @GetMapping("/verifications/{id}")
-    String detail(@PathVariable("id") String id, @RequestParam(name = "from", required = false) String from, Model model) {
-        pages.fill(model, listPages.verification(screens.verification(id), from));
-        return "verification";
+    ModelAndView detail(@PathVariable("id") String id, @RequestParam(name = "from", required = false) String from) {
+        return pages.page("verification", listPages.verification(screens.verification(id), from));
     }
 
     /** The owner retracts the record for a reason (D-V3); a refusal shows the page again with the reason of it. */
@@ -63,7 +62,6 @@ public class VerificationsController {
         screens.retract(owner, new VerificationScreens.RetractForm(id, reason, operationKey),
                 pages.failureFrom(request, "verification", Pages.REASON_INPUTS,
                         page -> listPages.verification(page, null)));
-        flash.addFlashAttribute("flashKey", "verification.retract.done");
-        return "redirect:/verifications/{id}";
+        return FlashKeys.redirect(flash, "verification.retract.done", "/verifications/{id}");
     }
 }

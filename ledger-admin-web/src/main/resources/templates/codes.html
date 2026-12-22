@@ -19,7 +19,7 @@
   <div class="page-header">
     <div class="page-header-text">
       <h1 th:text="#{codes.title}">Common codes</h1>
-      <p class="hint" th:text="#{codes.intro}">Codes are never deleted; a code that is not used any more is set to INACTIVE.</p>
+      <p class="hint" th:text="#{codes.intro}">Codes are never deleted; a code that is no longer used is set to INACTIVE.</p>
     </div>
     <div class="page-header-actions">
       <button type="button" data-modal-open="modal-code-editor" data-code-action="add"
@@ -79,7 +79,7 @@
             th:attr="data-code-group=${c.group()},data-code-state=${c.state()},data-search-text=${c.group() + ' ' + groupLabel + ' ' + c.code() + ' ' + c.nameKo() + ' ' + (c.nameEn() != null ? c.nameEn() : '')}">
           <td class="col-p1" role="cell"><span class="cell-label" th:text="#{codes.nameKo}">Name (ko)</span><span th:text="${c.nameKo()}">name</span></td>
           <td class="cell-nowrap col-p2" role="cell" th:attr="title=${c.group()}"><span class="cell-label" th:text="#{codes.group}">Group</span><span th:text="${groupLabel}">Issue category</span></td>
-          <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.state}">State</span><span th:class="'badge badge-' + ${c.state()}" th:text="${@labels.codeState(c.state())}">Active</span></td>
+          <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.state}">State</span><span class="badge" th:data-state="${c.state()}" th:text="${@labels.codeState(c.state())}">Active</span></td>
           <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{codes.code}">Code</span><span th:text="${c.code()}">ARC</span></td>
           <td class="col-p2" role="cell"><span class="cell-label" th:text="#{codes.nameEn}">Name (en)</span><span th:text="${c.nameEn() != null} ? ${c.nameEn()} : #{common.noneValue}">name</span></td>
           <td class="col-p3" role="cell">
@@ -143,7 +143,7 @@
         <h2 id="modal-code-editor-title"
             th:attr="data-title-add=#{codes.modal.addTitle},data-title-edit=#{codes.modal.editTitle}"
             th:text="#{codes.set}">Add or change a code</h2>
-        <p class="hint" th:text="#{codes.intro}">Codes are never deleted; a code that is not used any more is set to INACTIVE.</p>
+        <p class="hint" th:text="#{codes.intro}">Codes are never deleted; a code that is no longer used is set to INACTIVE.</p>
       </div>
       <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">

@@ -129,7 +129,7 @@
           <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{deliverables.kind}">Kind</span><span class="badge" th:attr="title=${d.kind()}" th:text="${@labels.codeName('DELIVERABLE_KIND', d.kind())}">Code change</span></td>
           <td class="cell-nowrap col-p1" role="cell">
             <span class="cell-label" th:text="#{deliverables.check}">Check</span>
-            <span th:if="${d.checkResult() != null}" th:class="'badge badge-' + ${d.checkResult()}"
+            <span th:if="${d.checkResult() != null}" class="badge" th:data-state="${d.checkResult()}"
                   th:text="${@labels.checkResult(d.checkResult())}">Passed</span>
             <span th:unless="${d.checkResult() != null}" class="muted" th:text="#{common.noneValue}">—</span>
           </td>

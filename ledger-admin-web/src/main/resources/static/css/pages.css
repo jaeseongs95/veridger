@@ -74,6 +74,7 @@
 
   .mcp-banner {
     margin-bottom: var(--space-4);
+    font-weight: var(--weight-bold);
   }
 
   .cockpit-tiles {
@@ -116,9 +117,9 @@
     }
   }
 
-  .cockpit-tile-alert { border-top-color: var(--danger-dot); }
-  .cockpit-tile-warn { border-top-color: var(--warning-dot); }
-  .cockpit-tile-info { border-top-color: var(--info-dot); }
+  .cockpit-tile[data-tone="alert"] { border-top-color: var(--danger-dot); }
+  .cockpit-tile[data-tone="warn"] { border-top-color: var(--warning-dot); }
+  .cockpit-tile[data-tone="info"] { border-top-color: var(--info-dot); }
 
   .cockpit-tile-head {
     display: flex;
@@ -141,9 +142,9 @@
     color: var(--text-primary);
   }
 
-  .cockpit-tile-alert .cockpit-tile-value { color: var(--danger-text); }
-  .cockpit-tile-warn .cockpit-tile-value { color: var(--warning-text); }
-  .cockpit-tile-info .cockpit-tile-value { color: var(--info-text); }
+  .cockpit-tile[data-tone="alert"] .cockpit-tile-value { color: var(--danger-text); }
+  .cockpit-tile[data-tone="warn"] .cockpit-tile-value { color: var(--warning-text); }
+  .cockpit-tile[data-tone="info"] .cockpit-tile-value { color: var(--info-text); }
 
   .cockpit-tile-links {
     display: flex;
@@ -348,13 +349,13 @@
     transition: border-color var(--dur-fast) var(--ease-standard), box-shadow var(--dur-fast) var(--ease-standard);
   }
 
-  .rollup-card-active {
+  .rollup-card:has(> .rollup-card-link[aria-current="page"]) {
     border-color: var(--accent);
     background: var(--accent-soft);
     box-shadow: inset 3px 0 0 var(--accent);
   }
 
-  .rollup-card-active :is(.rollup-pct, .rollup-meta) {
+  .rollup-card-link[aria-current="page"] :is(.rollup-pct, .rollup-meta) {
     color: var(--text-on-accent-soft);
   }
 
@@ -976,12 +977,12 @@
   }
 
   .verifications-table .waiver-row td,
-  .verifications-table .waiver-row.waiver-inline-note {
+  .verifications-table .waiver-row[data-vg-waiver-note] {
     background: var(--warning-bg);
   }
 
   .verifications-table .waiver-row > td:first-child,
-  .verifications-table .waiver-row.waiver-inline-note {
+  .verifications-table .waiver-row[data-vg-waiver-note] {
     border-left: 3px solid var(--warning-dot);
   }
 
@@ -1170,7 +1171,7 @@
     height: 0.42em;
     margin-inline-start: 4px;
     border: solid currentColor;
-    border-width: 0 1.75px 1.75px 0;
+    border-width: 0 0.135em 0.135em 0;
     transform: translateY(-20%) rotate(45deg);
     transition: transform var(--dur-fast) var(--ease-standard);
   }
@@ -1320,7 +1321,7 @@
   }
 
   .session-link .session-id {
-    font-family: var(--font-mono);
+    font-family: var(--font-mono), monospace;
     font-size: var(--text-xs);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1834,24 +1835,6 @@
     margin: var(--space-3) 0 var(--space-2);
   }
 
-  .oauth-section-pill {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--control-h-sm);
-    padding: var(--space-1) var(--space-3);
-    border-radius: var(--radius-pill);
-    border: 1px solid var(--border-control);
-    background: var(--bg-surface);
-    color: var(--text-primary);
-    font-size: var(--text-sm);
-    font-weight: var(--weight-semibold);
-    text-decoration: none;
-    cursor: pointer;
-    transition: background-color var(--dur-fast) var(--ease-standard),
-      border-color var(--dur-fast) var(--ease-standard),
-      color var(--dur-fast) var(--ease-standard);
-  }
-
   .oauth-filters {
     display: flex;
     flex-wrap: wrap;
@@ -2029,7 +2012,7 @@
   }
 
   .oauth-host {
-    font-family: var(--font-mono);
+    font-family: var(--font-mono), monospace;
     font-size: var(--text-lg);
     color: var(--text-primary);
     overflow-wrap: anywhere;
@@ -2356,7 +2339,7 @@
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
     background: var(--bg-surface-subtle);
-    font-family: var(--font-mono);
+    font-family: var(--font-mono), monospace;
     font-size: var(--text-sm);
   }
 
@@ -2513,7 +2496,7 @@
   @media (forced-colors: active) {
     .session-row.is-selected,
     .tabulator-row.session-row.is-selected,
-    .rollup-card-active {
+    .rollup-card:has(> .rollup-card-link[aria-current="page"]) {
       outline: 2px solid Highlight;
       outline-offset: -2px;
       border-color: Highlight;

@@ -21,8 +21,8 @@
       <h1 th:text="#{deliverable.title(${d.id()})}">Deliverable #1</h1>
       <p class="deliverable-target">
         <span class="badge" th:attr="title=${deliverableDetail.target()}" th:text="${@labels.entity(deliverableDetail.target())}">Issue</span>
-        <a th:if="${targetHref != null}" class="code" th:href="@{${targetHref}}" th:text="${deliverableDetail.targetId()}">ID</a>
-        <span th:unless="${targetHref != null}" class="code" th:text="${deliverableDetail.targetId()}">ID</span>
+        <a th:if="${targetHref != null}" class="code" th:href="@{${targetHref}}" th:text="${deliverableDetail.targetId()}">Linked target</a>
+        <span th:unless="${targetHref != null}" class="code" th:text="${deliverableDetail.targetId()}">Target without a page</span>
         <span th:if="${deliverableDetail.targetTitle() != null}" th:text="${deliverableDetail.targetTitle()}">Title</span>
         <span th:if="${deliverableDetail.projectId() == null}" id="deliverable-target-missing" class="hint"
               th:text="#{deliverable.targetMissing}">The target no longer exists.</span>

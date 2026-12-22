@@ -132,7 +132,7 @@
               <span class="cell-label" th:text="#{verifications.result}">Result</span>
               <span>
                 <span th:if="${r.kind() == 'waiver'}" class="badge badge-PENDING"><span aria-hidden="true">&#9888; </span><span th:text="#{verifications.show.WAIVED}">Waived</span></span>
-                <span th:if="${r.kind() != 'waiver'}" th:class="'badge badge-' + ${r.result()}"
+                <span th:if="${r.kind() != 'waiver'}" class="badge" th:data-state="${r.result()}"
                       th:text="${@labels.verificationResult(r.result())}">Passed</span>
                 <span th:if="${r.retracted()}" class="badge badge-CANCELLED" th:text="#{verification.retracted}">Retracted</span>
               </span>

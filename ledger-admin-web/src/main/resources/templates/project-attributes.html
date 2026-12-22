@@ -15,7 +15,7 @@
   <div class="page-header">
     <div class="page-header-text">
       <h1 th:text="#{attrs.title}">Project attributes</h1>
-      <p class="hint" th:text="#{attrs.intro}">Attributes are never deleted; one that is not used any more is set to INACTIVE.</p>
+      <p class="hint" th:text="#{attrs.intro}">Attributes are never deleted; one that is no longer used is set to INACTIVE.</p>
     </div>
     <div class="page-header-actions">
       <a class="button secondary" th:href="@{/projects}" th:text="#{attrs.back}">Projects</a>
@@ -50,7 +50,7 @@
             </span>
           </td>
           <td class="cell-nowrap col-p2" role="cell" th:attr="title=${d.type().name()}"><span class="cell-label" th:text="#{attrs.type}">Format</span><span th:text="${d.codeGroup() != null} ? ${@labels.attrFormat(d.type()) + ' · ' + @labels.codeGroup(d.codeGroup().token())} : ${@labels.attrFormat(d.type())}">Code</span></td>
-          <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.state}">State</span><span th:class="'badge badge-' + ${d.state()}" th:text="${@labels.codeState(d.state().token())}">Active</span></td>
+          <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.state}">State</span><span class="badge" th:data-state="${d.state()}" th:text="${@labels.codeState(d.state().token())}">Active</span></td>
           <td class="col-p2" role="cell">
             <span class="cell-label" th:text="#{attrs.rules}">Rules</span>
             <div class="pill-list">

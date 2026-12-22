@@ -131,16 +131,16 @@ public class OverviewService {
     public OverviewService(McpHealthClient mcp, ChoiceLists choices, MilestoneService milestones, StatsService stats,
             AttentionService attention, PageSessions pageSessions, Labels labels, Links links,
             SessionNames sessionNames, MessageSource messages) {
-        this.mcp = Objects.requireNonNull(mcp, "mcp");
-        this.choices = Objects.requireNonNull(choices, "choices");
-        this.milestones = Objects.requireNonNull(milestones, "milestones");
-        this.stats = Objects.requireNonNull(stats, "stats");
-        this.attention = Objects.requireNonNull(attention, "attention");
-        this.pageSessions = Objects.requireNonNull(pageSessions, "pageSessions");
-        this.labels = Objects.requireNonNull(labels, "labels");
-        this.links = Objects.requireNonNull(links, "links");
-        this.sessionNames = Objects.requireNonNull(sessionNames, "sessionNames");
-        this.messages = Objects.requireNonNull(messages, "messages");
+        this.mcp = mcp;
+        this.choices = choices;
+        this.milestones = milestones;
+        this.stats = stats;
+        this.attention = attention;
+        this.pageSessions = pageSessions;
+        this.labels = labels;
+        this.links = links;
+        this.sessionNames = sessionNames;
+        this.messages = messages;
     }
 
     /** The overview of a project, or of the whole ledger when {@code project} is blank or {@link #ALL_PROJECTS}. */

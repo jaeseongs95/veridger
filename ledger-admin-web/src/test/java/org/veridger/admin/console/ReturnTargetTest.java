@@ -15,7 +15,7 @@ import org.veridger.application.admin.SessionListSort;
 import org.veridger.application.admin.SessionListStatus;
 
 /**
- * GRX-07 .. GRX-09: the address a form of the grants list or of the OAuth console goes back to. Only the path of the list itself
+ * GRX-07 to GRX-09: the address a form of the grants list or of the OAuth console goes back to. Only the path of the list itself
  * with parameters the list knows is read from the text the form carried, and the address the answer goes to is made again from
  * the values read; any other text leads to the list without a narrowing.
  */

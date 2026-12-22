@@ -128,10 +128,10 @@
               <div>
                 <div th:text="${@labels.historyOp(h.op())}">Create</div>
                 <div class="state-transition" th:if="${h.fromState() != null or h.toState() != null}">
-                  <span th:if="${h.fromState() != null}" th:class="'badge badge-' + ${h.fromState()}"
+                  <span th:if="${h.fromState() != null}" class="badge" th:data-state="${h.fromState()}"
                         th:text="${@labels.historyState(h.entity(), h.fromState())}">Open</span>
                   <span aria-hidden="true">&#8594;</span>
-                  <span th:if="${h.toState() != null}" th:class="'badge badge-' + ${h.toState()}"
+                  <span th:if="${h.toState() != null}" class="badge" th:data-state="${h.toState()}"
                         th:text="${@labels.historyState(h.entity(), h.toState())}">Resolved</span>
                 </div>
               </div>

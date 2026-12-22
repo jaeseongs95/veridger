@@ -115,15 +115,15 @@
             <div>
               <div class="milestone-row-head">
                 <input type="checkbox" class="milestone-select-box" th:id="'ms-select-' + ${row.index}"
-                       th:value="${m.id()}"
+                       th:value="${m.id()}" aria-label="Select this milestone"
+                       th:aria-label="#{milestones.selectRow(${m.name()})}"
                        th:attr="data-milestone-name=${m.name()},
                                 data-milestone-status=${m.status().name()},
                                 data-readiness-state=${m.readinessState().name()},
-                                data-hides-criteria=${m.criteriaNotMet() > 0 or m.criteriaAwaitingVerification() > 0},
-                                aria-label=#{milestones.selectRow(${m.name()})}">
+                                data-hides-criteria=${m.criteriaNotMet() > 0 or m.criteriaAwaitingVerification() > 0}">
                 <strong th:text="${m.name()}">Milestone name</strong>
-                <span th:class="'badge badge-' + ${m.status().name()}" th:text="${@labels.milestoneStatus(m.status().name())}">Active</span>
-                <span th:class="'badge badge-' + ${m.readinessState().name()}"
+                <span class="badge" th:data-state="${m.status().name()}" th:text="${@labels.milestoneStatus(m.status().name())}">Active</span>
+                <span class="badge" th:data-state="${m.readinessState().name()}"
                       th:text="${@labels.milestoneReadiness(m.readinessState().name())}">Ready</span>
               </div>
               <div th:if="${m.description() != null}" class="md-prose" th:utext="${markdown.render(m.description())}">Description</div>
@@ -187,13 +187,13 @@
               <input type="hidden" name="milestoneId" th:value="${m.id()}">
               <div class="form-grid">
                 <div class="form-field">
-                  <label th:for="'milestone-edit-name-' + ${row.index}" th:text="#{milestones.name}">Milestone name</label>
-                  <input th:id="'milestone-edit-name-' + ${row.index}" type="text" name="name" required maxlength="100"
+                  <label for="milestone-edit-name" th:for="'milestone-edit-name-' + ${row.index}" th:text="#{milestones.name}">Milestone name</label>
+                  <input id="milestone-edit-name" th:id="'milestone-edit-name-' + ${row.index}" type="text" name="name" required maxlength="100"
                          th:value="${editing ? editForm.name() : m.name()}">
                 </div>
                 <div class="form-field">
-                  <label th:for="'milestone-edit-description-' + ${row.index}" th:text="#{milestones.description}">Description</label>
-                  <textarea th:id="'milestone-edit-description-' + ${row.index}" name="description" maxlength="1000" rows="2"
+                  <label for="milestone-edit-description" th:for="'milestone-edit-description-' + ${row.index}" th:text="#{milestones.description}">Description</label>
+                  <textarea id="milestone-edit-description" th:id="'milestone-edit-description-' + ${row.index}" name="description" maxlength="1000" rows="2"
                             th:text="${editing ? editForm.description() : m.description()}"></textarea>
                 </div>
               </div>

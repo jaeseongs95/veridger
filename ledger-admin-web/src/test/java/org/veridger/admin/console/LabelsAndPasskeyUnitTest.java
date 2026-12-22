@@ -4,6 +4,8 @@ package org.veridger.admin.console;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.nio.file.Path;
 import java.time.Duration;
@@ -47,6 +49,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeAttributeSlot;
+import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.rule.OwnerAction;
@@ -72,10 +75,10 @@ class LabelsAndPasskeyUnitTest {
         StaticMessageSource messages = englishMessages();
 
         List<CodeView> sampleCodes = List.of(
-                new CodeView("PRIORITY", "P1", "긴급", "Urgent", null, null, 1, CodeState.ACTIVE, null),
-                new CodeView("PRIORITY", "P2", "높음", "", null, null, 2, CodeState.ACTIVE, null),
-                new CodeView("PRIORITY", "P3", "", "Low", null, null, 3, CodeState.ACTIVE, null),
-                new CodeView("PRIORITY", "P4", "", "", null, null, 4, CodeState.ACTIVE, null));
+                new CodeView("PRIORITY", "P1", "긴급", "Urgent", null, null, 1, CodeState.ACTIVE, CodeDirection.CANONICAL),
+                new CodeView("PRIORITY", "P2", "높음", "", null, null, 2, CodeState.ACTIVE, CodeDirection.CANONICAL),
+                new CodeView("PRIORITY", "P3", "", "Low", null, null, 3, CodeState.ACTIVE, CodeDirection.CANONICAL),
+                new CodeView("PRIORITY", "P4", "", "", null, null, 4, CodeState.ACTIVE, CodeDirection.CANONICAL));
         ChoiceLists choices = choicesOf(sampleCodes);
         Labels labels = new Labels(messages, choices);
 
@@ -206,7 +209,7 @@ class LabelsAndPasskeyUnitTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("is not an origin");
         assertThatThrownBy(() -> new PasskeyRelyingParty(
-                adminProps(List.of("example.com"), "example.com", List.of("http://example.com")), defaultServer))
+                adminProps(List.of("example.test"), "example.test", List.of("http://example.test")), defaultServer))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("must use https");
         assertThatThrownBy(() -> new PasskeyRelyingParty(
@@ -265,8 +268,10 @@ class LabelsAndPasskeyUnitTest {
         ResourceBundleMessageSource bundle = adminMessages();
 
         List<CodeView> sampleCodes = List.of(
-                new CodeView("PROJECT_KIND", "SOFTWARE", "소프트웨어", "Software", null, null, 1, CodeState.ACTIVE, null),
-                new CodeView("PROJECT_KIND", "TRANSLATION", "번역", "Translation", null, null, 2, CodeState.ACTIVE, null));
+                new CodeView("PROJECT_KIND", "SOFTWARE", "소프트웨어", "Software", null, null, 1, CodeState.ACTIVE,
+                        CodeDirection.CANONICAL),
+                new CodeView("PROJECT_KIND", "TRANSLATION", "번역", "Translation", null, null, 2, CodeState.ACTIVE,
+                        CodeDirection.CANONICAL));
         ChoiceLists choices = choicesOf(sampleCodes);
         Labels labels = new Labels(bundle, choices);
 
@@ -309,8 +314,11 @@ class LabelsAndPasskeyUnitTest {
 
         assertThat(labels.sessionHost("")).isEmpty();
         assertThat(labels.sessionHost("codex")).isEqualTo("Codex");
+        assertThat(labels.sessionHost(" Claude ")).isEqualTo("Claude Code");
+        assertThat(labels.sessionHost("gemini")).isEqualTo("Gemini");
+        assertThat(labels.sessionHost("antigravity")).isEqualTo("Antigravity");
         assertThat(labels.sessionHost("oauth")).isEqualTo("OAuth");
-        assertThat(labels.sessionHost("custom-host")).isEqualTo("custom-host");
+        assertThat(labels.sessionHost("Custom-Host")).as("an unknown host is shown as it is written").isEqualTo("Custom-Host");
 
         assertThat(labels.testFramework("")).isEmpty();
         assertThat(labels.testFramework("junit5")).isEqualTo("JUnit");
@@ -440,12 +448,9 @@ class LabelsAndPasskeyUnitTest {
 
     /** Choice lists whose codes are {@code codes}. */
     private static ChoiceLists choicesOf(List<CodeView> codes) {
-        return new ChoiceLists(null, null) {
-            @Override
-            public List<CodeView> allCodes() {
-                return codes;
-            }
-        };
+        ChoiceLists choices = mock(ChoiceLists.class);
+        when(choices.allCodes()).thenReturn(codes);
+        return choices;
     }
 
     /** The messages of the admin web, without the locale of the system as a fallback. */

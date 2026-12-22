@@ -35,7 +35,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 
-/** ADM-005, 019 .. 024, 034, 043: the forms of the owner (projects, grants, common codes) and what they refuse. */
+/** ADM-005, 019 to 024, 034, 043: the forms of the owner (projects, grants, common codes) and what they refuse. */
 @AdminTest
 class FormsTest {
 
@@ -244,7 +244,7 @@ class FormsTest {
         List<CommonCode> listed = codes.list(CodeGroup.ISSUE_CATEGORY);
         assertThat(listed).anyMatch(code -> "UI_UX".equals(code.code().value()) && code.state() == CodeState.INACTIVE);
         String html = browser.perform(browser.get("/codes")).andReturn().getResponse().getContentAsString();
-        assertThat(html).contains("UI_UX").contains("badge-INACTIVE");
+        assertThat(html).contains("UI_UX").contains("class=\"badge\" data-state=\"INACTIVE\"");
         assertThat(codes.set(new CommonCodeService.CodeCommand("ISSUE_CATEGORY", "TMPCAT", "임시", "Temp", null, null,
                 null, "ACTIVE"), TestOwners.OWNER).revision()).as("the revision is bumped by the two changes").isGreaterThan(before);
     }

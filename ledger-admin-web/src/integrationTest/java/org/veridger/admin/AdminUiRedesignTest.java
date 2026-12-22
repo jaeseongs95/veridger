@@ -493,7 +493,7 @@ class AdminUiRedesignTest {
         assertThat(issueHtml)
                 .contains("deliverable-card")
                 .contains(longSha)
-                .contains("badge-passed")
+                .contains("class=\"badge\" data-state=\"passed\"")
                 .contains("Passed")
                 .contains("href=\"https://ci.example/runs/42\"")
                 .doesNotContain("style=");

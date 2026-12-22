@@ -38,7 +38,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.util.MultiValueMap;
 
 /**
- * The registration of the one passkey of the owner (PSK-ENR-04, PSK-ENR-06 .. PSK-ENR-09, SEC-AW-01), in a context whose
+ * The registration of the one passkey of the owner (PSK-ENR-04, PSK-ENR-06 to PSK-ENR-09, SEC-AW-01), in a context whose
  * database has no live passkey to begin with ({@link AdminTestInfrastructure#OWNER_PASSKEY_PROPERTY} is {@code false}): only one
  * passkey may be live, so these tests cannot run where {@link TestPasskeys#OWNER} is registered. Every test starts from the reset
  * of the owner's shell ({@code passkey-code --remove-existing}, whose code opens the enrolment session).

@@ -29,7 +29,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * ADR-34 .. ADR-36: the decision record pages in a real browser engine, on the pages the application renders (MockMvc, an owner
+ * ADR-34 to ADR-36: the decision record pages in a real browser engine, on the pages the application renders (MockMvc, an owner
  * session), saved with the scripts and styles of the application and opened from the disk by a headless Chrome or Edge in a frame
  * of the size of a desktop (1280 x 800) or of a phone (390 x 844). The scenario measures the page and reads the keyboard order; it
  * sends nothing. The browser is looked up as in {@link MilestoneDialogScriptTest}; the test fails, it is not skipped, when
@@ -199,7 +199,7 @@ class AdrScreenScriptTest {
                 .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
         Files.writeString(work.resolve("page.html"), page);
-        // The page is shown in a frame of exactly the size of the screen: a window of a headless browser has a smallest
+        // The page is shown in a frame of exactly the size of the screen: a window of a headless browser has a minimum
         // width, wider than a phone, so the frame is the window the page lays out and measures in.
         Path file = work.resolve("host.html");
         Files.writeString(file, """

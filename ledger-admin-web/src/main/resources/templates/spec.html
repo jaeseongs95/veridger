@@ -19,8 +19,8 @@
     <div class="page-header-text">
       <h1 th:text="${spec.id()} + ' - ' + ${spec.title()}">Spec</h1>
       <div class="form-actions">
-        <span th:class="'badge badge-' + ${spec.status()}" th:text="${@labels.specStatus(spec.status())}">Draft</span>
-        <span th:if="${spec.priority() != null}" th:class="'badge badge-' + ${spec.priority()}" th:text="${spec.priority()}">P1</span>
+        <span class="badge" th:data-state="${spec.status()}" th:text="${@labels.specStatus(spec.status())}">Draft</span>
+        <span th:if="${spec.priority() != null}" class="badge" th:data-state="${spec.priority()}" th:text="${spec.priority()}">P1</span>
       </div>
     </div>
     <div class="page-header-actions">
@@ -31,13 +31,13 @@
   <div class="detail-layout">
     <aside class="detail-aside">
       <th:block th:if="${verification != null}">
-        <th:block th:replace="~{verification-card :: card(${verification}, ${statusChoices.entity()}, ${statusChoices.id()})}"></th:block>
+        <th:block th:replace="~{verification-card :: card(state=${verification}, id=${statusChoices.id()})}"></th:block>
       </th:block>
 
-      <th:block th:replace="~{status-panel :: panel(${statusChoices})}"></th:block>
+      <th:block th:replace="~{status-panel :: panel(choices=${statusChoices})}"></th:block>
 
       <th:block th:if="${testsCard != null}">
-        <th:block th:replace="~{tests-card :: card(${testsCard})}"></th:block>
+        <th:block th:replace="~{tests-card :: card(tc=${testsCard})}"></th:block>
       </th:block>
 
       <section class="card">
@@ -45,7 +45,7 @@
         <dl class="facts">
           <dt th:text="#{common.project}">Project</dt>
           <dd><a th:href="@{/(project=${spec.projectId()})}" th:text="${@choices.projectName(spec.projectId())}">p1</a></dd>
-          <dt th:text="#{common.status}">Status</dt><dd><span th:class="'badge badge-' + ${spec.status()}" th:text="${@labels.specStatus(spec.status())}">Draft</span></dd>
+          <dt th:text="#{common.status}">Status</dt><dd><span class="badge" th:data-state="${spec.status()}" th:text="${@labels.specStatus(spec.status())}">Draft</span></dd>
           <dt th:if="${spec.priority() != null}" th:text="#{specs.priority}">Priority</dt><dd th:if="${spec.priority() != null}" th:text="${spec.priority()}">P1</dd>
           <dt th:if="${spec.parentId() != null}" th:text="#{spec.parent}">Parent spec</dt><dd th:if="${spec.parentId() != null}"><a class="code" th:href="@{/specs/detail(id=${spec.parentId()})}" th:text="${spec.parentId()}">ID</a></dd>
           <dt th:text="#{common.owner}">Owner</dt><dd th:text="${spec.ownerActorId() != null} ? ${@sessionNames.label(spec.ownerActorId())} : #{common.noneValue}">owner</dd>
@@ -96,7 +96,7 @@
         </div>
       </details>
 
-      <section th:replace="~{fragments :: recentChanges(${spec.recentChanges()}, @{/history(project=${spec.projectId()}, entity='spec', entityId=${spec.id()})})}"></section>
+      <section th:replace="~{fragments :: recentChanges(changes=${spec.recentChanges()}, historyHref=@{/history(project=${spec.projectId()}, entity='spec', entityId=${spec.id()})})}"></section>
     </div>
   </div>
 </main>

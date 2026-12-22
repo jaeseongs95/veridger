@@ -21,7 +21,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.ui.ConcurrentModel;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
 import org.veridger.admin.console.ProjectCiController.IssueTokenForm;
 import org.veridger.admin.console.ProjectCiController.RevokeTokenForm;
@@ -70,9 +70,11 @@ class CiAndOAuthWebUnitBoundaryTest {
         FailurePage<PageModel> noOpFailure = _ -> {
         };
         when(pages.failure(any(), eq("project-ci"), any(), any())).thenReturn(noOpFailure);
+        ModelAndView shown = new ModelAndView("project-ci");
+        when(pages.page(eq("project-ci"), any())).thenReturn(shown);
 
         // GET /projects/DEMO/ci
-        assertThat(controller.page("DEMO", VERIFIED, new ConcurrentModel())).isEqualTo("project-ci");
+        assertThat(controller.page("DEMO", VERIFIED)).isSameAs(shown);
         // ProjectCiPages shows an unverified step-up as unverified
         PageModel unverifiedPage = ciPages.page("DEMO", emptyModel, StepUpState.unverified(StepUpState.METHOD_UNKNOWN));
         assertThat(unverifiedPage.attributes().get("stepUpVerified")).isEqualTo(false);

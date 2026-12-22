@@ -45,7 +45,7 @@ import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.value.Sha256;
 
 /**
- * OAUTH-WEB-01 .. 05: verifies the OAuth 2.1 browser authorization entry, {@code OWNER_AUTHORITY} isolation (blocking
+ * OAUTH-WEB-01 to 05: verifies the OAuth 2.1 browser authorization entry, {@code OWNER_AUTHORITY} isolation (blocking
  * {@code code:enroll}), CSRF-protected consent with initial project grants, plaintext-free single-use handoff
  * redemption, and the {@code /oauth} management console.
  */

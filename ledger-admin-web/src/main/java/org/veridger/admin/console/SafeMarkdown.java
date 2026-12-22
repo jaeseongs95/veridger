@@ -47,8 +47,8 @@ import org.veridger.domain.value.VisibleText;
  *   <li>Markdown images never emit {@code <img>} tags or clickable tracker links (preventing remote tracking and CSP
  *       {@code img-src} violations); they fall back to escaped plain alt text only.</li>
  *   <li>Inline {@code style} attributes are stripped on every element (strict CSP {@code style-src 'self'}); GFM table
- *       alignment is mapped to CSS classes ({@code md-align-left/center/right}).</li>
- *   <li>Headings are offset by +2 levels ({@code #} -&gt; {@code <h3>} .. {@code <h6>}) to preserve card {@code <h2>}
+ *       alignment becomes {@code data-align} with one of three fixed values ({@code left}, {@code center}, {@code right}).</li>
+ *   <li>Headings are offset by +2 levels ({@code #} becomes {@code <h3>}, {@code <h6>} is the deepest) to preserve card {@code <h2>}
  *       accessibility hierarchy, or below a deeper section heading ({@link #renderBelow}), and GFM tables are wrapped in
  *       {@code <div class="md-table-wrap">}.</li>
  *   <li>Single newlines render as {@code <br />\n} so existing plain-text records retain line breaks cleanly.</li>
@@ -452,13 +452,11 @@ public class SafeMarkdown {
             attributes.remove("style");
             attributes.remove("align");
             if (node instanceof TableCell cell && cell.getAlignment() != null) {
-                String alignClass = switch (cell.getAlignment()) {
-                    case LEFT -> "md-align-left";
-                    case CENTER -> "md-align-center";
-                    case RIGHT -> "md-align-right";
-                };
-                attributes.compute("class", (_, existing) -> existing == null || existing.isBlank() ? alignClass
-                        : existing + " " + alignClass);
+                attributes.put("data-align", switch (cell.getAlignment()) {
+                    case LEFT -> "left";
+                    case CENTER -> "center";
+                    case RIGHT -> "right";
+                });
             }
         }
     }

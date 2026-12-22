@@ -34,7 +34,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * The headless Chrome or Edge of the script tests ({@link HeadlessBrowser}), driven over the Chrome DevTools Protocol with the
- * WebSocket client of the JDK: one page whose viewport, mobile/touch emulation, colour scheme and reduced motion can be switched
+ * WebSocket client of the JDK: one page whose viewport, mobile/touch emulation, color scheme and reduced motion can be switched
  * deterministically without restarting the browser. Used by both the responsive viewport matrix tests and README screenshot
  * capture. The browser and its profile are removed by {@link HeadlessBrowser#run} when the browser ends, which {@link #close}
  * asks for.

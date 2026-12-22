@@ -163,9 +163,9 @@ function startDrawer() {
   });
 
   document.addEventListener("veridger:before-page", () => {
-    document.body.classList.remove("is-input-focused");
+    document.body.removeAttribute("data-input-focused");
     setDrawer(false, false);
-    document.documentElement.classList.remove("has-scroll-lock");
+    document.documentElement.removeAttribute("data-scroll-lock");
   });
 }
 
@@ -184,12 +184,12 @@ function isTextControl(el) {
 function startBottomBar() {
   document.addEventListener("focusin", (event) => {
     if (isTextControl(event.target)) {
-      document.body.classList.add("is-input-focused");
+      document.body.setAttribute("data-input-focused", "");
     }
   });
   document.addEventListener("focusout", (event) => {
     if (!isTextControl(event.relatedTarget)) {
-      document.body.classList.remove("is-input-focused");
+      document.body.removeAttribute("data-input-focused");
     }
   });
 }

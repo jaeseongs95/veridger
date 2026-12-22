@@ -19,7 +19,7 @@
     <div class="page-header-text">
       <h1 th:text="${adr.id()} + ' - ' + ${adr.title()}">ADR</h1>
       <div class="form-actions">
-        <span th:class="'badge badge-' + ${adr.status()}" th:text="${@labels.adrStatus(adr.status())}">Accepted</span>
+        <span class="badge" th:data-state="${adr.status()}" th:text="${@labels.adrStatus(adr.status())}">Accepted</span>
         <span th:if="${adr.id() == adr.chain().current()}" class="badge badge-ACCEPTED" th:text="#{adr.chainCurrent}">In force</span>
       </div>
     </div>
@@ -39,7 +39,7 @@
 
   <div class="detail-layout">
     <aside class="detail-aside">
-      <th:block th:replace="~{status-panel :: panel(${statusChoices})}"></th:block>
+      <th:block th:replace="~{status-panel :: panel(choices=${statusChoices})}"></th:block>
 
       <section class="card">
         <h2 th:text="#{item.metadata}">Details</h2>
@@ -47,7 +47,7 @@
           <dt th:text="#{common.project}">Project</dt>
           <dd><a th:href="@{/adrs(project=${adr.projectId()})}" th:text="${@choices.projectName(adr.projectId())}">p1</a></dd>
           <dt th:text="#{common.status}">Status</dt>
-          <dd><span th:class="'badge badge-' + ${adr.status()}" th:text="${@labels.adrStatus(adr.status())}">Accepted</span></dd>
+          <dd><span class="badge" th:data-state="${adr.status()}" th:text="${@labels.adrStatus(adr.status())}">Accepted</span></dd>
           <dt th:text="#{adr.decidedAt}">Decided</dt>
           <dd class="num">
             <time th:replace="~{fragments :: time(${adr.decidedAt()})}">t</time>
@@ -77,9 +77,9 @@
         <p th:if="${adr.chain().entries().size() == 1}" class="hint" th:text="#{adr.chainNone}">No chain.</p>
         <ol th:if="${adr.chain().entries().size() > 1}" class="adr-chain">
           <li th:each="c : ${chainNear}" th:attr="aria-current=${c.depth() == 0} ? 'true'">
-            <a th:if="${c.depth() != 0}" class="code" th:href="@{/adrs/{id}(id=${c.id()})}" th:text="${c.id()}">ID</a>
-            <span th:if="${c.depth() == 0}" class="code" th:text="${c.id()}">ID</span>
-            <span th:class="'badge badge-' + ${c.status()}" th:text="${@labels.adrStatus(c.status())}">Accepted</span>
+            <a th:if="${c.depth() != 0}" class="code" th:href="@{/adrs/{id}(id=${c.id()})}" th:text="${c.id()}">Another record</a>
+            <span th:if="${c.depth() == 0}" class="code" th:text="${c.id()}">This record</span>
+            <span class="badge" th:data-state="${c.status()}" th:text="${@labels.adrStatus(c.status())}">Accepted</span>
             <span th:if="${c.id() == adr.chain().current()}" class="badge badge-ACCEPTED" th:text="#{adr.chainCurrent}">In force</span>
             <small th:if="${c.depth() == 0}" class="hint" th:text="#{adr.chainThis}">this record</small>
           </li>
@@ -90,7 +90,7 @@
             <li th:each="c : ${adr.chain().entries()}" th:attr="aria-current=${c.depth() == 0} ? 'true'">
               <a th:if="${c.depth() != 0}" class="code" th:href="@{/adrs/{id}(id=${c.id()})}" th:text="${c.id()}">ID</a>
               <span th:if="${c.depth() == 0}" class="code" th:text="${c.id()}">ID</span>
-              <span th:class="'badge badge-' + ${c.status()}" th:text="${@labels.adrStatus(c.status())}">Accepted</span>
+              <span class="badge" th:data-state="${c.status()}" th:text="${@labels.adrStatus(c.status())}">Accepted</span>
               <span class="cell-title" th:text="${c.title()}">Title</span>
             </li>
           </ol>
@@ -111,7 +111,7 @@
             <li th:each="l : ${adr.links()}">
               <span class="badge" th:text="${@labels.entity(l.kind())}">Issue</span>
               <a class="code" th:with="page=${@links.itemPage(l.kind())}" th:href="@{${page}(id=${l.id()})}" th:text="${l.id()}">ID</a>
-              <span th:class="'badge badge-' + ${l.state()}" th:text="${@labels.historyState(l.kind(), l.state())}">Open</span>
+              <span class="badge" th:data-state="${l.state()}" th:text="${@labels.historyState(l.kind(), l.state())}">Open</span>
               <span class="cell-title" th:text="${l.title()}">Title</span>
             </li>
             <li th:each="m : ${adr.milestones()}">
@@ -122,7 +122,7 @@
         </div>
       </details>
 
-      <section th:replace="~{fragments :: recentChanges(${adr.recentChanges()}, @{/history(project=${adr.projectId()}, entity='adr', entityId=${adr.id()})})}"></section>
+      <section th:replace="~{fragments :: recentChanges(changes=${adr.recentChanges()}, historyHref=@{/history(project=${adr.projectId()}, entity='adr', entityId=${adr.id()})})}"></section>
     </div>
   </div>
 </main>

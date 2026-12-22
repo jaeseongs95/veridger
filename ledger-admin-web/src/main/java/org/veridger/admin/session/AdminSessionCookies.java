@@ -25,6 +25,9 @@ public class AdminSessionCookies {
     public static final String COOKIE_NAME = "LEDGER_ADMIN_AUTH";
     public static final String FAMILY_ID_ATTR = "org.veridger.admin.session.AdminSessionCookies.familyId";
 
+    /** Where a browser goes when its own session has ended: the sign-in page, which says that the owner is signed out. */
+    public static final String SIGNED_OUT = "redirect:/login?logout";
+
     private final boolean secureCookie;
     private final String httpSessionCookieName;
 
@@ -117,17 +120,11 @@ public class AdminSessionCookies {
         return complete(callerEnded, request, response, flash, "flash.sessionPolicyUpdated", "redirect:/sessions");
     }
 
-    /** Finalizes global revocation by invalidating the caller's own session and expiring both cookies on the response. */
-    public String completeRevokeAll(HttpServletRequest request, HttpServletResponse response) {
-        invalidateCurrent(request, response);
-        return "redirect:/login?logout";
-    }
-
     private String complete(boolean callerEnded, HttpServletRequest request, HttpServletResponse response,
             RedirectAttributes flash, String flashKey, String page) {
         if (callerEnded) {
             invalidateCurrent(request, response);
-            return "redirect:/login?logout";
+            return SIGNED_OUT;
         }
         flash.addFlashAttribute("flashKey", flashKey);
         return page;

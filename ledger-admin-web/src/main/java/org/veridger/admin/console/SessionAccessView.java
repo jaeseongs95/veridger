@@ -110,21 +110,12 @@ public final class SessionAccessView {
             return SessionAuthorInput.hostPart(author);
         }
 
-        public String sessionId() {
-            return SessionAuthorInput.sessionPart(author);
-        }
-
         public String availableProjectsCsv() {
             return String.join(",", availableProjects);
         }
 
         public int projectCount() {
             return projects.size();
-        }
-
-        /** Whether the session may verify on any project. */
-        public boolean verify() {
-            return projects.stream().anyMatch(ProjectGrantRow::verify);
         }
     }
 

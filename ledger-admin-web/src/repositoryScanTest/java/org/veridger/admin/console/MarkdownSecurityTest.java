@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -76,8 +77,8 @@ class MarkdownSecurityTest {
     }
 
     @Test
-    @DisplayName("GFM tables wrap in .md-table-wrap and convert alignment style to CSS classes without inline style")
-    void gfmTablesUseClassesWithoutInlineStyles() {
+    @DisplayName("GFM tables wrap in .md-table-wrap and give their alignment as data-align without inline style")
+    void gfmTablesUseDataAlignWithoutInlineStyles() {
         String md = """
                 | Left | Center | Right |
                 | :--- | :---: | ---: |
@@ -85,8 +86,26 @@ class MarkdownSecurityTest {
                 """;
         String html = markdown.render(md);
         assertThat(html).contains("<div class=\"md-table-wrap\"><table>", "</table></div>");
-        assertThat(html).contains("class=\"md-align-left\"", "class=\"md-align-center\"", "class=\"md-align-right\"");
-        assertThat(html).doesNotContain("style=", "align=");
+        assertThat(html).contains("<th data-align=\"left\">Left</th>", "<th data-align=\"center\">Center</th>",
+                "<th data-align=\"right\">Right</th>", "<td data-align=\"left\">a</td>", "<td data-align=\"center\">b</td>",
+                "<td data-align=\"right\">c</td>");
+        assertThat(html).doesNotContain("style=", " align=", "class=\"md-align");
+    }
+
+    @Test
+    @DisplayName("data-align has only the values left, center and right, and nothing a writer types becomes an attribute of a cell")
+    void theAlignmentOfACellNeverHoldsTypedText() {
+        String html = markdown.render("""
+                | data-align="top" | <b data-align="top">x</b> | {data-align="top"} | plain |
+                | :--- | :---: | ---: | --- |
+                | " data-align="top | <td data-align="top"> | [a](/b "data-align='top'") | plain |
+                """);
+
+        List<String> cells = Pattern.compile("<t[hd]\\b[^>]*>").matcher(html).results().map(MatchResult::group).toList();
+        assertThat(cells).containsExactly("<th data-align=\"left\">", "<th data-align=\"center\">",
+                "<th data-align=\"right\">", "<th>", "<td data-align=\"left\">", "<td data-align=\"center\">",
+                "<td data-align=\"right\">", "<td>");
+        assertThat(html).doesNotContain("<b ", "data-align=\"top\"");
     }
 
     @Test
@@ -242,16 +261,17 @@ class MarkdownSecurityTest {
     @Test
     @DisplayName("Allowed http/https links receive rel=\"noopener noreferrer\" and preserve optional title; bare or control-char URLs are rejected")
     void safeLinksRenderWithNoopener() {
-        String html = markdown.render("[docs](https://example.org/docs \"API Docs\") and [issue](/issues/P-I-0001) and [http](http://example.org)");
+        String html = markdown.render("[docs](https://example.org/docs \"API Docs\") and [issue](/issues/P-I-0001) and [http](http://example.test/a)");
         assertThat(html).contains("<a href=\"https://example.org/docs\" title=\"API Docs\" rel=\"noopener noreferrer\">docs</a>");
         assertThat(html).contains("<a href=\"/issues/P-I-0001\">issue</a>");
-        assertThat(html).contains("<a href=\"http://example.org\" rel=\"noopener noreferrer\">http</a>");
+        assertThat(html).contains("<a href=\"http://example.test/a\" rel=\"noopener noreferrer\">http</a>");
         assertThat(html).doesNotContain("target=");
 
         assertThat(SafeMarkdown.isAllowedHref(null)).isFalse();
         assertThat(SafeMarkdown.isAllowedHref("   ")).isFalse();
-        assertThat(SafeMarkdown.isAllowedHref("http://")).isFalse();
-        assertThat(SafeMarkdown.isAllowedHref("https://")).isFalse();
+        for (String scheme : List.of("http", "https")) {
+            assertThat(SafeMarkdown.isAllowedHref(scheme + "://")).as("%s without a host", scheme).isFalse();
+        }
         assertThat(SafeMarkdown.isAllowedHref("/path\u0007bell")).isFalse();
         assertThat(SafeMarkdown.isAllowedHref("/path\u007fdel")).isFalse();
         assertThat(SafeMarkdown.isAllowedHref("/path\\back")).isFalse();

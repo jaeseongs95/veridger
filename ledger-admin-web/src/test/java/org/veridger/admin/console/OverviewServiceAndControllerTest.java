@@ -3,7 +3,6 @@
 package org.veridger.admin.console;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -23,7 +22,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.ResourceBundleMessageSource;
-import org.springframework.ui.ExtendedModelMap;
+import org.springframework.web.servlet.ModelAndView;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.PageModel;
@@ -161,16 +160,16 @@ class OverviewServiceAndControllerTest {
 
         SessionNames sessionNames = new SessionNames(aliasService);
         OverviewController controller = new OverviewController(scopedService, new Pages(sessionNames, new SafeMarkdown()));
-        ExtendedModelMap model = new ExtendedModelMap();
-        assertThat(controller.page("p1", null, model)).isEqualTo("overview");
-        assertThat(model.asMap()).containsKeys("console", "overview", "projectNames", "milestoneReadiness");
+        ModelAndView one = controller.page("p1", null);
+        assertThat(one.getViewName()).isEqualTo("overview");
+        assertThat(one.getModel()).containsKeys("console", "overview", "projectNames", "milestoneReadiness");
         assertThat(sessionNames.label("claude:s1")).isEqualTo("Worker One");
         verifyNoInteractions(aliasService);
 
         // all projects: no readiness of versions
-        ExtendedModelMap allModel = new ExtendedModelMap();
-        assertThat(controller.page(null, null, allModel)).isEqualTo("overview");
-        assertThat(allModel.asMap()).containsEntry("milestoneReadiness", List.of());
+        ModelAndView all = controller.page(null, null);
+        assertThat(all.getViewName()).isEqualTo("overview");
+        assertThat(all.getModel()).containsEntry("milestoneReadiness", List.of());
     }
 
     @Test
@@ -302,50 +301,6 @@ class OverviewServiceAndControllerTest {
         } finally {
             LocaleContextHolder.resetLocaleContext();
         }
-    }
-
-    @Test
-    @DisplayName("OverviewService and OverviewController refuse to be made without any of their collaborators")
-    void overviewRefusesAMissingCollaborator() {
-        McpHealthClient mcp = mock(McpHealthClient.class);
-        ChoiceLists choices = mock(ChoiceLists.class);
-        MilestoneService milestones = mock(MilestoneService.class);
-        StatsService stats = mock(StatsService.class);
-        AttentionService attention = mock(AttentionService.class);
-        PageSessions pageSessions = mock(PageSessions.class);
-        ResourceBundleMessageSource bundle = new ResourceBundleMessageSource();
-        Labels labels = new Labels(bundle, choices);
-        Links links = new Links();
-        SessionNames names = new SessionNames(mock(SessionAliasService.class));
-
-        assertThatThrownBy(() -> new OverviewService(null, choices, milestones, stats, attention, pageSessions, labels,
-                links, names, bundle)).isInstanceOf(NullPointerException.class).hasMessage("mcp");
-        assertThatThrownBy(() -> new OverviewService(mcp, null, milestones, stats, attention, pageSessions, labels,
-                links, names, bundle)).isInstanceOf(NullPointerException.class).hasMessage("choices");
-        assertThatThrownBy(() -> new OverviewService(mcp, choices, null, stats, attention, pageSessions, labels,
-                links, names, bundle)).isInstanceOf(NullPointerException.class).hasMessage("milestones");
-        assertThatThrownBy(() -> new OverviewService(mcp, choices, milestones, null, attention, pageSessions, labels,
-                links, names, bundle)).isInstanceOf(NullPointerException.class).hasMessage("stats");
-        assertThatThrownBy(() -> new OverviewService(mcp, choices, milestones, stats, null, pageSessions, labels,
-                links, names, bundle)).isInstanceOf(NullPointerException.class).hasMessage("attention");
-        assertThatThrownBy(() -> new OverviewService(mcp, choices, milestones, stats, attention, null, labels,
-                links, names, bundle)).isInstanceOf(NullPointerException.class).hasMessage("pageSessions");
-        assertThatThrownBy(() -> new OverviewService(mcp, choices, milestones, stats, attention, pageSessions, null,
-                links, names, bundle)).isInstanceOf(NullPointerException.class).hasMessage("labels");
-        assertThatThrownBy(() -> new OverviewService(mcp, choices, milestones, stats, attention, pageSessions, labels,
-                null, names, bundle)).isInstanceOf(NullPointerException.class).hasMessage("links");
-        assertThatThrownBy(() -> new OverviewService(mcp, choices, milestones, stats, attention, pageSessions, labels,
-                links, null, bundle)).isInstanceOf(NullPointerException.class).hasMessage("sessionNames");
-        assertThatThrownBy(() -> new OverviewService(mcp, choices, milestones, stats, attention, pageSessions, labels,
-                links, names, null)).isInstanceOf(NullPointerException.class).hasMessage("messages");
-
-        OverviewService service = new OverviewService(mcp, choices, milestones, stats, attention, pageSessions, labels,
-                links, names, bundle);
-        Pages pages = new Pages(names, new SafeMarkdown());
-        assertThatThrownBy(() -> new OverviewController(null, pages))
-                .isInstanceOf(NullPointerException.class).hasMessage("overview");
-        assertThatThrownBy(() -> new OverviewController(service, null))
-                .isInstanceOf(NullPointerException.class).hasMessage("pages");
     }
 
     /** The service with real labels, links and names over the message bundles of the admin web. */

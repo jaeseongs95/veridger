@@ -16,6 +16,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -23,6 +24,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.console.McpStatus;
+import org.veridger.admin.console.SafeMarkdown;
 import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.rule.CheckOutcome;
 import org.veridger.domain.rule.CheckResult;
@@ -34,6 +36,7 @@ import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.TestCasePriority;
+import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.rule.VerificationVerdict;
 
 /**
@@ -48,18 +51,16 @@ class AdminCssArchitectureTest {
     private static final Path TEMPLATES_DIR = RESOURCES.resolve("templates");
 
     /**
-     * The classes that a template builds from a state ({@code 'badge badge-' + state}): the values of the states that the
-     * pages show in a badge, and the states of the MCP server in its pill.
+     * The values {@code data-state} takes from a record or a server: the states that the pages show in a badge (those of a
+     * test waiver in the history) and the states of the MCP server.
      */
-    private static final Set<String> STATE_CLASSES = Stream.of(
+    private static final Set<String> STATES = Stream.concat(
             Stream.of(IssueStatus.values(), SpecStatus.values(), TaskState.values(), CriterionState.values(),
                             CodeState.values(), AdrStatus.values(), MilestoneStatus.values(),
                             MilestoneReadinessState.values(), TestCasePriority.values(), VerificationVerdict.values(),
-                            CheckOutcome.values(), McpStatus.State.values())
-                    .flatMap(Stream::of).map(state -> "badge-" + state.name()),
-            Stream.of(CheckResult.values()).map(result -> "badge-" + result.token()),
-            Stream.of(McpStatus.State.values()).map(state -> "status-" + state.name()))
-            .flatMap(states -> states).collect(Collectors.toUnmodifiableSet());
+                            CheckOutcome.values(), TestWaiverState.values(), McpStatus.State.values())
+                    .flatMap(Stream::of).map(Enum::name),
+            Stream.of(CheckResult.values()).map(CheckResult::token)).collect(Collectors.toUnmodifiableSet());
 
     /** The colors CSS knows by name; {@code transparent}, {@code currentColor} and the system colors are no colors of a theme. */
     private static final Set<String> NAMED_COLORS = Set.of(("aliceblue antiquewhite aqua aquamarine azure beige bisque black "
@@ -106,8 +107,6 @@ class AdminCssArchitectureTest {
     private static final Pattern HTML_CLASS_ATTR = Pattern.compile("(?<![:\\-])\\bclass=\"([^\"]+)\"");
     private static final Pattern TH_CLASS_EXPR = Pattern.compile("th:class(?:append)?=\"([^\"]+)\"");
     private static final Pattern TH_COMPARISON = Pattern.compile("[!=]=\\s*'[^']*'");
-    private static final Pattern TH_DYNAMIC_SUFFIX = Pattern.compile(
-            "'([^']*?)(?:badge|status)-'\\s*\\+.*$");
     private static final Pattern SINGLE_QUOTED = Pattern.compile("'([^']*)'");
     private static final Pattern JS_CLASS_NAME = Pattern.compile("\\bclassName\\s*=\\s*\"([^\"]+)\"");
     private static final Pattern JS_CLASS_LIST = Pattern.compile(
@@ -117,6 +116,22 @@ class AdminCssArchitectureTest {
     private static final Pattern JS_STRING = Pattern.compile("\"([^\"]+)\"");
     private static final Pattern TABULATOR_CLASS_TOKEN = Pattern.compile(
             "(?<![a-zA-Z0-9_-])(tabulator(?:-[a-zA-Z0-9_-]+)?)(?![a-zA-Z0-9_-])");
+
+    /** A selector of a data attribute: group 1 is its name, group 2 the rest of the brackets (an operator and a value). */
+    private static final Pattern CSS_DATA_SELECTOR = Pattern.compile("\\[\\s*(data-[a-zA-Z0-9-]+)([^]]*)]");
+    private static final Pattern CSS_FIXED_VALUE = Pattern.compile("\\s*=\\s*\"([^\"]*)\"\\s*");
+    /** A comment of a template, but not one whose content Thymeleaf reads as a part of the template. */
+    private static final Pattern HTML_COMMENT = Pattern.compile("<!--(?!/\\*/).*?-->", Pattern.DOTALL);
+    private static final Pattern HTML_TAG = Pattern.compile("<[a-zA-Z][\\w:-]*((?:\"[^\"]*\"|'[^']*'|[^>\"'])*)>");
+    private static final Pattern HTML_ATTRIBUTE = Pattern.compile("([\\w:-]+)(?:\\s*=\\s*\"([^\"]*)\")?");
+    /** One assignment of a {@code th:attr}: a data attribute and its expression, up to the next assignment. */
+    private static final Pattern TH_ATTR_DATA = Pattern.compile(
+            "(?<![\\w-])(data-[a-z0-9-]+)=(.*?)(?=,\\s*[a-z][\\w:-]*=|$)", Pattern.DOTALL);
+    private static final Pattern JS_LINE_COMMENT = Pattern.compile("(?m)^\\s*//.*$");
+    private static final Pattern JS_DATASET_WRITE = Pattern.compile("\\.dataset\\.(\\w+)\\s*=(?!=)([^;]*)");
+    private static final Pattern JS_ATTRIBUTE_WRITE = Pattern.compile(
+            "\\.(?:set|toggle)Attribute\\(\\s*\"(data-[a-z0-9-]+)\"([^;]*)");
+    private static final Pattern JS_COMPARISON = Pattern.compile("[!=]==?\\s*\"[^\"]*\"");
 
     @Test
     @DisplayName("the admin stylesheet is split into the six ordered @layer files and admin.css no longer exists")
@@ -386,7 +401,6 @@ class AdminCssArchitectureTest {
                 Matcher dynamicClasses = TH_CLASS_EXPR.matcher(html);
                 while (dynamicClasses.find()) {
                     String expr = TH_COMPARISON.matcher(dynamicClasses.group(1)).replaceAll("");
-                    expr = TH_DYNAMIC_SUFFIX.matcher(expr).replaceAll("'$1'");
                     Matcher quoted = SINGLE_QUOTED.matcher(expr);
                     while (quoted.find()) {
                         addTokens(used, quoted.group(1));
@@ -418,12 +432,13 @@ class AdminCssArchitectureTest {
         Set<String> tabulatorClasses = extractTabulatorClasses(JS_DIR.resolve("vendor").resolve("tabulator.min.js"));
         assertThat(tabulatorClasses).as("Tabulator classes extracted from vendor/tabulator.min.js").isNotEmpty();
 
-        // Classes emitted programmatically by SafeMarkdown.java (GFM table wrapper and alignment classes).
-        String safeMarkdownSource = read(Path.of("src", "main", "java", "org", "veridger", "admin", "console",
-                "SafeMarkdown.java"));
-        Matcher mdClassMatcher = Pattern.compile("\"(md-[a-z0-9-]+)\"").matcher(safeMarkdownSource);
-        while (mdClassMatcher.find()) {
-            used.add(mdClassMatcher.group(1));
+        // The classes that Java gives: the wrapper of a Markdown table (SafeMarkdown) and the badges of the test screens (TestPages).
+        for (String source : List.of("SafeMarkdown.java", "TestPages.java")) {
+            Set<String> given = Pattern.compile("\"((?:md|badge)-[a-zA-Z0-9_-]+)\"")
+                    .matcher(read(Path.of("src", "main", "java", "org", "veridger", "admin", "console", source))).results()
+                    .map(found -> found.group(1)).collect(Collectors.toSet());
+            assertThat(given).as("classes given by " + source).isNotEmpty();
+            used.addAll(given);
         }
 
         Set<String> undefined = new TreeSet<>(used);
@@ -434,6 +449,126 @@ class AdminCssArchitectureTest {
         assertThat(undefined).as("classes used in templates/JS without CSS definition").isEmpty();
         assertThat(unused).as("CSS classes unused by templates/JS").isEmpty();
 
+    }
+
+    @Test
+    @DisplayName("every data attribute that a style selects, and every fixed value it names, is given by a template, a script "
+            + "or the application: any other style never applies")
+    void everyDataAttributeOfAStyleIsGiven() throws IOException {
+        Map<String, Set<String>> given = new HashMap<>();
+        try (Stream<Path> templates = Files.list(TEMPLATES_DIR)) {
+            for (Path file : templates.filter(path -> path.toString().endsWith(".html")).toList()) {
+                addAttributesOfMarkup(given, read(file));
+            }
+        }
+        for (Path file : appScripts()) {
+            addAttributesOfScript(given, read(file));
+        }
+        addAttributesOfMarkup(given, new SafeMarkdown().render("| a | b | c |\n| :-- | :-: | --: |\n| 1 | 2 | 3 |"));
+        assertThat(given).as("a badge takes its state from a record").containsKey("data-state");
+        given.get("data-state").addAll(STATES);
+
+        StringBuilder css = new StringBuilder();
+        for (String name : LAYER_FILES) {
+            css.append(stripComments(read(CSS_DIR.resolve(name))));
+        }
+        List<String> selectors = CSS_DATA_SELECTOR.matcher(css).results().map(MatchResult::group).toList();
+        assertThat(selectors).as("selectors of data attributes")
+                .contains("[data-state=\"VERIFIED\"]", "[data-scroll-lock]", "[data-align=\"left\"]", "[data-tone=\"alert\"]");
+        assertThat(neverGiven(css.toString(), given)).as("data attributes of styles that nothing gives").isEmpty();
+    }
+
+    @Test
+    @DisplayName("the check of data attributes tells an attribute that is given from one that is only read or compared, and "
+            + "refuses a badge of a state that no record has")
+    void theDataAttributeCheckKnowsWhatGivesAnAttribute() {
+        Map<String, Set<String>> given = new HashMap<>();
+        addAttributesOfMarkup(given, """
+                <!-- <p data-commented="a"></p> -->
+                <p data-fixed="one" data-bare title="data-in-text"></p>
+                <p th:data-tone="${x == 'compared'} ? 'warn' : 'info'" th:attr="data-first=${a},data-second=${b} ? 'yes' : 'no'"></p>
+                """);
+        addAttributesOfScript(given, """
+                // el.dataset.commented = "a";
+                el.dataset.openState = mode === "compared" ? "wide" : "narrow";
+                if (el.dataset.onlyRead === "x") { root.toggleAttribute("data-locked", true); }
+                root.setAttribute("data-theme", dark ? "dark" : "light");
+                el.querySelector("[data-only-selected]");
+                """);
+        assertThat(given.keySet()).containsExactlyInAnyOrder("data-fixed", "data-bare", "data-tone", "data-first",
+                "data-second", "data-open-state", "data-locked", "data-theme");
+        assertThat(neverGiven("""
+                [data-fixed="one"] [data-bare] [data-tone="warn"] [data-tone="info"] [data-first] [data-second="no"] {}
+                [data-open-state="narrow"] [data-locked] [data-theme="dark"] {}
+                """, given)).isEmpty();
+        List<String> dead = List.of("[data-fixed=\"two\"]", "[data-tone=\"compared\"]", "[data-first=\"yes\"]",
+                "[data-open-state=\"compared\"]", "[data-only-read]", "[data-only-selected]", "[data-commented]",
+                "[data-in-text]", "[data-tone^=\"warn\"]", "[data-tone=warn]");
+        assertThat(neverGiven(String.join(" ", dead) + " {}", given)).containsExactlyInAnyOrderElementsOf(dead);
+        assertThat(neverGiven(".badge:is([data-state=\"FAILED\"], [data-state=\"CRITICAL\"], [data-state=\"DONE\"], "
+                + "[data-state=\"OPEN\"], [data-state=\"passed\"], [data-state=\"UP\"]) {}", Map.of("data-state", STATES)))
+                .containsExactlyInAnyOrder("[data-state=\"FAILED\"]", "[data-state=\"CRITICAL\"]", "[data-state=\"DONE\"]");
+    }
+
+    /**
+     * The selectors of data attributes in {@code css} that never match: nothing gives the attribute, or not that value. A
+     * selector with another operator than {@code =} or a value without quotes is not understood and counts as one, too.
+     */
+    private static Set<String> neverGiven(String css, Map<String, Set<String>> given) {
+        Set<String> never = new TreeSet<>();
+        Matcher selector = CSS_DATA_SELECTOR.matcher(css);
+        while (selector.find()) {
+            Set<String> values = given.get(selector.group(1));
+            Matcher fixed = CSS_FIXED_VALUE.matcher(selector.group(2));
+            boolean matches = values != null
+                    && (selector.group(2).isBlank() || fixed.matches() && values.contains(fixed.group(1)));
+            if (!matches) {
+                never.add(selector.group());
+            }
+        }
+        return never;
+    }
+
+    /** Adds the data attributes of the tags of {@code html} with the values written in it, those of an expression included. */
+    private static void addAttributesOfMarkup(Map<String, Set<String>> given, String html) {
+        Matcher tag = HTML_TAG.matcher(HTML_COMMENT.matcher(html).replaceAll(""));
+        while (tag.find()) {
+            Matcher attribute = HTML_ATTRIBUTE.matcher(tag.group(1));
+            while (attribute.find()) {
+                String name = attribute.group(1);
+                String value = attribute.group(2) == null ? "" : attribute.group(2);
+                if (name.startsWith("data-")) {
+                    give(given, name, Stream.of(value));
+                } else if (name.startsWith("th:data-")) {
+                    give(given, name.substring("th:".length()), literalsOf(value));
+                } else if ("th:attr".equals(name)) {
+                    TH_ATTR_DATA.matcher(value).results()
+                            .forEach(found -> give(given, found.group(1), literalsOf(found.group(2))));
+                }
+            }
+        }
+    }
+
+    /** Adds the data attributes that {@code js} sets, with the texts among the values; reading one gives nothing. */
+    private static void addAttributesOfScript(Map<String, Set<String>> given, String js) {
+        String code = JS_LINE_COMMENT.matcher(js).replaceAll("");
+        JS_DATASET_WRITE.matcher(code).results().forEach(found -> give(given,
+                "data-" + found.group(1).replaceAll("([A-Z])", "-$1").toLowerCase(Locale.ROOT), textsOf(found.group(2))));
+        JS_ATTRIBUTE_WRITE.matcher(code).results().forEach(found -> give(given, found.group(1), textsOf(found.group(2))));
+    }
+
+    private static void give(Map<String, Set<String>> given, String name, Stream<String> values) {
+        values.forEach(given.computeIfAbsent(name, _ -> new TreeSet<>())::add);
+    }
+
+    /** The texts of a Thymeleaf expression, without those it only compares with. */
+    private static Stream<String> literalsOf(String expression) {
+        return SINGLE_QUOTED.matcher(TH_COMPARISON.matcher(expression).replaceAll("")).results().map(found -> found.group(1));
+    }
+
+    /** The texts of a JavaScript expression, without those it only compares with. */
+    private static Stream<String> textsOf(String expression) {
+        return JS_STRING.matcher(JS_COMPARISON.matcher(expression).replaceAll("")).results().map(found -> found.group(1));
     }
 
     @Test
@@ -521,22 +656,15 @@ class AdminCssArchitectureTest {
         assertThat(neverApplied).isEmpty();
     }
 
-    /** The classes the style sheets define that no template or script uses, beside the badges of states and the grid. */
+    /** The classes the style sheets define that no template or script uses, beside those of the grid. */
     private static Set<String> unusedClasses(Set<String> defined, Set<String> used, Set<String> tabulatorClasses) {
         Set<String> unused = new TreeSet<>();
         for (String cls : defined) {
-            if (!used.contains(cls) && !tabulatorClasses.contains(cls) && !STATE_CLASSES.contains(cls)) {
+            if (!used.contains(cls) && !tabulatorClasses.contains(cls)) {
                 unused.add(cls);
             }
         }
         return unused;
-    }
-
-    @Test
-    @DisplayName("a badge style for a value that no state has counts as unused, also when a page compares with that value")
-    void aBadgeOfNoStateIsUnused() {
-        assertThat(unusedClasses(Set.of("badge-FAILED", "badge-CRITICAL", "badge-DONE", "badge-OPEN", "badge-passed",
-                "status-UP"), Set.of(), Set.of())).containsExactlyInAnyOrder("badge-FAILED", "badge-CRITICAL", "badge-DONE");
     }
 
     private static void verifyThemeContrast(String theme, Map<String, String> tokens, List<String> failures) {

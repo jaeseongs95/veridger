@@ -3,6 +3,10 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.nio.file.Path;
 import java.security.SecureRandom;
@@ -105,32 +109,22 @@ class AttachmentPanelsUnitTest {
         assertThat(unconfiguredBatchCalls.get()).isZero();
     }
 
+    /** The reads of one attachment, counted; of any other attachment the service knows nothing. */
     private static AttachmentReadService stubRead(
             Attachment attachment, List<AttachmentFile> files, Map<Integer, AttachmentStorage> storages,
             AtomicInteger batchCalls, AtomicInteger singleCalls) {
-        return new AttachmentReadService(null, null, null) {
-            @Override
-            public Optional<Attachment> find(String attachmentId) {
-                return attachment.id().equals(attachmentId) ? Optional.of(attachment) : Optional.empty();
-            }
-
-            @Override
-            public List<AttachmentFile> filesOf(String attachmentId) {
-                return attachment.id().equals(attachmentId) ? files : List.of();
-            }
-
-            @Override
-            public Optional<AttachmentStorage> currentStorage(String attachmentId, int seq) {
-                singleCalls.incrementAndGet();
-                return Optional.ofNullable(storages.get(seq));
-            }
-
-            @Override
-            public Map<Integer, AttachmentStorage> currentStoragesOf(String attachmentId) {
-                batchCalls.incrementAndGet();
-                return attachment.id().equals(attachmentId) ? storages : Map.of();
-            }
-        };
+        AttachmentReadService read = mock(AttachmentReadService.class);
+        when(read.find(attachment.id())).thenReturn(Optional.of(attachment));
+        when(read.filesOf(attachment.id())).thenReturn(files);
+        when(read.currentStorage(eq(attachment.id()), anyInt())).thenAnswer(asked -> {
+            singleCalls.incrementAndGet();
+            return Optional.ofNullable(storages.get(asked.<Integer>getArgument(1)));
+        });
+        when(read.currentStoragesOf(attachment.id())).thenAnswer(_ -> {
+            batchCalls.incrementAndGet();
+            return storages;
+        });
+        return read;
     }
 
     /** A provider of {@code value}, or of no store at all when it is {@code null}. */

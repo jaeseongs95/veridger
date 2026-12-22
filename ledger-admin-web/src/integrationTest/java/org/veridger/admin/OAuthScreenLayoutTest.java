@@ -37,7 +37,7 @@ import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
 import org.veridger.domain.rule.Scope;
 
 /**
- * ODX-02 .. ODX-05: the layout of the consent page with many projects (a closed group per project, the decision always
+ * ODX-02 to ODX-05: the layout of the consent page with many projects (a closed group per project, the decision always
  * within reach and the first submit button the approval) and of the {@code /oauth} console tables (long IDs shortened,
  * kept whole for copying and reading), and the redirect URI rule the console states.
  */

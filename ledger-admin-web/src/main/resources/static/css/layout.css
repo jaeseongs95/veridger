@@ -252,13 +252,6 @@
     display: none;
   }
 
-  .menu-toggle {
-    display: inline-flex;
-    min-width: var(--control-h);
-    min-height: var(--control-h);
-    padding: 0 var(--space-2);
-  }
-
   .topbar-location {
     display: flex;
     align-items: center;
@@ -376,7 +369,7 @@
     box-shadow: inset 0 2px 0 var(--accent);
   }
 
-  body.is-input-focused .bottom-nav,
+  body[data-input-focused] .bottom-nav,
   body:has(:is(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, textarea):focus) .bottom-nav {
     display: none;
   }
@@ -396,7 +389,7 @@
       + env(safe-area-inset-bottom, 0px));
   }
 
-  body.is-input-focused:has(.bottom-nav) {
+  body[data-input-focused]:has(.bottom-nav) {
     padding-bottom: 0;
   }
 
@@ -415,7 +408,7 @@
     display: none;
   }
 
-  .nav-error-banner {
+  [data-spa-nav-error] {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -423,7 +416,7 @@
     gap: var(--space-2) var(--space-3);
   }
 
-  .nav-error-actions {
+  [data-spa-nav-error-actions] {
     display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
@@ -710,7 +703,7 @@
       padding: 10px var(--space-4);
     }
 
-    :root:not([data-view-mode="mobile"]) :is(.sidebar-close, .sidebar-backdrop, .menu-toggle) {
+    :root:not([data-view-mode="mobile"]) .sidebar-backdrop {
       display: none;
     }
 

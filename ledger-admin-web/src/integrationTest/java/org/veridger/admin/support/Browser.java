@@ -41,12 +41,6 @@ public final class Browser {
         this.address = "10." + (number / 65_000) + "." + (number % 65_000 / 250) + "." + (number % 250 + 1);
     }
 
-    /** A browser at a client address that the test chooses (an IPv6 address, an IPv4-mapped one ...). */
-    public Browser(MockMvc mvc, String address) {
-        this.mvc = mvc;
-        this.address = address;
-    }
-
     /**
      * A browser that is signed in as the owner (a session of the owner, as a sign-in leaves it: the sign-ins
      * themselves are tested through their endpoints).

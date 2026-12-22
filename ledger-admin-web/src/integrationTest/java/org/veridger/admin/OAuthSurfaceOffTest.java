@@ -21,7 +21,7 @@ import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 
 /**
- * OAW-01 .. OAW-03: the OAuth authorization surface of the admin web is off unless {@code ledger.admin.oauth.enabled} is set.
+ * OAW-01 to OAW-03: the OAuth authorization surface of the admin web is off unless {@code ledger.admin.oauth.enabled} is set.
  * The shared admin test context has no such setting, so it is the default installation: no authorization or consent route
  * and no anonymous access to the authorization entry; the console page of the owner and its menu entry are there and say that
  * OAuth is off. The context with the switch on is {@link OAuthAdminWebFlowTest}.

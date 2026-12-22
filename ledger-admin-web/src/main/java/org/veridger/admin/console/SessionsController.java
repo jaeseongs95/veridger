@@ -6,12 +6,12 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Map;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.SessionAttribute;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.admin.session.AdminSessionCookies;
 import org.veridger.application.admin.SessionScreens;
@@ -39,10 +39,9 @@ public class SessionsController {
     }
 
     @GetMapping("/sessions")
-    String page(@SessionAttribute(name = AdminSessionCookies.FAMILY_ID_ATTR, required = false) String currentFamilyId,
-            Model model) {
-        pages.fill(model, screens.page(currentFamilyId));
-        return "sessions";
+    ModelAndView page(
+            @SessionAttribute(name = AdminSessionCookies.FAMILY_ID_ATTR, required = false) String currentFamilyId) {
+        return pages.page("sessions", screens.page(currentFamilyId));
     }
 
     @PostMapping("/sessions/policy")
@@ -64,8 +63,9 @@ public class SessionsController {
     }
 
     @PostMapping("/sessions/revoke-all")
-    String revokeAll(OwnerIdentity actor, HttpServletRequest request, HttpServletResponse response) {
+    ModelAndView revokeAll(OwnerIdentity actor, HttpServletRequest request, HttpServletResponse response) {
         screens.revokeAll(actor);
-        return cookies.completeRevokeAll(request, response);
+        cookies.invalidateCurrent(request, response);
+        return new ModelAndView(AdminSessionCookies.SIGNED_OUT);
     }
 }

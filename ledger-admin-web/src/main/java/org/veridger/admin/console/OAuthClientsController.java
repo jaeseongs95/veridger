@@ -7,10 +7,10 @@ import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.admin.reauth.StepUpReauthResolver;
 import org.veridger.application.admin.FailurePage;
@@ -154,10 +154,9 @@ public class OAuthClientsController {
     }
 
     @GetMapping("/oauth")
-    String page(@ModelAttribute("filter") OAuthConsoleFilter filter, StepUpState stepUp, Model model) {
-        pages.fill(model, oauthPages.page(filter,
+    ModelAndView page(@ModelAttribute("filter") OAuthConsoleFilter filter, StepUpState stepUp) {
+        return pages.page("oauth", oauthPages.page(filter,
                 screens.consolePage(oauthProperties.mcpResourceUrl(), filter.query(), ceiling.current()), stepUp));
-        return "oauth";
     }
 
     @PostMapping("/oauth/clients")

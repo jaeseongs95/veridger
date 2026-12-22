@@ -219,8 +219,8 @@
   </section>
 
   <nav th:if="${activeTab == null}" class="oauth-sections" th:attr="aria-label=#{oauth.sections}">
-    <a class="oauth-section-pill" href="#oauth-clients-heading" th:text="#{oauth.sections.clients(${clientTotal})}">Clients (0)</a>
-    <a class="oauth-section-pill" href="#oauth-families-heading" th:text="#{oauth.sections.connections(${familyTotal})}">Connections (0)</a>
+    <a class="tab-btn oauth-section-pill" href="#oauth-clients-heading" th:text="#{oauth.sections.clients(${clientTotal})}">Clients (0)</a>
+    <a class="tab-btn oauth-section-pill" href="#oauth-families-heading" th:text="#{oauth.sections.connections(${familyTotal})}">Connections (0)</a>
   </nav>
 
   <!-- Filters for clients / connections -->
@@ -897,7 +897,7 @@
                     th:text="${manualClientForm.redirectUrisText()}"
                     th:aria-invalid="${registerForm != null and fieldErrors != null and fieldErrors.containsKey('redirectUrisText')} ? 'true'"
                     th:aria-describedby="${registerForm != null and fieldErrors != null and fieldErrors.containsKey('redirectUrisText')} ? 'oauth-redirects-hint oauth-redirects-error' : 'oauth-redirects-hint'"></textarea>
-          <p id="oauth-redirects-hint" class="hint" th:text="#{oauth.register.redirectsHint}">One URI per line: an https:// address, or http://127.0.0.1, http://[::1] or http://localhost; no fragment.</p>
+          <p id="oauth-redirects-hint" class="hint" th:text="#{oauth.register.redirectsHint}">Enter one URI per line. Use https:// addresses or the loopback addresses http://127.0.0.1, http://[::1] and http://localhost, without a fragment.</p>
           <p th:if="${registerForm != null and fieldErrors != null and fieldErrors.containsKey('redirectUrisText')}" id="oauth-redirects-error"
              class="field-error" th:text="${fieldErrors.get('redirectUrisText')}">Line 3: not an allowed redirect URI.</p>
         </div>
@@ -969,7 +969,7 @@
                     th:text="${editClientForm != null ? editClientForm.redirectUrisText() : ''}"
                     th:aria-invalid="${editClientForm != null and fieldErrors != null and fieldErrors.containsKey('editRedirectUrisText')} ? 'true'"
                     th:aria-describedby="${editClientForm != null and fieldErrors != null and fieldErrors.containsKey('editRedirectUrisText')} ? 'oauth-edit-redirects-hint oauth-edit-redirects-error' : 'oauth-edit-redirects-hint'"></textarea>
-          <p id="oauth-edit-redirects-hint" class="hint" th:text="#{oauth.register.redirectsHint}">One URI per line: an https:// address (trailing /* allowed after a fixed path), or http://127.0.0.1, http://[::1] or http://localhost; no fragment.</p>
+          <p id="oauth-edit-redirects-hint" class="hint" th:text="#{oauth.register.redirectsHint}">Enter one URI per line. Use https:// addresses (a trailing /* after a fixed path is allowed) or the loopback addresses http://127.0.0.1, http://[::1] and http://localhost, without a fragment.</p>
           <p th:if="${editClientForm != null and fieldErrors != null and fieldErrors.containsKey('editRedirectUrisText')}" id="oauth-edit-redirects-error"
              class="field-error" th:text="${fieldErrors.get('editRedirectUrisText')}">Line 1: not an allowed redirect URI.</p>
         </div>

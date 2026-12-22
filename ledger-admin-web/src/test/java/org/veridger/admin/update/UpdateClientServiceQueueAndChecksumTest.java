@@ -120,7 +120,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         assertThatThrownBy(() -> verifier.verify(dataFile, "deadbeef"))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("missing or malformed");
-        assertThatThrownBy(() -> verifier.verify(dataFile, null))
+        assertThatThrownBy(() -> verifier.verify(dataFile, parsed.get("not-listed.jar")))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("missing or malformed");
         assertThatThrownBy(() -> verifier.verify(dataFile, "Z".repeat(64)))
@@ -188,8 +188,8 @@ class UpdateClientServiceQueueAndChecksumTest {
         assertThat(nullAssetsInfo.assets()).isEmpty();
         assertThat(nullAssetsInfo.htmlUrl()).isEmpty();
 
-        // Mixed asset entries (null entry, null name, null download URL, valid entry) and http html_url; the text of the
-        // release names a schema version, which is not read
+        // Mixed asset entries (null entry, null name, null download URL, valid entry) and a page address over HTTP; the text
+        // of the release names a schema version, which is not read
         GitHubReleaseClient mixedAssetsClient = new GitHubReleaseClient(p,
                 releaseJson("""
                         {
@@ -213,12 +213,22 @@ class UpdateClientServiceQueueAndChecksumTest {
             assertThat(asset.size()).isEqualTo(42L);
         });
 
-        // html_url with userinfo is sanitized to empty string
+        // A page address with userinfo is sanitized to an empty string
         GitHubReleaseClient userInfoHtmlUrlClient = new GitHubReleaseClient(p,
                 releaseJson(
                         "{\"tag_name\":\"v4.3.2\",\"html_url\":\"https://user:secret@github.com/r\",\"body\":\"\",\"draft\":false,\"prerelease\":false,\"assets\":[]}"),
                 MAPPER);
         assertThat(userInfoHtmlUrlClient.fetchLatest().htmlUrl()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("An asset of a release is read from the field names of the release API, and its other fields are left out")
+    void anAssetIsReadFromTheFieldNamesOfTheReleaseApi() {
+        assertThat(MAPPER.readValue("""
+                {"id": 7, "name": "ledger-cli.jar", "label": null, "size": 42,
+                 "browser_download_url": "http://127.0.0.1/ledger-cli.jar"}
+                """, GitHubReleaseClient.GitHubAssetDto.class))
+                .isEqualTo(new GitHubReleaseClient.GitHubAssetDto("ledger-cli.jar", "http://127.0.0.1/ledger-cli.jar", 42));
     }
 
     @Test
@@ -245,14 +255,14 @@ class UpdateClientServiceQueueAndChecksumTest {
         StubHttpClient okClient = new StubHttpClient(_ -> StubHttpClient.Reply.ok(payload));
 
         // API base URI without host covers null apiHost branch in constructor
-        LedgerAdminProperties noHostProps = props(true, "http://", dir, "4.3.0", null);
+        LedgerAdminProperties noHostProps = props(true, "http:", dir, "4.3.0", null);
         GitHubReleaseClient noHostClient = new GitHubReleaseClient(noHostProps, okClient, MAPPER);
 
         // a relative URI and a hostless absolute URI
         assertThatThrownBy(() -> noHostClient.downloadBytes(URI.create("/relative"), 128))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("absolute");
-        assertThatThrownBy(() -> noHostClient.downloadBytes(URI.create("http:///no-host"), 128))
+        assertThatThrownBy(() -> noHostClient.downloadBytes(URI.create("http:/no-host"), 128))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("allowlist");
 
@@ -272,35 +282,6 @@ class UpdateClientServiceQueueAndChecksumTest {
         assertThatThrownBy(() -> failingDownloadClient.downloadBytes(URI.create("https://api.github.com/asset.jar"), 128))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("failed to download release asset");
-    }
-
-    @Test
-    @DisplayName("Update service refuses to be made without any of its collaborators")
-    void updateServiceRefusesAMissingCollaborator(@TempDir Path dir) {
-        LedgerAdminProperties p = props(true, "https://api.github.com", dir, "4.3.0", null);
-        SchemaVersionSource schema = () -> 12;
-        ReleaseClient releases = new StubReleaseClient(null, Map.of());
-        ChecksumVerifier verifier = new ChecksumVerifier();
-        UpdateQueue queue = new StubUpdateQueue(UpdateStatus.idle(), dir);
-        BuildProperties build = build("4.3.0");
-        Executor executor = Runnable::run;
-
-        assertThatThrownBy(() -> new UpdateService(null, schema, releases, verifier, queue, FIXED_CLOCK, build, executor))
-                .isInstanceOf(NullPointerException.class).hasMessage("properties");
-        assertThatThrownBy(() -> new UpdateService(p, null, releases, verifier, queue, FIXED_CLOCK, build, executor))
-                .isInstanceOf(NullPointerException.class).hasMessage("schema");
-        assertThatThrownBy(() -> new UpdateService(p, schema, null, verifier, queue, FIXED_CLOCK, build, executor))
-                .isInstanceOf(NullPointerException.class).hasMessage("releases");
-        assertThatThrownBy(() -> new UpdateService(p, schema, releases, null, queue, FIXED_CLOCK, build, executor))
-                .isInstanceOf(NullPointerException.class).hasMessage("verifier");
-        assertThatThrownBy(() -> new UpdateService(p, schema, releases, verifier, null, FIXED_CLOCK, build, executor))
-                .isInstanceOf(NullPointerException.class).hasMessage("queue");
-        assertThatThrownBy(() -> new UpdateService(p, schema, releases, verifier, queue, null, build, executor))
-                .isInstanceOf(NullPointerException.class).hasMessage("clock");
-        assertThatThrownBy(() -> new UpdateService(p, schema, releases, verifier, queue, FIXED_CLOCK, null, executor))
-                .isInstanceOf(NullPointerException.class).hasMessage("build");
-        assertThatThrownBy(() -> new UpdateService(p, schema, releases, verifier, queue, FIXED_CLOCK, build, null))
-                .isInstanceOf(NullPointerException.class).hasMessage("backgroundExecutor");
     }
 
     @Test

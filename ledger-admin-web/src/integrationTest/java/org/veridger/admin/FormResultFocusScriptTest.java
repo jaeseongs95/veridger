@@ -177,7 +177,7 @@ class FormResultFocusScriptTest {
         Files.createDirectories(ALTERNATE);
     }
 
-    /** The answer of the server to a sent form: the page, and whether it came through a redirect. */
+    /** The answer of the server to a submitted form: the page, and whether it came through a redirect. */
     private record Answer(String html, boolean redirected) {
     }
 
@@ -477,7 +477,7 @@ class FormResultFocusScriptTest {
     }
 
     /**
-     * The page is shown in a frame of exactly the size of the screen (a window of a headless browser has a smallest width,
+     * The page is shown in a frame of exactly the size of the screen (a window of a headless browser has a minimum width,
      * wider than a phone, and a frame of its own around the page); the frame is the window of the page, so the page lays out,
      * scrolls and measures at that size. The scenario hands its results to the window around the frame, which writes them.
      */

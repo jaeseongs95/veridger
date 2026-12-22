@@ -158,7 +158,7 @@ export function connectMilestoneLifecycle(signal) {
   const msBulkRoot = document.querySelector("[data-milestone-bulk-root]");
   if (msBulkRoot) { connectBulkSelection(msModal, msBulkRoot); }
   if (!msModal) { return; }
-  // the confirmation is sent once: while it is sent the dialog stays open and cannot be cancelled
+  // the confirmation is sent once: while it is sent the dialog stays open and cannot be canceled
   const lifecycleForm = msModal.querySelector("#milestone-lifecycle-modal-form");
   if (lifecycleForm) { sendOnce(lifecycleForm, signal); }
   // Closing or archiving one milestone that is not ready asks first, in the dialog.

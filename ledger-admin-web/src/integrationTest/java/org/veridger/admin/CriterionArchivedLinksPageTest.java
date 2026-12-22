@@ -62,7 +62,7 @@ class CriterionArchivedLinksPageTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(english).contains("Archived links to other versions",
                 "kept from 12.x for reference only. The criterion does not count toward these milestones.",
-                "(version 2.0)", "from the pre-upgrade backup", "from the history (may be incomplete)",
+                "(version 2.0)", "from the pre-upgrade backup", "from the history, which may be incomplete",
                 "datetime=\"2026-12-07T10:00:00Z\"");
         assertThat(english).doesNotContain("(version 2.0.0)");
 

@@ -40,6 +40,7 @@ import org.veridger.application.ci.ProjectCiScreens.CreatedCiToken;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
+import org.veridger.application.oauth.OAuthKeyAdminService;
 import org.veridger.application.oauth.OAuthSettingService;
 import org.veridger.application.oauth.OAuthSettingService.UpdateSettingCommand;
 import org.veridger.application.oauth.OAuthSettingService.YamlCeiling;
@@ -387,8 +388,10 @@ class OAuthConsoleAndCiWebTest {
                 VALUES (:kid, :pub, 'VERIFY_ONLY', :createdAt)
                 """).param("kid", verifyKeyId).param("pub", publicKeyBase64)
                 .param("createdAt", Timestamp.from(clock.instant().minusSeconds(60))).update();
-        // Clean any previous rotation requests so cooldown starts clean for this test
-        jdbc.sql("DELETE FROM oauth_key_request").update();
+        // the requests of other tests that would refuse this one: the open ones and those within the cooldown
+        jdbc.sql("DELETE FROM oauth_key_request WHERE fulfilled_at IS NULL OR requested_at > :cooldownStart")
+                .param("cooldownStart", Timestamp.from(clock.instant().minus(OAuthKeyAdminService.ROTATION_COOLDOWN)))
+                .update();
 
         Browser owner = Browser.signedIn(mvc);
         String csrf = owner.csrfOf("/oauth");

@@ -2,11 +2,10 @@
 
 package org.veridger.admin.console;
 
-import java.util.Objects;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.ModelAndView;
 
 /** The home page: the MCP server, the counts per state and what needs attention. */
 @Controller
@@ -16,14 +15,13 @@ public class OverviewController {
     private final Pages pages;
 
     public OverviewController(OverviewService overview, Pages pages) {
-        this.overview = Objects.requireNonNull(overview, "overview");
-        this.pages = Objects.requireNonNull(pages, "pages");
+        this.overview = overview;
+        this.pages = pages;
     }
 
     @GetMapping("/")
-    String page(@RequestParam(name = "project", required = false) String project,
-            @RequestParam(name = "attentionKind", required = false) String attentionKind, Model model) {
-        pages.fill(model, overview.page(project, attentionKind));
-        return "overview";
+    ModelAndView page(@RequestParam(name = "project", required = false) String project,
+            @RequestParam(name = "attentionKind", required = false) String attentionKind) {
+        return pages.page("overview", overview.page(project, attentionKind));
     }
 }

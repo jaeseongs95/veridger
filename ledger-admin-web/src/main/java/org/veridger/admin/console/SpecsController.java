@@ -10,11 +10,11 @@ import org.veridger.application.admin.ListScreens;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /** The specifications of a project (filtered, paged) and the detail of one with its deliverables and recent history. */
@@ -45,10 +45,8 @@ public class SpecsController {
     }
 
     @GetMapping("/specs")
-    String list(@ModelAttribute("filter") SpecFilter filter, @ModelAttribute("dates") ListDateFilter dates,
-            Model model) {
-        pages.fill(model, listPages.specs(filter, dates, lists.specs(filter.request(), dates.query(false))));
-        return "specs";
+    ModelAndView list(@ModelAttribute("filter") SpecFilter filter, @ModelAttribute("dates") ListDateFilter dates) {
+        return pages.page("specs", listPages.specs(filter, dates, lists.specs(filter.request(), dates.query(false))));
     }
 
     /**
@@ -56,9 +54,8 @@ public class SpecsController {
      * text containing characters (a slash, a number sign, a question mark) that a path segment cannot carry.
      */
     @GetMapping("/specs/detail")
-    String detail(@RequestParam("id") String id, Model model) {
-        pages.fill(model, details.spec(id));
-        return "spec";
+    ModelAndView detail(@RequestParam("id") String id) {
+        return pages.page("spec", details.spec(id));
     }
 
     @PostMapping("/specs/milestones")
@@ -66,9 +63,8 @@ public class SpecsController {
             @RequestParam(defaultValue = "false") boolean remove, HttpServletRequest request,
             RedirectAttributes flash) {
         details.changeSpecMilestone(id, name, remove, pages.failure(request, "spec"));
-        flash.addFlashAttribute("flashKey", "milestones.itemLinkSaved");
         flash.addAttribute("id", id);
-        return "redirect:/specs/detail#project-milestones";
+        return FlashKeys.redirect(flash, "milestones.itemLinkSaved", "/specs/detail#project-milestones");
     }
 
     /** The owner moves the specification to another state; a refusal shows the page again with the reason. */
@@ -81,8 +77,7 @@ public class SpecsController {
         details.changeSpecStatus(owner, new StatusForm(HistoryEntity.SPEC, id, version, to, reason, operationKey,
                 verificationWaivedReason),
                 pages.failure(request, "spec", Pages.REASON_INPUTS));
-        flash.addFlashAttribute("flashKey", "status.changed");
         flash.addAttribute("id", id);
-        return "redirect:/specs/detail";
+        return FlashKeys.redirect(flash, "status.changed", "/specs/detail");
     }
 }

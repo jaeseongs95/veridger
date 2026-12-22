@@ -15,14 +15,17 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.ui.ExtendedModelMap;
 import org.springframework.validation.MapBindingResult;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
 import org.veridger.admin.web.FormErrors;
 import org.veridger.application.admin.GrantService.SyncResult;
@@ -49,10 +52,14 @@ class ConsolePresentersTest {
         assertThat(FlashKeys.rejectedName(Change.NOT_EMPTY, "taken")).isEqualTo("taken");
         assertThat(FlashKeys.rejectedName(Change.SAVED, "fresh")).isNull();
         assertThat(FlashKeys.rejectedName(Change.UNCHANGED, "same")).isNull();
-        assertThat(FlashKeys.rejectedLimit(false, 10_241)).isEqualTo(10_241);
-        assertThat(FlashKeys.rejectedLimit(false, null)).isNull();
-        assertThat(FlashKeys.rejectedLimit(true, 64)).isNull();
         assertThat(FlashKeys.STORAGE_SELECT_FORM).isNotEqualTo(FlashKeys.STORAGE_CREATE_FORM);
+    }
+
+    @ParameterizedTest(name = "saved {0}, typed {1}: shown again {2}")
+    @CsvSource({"false, 10241, 10241", "false, , ", "true, 64, "})
+    @DisplayName("ATD-09: a refused limit is shown again as it was typed, and none once it was saved")
+    void atd09_aRefusedLimitIsKept(boolean saved, @Nullable Integer typed, @Nullable Integer shownAgain) {
+        assertThat(FlashKeys.rejectedLimit(saved, typed)).isEqualTo(shownAgain);
     }
 
     @Test
@@ -93,24 +100,27 @@ class ConsolePresentersTest {
     }
 
     @Test
-    @DisplayName("a page is put into the model with the sessions it carries (a page without sessions leaves the labels to read the authors they ask for); the page of a refusal is registered, and an input failure that was found before is raised after the registration")
+    @DisplayName("a page is answered as its view and its model, with the sessions it carries (a page without sessions leaves the labels to read the authors they ask for); the page of a refusal is registered, and an input failure that was found before is raised after the registration")
     void pages() {
         // the page carries its sessions, so the service of every session is not asked
         SessionNames names = new SessionNames(mock(SessionAliasService.class));
         Pages pages = new Pages(names, new SafeMarkdown());
-        ExtendedModelMap model = new ExtendedModelMap();
         LedgerSession session = new LedgerSession("claude:pages09", 1, "Pages nine", Flag.YES, Flag.NO, 0,
                 Instant.parse("2026-11-30T00:00:00Z"));
         MockHttpServletRequest request = new MockHttpServletRequest();
 
-        pages.fill(model, new PageModel(Map.of("alpha", 1), List.of(session)));
-        pages.fill(model, PageModel.of(Map.of("beta", 2, "markdown", "shadow")));
+        ModelAndView alpha = pages.page("alpha-view", new PageModel(Map.of("alpha", 1), List.of(session)));
+        ModelAndView beta = pages.page("beta-view", PageModel.of(Map.of("beta", 2, "markdown", "shadow")));
         pages.failure(request, "view").show(() -> PageModel.of(Map.of("gamma", 3)));
         pages.failure(request, "view", Map.of("path", "input"))
                 .show(() -> PageModel.of(Map.of("gamma", 3, "markdown", "shadow")));
 
-        assertThat(model.asMap()).containsEntry("alpha", 1).containsEntry("beta", 2);
-        assertThat(model.asMap().get("markdown")).isInstanceOf(SafeMarkdown.class);
+        assertThat(alpha.getViewName()).isEqualTo("alpha-view");
+        assertThat(alpha.getModel()).containsEntry("alpha", 1);
+        assertThat(alpha.getModel().get("markdown")).isInstanceOf(SafeMarkdown.class);
+        assertThat(beta.getViewName()).isEqualTo("beta-view");
+        assertThat(beta.getModel()).containsEntry("beta", 2);
+        assertThat(beta.getModel().get("markdown")).isInstanceOf(SafeMarkdown.class);
         assertThat(names.label("claude:pages09")).isEqualTo("Pages nine");
         assertThat(Collections.list(request.getAttributeNames())).hasSize(1);
         // Verify the registered HtmlRecovery supplier for failure pages also injects SafeMarkdown

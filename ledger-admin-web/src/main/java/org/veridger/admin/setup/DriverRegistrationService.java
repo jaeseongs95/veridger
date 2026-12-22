@@ -22,17 +22,17 @@ import org.springframework.stereotype.Service;
  * class and creates the driver), so the jar may come from one directory only, {@code ledger.admin.driver-directory}:
  * the path is resolved with {@link Path#toRealPath} (symbolic links and {@code ..} resolved) and must be inside the real
  * allowed directory ({@link Path#startsWith}) before any class is loaded. Then the jar and the driver class are checked
- * exactly as the products load them (absolute path, regular readable file, archive that opens, the class is a
- * {@code java.sql.Driver} that accepts the configured JDBC URL), the SHA-256 of the jar is taken, and only then the
- * registration file is replaced. A refused registration leaves the file as it was. The running pool does not change:
- * the new driver is used after the next start.
+ * exactly as the products load them: absolute path, regular readable file, archive that opens, the class is a
+ * {@code java.sql.Driver} that accepts the configured JDBC URL. Only after that, and after the SHA-256 of the jar is
+ * taken, is the registration file replaced. A refused registration leaves the file as it was. The running pool does not
+ * change: the new driver is used after the next start.
  *
  * <p>A jar path that contains a dollar sign followed by a left brace is refused: Spring would resolve it as a property
  * placeholder when the registration file is read back through the configuration.
  *
  * <p>Every refusal about the jar or the class (not in the allowed directory, missing, unreadable, not an archive, wrong
- * class, any failure of the loader) is the one {@link DriverRegistrar#REFUSED_REASON}, so that the web client learns nothing about
- * which files exist or why one is refused. The specific reason goes to the server log only.
+ * class, any failure of the loader) is the one {@link DriverRegistrar#REFUSED_REASON}. The web client so learns nothing
+ * about which files exist or why one is refused. The specific reason goes to the server log only.
  *
  * <p>Standard API: {@link Path#toRealPath} and {@link Path#startsWith}.
  */

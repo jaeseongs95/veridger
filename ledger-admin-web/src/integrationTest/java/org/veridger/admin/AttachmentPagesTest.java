@@ -46,7 +46,7 @@ import org.springframework.util.unit.DataSize;
 
 /**
  * ATA-023: the history page shows an attachment of a history row. A text attachment is shown escaped and read only; any other
- * is offered as a download through the application. No page and no header shows a storage key, a path or a key. The files are made
+ * is offered as a download through the application. A storage key, a path or a key is in no page and in no header. The files are made
  * through the real upload flow (the five operations, each call signed for its tool), in folders of the test and with a key that
  * {@link AttachmentKeys#create()} made.
  */

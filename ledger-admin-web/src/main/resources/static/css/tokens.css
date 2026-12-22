@@ -79,8 +79,9 @@
     --neutral-dot: #64748b;
 
     /* Typography */
-    --font-sans: "Pretendard Variable", "Pretendard", "Noto Sans KR", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    /* the named fonts; each font-family that uses them ends with the generic one */
+    --font-sans: "Pretendard Variable", "Pretendard", "Noto Sans KR", system-ui, -apple-system, "Segoe UI", Roboto;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas;
 
     /* Type scale (10 steps, 12px .. 32px; minimum 12px) */
     --text-xs: 0.75rem;

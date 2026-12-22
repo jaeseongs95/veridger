@@ -133,7 +133,7 @@ class AdminPageScriptsTest {
         String body = """
                 <main id="main">
                 <button type="button" class="secondary btn-sm custom-preset-btn" id="plain">Plain</button>
-                <button type="button" class="secondary btn-sm custom-preset-btn custom-preset-btn-sensitive" id="sensitive">Sensitive</button>
+                <button type="button" class="secondary btn-sm custom-preset-btn" data-sensitive="true" id="sensitive">Sensitive</button>
                 </main>
                 """;
         String scenario = """
@@ -371,8 +371,8 @@ class AdminPageScriptsTest {
                 window.t.done({
                   failed: background(document.querySelector(".verification-items .tabulator-row.item-failed")),
                   passed: background(document.querySelector(".verification-items .tabulator-row:not(.item-failed)")),
-                  selected: background(document.querySelector(".session-table .tabulator-row.is-selected")),
-                  other: background(document.querySelector(".session-table .tabulator-row:not(.is-selected)")),
+                  selected: background(document.querySelector(".session-table .tabulator-row.is-selected[data-vg-selected]")),
+                  other: background(document.querySelector(".session-table .tabulator-row:not(.is-selected, [data-vg-selected])")),
                   danger: token("--danger-bg"), accent: token("--accent-soft")
                 });
                 """;
@@ -567,11 +567,11 @@ class AdminPageScriptsTest {
         String scenario = """
                 const sent = [];
                 document.addEventListener("submit", (e) => { sent.push(new FormData(e.target).get("project")); e.preventDefault(); });
-                const proxy = document.querySelector(".filter-compact-primary select");
+                const proxy = document.querySelector("[data-filter-primary] select");
                 proxy.value = "p2";
                 proxy.dispatchEvent(new Event("change", { bubbles: true }));
                 const afterChange = sent.slice();
-                const apply = document.querySelector(".filter-compact-primary button");
+                const apply = document.querySelector("[data-filter-primary] button");
                 apply.click();
                 window.t.done({ afterChange, sent, label: apply.textContent, type: apply.type });
                 """;
@@ -707,8 +707,18 @@ class AdminPageScriptsTest {
     @DisplayName("on a 320px screen (a 640px window at 200%) a file name or a project attribute without a space wraps "
             + "inside its card: the page does not get wider than the window")
     void textWithoutSpacesWrapsOnANarrowScreen() throws Exception {
+        String scenario = """
+                window.t.done({ scroll: document.documentElement.scrollWidth, width: document.documentElement.clientWidth });
+                """;
+        JsonNode result = run(page(cardOfTextWithoutSpaces(), false), scenario, "320,640");
+
+        assertThat(result.get("scroll").asInt()).isLessThanOrEqualTo(result.get("width").asInt());
+    }
+
+    /** A card whose link, code and project attribute are one long file name without a space. */
+    private static String cardOfTextWithoutSpaces() {
         String token = "release-candidate-evidence-bundle-" + "0123456789abcdef".repeat(6) + ".tar.zst";
-        String body = """
+        return """
                 <main id="main">
                 <section class="card"><h2>Files</h2>
                   <ul class="plain-list"><li><a href="#">%1$s</a></li><li><code>%1$s</code></li></ul>
@@ -716,12 +726,6 @@ class AdminPageScriptsTest {
                 </section>
                 </main>
                 """.formatted(token);
-        String scenario = """
-                window.t.done({ scroll: document.documentElement.scrollWidth, width: document.documentElement.clientWidth });
-                """;
-        JsonNode result = run(page(body, false), scenario, "320,640");
-
-        assertThat(result.get("scroll").asInt()).isLessThanOrEqualTo(result.get("width").asInt());
     }
 
     @Test
@@ -1031,7 +1035,7 @@ class AdminPageScriptsTest {
                 const source = document.getElementById("field");
                 source.value = "p2";
                 source.dispatchEvent(new Event("%s", { bubbles: true }));
-                window.t.done({ bar: document.querySelector(".filter-compact-primary select, .filter-compact-primary input").value });
+                window.t.done({ bar: document.querySelector("[data-filter-primary] :is(select, input)").value });
                 """;
         JsonNode search = run(page(filters.formatted("<input type=\"search\" id=\"field\" name=\"q\" value=\"p1\">"), false),
                 scenario.formatted("input"), "390,844");
@@ -1276,7 +1280,7 @@ class AdminPageScriptsTest {
     void statesStayVisibleInForcedColors() throws Exception {
         String body = """
                 <main id="main">
-                <a class="count-chip" id="chip" href="#">Open 3</a><a class="count-chip count-chip-selected" id="chip-selected" href="#">Open 3</a>
+                <a class="count-chip" id="chip" href="#">Open 3</a><a class="count-chip" id="chip-selected" aria-current="true" href="#">Open 3</a>
                 <ol class="stepper"><li class="step-done" id="step-done"><span class="step-num">1</span>Done</li>
                   <li class="step-active" id="step-active"><span class="step-num">2</span>Now</li>
                   <li id="step-next"><span class="step-num">3</span>Next</li></ol>
@@ -1485,10 +1489,10 @@ class AdminPageScriptsTest {
                     <a class="button secondary btn-sm" id="view" href="#">Other view</a></div>
                   <nav class="version-kinds"><a class="button secondary" id="kind-current" aria-current="page" href="#">Current kind</a></nav>
                   <a class="count-pill" id="count-current" aria-current="true" href="#">Granted 3</a>
-                  <span class="badge badge-OPEN" id="badge-open">OPEN</span><span class="badge badge-PASS" id="badge-pass">PASS</span>
+                  <span class="badge" data-state="OPEN" id="badge-open">OPEN</span><span class="badge badge-PASS" id="badge-pass">PASS</span>
                   <span class="badge badge-FAIL" id="badge-fail">FAIL</span><span class="badge badge-PENDING" id="badge-pending">PENDING</span>
                   <span class="badge badge-WARNING" id="badge-warning">WARNING</span><span class="badge badge-neutral" id="badge-neutral">3 scopes</span>
-                  <span class="badge badge-VERIFIED" id="badge-verified">VERIFIED</span><span class="badge badge-BLOCKED" id="badge-blocked">BLOCKED</span>
+                  <span class="badge" data-state="VERIFIED" id="badge-verified">VERIFIED</span><span class="badge" data-state="BLOCKED" id="badge-blocked">BLOCKED</span>
                   <p class="alert alert-danger" id="alert-danger">Danger</p><p class="alert alert-warning" id="alert-warning">Warning</p>
                   <p class="alert alert-success" id="alert-success">Saved</p><p class="alert alert-info" id="alert-info">Info</p>
                   <button type="button" id="button">Primary</button><button type="button" class="secondary" id="secondary">Secondary</button>
@@ -1542,7 +1546,9 @@ class AdminPageScriptsTest {
                   document.documentElement.dataset.theme = theme;
                   ids.forEach((id) => ratios.push({ name: theme + " " + id, ratio: contrast(document.getElementById(id)) }));
                 }
-                window.t.done({ ratios });
+                const badges = Object.fromEntries([...document.querySelectorAll(".badge")]
+                  .map((el) => [el.id, getComputedStyle(el).backgroundColor]));
+                window.t.done({ ratios, badges });
                 """;
         JsonNode result = run(page(body, false), scenario, "1280,900");
 
@@ -1555,6 +1561,11 @@ class AdminPageScriptsTest {
         });
         assertThat(result.get("ratios").size()).as("every combination in both themes").isEqualTo(2 * 39);
         assertThat(low).isEmpty();
+        JsonNode badges = result.get("badges");
+        assertThat(List.of(badges.get("badge-open"), badges.get("badge-verified"), badges.get("badge-blocked")))
+                .as("the state of a record colors its badge like the class of the same tone")
+                .containsExactly(badges.get("badge-pending"), badges.get("badge-pass"), badges.get("badge-fail"))
+                .doesNotHaveDuplicates().doesNotContain(badges.get("badge-neutral"));
     }
 
     /**
@@ -1562,26 +1573,30 @@ class AdminPageScriptsTest {
      * when {@code inForms}), a project and an author.
      */
     private static String attachmentTable(boolean inForms) {
-        String download = "<button type=\"button\" class=\"ghost attachment-action\" aria-label=\"Download\"><svg class=\"icon\" "
-                + "viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 3v12\"/></svg></button>";
-        String details = "<button type=\"button\" class=\"ghost attachment-action\" aria-label=\"Details\"><svg class=\"icon\" "
-                + "viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M2 12h20\"/></svg></button>";
-        String buttons = inForms
-                ? "<form method=\"post\" action=\"a\"><input type=\"hidden\" name=\"id\" value=\"1\">" + download + "</form>"
-                        + "<form method=\"post\" action=\"b\"><input type=\"hidden\" name=\"id\" value=\"1\">" + details + "</form>"
-                : download + "\n" + details;
         String row = """
                 <tr><td class="cell-title">Communications acknowledgment checklist for the backup channel handoff</td>
                 <td class="cell-nowrap"><span class="attachment-actions">
                 %s
                 </span></td>
                 <td>Harbor Response Drill</td><td>codex:drill-coordinator</td></tr>
-                """.formatted(buttons);
+                """.formatted(attachmentButtons(inForms));
         return """
                 <div class="table-wrap"><table class="adaptive-table">
                 <thead><tr><th>Summary</th><th>Files</th><th>Project</th><th>Recorded by</th></tr></thead>
                 <tbody>%s</tbody></table></div>
                 """.formatted(row.repeat(3));
+    }
+
+    /** The download and the details button of a row, each in a form of its own when {@code inForms}. */
+    private static String attachmentButtons(boolean inForms) {
+        String download = "<button type=\"button\" class=\"ghost attachment-action\" aria-label=\"Download\"><svg class=\"icon\" "
+                + "viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 3v12\"/></svg></button>";
+        String details = "<button type=\"button\" class=\"ghost attachment-action\" aria-label=\"Details\"><svg class=\"icon\" "
+                + "viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M2 12h20\"/></svg></button>";
+        return inForms
+                ? "<form method=\"post\" action=\"a\"><input type=\"hidden\" name=\"id\" value=\"1\">" + download + "</form>"
+                        + "<form method=\"post\" action=\"b\"><input type=\"hidden\" name=\"id\" value=\"1\">" + details + "</form>"
+                : download + "\n" + details;
     }
 
     /** A list of five columns: a number, a title with long words, an id, a badge and a Korean owner. */
@@ -1592,7 +1607,7 @@ class AdminPageScriptsTest {
                     <tr><td class="num">%d</td>
                     <td class="cell-title">Communications acknowledgment checklist for the backup channel handoff</td>
                     <td class="cell-id"><a href="#">OPS-ISSUE-000%d</a></td>
-                    <td><span class="badge badge-OPEN">OPEN</span></td>
+                    <td><span class="badge" data-state="OPEN">OPEN</span></td>
                     <td>검증요구사항 확인절차 책임자</td></tr>
                     """.formatted(i, i));
         }

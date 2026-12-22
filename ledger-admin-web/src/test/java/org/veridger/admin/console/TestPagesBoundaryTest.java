@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
@@ -28,7 +29,6 @@ import org.veridger.application.admin.TestScreens.ListView;
 import org.veridger.application.admin.TestScreens.WaiverDecisionOutcome;
 import org.veridger.application.admin.TestScreens.WaiverItemView;
 import org.veridger.application.read.Page;
-import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestRunSource;
@@ -48,12 +48,9 @@ class TestPagesBoundaryTest {
         assertThat(testPages.badgeClass("   ")).isEqualTo("badge badge-neutral");
         assertThat(testPages.badgeClass("UNKNOWN_STATE")).isEqualTo("badge badge-neutral");
         assertThat(testPages.badgeClass("PASS")).isEqualTo("badge badge-PASS");
-        assertThat(testPages.badgeClass("P1")).isEqualTo("badge badge-P1");
-        assertThat(testPages.badgeClass("P2")).isEqualTo("badge badge-P2");
-        assertThat(testPages.badgeClass("P3")).isEqualTo("badge badge-P3");
         // every constant of the test enums the screens show has a badge; a token no enum has is neutral
         for (Class<? extends Enum<?>> shown : List.of(TestOutcome.class, TestStanding.class, TestRunState.class,
-                TestRunSource.class, TestCaseState.class, TestCasePriority.class, TestWaiverState.class)) {
+                TestRunSource.class, TestCaseState.class, TestWaiverState.class)) {
             for (Enum<?> token : shown.getEnumConstants()) {
                 assertThat(testPages.badgeClass(token.name())).as(token.getDeclaringClass().getSimpleName() + "." + token)
                         .isNotEqualTo("badge badge-neutral");
@@ -134,23 +131,19 @@ class TestPagesBoundaryTest {
                 .isEqualTo("redirect:/tests/waivers?project=P1");
         assertThat(testPages.waiversRedirect(null, null, true))
                 .isEqualTo("redirect:/tests/waivers#waivers-section");
+    }
 
-        // TestsController.WaiversFilter.forReturn and decideWaiver failure callback lambda.
+    @Test
+    @DisplayName("a decided waiver goes back to the waivers of its milestone, and a refused decision shows that page again")
+    void aWaiverDecisionGoesBackToTheWaiversOfItsMilestone() {
         WaiversFilter ret = WaiversFilter.forReturn("P1", "M1");
         assertThat(ret.project()).isEqualTo("P1");
         assertThat(ret.milestoneId()).isEqualTo("M1");
 
         TestScreens screens = mock(TestScreens.class);
         AtomicReference<@Nullable PageModel> recoveredPage = new AtomicReference<>();
-        Pages pages = new Pages(mock(SessionNames.class), new SafeMarkdown()) {
-            @Override
-            public <T> FailurePage<T> failureFrom(jakarta.servlet.http.HttpServletRequest req, String view,
-                    Map<String, String> inputs, Function<T, PageModel> present) {
-                assertThat(inputs).containsEntry("reason", "reason");
-                return page -> recoveredPage.set(present.apply(page.get()));
-            }
-        };
-        TestsController controller = new TestsController(screens, testPages, pages);
+        TestsController controller = new TestsController(screens, new TestPages(new Links()),
+                pagesRecoveringInto(recoveredPage));
         OwnerIdentity owner = new OwnerIdentity("owner");
         ListView<WaiverItemView> fakeView = new ListView<>(new ProjectChoice(List.of(), "P1"), true, Map.of(),
                 new Page<>(List.of(), false, null), List.of());
@@ -165,5 +158,17 @@ class TestPagesBoundaryTest {
         assertThat(flash.getFlashAttributes().get("flashKey")).isEqualTo("tests.waivers.approved");
         failureCaptor.getValue().show(() -> fakeView);
         assertThat(Objects.requireNonNull(recoveredPage.get()).attributes()).containsEntry("testsEnabled", true);
+    }
+
+    /** Pages that hand the page of a refused form, which marks its reason, to {@code recoveredPage}. */
+    private static Pages pagesRecoveringInto(AtomicReference<@Nullable PageModel> recoveredPage) {
+        return new Pages(mock(SessionNames.class), new SafeMarkdown()) {
+            @Override
+            public <T> FailurePage<T> failureFrom(jakarta.servlet.http.HttpServletRequest req, String view,
+                    Map<String, String> inputs, Function<T, PageModel> present) {
+                assertThat(inputs).containsEntry("reason", "reason");
+                return page -> recoveredPage.set(present.apply(page.get()));
+            }
+        };
     }
 }

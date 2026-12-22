@@ -6,7 +6,7 @@ import org.veridger.testing.SoftwarePasskey;
 
 /**
  * The passkey of the owner in the admin tests: a software authenticator ({@link SoftwarePasskey}) that
- * {@link AdminTestInfrastructure} registers in the database of every console context. The relying party and the origin are
+ * {@link AdminTestInfrastructure} registers in the database of every console context. Its RP ID and its origin are
  * the defaults of a loopback admin web (the host {@code localhost} and the origin {@code http://localhost:8865}), which is what the
  * contexts of the tests run with.
  */

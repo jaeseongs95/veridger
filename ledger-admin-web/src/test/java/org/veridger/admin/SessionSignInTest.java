@@ -4,7 +4,6 @@ package org.veridger.admin;
 
 import java.nio.file.Path;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -35,7 +34,7 @@ import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.value.Sha256;
 
 /**
- *, ASB-KDF-01, ASB-KDF-02: the binding of a persistent session family to the configured sign-in and the digest of
+ * ASB-KDF-01 and ASB-KDF-02: the binding of a persistent session family to the configured sign-in and the digest of
  * its credential, without a database: what each setting gives, that the digest is one-way, slow to derive and salted per
  * installation, that it changes exactly when the credential does, and that it is derived once.
  */
@@ -158,18 +157,6 @@ class SessionSignInTest {
         }
         assertThat(new SessionSignIn(properties(SignInMethod.TOKEN, null, null, null), sessions(NO_SALT)).configured())
                 .isEqualTo(new SignInBinding(AdminSignInMethod.TOKEN, null));
-    }
-
-    @Test
-    @DisplayName("the sign-in refuses to be made without its settings or without the provider of the session service")
-    void theSignInRefusesAMissingCollaborator() {
-        ObjectProvider<AdminSessionService> sessions = sessions(NO_SALT);
-        LedgerAdminProperties properties = properties(SignInMethod.TOKEN, null, null);
-
-        assertThatThrownBy(() -> new SessionSignIn(null, sessions))
-                .isInstanceOf(NullPointerException.class).hasMessage("properties");
-        assertThatThrownBy(() -> new SessionSignIn(properties, null))
-                .isInstanceOf(NullPointerException.class).hasMessage("sessions");
     }
 
     @Test

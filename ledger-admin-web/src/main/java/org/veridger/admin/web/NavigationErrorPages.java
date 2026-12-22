@@ -19,8 +19,8 @@ import org.springframework.web.servlet.LocaleResolver;
 import org.springframework.web.servlet.ModelAndView;
 
 /**
- * The {@code error} page for a standard exception of Spring MVC (a path that does not exist, a method a page does not take,
- * a parameter that is missing or of the wrong type) that a browser navigation meets inside the dispatcher. The handler of
+ * The {@code error} page for a standard Spring MVC exception that a browser navigation meets inside the dispatcher: a path
+ * that does not exist, a method a page does not take, a parameter that is missing or of the wrong type. The handler of
  * Spring that {@link AdminHttpExceptionAdvice} extends answers these with a problem detail only, so this resolver runs
  * before it: a navigation gets the page of the console with the status, the headers (such as {@code Allow}) and the code
  * of the problem, and a sentence of the console in the language of the request. Everything else (an API client, a failure

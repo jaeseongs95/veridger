@@ -130,16 +130,14 @@ public final class UpdateService {
     public UpdateService(LedgerAdminProperties properties, SchemaVersionSource schema, ReleaseClient releases,
             ChecksumVerifier verifier, UpdateQueue queue, Clock clock, BuildProperties build,
             @Qualifier("applicationTaskExecutor") Executor backgroundExecutor) {
-        Objects.requireNonNull(properties, "properties");
-        Objects.requireNonNull(build, "build");
         this.config = properties.update();
         this.currentVersion = Objects.requireNonNullElse(build.getVersion(), config.currentVersion());
-        this.schema = Objects.requireNonNull(schema, "schema");
-        this.releases = Objects.requireNonNull(releases, "releases");
-        this.verifier = Objects.requireNonNull(verifier, "verifier");
-        this.queue = Objects.requireNonNull(queue, "queue");
-        this.clock = Objects.requireNonNull(clock, "clock");
-        this.backgroundExecutor = Objects.requireNonNull(backgroundExecutor, "backgroundExecutor");
+        this.schema = schema;
+        this.releases = releases;
+        this.verifier = verifier;
+        this.queue = queue;
+        this.clock = clock;
+        this.backgroundExecutor = backgroundExecutor;
     }
 
     /**

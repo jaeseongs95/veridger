@@ -4,7 +4,6 @@ package org.veridger.admin.security;
 
 import jakarta.servlet.DispatcherType;
 import java.util.List;
-import org.jspecify.annotations.Nullable;
 import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.config.annotation.web.configurers.SessionManagementConfigurer;
 import org.veridger.admin.app.AdminMode;
@@ -203,7 +202,7 @@ public class AdminSecurityConfiguration {
                     .failureHandler(failures));
         }
         if (console && oidc) {
-            ClientRegistrationRepository registrations = oidcRegistrations(clients.getIfAvailable());
+            ClientRegistrationRepository registrations = oidcRegistrations(clients);
             // PKCE for every client, also a confidential one (Spring Security: OAuth2AuthorizationRequestCustomizers.withPkce),
             // plus max_age=0 & prompt=login when triggered via /reauth/oidc step-up re-authentication.
             http.oauth2Login(login -> login.loginPage("/login").successHandler(oidcReauth.successHandler())
@@ -225,7 +224,8 @@ public class AdminSecurityConfiguration {
     }
 
     /** The client registrations of the OpenID Connect sign-in, which cannot start without one. */
-    static ClientRegistrationRepository oidcRegistrations(@Nullable ClientRegistrationRepository registrations) {
+    static ClientRegistrationRepository oidcRegistrations(ObjectProvider<ClientRegistrationRepository> clients) {
+        ClientRegistrationRepository registrations = clients.getIfAvailable();
         if (registrations == null) {
             throw new IllegalStateException("ledger.admin.sign-in=oidc needs a client registration "
                     + "(spring.security.oauth2.client.registration.*)");

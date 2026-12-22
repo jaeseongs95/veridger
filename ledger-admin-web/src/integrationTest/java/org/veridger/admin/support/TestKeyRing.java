@@ -37,11 +37,6 @@ public final class TestKeyRing {
         }
     }
 
-    /** The key pair of the test host. */
-    public KeyPair host() {
-        return host;
-    }
-
     /** The public key of the test host in the form the owner registers. */
     public String publicKey() {
         return PublicKeys.encode(host.getPublic());
@@ -52,20 +47,9 @@ public final class TestKeyRing {
         return PublicKeys.fingerprint(host.getPublic());
     }
 
-    /** The text of an attestation signed with the key of the test host, for {@link #DIRECT_DIGEST}. */
-    public String token(String author, String tool, String operationKey, Instant issuedAt) {
-        return token(author, tool, operationKey, DIRECT_DIGEST, issuedAt);
-    }
-
     /** The text of an attestation signed with the key of the test host for these arguments. */
     public String token(String author, String tool, String operationKey, String argumentsDigest, Instant issuedAt) {
         return token(host, keyId(), author, tool, operationKey, argumentsDigest, issuedAt);
-    }
-
-    /** The text of an attestation naming {@code keyId}, signed with any key pair, for {@link #DIRECT_DIGEST}. */
-    public static String token(KeyPair signer, String keyId, String author, String tool, String operationKey,
-            Instant issuedAt) {
-        return token(signer, keyId, author, tool, operationKey, DIRECT_DIGEST, issuedAt);
     }
 
     /** The text of an attestation naming {@code keyId}, signed with any key pair, for these arguments. */

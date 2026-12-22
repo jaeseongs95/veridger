@@ -37,6 +37,20 @@ final class FlashKeys {
         }
     }
 
+    /**
+     * Where a form goes once its operation is done: the page {@code address} of the console, which shows {@code message}. A
+     * {@code {name}} of the address is filled in from the attributes of {@code flash} or from the path of the request.
+     */
+    static String redirect(RedirectAttributes flash, FlashMessage message, String address) {
+        apply(flash, message);
+        return "redirect:" + address;
+    }
+
+    /** As {@link #redirect(RedirectAttributes, FlashMessage, String)} for a message without arguments. */
+    static String redirect(RedirectAttributes flash, String key, String address) {
+        return redirect(flash, FlashMessage.of(key), address);
+    }
+
     static FlashMessage milestoneStatus(BulkStatusResult result) {
         int changed = result.changed().size();
         if (changed == 0) {
@@ -92,9 +106,11 @@ final class FlashKeys {
                 List.of(affected.size(), affectedSummary));
     }
 
-    /** Records status-changed flash plus a non-blocking warning flash when owner completion bypassed CHECK rules. */
-    static void afterOwnerStatusChange(RedirectAttributes flash, List<MissingRule> unchecked) {
-        flash.addFlashAttribute("flashKey", "status.changed");
+    /**
+     * Goes to {@code address} after the owner changed a status: the page says so, and it also warns, without blocking, when
+     * the completion bypassed CHECK rules.
+     */
+    static String afterOwnerStatusChange(RedirectAttributes flash, List<MissingRule> unchecked, String address) {
         if (!unchecked.isEmpty()) {
             String summary = unchecked.stream()
                     .map(m -> m.ruleId() + " v" + m.verNo() + " (" + m.title() + ")")
@@ -103,6 +119,7 @@ final class FlashKeys {
             flash.addFlashAttribute("flashWarningKey", "status.rulesUncheckedWarning");
             flash.addFlashAttribute("flashWarningArgs", new Object[] {unchecked.size(), summary});
         }
+        return redirect(flash, "status.changed", address);
     }
 
     /** What a synchronization of the scopes of a session did: nothing, or something. */

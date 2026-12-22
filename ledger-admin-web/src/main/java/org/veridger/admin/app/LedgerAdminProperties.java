@@ -45,7 +45,7 @@ import org.veridger.web.RequestBodyLimit;
  * @param signIn          how the owner signs in, {@code token}, {@code oidc} or {@code passkey}; absent means {@code passkey} for a new
  *                        installation, and an installation that has OpenID Connect settings but no choice is refused at start
  *                        (nothing is guessed)
- * @param passkey         the relying party of the passkeys (owner sign-in and one-time enrollment registration)
+ * @param passkey         the site the passkeys are bound to (owner sign-in and one-time enrollment registration)
  */
 @Validated
 @ConfigurationProperties(prefix = "ledger.admin")
@@ -145,12 +145,12 @@ public record LedgerAdminProperties(@Nullable String token, @Nullable String age
     }
 
     /**
-     * The relying party of the passkeys. A passkey is bound to a host name and to the origin the browser shows: both default to
+     * The site the passkeys are bound to. A passkey is bound to a host name and to the origin the browser shows: both default to
      * the one public host of the admin web (the one host of {@code allowed-hosts} that is not a loopback name, with
      * {@code https}), or to {@code localhost} and {@code http://localhost:<server.port>} when there is none. With several
      * public hosts, say which one in {@code rp-id} and list the origins. HTTPS is required for every origin but a loopback one.
      *
-     * @param rpId   the relying party id (a host name, never an address)
+     * @param rpId   the RP ID of WebAuthn (a host name, never an address)
      * @param origins the origins the browser may show (scheme, host and port as the address bar writes them)
      * @param rpName the name an authenticator shows
      */

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The grants page: the server pages, narrows and orders the sessions (a GET form, so the SPA navigation loads the page for
-// the filters like any list) and draws the selected session beside the list. The browser fills the dialogs of a session and
-// of a project grant, splits a "<host>:<session id>" author into its fields, keeps the permission summary of the filter, moves
-// from the editor of a project to the confirmation of its revocation, and puts the keyboard focus where the page says.
+// the filters like any list) and draws the selected session beside the list. The browser puts the values of a session or a
+// project grant into its dialog, splits a "<host>:<session id>" author into its fields, and keeps the permission summary of
+// the filter. It also moves from the editor of a project to the confirmation of its revocation, and puts the keyboard focus
+// where the page says.
 
 import { appUrl, setField, setText } from "./dom.js";
 import { closeModal, onModalOpen, openWith, setDialogTitle, triggerOf } from "./modal.js";

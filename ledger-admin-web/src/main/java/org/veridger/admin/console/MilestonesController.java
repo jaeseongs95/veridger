@@ -6,13 +6,13 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.MilestoneScreens;
@@ -36,10 +36,8 @@ public class MilestonesController {
     }
 
     @GetMapping("/milestones")
-    String page(@RequestParam(required = false) String project,
-            @RequestParam(required = false) String status, Model model) {
-        pages.fill(model, screens.page(project, status));
-        return "milestones";
+    ModelAndView page(@RequestParam(required = false) String project, @RequestParam(required = false) String status) {
+        return pages.page("milestones", screens.page(project, status));
     }
 
     @GetMapping("/milestones/options")
@@ -84,7 +82,6 @@ public class MilestonesController {
             RedirectAttributes flash) {
         flash.addAttribute("project", project);
         flash.addAttribute("status", statusTab);
-        FlashKeys.apply(flash, message);
-        return "redirect:/milestones";
+        return FlashKeys.redirect(flash, message, "/milestones");
     }
 }

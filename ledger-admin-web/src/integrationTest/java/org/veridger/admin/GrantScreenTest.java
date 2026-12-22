@@ -31,7 +31,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.util.MultiValueMap;
 
 /**
- * ADM-064 .. ADM-076 (v4.0.0 direct session grants): the grant screen issues, syncs, and revokes scopes directly for
+ * ADM-064 to ADM-076 (v4.0.0 direct session grants): the grant screen issues, syncs, and revokes scopes directly for
  * {@code <vendor>:<session_id>} authors after the owner signs in, enforcing CSRF and recording every operation in
  * {@code owner_audit} without per-session keys or Bearer tokens.
  */

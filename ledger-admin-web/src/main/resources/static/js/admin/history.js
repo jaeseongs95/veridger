@@ -166,7 +166,7 @@ export function connectCellDialogs(signal) {
     const dialog = document.getElementById("modal-project-links");
     const grid = document.getElementById("modal-project-links-grid");
     const metaEl = document.getElementById("modal-project-links-meta");
-    const source = linksBtn.closest(".vg-cell-content, td")?.querySelector(".project-links-list");
+    const source = linksBtn.closest("[data-vg-cell], td")?.querySelector(".project-links-list");
     if (!dialog || !grid || !source) { return; }
     grid.replaceChildren(...Array.from(source.querySelectorAll(":scope > a"), (link) => {
       const cloned = link.cloneNode(true);

@@ -40,7 +40,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * VER-34 .. VER-35: the verification screens in a real browser engine (as {@link MilestoneDialogScriptTest}): the page the application
+ * VER-34 and VER-35: the verification screens in a real browser engine (as {@link MilestoneDialogScriptTest}): the page the application
  * renders is saved with its scripts and styles and opened by a headless Chrome or Edge, which runs the scripts and a scenario of
  * the test. A form that no script stops is recorded, not sent.
  */

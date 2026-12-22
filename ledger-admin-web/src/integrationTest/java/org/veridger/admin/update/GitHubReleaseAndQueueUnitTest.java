@@ -318,7 +318,7 @@ class GitHubReleaseAndQueueUnitTest {
         Files.writeString(statusFile, "", StandardCharsets.UTF_8);
         assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
 
-        // Malformed unicode escape in status.properties -> caught IllegalArgumentException -> UNKNOWN
+        // Malformed Unicode escape in status.properties -> caught IllegalArgumentException -> UNKNOWN
         Files.writeString(statusFile, "state=\\uZZZZ\n", StandardCharsets.UTF_8);
         assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
 

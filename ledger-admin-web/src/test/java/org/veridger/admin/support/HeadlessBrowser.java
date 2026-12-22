@@ -47,7 +47,7 @@ import org.veridger.files.ProcStat;
  * fails, times out or is interrupted; the first failure is the one reported.
  *
  * <p>On Windows a child keeps the id of its parent after the parent has ended, so the processes of the tree are found by
- * reading the children of each stopped one once it has ended. Elsewhere a child whose parent ends is handed to another
+ * reading the children of each stopped one once it has ended. On other systems, a child whose parent ends is handed to another
  * process and is no longer a child of anything the run knows; there the browser is started in a process group of its own
  * (a new session, through {@code setsid}, or through {@code perl} where there is no {@code setsid}), every process it
  * starts is in that group unless it leaves it, and every process of the group is stopped until none is left in it.
@@ -574,7 +574,7 @@ public final class HeadlessBrowser {
     }
 
     /**
-     * The process group, read and signalled through {@code pgrep -g} and {@code pkill -g} of the system (the arguments are a
+     * The process group, read and signaled through {@code pgrep -g} and {@code pkill -g} of the system (the arguments are a
      * list, no shell reads them). Not used on Windows.
      */
     private static final class Signals {

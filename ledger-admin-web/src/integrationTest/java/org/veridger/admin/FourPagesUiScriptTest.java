@@ -42,7 +42,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * UIP-01 .. UIP-05: real-browser layout, geometry, regression, and pointer-cursor checks for the four console screens
+ * UIP-01 to UIP-05: real-browser layout, geometry, regression, and pointer-cursor checks for the four console screens
  * ({@code /verifications}, {@code /projects}, {@code /grants}, {@code /oauth}) rendered by MockMvc and executed in
  * headless Chrome or Edge at desktop and mobile viewports.
  */
@@ -137,8 +137,8 @@ class FourPagesUiScriptTest {
                     const waiverRows = grid ? [...grid.querySelectorAll(".tabulator-row[data-verification-row='waiver']")] : [];
                     const wrap = document.querySelector(".table-wrap");
                     const tableScroll = wrap ? wrap.scrollWidth - wrap.clientWidth : 0;
-                    const sheetTrigger = document.querySelector(".filter-sheet-trigger");
-                    const compactMode = Boolean(sheetTrigger && getComputedStyle(sheetTrigger.closest(".filter-compact-bar")).display !== "none");
+                    const sheetTrigger = document.querySelector("[data-filter-sheet-open]");
+                    const compactMode = Boolean(sheetTrigger && getComputedStyle(sheetTrigger.closest("[data-filter-compact-bar]")).display !== "none");
                     if (compactMode) { sheetTrigger.click(); }
                     const latestInput = document.getElementById("latest");
                     const latestLabel = document.querySelector("label[for='latest']");
@@ -155,7 +155,8 @@ class FourPagesUiScriptTest {
                       recordIds: recordRows.map((row) => row.querySelector(".verification-link .verification-id")?.textContent.trim()),
                       waiverTimeCounts: waiverRows.map((row) => row.querySelectorAll(".cell-time time").length),
                       waiverHasLink: waiverRows.some((row) => row.querySelector("a.verification-link") !== null),
-                      waiverHasInlineNote: waiverRows.every((row) => row.querySelector(".waiver-inline-note") !== null),
+                      waiverHasInlineNote: waiverRows.length > 0
+                        && waiverRows.every((row) => row.querySelector("[data-vg-waiver-note]") !== null),
                       targetCellCount: targetCells.length,
                       targetCellsVisible: targetCells.length > 0 && targetCells.every((el) => {
                         const r = el.getBoundingClientRect();

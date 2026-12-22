@@ -431,7 +431,7 @@ class MilestoneDialogScriptTest {
     /**
      * Renders the page, runs it with the scenario in the browser and answers its results. With an answer, the page that the
      * answer gives after the page was rendered (it may change the ledger) is what the first request of the scripts receives,
-     * as a browser receives the page a write is redirected to; without one, no request of the scripts is answered.
+     * as a browser receives the page a saved form is redirected to; without one, no request of the scripts is answered.
      */
     private JsonNode run(String path, List<String> input, String scenario, @Nullable Callable<String> answer)
             throws Exception {
@@ -492,7 +492,7 @@ class MilestoneDialogScriptTest {
         return id;
     }
 
-    /** The milestone r-ready whose one task is cancelled: every item is closed, so it is ready to close. */
+    /** The milestone r-ready whose one task is canceled: every item is closed, so it is ready to close. */
     private String readyMilestone(Seeds.Seeded project) {
         String name = "r-ready";
         String id = milestone(project, name);

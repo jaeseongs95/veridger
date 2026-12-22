@@ -100,7 +100,7 @@
                       th:disabled="${!p.active() and !p.defaultProject()}"
                       th:attr="aria-pressed=${p.defaultProject()},title=${!p.active() and !p.defaultProject()} ? #{projects.default.inactiveHint} : (${p.defaultProject()} ? #{projects.default.clear} : #{projects.default.set})">
                 <span class="sr-only" th:text="|${p.displayName()} #{projects.default}: |">Project Default: </span>
-                <span th:class="'toggle-track toggle-track-sm' + (${p.defaultProject()} ? ' is-on' : '')" aria-hidden="true">
+                <span class="toggle-track toggle-track-sm" th:classappend="${p.defaultProject()} ? 'is-on'" aria-hidden="true">
                   <span class="toggle-thumb"></span>
                 </span>
                 <span th:class="${p.defaultProject()} ? 'badge badge-ACTIVE' : 'badge badge-INACTIVE'"
@@ -117,7 +117,7 @@
               <button type="submit" class="ghost btn-sm project-toggle-btn"
                       th:attr="aria-pressed=${p.active()},title=${p.active()} ? #{projects.action.deactivate} : #{projects.action.activate}">
                 <span class="sr-only" th:text="|${p.displayName()} #{projects.status}: |">Project Usage status: </span>
-                <span th:class="'toggle-track toggle-track-sm' + (${p.active()} ? ' is-on' : '')" aria-hidden="true">
+                <span class="toggle-track toggle-track-sm" th:classappend="${p.active()} ? 'is-on'" aria-hidden="true">
                   <span class="toggle-thumb"></span>
                 </span>
                 <span th:class="${p.active()} ? 'badge badge-ACTIVE' : 'badge badge-INACTIVE'"
@@ -134,7 +134,7 @@
               <button type="submit" class="ghost btn-sm project-toggle-btn"
                       th:attr="aria-pressed=${required},title=#{projects.verifyRequired.hint}">
                 <span class="sr-only" th:text="|${p.displayName()} #{projects.verifyColumn}: |">Project Verification: </span>
-                <span th:class="'toggle-track toggle-track-sm' + (${required} ? ' is-on' : '')" aria-hidden="true">
+                <span class="toggle-track toggle-track-sm" th:classappend="${required} ? 'is-on'" aria-hidden="true">
                   <span class="toggle-thumb"></span>
                 </span>
                 <span th:class="${required} ? 'badge badge-PASS' : 'badge badge-INACTIVE'"

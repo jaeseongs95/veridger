@@ -84,7 +84,7 @@ class SourceLinkTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"javascript:alert(1)", "ftp://example.test/source", "example.test/source", "http:///source",
+    @ValueSource(strings = {"javascript:alert(1)", "ftp://example.test/source", "example.test/source", "http:/source",
         "https://user:secret-pw-0123@example.test/source", " "})
     @DisplayName("an address that is no http or https address with a host and no user part stops the start, names the setting and prints no value")
     void anUnusableAddressStopsTheStart(String address) {

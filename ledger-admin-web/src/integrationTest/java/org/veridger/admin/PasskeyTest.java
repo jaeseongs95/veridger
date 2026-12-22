@@ -29,7 +29,7 @@ import org.springframework.util.MultiValueMap;
 /**
  * PSK-SIN-01, PSK-SIN-02, PSK-ENR-05 (v4.0.0): passkeys protect owner sign-in (with one-time-code
  * enrollment and last-key protection). Once signed in, owner writes execute directly with CSRF protection without
- * redundant per-write passkey re-approval. The registration of the one passkey (PSK-ENR-04, PSK-ENR-06 .. PSK-ENR-09, SEC-AW-01)
+ * redundant per-write passkey re-approval. The registration of the one passkey (PSK-ENR-04, PSK-ENR-06 to PSK-ENR-09, SEC-AW-01)
  * needs a database with no live passkey and is in {@code PasskeyRegistrationTest}; the context of this class has the passkey of
  * the owner, which is live.
  */

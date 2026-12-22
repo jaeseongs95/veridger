@@ -36,7 +36,7 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
  * ADM-070 (audit2 N1; changed by LGN-005, LGN-006): a flood of wrong tokens, from many clients or from one, slows the checks
  * down and never keeps the owner out, and no client is locked;
  * the budget of the global throttle is counted and decided in one atomic step, so checks that arrive together cannot
- * overshoot it. The budget is 8 checks per window and a check beyond it waits 400 ms. The delay is recorded, not slept
+ * overshoot it. The budget is 8 checks per window and a check beyond it waits 0.4 seconds. The delay is recorded, not slept
  * ({@link RecordingLoginDelay}): which checks were delayed is what the throttle decided, not what a clock measured, so a slow
  * machine can neither make a quick check look delayed nor hide an overshoot. Every test starts a new window (the test clock
  * moves the ticker of the application).

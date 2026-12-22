@@ -4,6 +4,9 @@ package org.veridger.admin.console;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -76,16 +79,14 @@ class ConsoleFilterLinksAndSessionTest {
         assertThat(SessionAuthorInput.split("codex:abc", List.of()))
                 .isEqualTo(new SessionAuthorInput.Split("custom", "codex", "abc"));
 
-        // hostPart and sessionPart
+        // a session id may hold a colon of its own: the author is split at the first one
+        assertThat(SessionAuthorInput.split("codex:s1:extra", knownHosts))
+                .isEqualTo(new SessionAuthorInput.Split("codex", "", "s1:extra"));
+
         assertThat(SessionAuthorInput.hostPart(null)).isEmpty();
         assertThat(SessionAuthorInput.hostPart("no-colon")).isEmpty();
         assertThat(SessionAuthorInput.hostPart(":leading")).isEmpty();
         assertThat(SessionAuthorInput.hostPart("codex:s1:extra")).isEqualTo("codex");
-
-        assertThat(SessionAuthorInput.sessionPart(null)).isEmpty();
-        assertThat(SessionAuthorInput.sessionPart("no-colon")).isEqualTo("no-colon");
-        assertThat(SessionAuthorInput.sessionPart(":leading")).isEqualTo(":leading");
-        assertThat(SessionAuthorInput.sessionPart("codex:s1:extra")).isEqualTo("s1:extra");
     }
 
     @Test
@@ -271,14 +272,13 @@ class ConsoleFilterLinksAndSessionTest {
         LedgerSession ownerRow = new LedgerSession("user:owner", 1L, "Owner", Flag.YES, Flag.NO, 0L, t1);
 
         AtomicInteger serviceLoads = new AtomicInteger();
-        SessionAliasService stubService = new SessionAliasService(null, null, null) {
-            @Override
-            public List<LedgerSession> sessionsFor(List<String> authors) {
-                serviceLoads.incrementAndGet();
-                return Stream.of(activeGen1, activeGen2, nullOpened, ownerRow)
-                        .filter(row -> authors.contains(row.author())).toList();
-            }
-        };
+        SessionAliasService stubService = mock(SessionAliasService.class);
+        when(stubService.sessionsFor(anyList())).thenAnswer(asked -> {
+            serviceLoads.incrementAndGet();
+            List<String> authors = asked.getArgument(0);
+            return Stream.of(activeGen1, activeGen2, nullOpened, ownerRow)
+                    .filter(row -> authors.contains(row.author())).toList();
+        });
 
         // use(null) reads each session author on the first label asked for it, once; an author that is no session is not read
         SessionNames names = new SessionNames(stubService);

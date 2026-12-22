@@ -9,12 +9,12 @@ import org.veridger.application.admin.DetailScreens.StatusForm;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /**
@@ -45,16 +45,14 @@ public class AdrsController {
     }
 
     @GetMapping("/adrs")
-    String list(@ModelAttribute("filter") AdrFilter filter, Model model) {
-        pages.fill(model, listPages.adrs(filter, screens.list(filter.request())));
-        return "adrs";
+    ModelAndView list(@ModelAttribute("filter") AdrFilter filter) {
+        return pages.page("adrs", listPages.adrs(filter, screens.list(filter.request())));
     }
 
     /** The page of one record; the id ({@code <CODE>-ADR-NNNN}) is a path segment. */
     @GetMapping("/adrs/{id}")
-    String detail(@PathVariable String id, Model model) {
-        pages.fill(model, screens.detail(id));
-        return "adr";
+    ModelAndView detail(@PathVariable String id) {
+        return pages.page("adr", screens.detail(id));
     }
 
     /** The owner decides the record; a refusal shows the page again with the reason. */
@@ -65,8 +63,7 @@ public class AdrsController {
             RedirectAttributes flash) {
         screens.changeStatus(owner, new StatusForm(HistoryEntity.ADR, id, version, to, reason, operationKey),
                 pages.failure(request, "adr", Pages.REASON_INPUTS));
-        flash.addFlashAttribute("flashKey", "status.changed");
         flash.addAttribute("id", id);
-        return "redirect:/adrs/{id}";
+        return FlashKeys.redirect(flash, "status.changed", "/adrs/{id}");
     }
 }

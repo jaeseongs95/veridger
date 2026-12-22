@@ -47,10 +47,11 @@ import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Real-browser empirical audit of the desktop/mobile UA shell split, manual mode toggle, topbar project quick-nav,
- * Tabulator Flexbox auto-height & outer padding, verification multi-target summary modal, history compact row height
- * & expandable preview, /projects top-layer Quick links modal, hidden /project-attributes button, and Korean range
- * single-tilde Markdown rendering. Optionally writes full-page Korean screenshots when
+ * Real-browser empirical audit of the desktop and mobile layouts chosen by user agent, the manual mode toggle and the topbar
+ * project quick-nav. It covers the Tabulator Flexbox auto-height and outer padding, the verification multi-target summary
+ * modal, and the compact row height and expandable preview of the history. It also covers the top-layer Quick links modal of
+ * /projects, the hidden button of /project-attributes, and Korean ranges with a single tilde in Markdown. Optionally writes
+ * full-page Korean screenshots when
  * {@code -Dveridger.visual.audit.dir=<dir>} is set.
  */
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})

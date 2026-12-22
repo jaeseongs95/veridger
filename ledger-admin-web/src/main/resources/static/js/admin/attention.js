@@ -65,7 +65,6 @@ export function connectAttention(signal) {
       const selected = activeKind !== "" && chipKind === activeKind;
       if (selected) { chip.setAttribute("aria-current", "true"); }
       else { chip.removeAttribute("aria-current"); }
-      chip.classList.toggle("count-chip-selected", selected);
       chip.href = buildAttentionPageHref(selected ? "" : chipKind);
     });
     if (resetChipBtn && resetChipBtn.tagName === "A") {

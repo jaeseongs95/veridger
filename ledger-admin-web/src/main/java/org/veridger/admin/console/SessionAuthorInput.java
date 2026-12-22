@@ -84,15 +84,6 @@ public final class SessionAuthorInput {
         return colon > 0 ? author.substring(0, colon) : "";
     }
 
-    /** Extracts the session ID after the first colon, or the full text when absent. */
-    public static String sessionPart(@Nullable String author) {
-        if (author == null) {
-            return "";
-        }
-        int colon = author.indexOf(':');
-        return colon > 0 ? author.substring(colon + 1) : author;
-    }
-
     private static String trimToEmpty(@Nullable String value) {
         return value == null ? "" : value.trim();
     }

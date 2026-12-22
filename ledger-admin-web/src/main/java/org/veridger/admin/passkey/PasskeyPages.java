@@ -14,8 +14,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * The model of the passkeys page, made from the live passkeys that the service answers: whether a registration is offered (only
- * while no passkey is live), whether the session is the enrolment session of the one-time code, the relying party and whether the
- * page is shown after a registration. This class calls no service.
+ * while no passkey is live), whether the session is the enrolment session of the one-time code, the site the passkeys are bound
+ * to and whether the page is shown after a registration. This class calls no service.
  */
 @Component
 public class PasskeyPages {

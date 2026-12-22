@@ -2,8 +2,8 @@
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <body>
 <!--/* The tests card of an issue, specification or task, between verification-card and status-panel. Model: testsCard. */-->
-<section th:fragment="card(tc)" id="tests-card" class="card" aria-labelledby="tests-card-heading">
-  <!--/*@thymesVar id="tc" type="org.veridger.application.admin.DetailScreens$TestsCardView"*/-->
+<section th:fragment="card" id="tests-card" class="card" aria-labelledby="tests-card-heading">
+  <!--/*@thymesVar id="tc" type="org.veridger.application.admin.DetailScreens.TestsCardView"*/-->
   <h2 id="tests-card-heading" th:text="#{testsCard.title}">Tests</h2>
   <th:block th:if="${!tc.supported()}">
     <p class="hint" th:text="#{testsCard.spec}">Specifications do not hold test scopes.</p>

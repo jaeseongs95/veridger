@@ -21,6 +21,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextImpl;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
@@ -97,7 +98,7 @@ class ClientFingerprintTest {
         assertThat(oidc.getDetails()).isNull();
         assertThat(oidc.isAuthenticated()).isTrue();
         oidc.setAuthenticated(false);
-        assertThatThrownBy(() -> oidc.setAuthenticated(true)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> authenticateAgain(oidc)).isInstanceOf(IllegalArgumentException.class);
 
         RestoredOwnerAuthentication token = new RestoredOwnerAuthentication(
                 OwnerIdentity.of("token:owner"), "alice", AdminSignInMethod.TOKEN);
@@ -221,5 +222,10 @@ class ClientFingerprintTest {
             assertThat(assetRes.getHeaders(HttpHeaders.SET_COOKIE)).isEmpty();
         }
         assertThat(chainCalls.get()).isEqualTo(8);
+    }
+
+    /** What a caller of the framework does that marks a signed-in session as authenticated on its own. */
+    private static void authenticateAgain(Authentication signedIn) {
+        signedIn.setAuthenticated(true);
     }
 }

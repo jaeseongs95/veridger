@@ -7,9 +7,8 @@ import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
-import org.springframework.ui.Model;
 import org.springframework.util.StringUtils;
-import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.admin.console.TestsController.CasesFilter;
 import org.veridger.admin.console.TestsController.RunResultsFilter;
@@ -22,7 +21,6 @@ import org.veridger.application.admin.TestScreens.ListView;
 import org.veridger.application.admin.TestScreens.RunItemView;
 import org.veridger.application.admin.TestScreens.WaiverItemView;
 import org.veridger.application.read.Page;
-import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestRunSource;
@@ -83,13 +81,6 @@ public class TestPages {
             put(out, v, switch (v) {
                 case ACTIVE -> "badge-PASS";
                 case RETIRED -> "badge-CANCELLED";
-            });
-        }
-        for (TestCasePriority v : TestCasePriority.values()) {
-            put(out, v, switch (v) {
-                case P1 -> "badge-P1";
-                case P2 -> "badge-P2";
-                case P3 -> "badge-P3";
             });
         }
         for (TestWaiverState v : TestWaiverState.values()) {
@@ -232,16 +223,13 @@ public class TestPages {
         return new PageModel(model, page.sessions());
     }
 
-    String caseDetailView(String id, CaseDetailResult resolved, @Nullable Integer limit, @Nullable String cursor,
-            @Nullable String back, @Nullable String from,
-            Model model, RedirectAttributes redirect, Pages pages) {
+    ModelAndView caseDetailView(String id, CaseDetailResult resolved, @Nullable Integer limit, @Nullable String cursor,
+            @Nullable String back, @Nullable String from, Pages pages) {
         if (resolved.redirectToId() != null) {
-            redirect.addAttribute("id", resolved.redirectToId());
-            return "redirect:/tests/{id}";
+            return new ModelAndView("redirect:/tests/{id}", "id", resolved.redirectToId());
         }
         PageModel detail = Objects.requireNonNull(resolved.page(), "page");
-        pages.fill(model, caseDetail(id, detail, limit, cursor, back, from));
-        return "tests-case";
+        return pages.page("tests-case", caseDetail(id, detail, limit, cursor, back, from));
     }
 
     String caseMilestoneFlashKey(boolean remove) {

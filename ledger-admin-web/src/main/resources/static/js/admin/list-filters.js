@@ -45,7 +45,7 @@ function activeFiltersOf(form) {
 // change of the field in the filter sheet shows in the bar too.
 function primaryProxy(form, primarySource) {
   const primaryWrap = document.createElement("div");
-  primaryWrap.className = "filter-compact-primary";
+  primaryWrap.dataset.filterPrimary = "";
   if (primarySource.tagName === "INPUT") {
     const proxy = document.createElement("input");
     proxy.type = primarySource.type === "search" ? "search" : "text";
@@ -76,7 +76,8 @@ function primaryProxy(form, primarySource) {
     primarySource.addEventListener("change", () => { proxy.value = primarySource.value; });
     const apply = document.createElement("button");
     apply.type = "button";
-    apply.className = "secondary filter-compact-apply";
+    apply.className = "secondary";
+    apply.dataset.filterApply = "";
     apply.textContent = message("filterApply", "Search");
     apply.addEventListener("click", () => form.requestSubmit());
     primaryWrap.append(proxy, apply);
@@ -86,19 +87,19 @@ function primaryProxy(form, primarySource) {
 
 function filterChips(form, active) {
   const chips = document.createElement("div");
-  chips.className = "filter-chips";
+  chips.dataset.filterChips = "";
   const removePattern = message("filterRemoveChip", "Remove filter {0}");
   active.forEach(({ control, label, display }) => {
     const chip = document.createElement("span");
-    chip.className = "filter-chip";
+    chip.dataset.filterChip = "";
 
     const text = document.createElement("span");
-    text.className = "filter-chip-label";
+    text.dataset.filterChipLabel = "";
     text.textContent = display ? `${label}: ${display}` : label;
 
     const removeBtn = document.createElement("button");
     removeBtn.type = "button";
-    removeBtn.className = "filter-chip-remove";
+    removeBtn.dataset.filterChipRemove = "";
     removeBtn.setAttribute("aria-label", removePattern.replace("{0}", label));
     removeBtn.textContent = "×";
     removeBtn.addEventListener("click", () => {
@@ -149,11 +150,10 @@ function enhanceFilterForm(form, index) {
   form.dataset.compactFiltersBound = "true";
 
   const bar = document.createElement("div");
-  bar.className = "filter-compact-bar";
   bar.dataset.filterCompactBar = String(index);
 
   const row = document.createElement("div");
-  row.className = "filter-compact-row";
+  row.dataset.filterRow = "";
 
   const active = activeFiltersOf(form);
   const primarySource = form.querySelector('input[type="search"]')
@@ -166,7 +166,7 @@ function enhanceFilterForm(form, index) {
 
   const trigger = document.createElement("button");
   trigger.type = "button";
-  trigger.className = "secondary filter-sheet-trigger";
+  trigger.className = "secondary";
   trigger.dataset.filterSheetOpen = String(index);
   trigger.textContent = active.length > 0
     ? message("filterOpenCount", "Filters ({0})").replace("{0}", String(active.length))
@@ -178,7 +178,6 @@ function enhanceFilterForm(form, index) {
   const anchor = document.createComment("filter-form-anchor");
   form.parentNode.insertBefore(bar, form);
   form.parentNode.insertBefore(anchor, form);
-  form.classList.add("is-compact-enhanced");
 
   const { sheet, body } = filterSheet(`modal-list-filters-${index}`);
   document.getElementById("main")?.appendChild(sheet);

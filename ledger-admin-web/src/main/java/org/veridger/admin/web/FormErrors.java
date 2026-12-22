@@ -20,8 +20,8 @@ import org.springframework.validation.FieldError;
 
 /**
  * Turns what the binding of a form found wrong (a constraint of the form record that is violated, a field that cannot be
- * read as its type) into the one failure of the ledger for invalid input, {@code VALIDATION_FAILED} with an issue per
- * field, which the error advice renders. A controller method takes the form with its {@code BindingResult} and calls
+ * read as its type) into the one failure of the ledger for invalid input. That is {@code VALIDATION_FAILED} with an issue
+ * per field, and the error advice renders it. A controller method takes the form with its {@code BindingResult} and calls
  * {@link #raiseIfAny} where the order of its checks wants the failure: Spring's own failure of a form (a
  * {@code MethodArgumentNotValidException}) would be answered as a plain 400 without the path of the field.
  *

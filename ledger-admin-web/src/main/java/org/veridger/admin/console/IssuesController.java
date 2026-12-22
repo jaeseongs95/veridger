@@ -10,12 +10,12 @@ import org.veridger.application.admin.ListScreens;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /** The issues of a project (filtered, paged) and the detail of one with its deliverables, links, and recent history. */
@@ -46,16 +46,14 @@ public class IssuesController {
     }
 
     @GetMapping("/issues")
-    String list(@ModelAttribute("filter") IssueFilter filter, @ModelAttribute("dates") ListDateFilter dates,
-            Model model) {
-        pages.fill(model, listPages.issues(filter, dates, lists.issues(filter.request(), dates.query(false))));
-        return "issues";
+    ModelAndView list(@ModelAttribute("filter") IssueFilter filter, @ModelAttribute("dates") ListDateFilter dates) {
+        return pages.page("issues",
+                listPages.issues(filter, dates, lists.issues(filter.request(), dates.query(false))));
     }
 
     @GetMapping("/issues/{id}")
-    String detail(@PathVariable("id") String id, Model model) {
-        pages.fill(model, details.issue(id));
-        return "issue";
+    ModelAndView detail(@PathVariable("id") String id) {
+        return pages.page("issue", details.issue(id));
     }
 
     @PostMapping("/issues/{id}/milestones")
@@ -63,8 +61,7 @@ public class IssuesController {
             @RequestParam(defaultValue = "false") boolean remove, HttpServletRequest request,
             RedirectAttributes flash) {
         details.changeIssueMilestone(id, name, remove, pages.failure(request, "issue"));
-        flash.addFlashAttribute("flashKey", "milestones.itemLinkSaved");
-        return "redirect:/issues/{id}#project-milestones";
+        return FlashKeys.redirect(flash, "milestones.itemLinkSaved", "/issues/{id}#project-milestones");
     }
 
     /** The owner moves the issue to another state; a refusal shows the page again with the reason of it. */
@@ -75,10 +72,9 @@ public class IssuesController {
             @RequestParam(required = false) String verificationWaivedReason,
             @RequestParam(required = false) String testsWaivedReason, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
-        FlashKeys.afterOwnerStatusChange(flash, details.changeIssueStatus(owner,
+        return FlashKeys.afterOwnerStatusChange(flash, details.changeIssueStatus(owner,
                 new StatusForm(HistoryEntity.ISSUE, id, version, to, reason, operationKey, verificationWaivedReason,
                         testsWaivedReason),
-                pages.failure(request, "issue", Pages.REASON_INPUTS)));
-        return "redirect:/issues/{id}";
+                pages.failure(request, "issue", Pages.REASON_INPUTS)), "/issues/{id}");
     }
 }

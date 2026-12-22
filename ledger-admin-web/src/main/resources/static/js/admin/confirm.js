@@ -41,7 +41,7 @@ export function connectConfirmName(form) {
 }
 
 /**
- * Asks before a form with data-confirm-title is sent (the capture phase runs before the SPA navigation takes the submit);
+ * Asks before a form with data-confirm-title is sent (the capture phase runs before the SPA navigation takes the event);
  * once accepted, the form is sent again with the button that sent it.
  */
 export function connectConfirmAction(signal) {

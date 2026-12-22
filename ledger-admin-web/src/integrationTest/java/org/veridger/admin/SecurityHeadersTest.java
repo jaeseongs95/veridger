@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -26,6 +27,15 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 /** ADM-001, ADM-002, ADM-036: the security headers on every class of response, and what a server error shows. */
 @AdminTest
 class SecurityHeadersTest {
+
+    /** The security headers of every response; the policy allows no inline script, no inline style and no eval. */
+    private static final Map<String, String> SECURITY_HEADERS = Map.of(
+            "Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+                    + "font-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; "
+                    + "object-src 'none'",
+            "X-Frame-Options", "DENY",
+            "X-Content-Type-Options", "nosniff",
+            "Referrer-Policy", "no-referrer");
 
     /** One class of response: how to ask for it. */
     private record Response(String name, Function<Browser, MockHttpServletRequestBuilder> ask,
@@ -59,12 +69,8 @@ class SecurityHeadersTest {
 
         MvcResult result = browser.perform(response.ask().apply(browser)).andReturn();
 
-        String policy = result.getResponse().getHeader("Content-Security-Policy");
-        assertThat(policy).contains("default-src 'self'", "frame-ancestors 'none'", "form-action 'self'")
-                .doesNotContain("'unsafe-inline'", "'unsafe-eval'");
-        assertThat(result.getResponse().getHeader("X-Frame-Options")).isEqualTo("DENY");
-        assertThat(result.getResponse().getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
-        assertThat(result.getResponse().getHeader("Referrer-Policy")).isEqualTo("no-referrer");
+        SECURITY_HEADERS.forEach((name, value) ->
+                assertThat(result.getResponse().getHeader(name)).as(name).isEqualTo(value));
     }
 
     @Test

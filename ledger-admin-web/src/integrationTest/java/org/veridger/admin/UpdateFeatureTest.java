@@ -503,7 +503,7 @@ class UpdateFeatureTest {
                   "body": "Schema-Version: V11",
                   "draft": false,
                   "prerelease": false,
-                  "assets": [{"name":"ledger-cli.jar","browser_download_url":"http://[::1","size":10}]
+                  "assets": [{"name":"ledger-cli.jar","browser_download_url":"https://[::1","size":10}]
                 }
                 """);
         UpdateService freshService = new UpdateService(localProps, schema(11), new GitHubReleaseClient(localProps, TestHttpClient.shared(), mapper),
@@ -617,7 +617,7 @@ class UpdateFeatureTest {
         browser.perform(browser.form("/updates/apply", Form.of(), null).accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isForbidden());
 
-        // FileUpdateQueue reads ROLLED_BACK status cleanly even with UTF-8 BOM, and survives malformed unicode escapes
+        // FileUpdateQueue reads ROLLED_BACK status cleanly even with UTF-8 BOM, and survives malformed Unicode escapes
         Path statusDir = Files.createTempDirectory("veridger-status-test-");
         try {
             Files.writeString(statusDir.resolve("status.properties"),

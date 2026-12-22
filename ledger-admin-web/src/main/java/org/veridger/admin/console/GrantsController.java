@@ -19,10 +19,10 @@ import org.veridger.application.admin.GrantService.SyncCommand;
 import org.veridger.application.admin.GrantService.SyncResult;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /**
@@ -123,9 +123,8 @@ public class GrantsController {
     }
 
     @GetMapping("/grants")
-    String page(@ModelAttribute("filter") GrantsFilter filter, Model model) {
-        pages.fill(model, grantPages.page(filter, grants.page(filter.narrowing())));
-        return "grants";
+    ModelAndView page(@ModelAttribute("filter") GrantsFilter filter) {
+        return pages.page("grants", grantPages.page(filter, grants.page(filter.narrowing())));
     }
 
     /** Issues the grants and goes back to the list with the session selected. */

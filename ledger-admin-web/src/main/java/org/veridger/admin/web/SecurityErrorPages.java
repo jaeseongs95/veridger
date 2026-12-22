@@ -23,8 +23,8 @@ import org.veridger.domain.error.AdminCode;
 
 /**
  * Renders a localized, session-free HTML error page for {@link AdminHttpExceptionAdvice} when a browser navigation is
- * refused before the dispatcher runs (a filter of the security chain or of the request size), keeping the status of
- * the refusal and never showing a raw {@code application/problem+json} body to a person (principle 3.8). A failed
+ * refused before the dispatcher runs (a filter of the security chain or of the request size). The page keeps the status of
+ * the refusal, and a person never sees a raw {@code application/problem+json} body (principle 3.8). A failed
  * OpenID Connect sign-in never comes here: the security chain sends a browser back to the login page with its cause.
  */
 @Component
@@ -43,7 +43,7 @@ public final class SecurityErrorPages {
         this.locales = locales;
     }
 
-    /** True when the request wants an HTML page; false for a SPA fetch, which expects a JSON problem detail. */
+    /** True when the request wants an HTML page; false for an SPA fetch, which expects a JSON problem detail. */
     public boolean wantsPage(HttpServletRequest request) {
         return !"1".equals(request.getHeader(SPA_HEADER));
     }

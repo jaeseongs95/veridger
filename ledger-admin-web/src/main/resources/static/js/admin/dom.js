@@ -40,8 +40,8 @@ function hideToastPopoverIfEmpty(region) {
 
 /**
  * Shows {@code text} in the toast region on top of the page (and of an open dialog) and removes it after a while: a short
- * notice by default, a longer one for the result of a sent form ({@code kind} "result"). Answers the toast, or null when
- * there is nothing to show.
+ * notice by default, a longer one for the result of a form that was sent ({@code kind} "result"). Answers the toast, or
+ * null when there is nothing to show.
  */
 export function showToast(text, kind = "short") {
   const region = toastRegion();
@@ -66,7 +66,7 @@ export function syncScrollLock() {
   const sidebar = document.getElementById("sidebar");
   const drawerOpen = Boolean(sidebar && sidebar.dataset.open === "true");
   const modalOpen = Boolean(document.querySelector("dialog.modal-dialog[open]"));
-  document.documentElement.classList.toggle("has-scroll-lock", drawerOpen || modalOpen);
+  document.documentElement.toggleAttribute("data-scroll-lock", drawerOpen || modalOpen);
 }
 
 /** Whether {@code href} (sent by the server) is a path of this origin: no scheme, no other host, no control character. */

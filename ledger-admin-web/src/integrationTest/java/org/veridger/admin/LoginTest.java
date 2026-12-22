@@ -21,7 +21,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
-/** ADM-007 .. ADM-011: who gets in, how, and what the session does. */
+/** ADM-007 to ADM-011: who gets in, how, and what the session does. */
 @AdminTest
 class LoginTest {
 

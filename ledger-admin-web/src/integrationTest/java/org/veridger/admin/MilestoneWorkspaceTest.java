@@ -439,7 +439,7 @@ class MilestoneWorkspaceTest {
             milestones.add(project.project(), "v1.0." + i, null);
         }
         var all = milestones.list(project.project(), true);
-        // Make v1.0.1 and v1.0.2 BLOCKED with open issues so Overview puts them ahead of v1.0.8..v1.0.3
+        // Make v1.0.1 and v1.0.2 BLOCKED with open issues so Overview puts them ahead of v1.0.8 down to v1.0.3
         String blocked1 = all.stream().filter(m -> "v1.0.1".equals(m.name())).findFirst().orElseThrow().id();
         String blocked2 = all.stream().filter(m -> "v1.0.2".equals(m.name())).findFirst().orElseThrow().id();
         String empty3 = all.stream().filter(m -> "v1.0.3".equals(m.name())).findFirst().orElseThrow().id();
@@ -496,7 +496,7 @@ class MilestoneWorkspaceTest {
                 .andExpect(flash().attribute("flashKey", "milestones.statusSaved"));
         assertThat(html(browser, "/milestones?project=" + project.project() + "&status=CLOSED")).contains(commaName);
 
-        // Missing CSRF or foreign-session CSRF is refused (403); unauthenticated caller with own CSRF redirects to login
+        // Missing CSRF or foreign-session CSRF is refused (403); a caller without a session but with its own CSRF is redirected
         browser.perform(browser.form("/milestones/status/bulk", commaBulk, null)).andExpect(status().isForbidden());
         Browser anonymous = new Browser(mvc);
         anonymous.perform(anonymous.form("/milestones/status/bulk", commaBulk, csrf)).andExpect(status().isForbidden());

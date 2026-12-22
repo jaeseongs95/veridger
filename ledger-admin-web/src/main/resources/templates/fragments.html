@@ -63,7 +63,7 @@
 </head>
 <body>
 <th:block th:fragment="header(active)">
-  <a class="skip-link" href="#main" th:text="#{nav.skip}">Skip to the content</a>
+  <a class="skip-link" th:href="@{#main}" th:text="#{nav.skip}">Skip to the content</a>
   <div id="nav-progress" class="nav-progress" hidden aria-hidden="true"><div class="nav-progress-bar"></div></div>
 
   <!-- Left sidebar rail (>= 75rem) / off-canvas drawer (< 75rem); hidden on login, setup, and enrollment sessions -->
@@ -598,9 +598,6 @@
     </ul>
   </th:block>
 
-<!-- reusable badge for status / severity / state -->
-<span th:fragment="badge(value)" th:if="${value != null}" th:class="'badge badge-' + ${value}" th:text="${value}">OPEN</span>
-
 <!-- reusable responsive deliverables list -->
 <div th:fragment="deliverables" class="deliverable-list">
   <!--/*@thymesVar id="items" type="java.util.List<org.veridger.application.read.DetailService.DeliverableView>"*/-->
@@ -608,7 +605,7 @@
     <div class="deliverable-card-head">
       <div class="deliverable-card-badges">
         <span class="badge" th:attr="title=${d.kind()}" th:text="${@labels.codeName('DELIVERABLE_KIND', d.kind())}">Code change</span>
-        <span th:if="${d.checkResult() != null}" th:class="'badge badge-' + ${d.checkResult()}" th:text="${@labels.checkResult(d.checkResult())}">Passed</span>
+        <span th:if="${d.checkResult() != null}" class="badge" th:data-state="${d.checkResult()}" th:text="${@labels.checkResult(d.checkResult())}">Passed</span>
       </div>
       <div class="deliverable-card-meta">
         <span th:text="${@sessionNames.label(d.by(), d.at())}">by</span>
@@ -640,7 +637,7 @@
 </div>
 
 <!-- the last changes of one record, with the link to all of them -->
-<section th:fragment="recentChanges(changes, historyHref)" class="card">
+<section th:fragment="recentChanges" class="card">
   <!--/*@thymesVar id="changes" type="java.util.List<org.veridger.application.read.DetailService.ChangeSummary>"*/-->
   <!--/*@thymesVar id="historyHref" type="java.lang.String"*/-->
   <div class="card-header">

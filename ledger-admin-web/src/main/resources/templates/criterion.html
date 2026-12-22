@@ -18,14 +18,14 @@
       <h1 th:text="${criterion.code()}">C1</h1>
       <p class="hint" th:text="${criterion.milestone()}">Milestone</p>
       <div class="form-actions">
-        <span th:class="'badge badge-' + ${criterion.state()}" th:text="${@labels.criterionState(criterion.state())}">Active</span>
+        <span class="badge" th:data-state="${criterion.state()}" th:text="${@labels.criterionState(criterion.state())}">Active</span>
       </div>
     </div>
   </div>
 
   <div class="detail-layout">
     <aside class="detail-aside">
-      <th:block th:replace="~{status-panel :: panel(${statusChoices})}"></th:block>
+      <th:block th:replace="~{status-panel :: panel(choices=${statusChoices})}"></th:block>
 
       <section class="card">
         <h2 th:text="#{item.metadata}">Details</h2>
@@ -37,7 +37,7 @@
           <dd><a th:href="@{/criteria(project=${criterion.projectId()}, milestone=${criterion.milestone()})}" th:text="${criterion.milestone()}">v1.0</a></dd>
           <dt th:text="#{criteria.goal}">Goal</dt><dd th:text="${criterion.goalLabel() != null and !#strings.isEmpty(criterion.goalLabel())} ? ${criterion.goalLabel()} : #{common.noneValue}">—</dd>
           <dt th:text="#{criteria.code}">Code</dt><dd class="code" th:text="${criterion.code()}">C1</dd>
-          <dt th:text="#{common.state}">State</dt><dd><span th:class="'badge badge-' + ${criterion.state()}" th:text="${@labels.criterionState(criterion.state())}">Active</span></dd>
+          <dt th:text="#{common.state}">State</dt><dd><span class="badge" th:data-state="${criterion.state()}" th:text="${@labels.criterionState(criterion.state())}">Active</span></dd>
           <dt th:text="#{item.createdBy}">Created by</dt><dd th:text="${@sessionNames.label(criterion.createdBy(), criterion.createdAt())}">author</dd>
           <dt th:text="#{col.version}">Version</dt><dd class="num" th:text="${criterion.version()}">1</dd>
         </dl>
@@ -93,7 +93,7 @@
         </ul>
       </section>
 
-      <section th:replace="~{fragments :: recentChanges(${criterion.recentChanges()}, @{/history(project=${criterion.projectId()}, entity='criterion', entityId=${criterion.id()})})}"></section>
+      <section th:replace="~{fragments :: recentChanges(changes=${criterion.recentChanges()}, historyHref=@{/history(project=${criterion.projectId()}, entity='criterion', entityId=${criterion.id()})})}"></section>
     </div>
   </div>
 </main>

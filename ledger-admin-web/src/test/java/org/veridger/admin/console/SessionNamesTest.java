@@ -10,6 +10,8 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.application.admin.GrantService;
+import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.admin.SessionAliasService;
 import org.veridger.database.repository.LedgerSessionRepository;
 import org.veridger.domain.model.LedgerSession;
@@ -39,12 +41,18 @@ class SessionNamesTest {
         });
     }
 
+    /** The names over a service that answers from {@link #TABLE}; a label neither reads grants nor writes an audit row. */
+    private static SessionNames names(List<List<String>> lookups) {
+        return new SessionNames(new SessionAliasService(byAuthorsOnly(lookups), mock(GrantService.class),
+                mock(OwnerAuditWriter.class)));
+    }
+
     @Test
     @DisplayName("a page that carries no sessions reads the generations of only the authors its template asks for, each once, "
             + "and never the whole session table; the labels are those of the generations")
     void aPageWithoutSessionsReadsOnlyTheAuthorsAsked() {
         List<List<String>> lookups = new ArrayList<>();
-        SessionNames names = new SessionNames(new SessionAliasService(byAuthorsOnly(lookups), null, null));
+        SessionNames names = names(lookups);
         names.use(null);
 
         assertThat(names.label("claude:s1")).isEqualTo("Alpha Two");
@@ -63,7 +71,7 @@ class SessionNamesTest {
     @DisplayName("a page that carries its sessions labels from them and reads nothing, also for an author it did not carry")
     void aPageWithSessionsReadsNothing() {
         List<List<String>> lookups = new ArrayList<>();
-        SessionNames names = new SessionNames(new SessionAliasService(byAuthorsOnly(lookups), null, null));
+        SessionNames names = names(lookups);
         names.use(List.of(GEN1, GEN2));
 
         assertThat(names.label("claude:s1")).isEqualTo("Alpha Two");

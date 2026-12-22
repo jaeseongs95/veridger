@@ -36,7 +36,8 @@ class ConfigBindingTest {
                 .withUserConfiguration(PropertiesOnly.class);
     }
 
-    private record Bad(String name, String... properties) {
+    /** A setting of the agent token that is refused, beside a usable admin token; no property at all leaves it out. */
+    private record Bad(String name, String... agentToken) {
 
         @Override
         public String toString() {
@@ -46,11 +47,11 @@ class ConfigBindingTest {
 
     static Stream<Bad> unusableAgentTokens() {
         return Stream.of(
-                new Bad("absent", AdminTestSettings.TOKEN_PROPERTY),
-                new Bad("blank", AdminTestSettings.TOKEN_PROPERTY, "ledger.admin.agent-token= "),
-                new Bad("15 characters", AdminTestSettings.TOKEN_PROPERTY,
+                new Bad("absent"),
+                new Bad("blank", "ledger.admin.agent-token= "),
+                new Bad("15 characters",
                         "ledger.admin.agent-token=" + AdminTestSettings.AGENT_TOKEN.substring(0, 15)),
-                new Bad("equal to the admin token", AdminTestSettings.TOKEN_PROPERTY,
+                new Bad("equal to the admin token",
                         "ledger.admin.agent-token=" + AdminTestSettings.TOKEN));
     }
 
@@ -59,7 +60,7 @@ class ConfigBindingTest {
     @DisplayName("ADM-052: no agent token, a blank, a short one or the admin token stops the start, names the key and "
             + "prints no token")
     void adm052_agentTokenIsRequired(Bad bad) {
-        runner().withPropertyValues(bad.properties()).run(context -> {
+        runner().withPropertyValues(AdminTestSettings.TOKEN_PROPERTY).withPropertyValues(bad.agentToken()).run(context -> {
             assertThat(context).hasFailed();
             String shown = FailureText.of(context.getStartupFailure());
             assertThat(shown).contains("ledger.admin.agent-token").doesNotContain(AdminTestSettings.TOKEN)
@@ -77,7 +78,7 @@ class ConfigBindingTest {
     static Stream<String> unusableHealthUrls() {
         return Stream.of("http://user:" + SECRET_IN_URL + "@127.0.0.1:1/health",
                 "https://:" + SECRET_IN_URL + "@example.test/healthz", "ftp://127.0.0.1/health", "127.0.0.1:1/health",
-                "http:///health");
+                "http:/health");
     }
 
     @ParameterizedTest

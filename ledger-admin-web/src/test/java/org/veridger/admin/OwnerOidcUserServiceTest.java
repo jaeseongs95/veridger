@@ -29,9 +29,8 @@ import org.springframework.util.unit.DataSize;
 
 /**
  * ADM-058 (security audit U4) and PSK-OIDC-01: the owner of the OpenID Connect sign-in is one e-mail address, bound to one
- * issuer. The address counts for its own issuer only, whatever the other issuer says about its users, another address is
- * refused, an address the provider did not verify is refused, and the comparison does not depend on the default locale of the
- * JVM.
+ * issuer. The address counts for its own issuer only, whatever the other issuer says about its users. Another address is
+ * refused, and so is an address the provider did not verify. The comparison does not depend on the default locale of the JVM.
  */
 @Isolated("changes the default locale of the JVM")
 class OwnerOidcUserServiceTest {

@@ -63,9 +63,9 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * End-to-end verification of the admin web work-rules console ({@code /projects/{id}/rules}, {@code /rule-sets},
- * {@code /rule-sets/{code}}), project enforcement settings, CHECK-mode owner completion warnings, per-sign-in-method
- * passkey re-authentication for global rule sets, and headless Chromium checks for XSS non-execution, responsive
- * layout across all 9 viewports, and sensitive rule scope warnings on grants and OAuth consent.
+ * {@code /rule-sets/{code}}), project enforcement settings, CHECK-mode owner completion warnings and per-sign-in-method
+ * passkey re-authentication for global rule sets. Headless Chromium checks that markup in a rule never runs, the
+ * responsive layout across all 9 viewports, and the warnings of sensitive rule scopes on grants and OAuth consent.
  */
 @AdminTest
 @TestPropertySource(properties = "ledger.admin.oauth.enabled=true")
@@ -545,8 +545,8 @@ class WorkRulesWebTest {
                 const testReviewBox = form.querySelector('input[name="scopes"][value="test_review"]');
                 const pubBox = form.querySelector('input[name="scopes"][value="rule_publish"]');
                 const propBox = form.querySelector('input[name="scopes"][value="rule_propose"]');
-                const pubChipSensitive = pubBox.closest(".scope-chip").classList.contains("scope-chip-sensitive");
-                const propChipSensitive = propBox.closest(".scope-chip").classList.contains("scope-chip-sensitive");
+                const pubChipSensitive = pubBox.closest(".scope-chip").hasAttribute("data-sensitive");
+                const propChipSensitive = propBox.closest(".scope-chip").hasAttribute("data-sensitive");
                 const pubWarn = form.querySelector("[data-rule-publish-warning]");
                 const propWarn = form.querySelector("[data-rule-propose-warning]");
 
@@ -633,8 +633,8 @@ class WorkRulesWebTest {
                 const chosenEl = group.querySelector("[data-oauth-chosen]");
                 const pubBox = box("rule_publish");
                 const propBox = box("rule_propose");
-                const pubSensitive = pubBox.closest(".scope-chip").classList.contains("scope-chip-sensitive");
-                const propSensitive = propBox.closest(".scope-chip").classList.contains("scope-chip-sensitive");
+                const pubSensitive = pubBox.closest(".scope-chip").hasAttribute("data-sensitive");
+                const propSensitive = propBox.closest(".scope-chip").hasAttribute("data-sensitive");
                 const pubWarn = form.querySelector("[data-rule-publish-warning]");
                 const propWarn = form.querySelector("[data-rule-propose-warning]");
                 const initialHidden = pubWarn.hidden && propWarn.hidden;

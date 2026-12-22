@@ -35,7 +35,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.util.HtmlUtils;
 
 /**
- * DLM-09 .. DLM-14: the deliverables menu, the list of the deliverables of every project and the page of one deliverable, on an
+ * DLM-09 to DLM-14: the deliverables menu, the list of the deliverables of every project and the page of one deliverable, on an
  * installation without attachment settings (the files of an attachment are not read; the inline files are in
  * {@link AttachmentPagesTest}).
  */
@@ -146,7 +146,7 @@ class DeliverablesPageTest {
                 "href=\"/deliverables?project=" + r.project().project() + "\">" + r.project().code() + "</a>",
                 ">Issue</span>", "href=\"/issues/" + r.issue() + "\">" + r.issue() + "</a>", ">Issue with evidence</span>",
                 ">Code change</span>", "Fixed the &lt;script&gt;alert(1)&lt;/script&gt; issue",
-                "class=\"badge badge-passed\">Passed</span>",
+                "class=\"badge\" data-state=\"passed\">Passed</span>",
                 "data-attachment-url=\"/attachments/", "/details?preview=false\"", "data-attachment-details",
                 "aria-controls=\"modal-history-attachment\"", Seeds.AUTHOR);
         assertThat(issueRow).as("the buttons of each row have their own names")
@@ -158,7 +158,7 @@ class DeliverablesPageTest {
         String specRow = row(list, r.specRow());
         assertThat(specRow).contains(">Spec</span>", "href=\"/specs/detail?id=" + r.spec() + "\"",
                 "Spec with a &lt;b&gt;document&lt;/b&gt;", ">Document</span>", "Spec document");
-        assertThat(specRow).doesNotContain("data-attachment-url", "badge-passed").contains("class=\"muted\">—</span>");
+        assertThat(specRow).doesNotContain("data-attachment-url", "data-state=").contains("class=\"muted\">—</span>");
         assertThat(list).contains("<dialog id=\"modal-history-attachment\"", "data-attachment-body");
     }
 
@@ -252,7 +252,7 @@ class DeliverablesPageTest {
         String issue = page(browser, "/deliverables/" + r.issueRow());
         assertThat(issue).contains("id=\"deliverable-back\" href=\"/deliverables\"",
                 "href=\"https://git.example/repo/commit/1\" title=\"https://git.example/repo/commit/1\" rel=\"noopener noreferrer\"",
-                "class=\"badge badge-passed\">Passed</span>", "data-attachment-content",
+                "class=\"badge\" data-state=\"passed\">Passed</span>", "data-attachment-content",
                 "Attachments are not configured on this installation");
         String notConfigured = "<span class=\"hint\">Attachments are not configured on this installation";
         assertThat(issue).as("the card of the deliverable agrees with the attachment section").contains(notConfigured)

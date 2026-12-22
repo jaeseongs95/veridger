@@ -130,14 +130,14 @@ public class Seeds {
                 fieldsOf(fields), REASON)).id();
     }
 
-    public String spec(Seeded seeded, String id, String title) {
+    /** A specification with an id of its own. */
+    public void spec(Seeded seeded, String id, String title) {
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("project_id", seeded.project());
         fields.put("title", title);
         fields.put("summary", "summary of " + title);
         fields.put("acceptance_criteria", "acceptance of " + title);
-        return saves.save(AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "spec", id, 0L,
-                fieldsOf(fields), REASON)).id();
+        saves.save(AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "spec", id, 0L, fieldsOf(fields), REASON));
     }
 
     public String task(Seeded seeded, String title) {
@@ -151,14 +151,13 @@ public class Seeds {
     }
 
     /** A task with an id of its own (a free-text id: any case, with characters such as {@code / # ? :}). */
-    public String task(Seeded seeded, String id, String title) {
+    public void task(Seeded seeded, String id, String title) {
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("project_id", seeded.project());
         fields.put("title", title);
         fields.put("purpose", "purpose of " + title);
         fields.put("success_condition", "success of " + title);
-        return saves.save(AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "task", id, 0L,
-                fieldsOf(fields), REASON)).id();
+        saves.save(AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "task", id, 0L, fieldsOf(fields), REASON));
     }
 
     /** The id of the milestone of {@code name} in the project. */
