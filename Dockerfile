@@ -1,14 +1,12 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 #
 # Multi-stage container image for Veridger (mcp-server, admin-web, and cli).
-# To pin immutable base digests for reproducible builds, override JDK_IMAGE and JRE_IMAGE:
-#   docker build \
-#     --build-arg JDK_IMAGE=eclipse-temurin:25-jdk-noble@sha256:<digest> \
-#     --build-arg JRE_IMAGE=eclipse-temurin:25-jre-noble@sha256:<digest> \
-#     -t veridger:<version> .
+# The Dockerfile frontend and both base images are pinned by digest, so a build of one commit always starts from the same
+# images. To take a newer base image, read the digest of its tag from the registry and change it here:
+#   docker buildx imagetools inspect eclipse-temurin:25-jre-noble
 
-ARG JDK_IMAGE=eclipse-temurin:25-jdk-noble
-ARG JRE_IMAGE=eclipse-temurin:25-jre-noble
+ARG JDK_IMAGE=eclipse-temurin:25-jdk-noble@sha256:4b8048a40721206a8880e8cd3a6a699fb3d94be4afb5c8ff587bbd8b303149a1
+ARG JRE_IMAGE=eclipse-temurin:25-jre-noble@sha256:e1f573688f5faf6da5726c0edc3a52bfd8b160f512532ba3aa5a37a79d5c9ffb
 
 FROM ${JDK_IMAGE} AS builder
 
@@ -106,6 +104,6 @@ WORKDIR /var/lib/veridger
 
 # Both servers bind to 127.0.0.1 only and serve /healthz on their main server port.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=45s --retries=3 \
-    CMD ["sh", "-c", "case \"${VERIDGER_COMPONENT:-mcp-server}\" in mcp-server) port=\"${SERVER_PORT:-8765}\";; admin-web) port=\"${SERVER_PORT:-8865}\";; cli) exit 0;; *) exit 1;; esac; wget -q -O /dev/null -T 5 \"http://127.0.0.1:${port}/healthz\""]
+    CMD ["sh", "-c", "case \"${VERIDGER_COMPONENT:-mcp-server}\" in mcp-server) port=\"${SERVER_PORT:-8765}\";; admin-web) port=\"${SERVER_PORT:-8865}\";; cli) exit 0;; *) exit 1;; esac; wget --no-proxy -q -O /dev/null -T 5 \"http://127.0.0.1:${port}/healthz\""]
 
 ENTRYPOINT ["/opt/veridger/bin/entrypoint.sh"]

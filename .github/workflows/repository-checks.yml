@@ -33,7 +33,7 @@ jobs:
       matrix:
         include:
           - group: core
-            modules: "ledger-domain ledger-attestation ledger-files ledger-web ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-test-platform"
+            modules: "ledger-domain ledger-attestation ledger-files ledger-release ledger-web ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-test-platform"
           - group: core-server
             modules: "ledger-application ledger-mcp-server"
           - group: cli
@@ -77,6 +77,10 @@ jobs:
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version-file: .python-version
+
+      - name: Install pytest for the tests of the pytest adapter
+        if: matrix.group == 'core'
+        run: python -m pip --disable-pip-version-check install --require-hashes -r .github/scripts/pytest-requirements.txt
 
       - name: Set up Node.js
         if: matrix.group == 'core'
@@ -148,7 +152,8 @@ jobs:
         env:
           GROUP: ${{ matrix.group }}
           MODULES: ${{ matrix.modules }}
-          VERIDGER_REQUIRE_NODE: ${{ matrix.group == 'core' }}
+          # The tests of the pytest adapter fail, and are not skipped, when no Python with pytest is there.
+          VERIDGER_REQUIRE_PYTEST: "true"
         run: |
           set -euo pipefail
           tasks=()
@@ -193,7 +198,7 @@ jobs:
       matrix:
         include:
           - group: core
-            modules: "ledger-domain ledger-attestation ledger-files ledger-web ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-test-platform"
+            modules: "ledger-domain ledger-attestation ledger-files ledger-release ledger-web ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-test-platform"
           - group: core-database
             modules: "ledger-database"
           - group: core-server
@@ -229,6 +234,11 @@ jobs:
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version-file: .python-version
+
+      - name: Install pytest for the tests of the pytest adapter
+        if: matrix.group == 'core'
+        shell: pwsh
+        run: python -m pip --disable-pip-version-check install --require-hashes -r .github/scripts/pytest-requirements.txt
 
       - name: Set up Node.js
         if: matrix.group == 'core'
@@ -374,7 +384,8 @@ jobs:
           MODULES: ${{ matrix.modules }}
           TASKS: ${{ matrix.tasks }}
           FORKS: ${{ matrix.forks || '2' }}
-          VERIDGER_REQUIRE_NODE: ${{ matrix.group == 'core' }}
+          # The tests of the pytest adapter fail, and are not skipped, when no Python with pytest is there.
+          VERIDGER_REQUIRE_PYTEST: "true"
         run: |
           $testTmp = "$env:RUNNER_TEMP\ledger-tmp"
           New-Item -ItemType Directory -Force -Path $testTmp | Out-Null

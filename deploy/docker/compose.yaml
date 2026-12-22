@@ -13,12 +13,12 @@ name: veridger
 # plain environment variables. On standalone Docker Compose (Linux), set host secret file owners
 # to 10001:10001 with mode 0400 (postgres:18-alpine reads postgres_password as root before dropping to UID 70).
 #
-# Pin image digests for production deployments:
+# The image of Veridger has no default: name the release to run, with its digest for a production deployment:
 #   VERIDGER_IMAGE=ghcr.io/jaeseongs95/veridger:<version>@sha256:<digest>
-#   POSTGRES_IMAGE=postgres:18-alpine@sha256:<digest>
+# The PostgreSQL image is pinned by digest; POSTGRES_IMAGE names another one.
 
 x-veridger-hardening: &veridger-hardening
-  image: ${VERIDGER_IMAGE:-ghcr.io/jaeseongs95/veridger:latest}
+  image: ${VERIDGER_IMAGE:?set VERIDGER_IMAGE to the Veridger image to run, see .env.example}
   user: "10001:10001"
   read_only: true
   tmpfs:
@@ -31,7 +31,7 @@ x-veridger-hardening: &veridger-hardening
 
 services:
   postgres:
-    image: ${POSTGRES_IMAGE:-postgres:18-alpine}
+    image: ${POSTGRES_IMAGE:-postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5}
     restart: unless-stopped
     environment:
       TZ: UTC
@@ -118,7 +118,7 @@ services:
       migrate:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null -T 5 \"http://127.0.0.1:$${SERVER_PORT:-8765}/healthz\""]
+      test: ["CMD-SHELL", "wget --no-proxy -q -O /dev/null -T 5 \"http://127.0.0.1:$${SERVER_PORT:-8765}/healthz\""]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -154,7 +154,7 @@ services:
       migrate:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null -T 5 \"http://127.0.0.1:$${SERVER_PORT:-8865}/healthz\""]
+      test: ["CMD-SHELL", "wget --no-proxy -q -O /dev/null -T 5 \"http://127.0.0.1:$${SERVER_PORT:-8865}/healthz\""]
       interval: 30s
       timeout: 5s
       retries: 3

@@ -35,7 +35,6 @@ case "$COMPONENT" in
             SPRING_CONFIG_IMPORT="$DEFAULT_CONFIG_IMPORT"
             export SPRING_CONFIG_IMPORT
         fi
-        DEFAULT_JVM_OPTS="-Duser.timezone=UTC -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1"
         ;;
     admin-web)
         JAR="${LIB_DIR}/ledger-admin-web.jar"
@@ -44,7 +43,6 @@ case "$COMPONENT" in
             SPRING_CONFIG_IMPORT="$DEFAULT_CONFIG_IMPORT"
             export SPRING_CONFIG_IMPORT
         fi
-        DEFAULT_JVM_OPTS="-Duser.timezone=UTC -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1"
         ;;
     cli)
         JAR="${LIB_DIR}/ledger-cli.jar"
@@ -56,7 +54,6 @@ case "$COMPONENT" in
             LEDGER_SECRETS_DIRECTORY="$SECRETS_DIR"
             export LEDGER_SECRETS_DIRECTORY
         fi
-        DEFAULT_JVM_OPTS="-Duser.timezone=UTC"
         ;;
     *)
         fail "VERIDGER_COMPONENT must be mcp-server, admin-web, or cli"
@@ -65,12 +62,25 @@ esac
 
 [ -r "$JAR" ] || fail "runtime JAR is missing or unreadable: $JAR"
 
-# Disable glob expansion so optional JAVA_OPTS words cannot match filesystem paths.
+# The command line is built from its end to its start, each word as one quoted argument: the defaults of the component, then the
+# words of JAVA_OPTS (separated by white space, taken literally: no quoting and no file name patterns), then the jar and its
+# arguments. A JAVA_OPTS word comes after the defaults, so it wins over a default of the same option.
 # Do not pass secrets in JAVA_OPTS or command arguments; mount them under /run/secrets instead.
-set -f
-# shellcheck disable=SC2086
-set -- $DEFAULT_JVM_OPTS ${JAVA_OPTS:-} -jar "$JAR" "$@"
-set +f
+set -- -jar "$JAR" "$@"
+REMAINING_OPTS="${JAVA_OPTS:-}"
+while [ -n "$REMAINING_OPTS" ]; do
+    LAST_WORD="${REMAINING_OPTS##*[[:space:]]}"
+    if [ -n "$LAST_WORD" ]; then
+        set -- "$LAST_WORD" "$@"
+        REMAINING_OPTS="${REMAINING_OPTS%"$LAST_WORD"}"
+    else
+        REMAINING_OPTS="${REMAINING_OPTS%?}"
+    fi
+done
+if [ "$COMPONENT" != "cli" ]; then
+    set -- -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1 "$@"
+fi
+set -- -Duser.timezone=UTC "$@"
 
 if [ "$COMPONENT" = "cli" ] && [ -n "${VERIDGER_CLI_STDIN_FILE:-}" ]; then
     STDIN_FILE="$VERIDGER_CLI_STDIN_FILE"
