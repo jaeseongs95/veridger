@@ -17,6 +17,9 @@ evaluationDependsOn(":ledger-admin-web")
 // in ledger-mcp-server (the stageHookRuntime task of the hook module).
 evaluationDependsOn(":ledger-client-hook")
 
+// The test adapter that a user of the product puts on the class path of their JUnit tests: a test runs such tests with its jar.
+evaluationDependsOn(":ledger-test-adapter")
+
 dependencies {
     // The test database support: the settings of the database and the passwords read from their files, the name of a test
     // schema, and the PostgreSQL JDBC driver (a test fixture dependency: the tests connect as the owner to read the rows).
@@ -32,9 +35,10 @@ val hookRuntime = project(":ledger-client-hook").tasks.named<Copy>("stageHookRun
 val cliJar = project(":ledger-cli").tasks.named<Jar>("bootJar")
 val mcpJar = project(":ledger-mcp-server").tasks.named<Jar>("bootJar")
 val adminJar = project(":ledger-admin-web").tasks.named<Jar>("bootJar")
+val adapterJar = project(":ledger-test-adapter").tasks.named<Jar>("jar")
 
 tasks.named<Test>("systemTest") {
-    dependsOn(cliJar, mcpJar, adminJar, hookRuntime)
+    dependsOn(cliJar, mcpJar, adminJar, hookRuntime, adapterJar)
     // Each system test class starts its own installation (MCP server, admin web, CLI, resident hook) on a schema and
     // free ports of its own, with pools of two connections: two classes run at a time, in two JVMs, and the child JVMs of both
     // stay within the memory and the processors of a developer machine and of a CI runner, and within the connection limit of
@@ -42,12 +46,13 @@ tasks.named<Test>("systemTest") {
     maxParallelForks = 2
     // The paths are passed in, never guessed. The jars are inputs, so a change of a product jar runs the test again
     // (the database is an input too, which is why the test is never up to date, see the root build).
-    inputs.files(cliJar, mcpJar, adminJar, hookRuntime)
+    inputs.files(cliJar, mcpJar, adminJar, hookRuntime, adapterJar)
     // the paths are resolved lazily at execution time so parallel IDE sync does not realize other projects' bootJar tasks
     // without holding their project locks
     val cliJarFile = cliJar.flatMap { it.archiveFile }
     val mcpJarFile = mcpJar.flatMap { it.archiveFile }
     val adminJarFile = adminJar.flatMap { it.archiveFile }
+    val adapterJarFile = adapterJar.flatMap { it.archiveFile }
     val hookJarFile = project(":ledger-client-hook").layout.buildDirectory.file("hook-runtime/ledger-client-hook.jar")
     jvmArgumentProviders.add(CommandLineArgumentProvider {
         listOf(
@@ -55,6 +60,7 @@ tasks.named<Test>("systemTest") {
             "-Dledger.mcp.jar=${mcpJarFile.get().asFile.absolutePath}",
             "-Dledger.admin.jar=${adminJarFile.get().asFile.absolutePath}",
             "-Dledger.hook.jar=${hookJarFile.get().asFile.absolutePath}",
+            "-Dledger.test-adapter.jar=${adapterJarFile.get().asFile.absolutePath}",
         )
     })
     // The version of the build: the served descriptions of the tools and the instructions carry it.

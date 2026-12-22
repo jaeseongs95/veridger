@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.system.purpose;
+
+import static org.junit.jupiter.api.Assertions.assertAll;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Stream;
+import org.veridger.system.InstalledProduct;
+import org.veridger.system.purpose.Owner.Input;
+
+/** The installation of one test class and its owner, who adds the projects and gives the sessions their grants. */
+record Ledger(InstalledProduct product, Owner owner) implements AutoCloseable {
+
+    /** What a session needs to work on issues, specifications and tasks and to report the work done. */
+    static final List<String> WORK = List.of("read", "issue_create", "issue_update", "spec_create", "spec_update", "task_create",
+            "task_update", "deliverable_create", "deliverable_update", "verification_record", "milestone_create", "milestone_update");
+
+    /** What a session needs to judge the work of others. */
+    static final List<String> REVIEW = List.of("read", "verify");
+
+    /** Both, for a test in which only what a session did, and not what it may do, stands in its way. */
+    static final List<String> WORK_AND_REVIEW = Stream.concat(WORK.stream(), Stream.of("verify")).toList();
+
+    static Ledger install(Path work) throws Exception {
+        InstalledProduct product = InstalledProduct.install(work);
+        Ledger ledger = new Ledger(product, new Owner(product));
+        try {
+            ledger.owner().signIn(product.adminToken());
+            return ledger;
+        } catch (RuntimeException | AssertionError failure) {
+            try (ledger) {
+                throw failure;
+            }
+        }
+    }
+
+    /** Adds a project with the given values of its attributes. */
+    void project(String id, Map<String, String> attributes) {
+        List<Input> inputs = new ArrayList<>(List.of(new Input("id", id), new Input("code", id.toUpperCase(Locale.ROOT)),
+                new Input("title", "Purpose " + id)));
+        attributes.forEach((name, value) -> {
+            inputs.add(new Input("attr_names", name));
+            inputs.add(new Input("attr_" + name, value));
+        });
+        owner.send("/projects", "/projects", inputs);
+    }
+
+    /** A new session of Claude Code with the grants on the project. */
+    Session session(String project, List<String> scopes) {
+        return session("claude", UUID.randomUUID().toString(), project, scopes);
+    }
+
+    /** The session {@code id} of the program {@code vendor} with the grants on the project. */
+    Session session(String vendor, String id, String project, List<String> scopes) {
+        Session session = new Session(product, vendor, id, project);
+        grant(session, project, scopes);
+        return session;
+    }
+
+    /** Switches off that issues and tasks of the project need a passing check before they are reported as done. */
+    void withoutChecks(String project) {
+        owner.send("/projects", "/projects/verification", List.of(new Input("id", project), new Input("required", "false")));
+    }
+
+    void grant(Session session, String project, List<String> scopes) {
+        List<Input> inputs = new ArrayList<>(List.of(new Input("author", session.author()), new Input("project", project),
+                new Input("alias", session.author())));
+        scopes.forEach(scope -> inputs.add(new Input("scopes", scope)));
+        owner.send("/grants", "/grants/author", inputs);
+    }
+
+    @Override
+    public void close() {
+        assertAll("the end of the installation", owner::close, product::close);
+    }
+}

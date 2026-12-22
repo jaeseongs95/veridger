@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.system.purpose;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.net.CookieManager;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.veridger.system.InstalledProduct;
+
+/** The owner in a browser: signed in to the admin web, reading its pages and sending its forms. */
+final class Owner implements AutoCloseable {
+
+    /** One input of a form; an input with several values is sent once for each. */
+    record Input(String name, String value) {
+    }
+
+    private static final Pattern CSRF_INPUT = Pattern.compile("name=\"_csrf\" value=\"([^\"]+)\"");
+
+    private final URI address;
+    private final HttpClient browser = HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
+
+    Owner(InstalledProduct product) {
+        address = product.adminAddress();
+    }
+
+    void signIn(String token) {
+        String entered = send("/login", "/login", List.of(new Input("username", "owner"), new Input("token", token)));
+        assertThat(entered).as("the page after the sign-in").doesNotContain("/login");
+    }
+
+    /** The page at the path, as the browser of the owner shows it. */
+    String page(String path) {
+        HttpResponse<String> response = exchange(HttpRequest.newBuilder(address.resolve(path)).header("Accept", "text/html").GET());
+        assertThat(response.statusCode()).as("the page %s", path).isEqualTo(200);
+        return response.body();
+    }
+
+    /**
+     * Sends a form of the page at {@code from} and answers where the browser is sent to; a refused form shows its page again and
+     * sends nowhere, which fails the test.
+     */
+    String send(String from, String path, List<Input> inputs) {
+        Matcher csrf = CSRF_INPUT.matcher(page(from));
+        assertThat(csrf.find()).as("the page %s has a form", from).isTrue();
+        List<Input> all = new ArrayList<>(inputs);
+        all.add(new Input("_csrf", csrf.group(1)));
+        String body = String.join("&", all.stream().map(input -> encoded(input.name()) + "=" + encoded(input.value())).toList());
+        HttpResponse<String> response = exchange(HttpRequest.newBuilder(address.resolve(path)).header("Accept", "text/html")
+                .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(body)));
+        assertThat(response.statusCode()).as("the form %s answered:\n%s", path, response.body()).isEqualTo(302);
+        return response.headers().firstValue("Location").orElseThrow();
+    }
+
+    private HttpResponse<String> exchange(HttpRequest.Builder request) {
+        try {
+            return browser.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        } catch (IOException failure) {
+            throw new IllegalStateException("the admin web did not answer", failure);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted while the admin web answered", interrupted);
+        }
+    }
+
+    private static String encoded(String text) {
+        return URLEncoder.encode(text, StandardCharsets.UTF_8);
+    }
+
+    @Override
+    public void close() {
+        browser.close();
+    }
+}
