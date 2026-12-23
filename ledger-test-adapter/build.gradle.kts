@@ -109,7 +109,7 @@ val layOutMavenRepository = tasks.register<Sync>("layOutMavenRepository") {
 // process of the Gradle installation of this build, offline, with the packaged adapter and the JUnit jars of the test JVM. It
 // also runs the Maven wrappers (adapters/maven) with a stand-in for Maven, and the wrappers and the profiles with a real Maven,
 // offline as well. The scripts under test are inputs.
-// The tests wait for the builds that they start, each in a temporary folder of its own with a Gradle user home of its own. One
+// The tests wait for the builds that they start, each in a temporary folder of its own; the builds share one Gradle user home. One
 // class holds most of that time, so its tests run at the same time (it says so itself), beside the other classes: three threads
 // of one test JVM take them from one queue. Each build is up to three JVMs, so more threads would crowd a small machine.
 tasks.named<Test>("processTest") {
@@ -133,9 +133,11 @@ tasks.named<Test>("processTest") {
     val mavenHome = layout.buildDirectory.dir("maven/distribution/apache-maven-${libs.versions.maven.get()}").get().asFile.absolutePath
     val mavenRepository = layout.buildDirectory.dir("maven/repository").get().asFile.absolutePath
     val gradleHome = gradle.gradleHomeDir!!.absolutePath
+    val gradleUserHome = layout.buildDirectory.dir("gradle-user-home").get().asFile.absolutePath
     val repositoryRoot = rootProject.layout.projectDirectory.asFile.absolutePath
     jvmArgumentProviders.add(CommandLineArgumentProvider {
         listOf("-Dveridger.adapter.jar=" + adapterJar.get().asFile.absolutePath, "-Dveridger.gradle.home=$gradleHome",
+            "-Dveridger.gradle.user.home=$gradleUserHome",
             "-Dveridger.maven.home=$mavenHome", "-Dveridger.maven.repository=$mavenRepository", "-Dveridger.repo.root=$repositoryRoot")
     })
 }
