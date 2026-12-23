@@ -19,7 +19,7 @@ import org.veridger.release.ResponseDeadline;
  * Production {@link HostUpdateHealthProbe} backed by {@link HttpClient}, querying loopback {@code 127.0.0.1:<port>/healthz}
  * directly with redirects and proxies disabled, a strict response byte cap and one time limit for the whole answer.
  */
-public final class SystemHostUpdateHealthProbe implements HostUpdateHealthProbe, AutoCloseable {
+public final class SystemHostUpdateHealthProbe implements HostUpdateHealthProbe {
 
     static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(2);
     static final int MAX_BODY_BYTES = 64 * 1024;
@@ -74,7 +74,10 @@ public final class SystemHostUpdateHealthProbe implements HostUpdateHealthProbe,
         try {
             response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
         } catch (IOException unreachable) {
-            return ProbeResult.unhealthy("no answer");
+            return ProbeResult.unhealthy("no answer (" + unreachable.getClass().getSimpleName() + ")");
+        } catch (IllegalArgumentException malformed) {
+            // the client throws this for an answer whose Content-Length is no number
+            return ProbeResult.unhealthy("invalid answer (" + malformed.getClass().getSimpleName() + ")");
         }
         try (InputStream body = deadline.guard(response.body())) {
             int status = response.statusCode();
@@ -86,7 +89,7 @@ public final class SystemHostUpdateHealthProbe implements HostUpdateHealthProbe,
                     ? ProbeResult.healthy()
                     : ProbeResult.unhealthy("the answer was not UP");
         } catch (IOException readFailure) {
-            return ProbeResult.unhealthy("unreadable response");
+            return ProbeResult.unhealthy("unreadable response (" + readFailure.getClass().getSimpleName() + ")");
         }
     }
 

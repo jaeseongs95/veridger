@@ -7,11 +7,14 @@ rem reparse points, verifies SHA-256 of JARs, updater, and WinSW 2.12.0 inside t
 rem ledger-cli.jar install.
 rem Secret folders (common, admin, mcp) belong to the installing user with read for LocalService; nothing is handed over. Run it again as the same user.
 setlocal EnableExtensions DisableDelayedExpansion
-set "__APPDIR__=" & set "ERRORLEVEL=" & set "RANDOM="
+set "__APPDIR__=" & set "CD=" & set "ERRORLEVEL=" & set "RANDOM="
 set "VI_SYSDIR=%__APPDIR__:~0,-1%"
 for %%I in ("%VI_SYSDIR%\..") do set "SystemRoot=%%~fI"
-set "windir=%SystemRoot%" & set "VI_SYS32=%SystemRoot%\System32"
-set "ComSpec=%VI_SYS32%\cmd.exe" & set "VI_FINDSTR=%VI_SYS32%\findstr.exe"
+set "windir=%SystemRoot%" & set "ComSpec=%SystemRoot%\System32\cmd.exe"
+rem A variable of the caller whose name starts like the names below would be taken for one of this script.
+for /f "delims==" %%V in ('set VI_ 2^>nul') do set "%%V="
+set "VI_SYS32=%SystemRoot%\System32"
+set "VI_FINDSTR=%VI_SYS32%\findstr.exe"
 set "VI_CURL=%VI_SYS32%\curl.exe" & set "VI_CERTUTIL=%VI_SYS32%\certutil.exe"
 set "VI_ICACLS=%VI_SYS32%\icacls.exe" & set "VI_WHOAMI=%VI_SYS32%\whoami.exe"
 set "VI_SSHKEYGEN=%VI_SYS32%\OpenSSH\ssh-keygen.exe"
@@ -24,18 +27,21 @@ set "VI_UNATTENDED=" & set "VI_FORWARD=" & set "VI_DOWNLOAD=" & set "VI_KEY=" & 
 call :make_stage || exit /b 1
 
 rem The interpreter takes everything after "rem *" as text, so this writes the arguments without acting on any of them.
+rem Only the body of a "for" is written, and a "for" replaces its own variable in the arguments: a percent sign that one line
+rem loses this way stays in the other one, which has another variable.
 set "PROMPT=A"
 > "%VI_STAGE%\arguments" (
   @echo on
   for %%b in (1) do rem * #%*#
+  for %%c in (1) do rem * #%*#
   @echo off
 )
 "%VI_FINDSTR%" /l /c:"rem * #" "%VI_STAGE%\arguments" >nul
 if not "%ERRORLEVEL%"=="0" goto :refused
 "%VI_FINDSTR%" /r "[&|<>^%%!]" "%VI_STAGE%\arguments" >nul
 if not "%ERRORLEVEL%"=="1" goto :refused
-rem A line of the interpreter holds 8191 characters, and a line below holds the arguments up to three times.
-for %%I in ("%VI_STAGE%\arguments") do if %%~zI GTR 2600 goto :refused
+rem A line of the interpreter holds 8191 characters, and a line below holds the arguments up to three times; the file has them twice.
+for %%I in ("%VI_STAGE%\arguments") do if %%~zI GTR 5200 goto :refused
 
 :parse
 set "VI_RAW="
@@ -138,24 +144,32 @@ if defined VI_RESOLVED_TAG set "VI_CMD_ARGS=%VI_CMD_ARGS% --version="%VI_RESOLVE
 "%VI_JAVA%" %JVMOPTS% -jar "%VI_STAGE%\ledger-cli.jar" %VI_CMD_ARGS%%VI_FORWARD%
 set "VI_RC=%ERRORLEVEL%"
 :done
-if exist "%VI_STAGE%" rmdir /s /q "%VI_STAGE%" >nul 2>&1
+if exist "%VI_OUTER%" rmdir /s /q "%VI_OUTER%" >nul 2>&1
 exit /b %VI_RC%
 
 :make_stage
 rem Nobody else can write in either parent (the Windows folder with administrator rights, the local data of the user
-rem without them), so nobody can replace the directory between its creation and its access list.
+rem without them), so nobody can replace the outer folder. cmd.exe cannot make a folder together with its access list, so the
+rem outer one has the rights of its parent for a moment; the files go into a folder that is made inside it once it is closed.
 set "VI_NAME=veridger-install-%RANDOM%-%RANDOM%-%RANDOM%" & set "VI_ACCESS="
-set "VI_STAGE=%SystemRoot%\%VI_NAME%"
-mkdir "%VI_STAGE%" >nul 2>&1 && goto :protect_stage
+set "VI_CHK=%SystemRoot%"
+call :check_links "Windows folder" || exit /b 1
+set "VI_OUTER=%SystemRoot%\%VI_NAME%"
+mkdir "%VI_OUTER%" >nul 2>&1 && goto :protect_stage
 if not defined LOCALAPPDATA (echo install.cmd: LOCALAPPDATA is not set& exit /b 1)
-set "VI_STAGE=%LOCALAPPDATA%\%VI_NAME%"
-mkdir "%VI_STAGE%" >nul 2>&1 || (echo install.cmd: could not create a staging directory& exit /b 1)
-for /f "tokens=2 delims=," %%S in ('"%VI_WHOAMI%" /user /fo csv /nh') do set VI_ACCESS="*%%~S:(OI)(CI)F"
-if not defined VI_ACCESS (rmdir "%VI_STAGE%" & echo install.cmd: cannot read current user SID& exit /b 1)
+set "VI_CHK=%LOCALAPPDATA%"
+call :check_links "LOCALAPPDATA" || exit /b 1
+set "VI_OUTER=%LOCALAPPDATA%\%VI_NAME%"
+mkdir "%VI_OUTER%" >nul 2>&1 || (echo install.cmd: could not create a staging directory& exit /b 1)
+rem The SID is the second quoted text; the first, the name of the user, can have a comma.
+for /f tokens^=3^ delims^=^" %%S in ('"%VI_WHOAMI%" /user /fo csv /nh') do set VI_ACCESS="*%%S:(OI)(CI)F"
+if not defined VI_ACCESS (rmdir "%VI_OUTER%" & echo install.cmd: cannot read current user SID& exit /b 1)
 :protect_stage
-"%VI_ICACLS%" "%VI_STAGE%" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" %VI_ACCESS% >nul || (rmdir "%VI_STAGE%" & echo install.cmd: failed to protect staging directory& exit /b 1)
+"%VI_ICACLS%" "%VI_OUTER%" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" %VI_ACCESS% >nul || (rmdir "%VI_OUTER%" & echo install.cmd: failed to protect the staging directory& exit /b 1)
+set "VI_STAGE=%VI_OUTER%\files"
+mkdir "%VI_STAGE%" || (rmdir /s /q "%VI_OUTER%" & exit /b 1)
 set "VI_CHK=%VI_STAGE%"
-call :check_path "staging directory" || (rmdir /s /q "%VI_STAGE%" & exit /b 1)
+call :check_path "staging directory" || (rmdir /s /q "%VI_OUTER%" & exit /b 1)
 exit /b 0
 
 :fetch
@@ -170,7 +184,7 @@ call :fetch SHA256SUMS || exit /b 1
 call :fetch SHA256SUMS.sig || exit /b 1
 call :verify_sig_and_tag "%VI_VER%" || exit /b 1
 for %%F in (ledger-cli.jar ledger-mcp-server.jar ledger-admin-web.jar) do (call :fetch "%%F" || exit /b 1 & call :verify_staged_hash "%%F" || exit /b 1)
-call :lookup_hash veridger-updater.cmd || exit /b 0
+if not defined VI_SUM_veridger-updater.cmd exit /b 0
 call :fetch veridger-updater.cmd || exit /b 1
 call :verify_staged_hash veridger-updater.cmd
 exit /b %ERRORLEVEL%
@@ -201,8 +215,7 @@ set "VI_ALLOWED=%VI_STAGE%\allowed_signers" & set "VI_SIG_OUT=%VI_STAGE%\ssh-key
 echo veridger-release namespaces="veridger-release" %RELEASE_SIGNING_KEY%>"%VI_ALLOWED%"
 rem An exit code of ssh-keygen can be negative: every code but 0 is a failure.
 "%VI_SSHKEYGEN%" -Y verify -f "%VI_ALLOWED%" -I veridger-release -n veridger-release -s "%VI_STAGE%\SHA256SUMS.sig" < "%VI_STAGE%\SHA256SUMS" > "%VI_SIG_OUT%" 2>&1 || (type "%VI_SIG_OUT%" >&2 & echo install.cmd: invalid SHA256SUMS signature& exit /b 1)
-set "VI_FIRST=" & for /f "usebackq delims=" %%L in ("%VI_STAGE%\SHA256SUMS") do if not defined VI_FIRST set "VI_FIRST=%%L"
-if not defined VI_FIRST set "VI_FIRST=empty"
+call :read_manifest || exit /b 1
 if not "%VI_FIRST:~0,20%"=="# veridger-release v" (echo install.cmd: signed SHA256SUMS first line is not '# veridger-release vX.Y.Z'& exit /b 1)
 set "VI_RESOLVED_TAG=%VI_FIRST:~19%"
 set "VI_CHK=%VI_RESOLVED_TAG%"
@@ -210,25 +223,39 @@ call :check_tag || (echo install.cmd: invalid release tag in SHA256SUMS& exit /b
 if not "%~1"=="latest" if not "%VI_RESOLVED_TAG%"=="%~1" (echo install.cmd: signed SHA256SUMS belongs to %VI_RESOLVED_TAG%, not %~1& exit /b 1)
 exit /b 0
 
-:verify_staged_hash
-call :lookup_hash "%~1" || (echo install.cmd: SHA256SUMS missing unique entry for %~1& exit /b 1)
-call :compute_sha256 "%~1" || exit /b 1
-if /i not "%VI_ACTUAL%"=="%VI_EXPECTED%" (echo install.cmd: SHA-256 verification failed for %~1& exit /b 1)
+:read_manifest
+rem Every line is a comment or the entry of one file, and "set" takes two names that differ only in case for one. The line numbers
+rem keep the empty lines, which "for" would leave out.
+set "VI_FIRST=empty"
+"%VI_FINDSTR%" /r /c:"[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ._*#-]" /c:".#" /c:"[^ ]\*" "%VI_STAGE%\SHA256SUMS" >nul
+if not "%ERRORLEVEL%"=="1" (echo install.cmd: SHA256SUMS has a malformed line& exit /b 1)
+"%VI_FINDSTR%" /n "^" "%VI_STAGE%\SHA256SUMS" > "%VI_STAGE%\lines"
+for /f "usebackq tokens=1* delims=:" %%A in ("%VI_STAGE%\lines") do (call :manifest_line "%%A" "%%B" || exit /b 1)
 exit /b 0
 
-:lookup_hash
-set "VI_TARGET=%~1" & set "VI_EXPECTED=" & set "VI_COUNT=0"
-for /f "usebackq tokens=1,2,*" %%A in ("%VI_STAGE%\SHA256SUMS") do (set "VI_CA=%%A" & set "VI_CB=%%B" & set "VI_CC=%%C" & call :match_hash_line)
-if "%VI_COUNT%"=="1" exit /b 0
+:manifest_line
+if "%~1"=="1" set "VI_FIRST=%~2"
+set "VI_LINE=%~2" & set "VI_CA=" & set "VI_CB=" & set "VI_CC="
+if not defined VI_LINE goto :malformed_line
+if "%VI_LINE:~0,1%"=="#" exit /b 0
+for /f "tokens=1,2,*" %%A in ("%VI_LINE%") do (set "VI_CA=%%A" & set "VI_CB=%%B" & set "VI_CC=%%C")
+if not defined VI_CB goto :malformed_line
+if "%VI_CB:~0,1%"=="*" set "VI_CB=%VI_CB:~1%"
+if not defined VI_CB goto :malformed_line
+if defined VI_CC goto :malformed_line
+call :is_sha256 "%VI_CA%" || goto :malformed_line
+if defined VI_SUM_%VI_CB% (echo install.cmd: SHA256SUMS has more than one entry for %VI_CB%& exit /b 1)
+set "VI_SUM_%VI_CB%=%VI_CA%"
+exit /b 0
+:malformed_line
+echo install.cmd: SHA256SUMS has a malformed line: %~1
 exit /b 1
 
-:match_hash_line
-if defined VI_CC exit /b 0
-if not defined VI_CB exit /b 0
-if "%VI_CB:~0,1%"=="*" set "VI_CB=%VI_CB:~1%"
-if not "%VI_CB%"=="%VI_TARGET%" exit /b 0
-call :is_sha256 "%VI_CA%" || exit /b 0
-set "VI_EXPECTED=%VI_CA%" & set /a VI_COUNT+=1
+:verify_staged_hash
+if not defined VI_SUM_%~1 (echo install.cmd: SHA256SUMS has no entry for %~1& exit /b 1)
+call set "VI_EXPECTED=%%VI_SUM_%~1%%"
+call :compute_sha256 "%~1" || exit /b 1
+if /i not "%VI_ACTUAL%"=="%VI_EXPECTED%" (echo install.cmd: SHA-256 verification failed for %~1& exit /b 1)
 exit /b 0
 
 :compute_sha256
@@ -275,18 +302,21 @@ exit /b 0
 :check_path
 rem Checks the path VI_CHK, which the argument names in a message, and every folder above it; VI_KIND gets its attributes.
 call :check_value || (echo install.cmd: "%~1" uses a refused path or character& exit /b 1)
-for %%I in ("%VI_CHK%") do set "VI_CUR=%%~fI"
-if not "%VI_CUR:~1,2%"==":\" (echo install.cmd: "%~1" must resolve to a drive path& exit /b 1)
-set "VI_KIND="
-:reparse_loop
-if not "%VI_CUR:~3,1%"=="" if "%VI_CUR:~-1%"=="\" set "VI_CUR=%VI_CUR:~0,-1%"
-set "VI_ATTR=" & for %%I in ("%VI_CUR%") do set "VI_ATTR=%%~aI"
-if not defined VI_ATTR (echo install.cmd: "%~1" does not exist: "%VI_CUR%"& exit /b 1)
-if not "%VI_ATTR:l=%"=="%VI_ATTR%" (echo install.cmd: "%~1" crosses a link or junction: "%VI_CUR%"& exit /b 1)
-if not defined VI_KIND set "VI_KIND=%VI_ATTR%"
-for %%I in ("%VI_CUR%\..") do set "VI_NEXT=%%~fI"
-if /i "%VI_NEXT%"=="%VI_CUR%" exit /b 0
-set "VI_CUR=%VI_NEXT%" & goto :reparse_loop
+:check_links
+rem Goes down from the drive, so a link is found also when the path steps back from it with "..".
+set "VI_REST=%VI_CHK:/=\%"
+if "%VI_REST:~0,1%"=="\" set "VI_REST=%CD:~0,2%%VI_REST%"
+if not "%VI_REST:~1,1%"==":" set "VI_REST=%CD%\%VI_REST%"
+if not "%VI_REST:~1,2%"==":\" (echo install.cmd: "%~1" must resolve to a drive path& exit /b 1)
+set "VI_CUR=%VI_REST:~0,3%" & set "VI_REST=%VI_REST:~3%"
+:link_loop
+set "VI_KIND=" & for %%I in ("%VI_CUR%") do set "VI_KIND=%%~aI"
+if not defined VI_KIND (echo install.cmd: "%~1" does not exist: "%VI_CUR%"& exit /b 1)
+if not "%VI_KIND:l=%"=="%VI_KIND%" (echo install.cmd: "%~1" crosses a link or junction: "%VI_CUR%"& exit /b 1)
+set "VI_STEP=" & for /f "eol=\ tokens=1* delims=\" %%A in ("%VI_REST%") do (set "VI_STEP=%%A" & set "VI_REST=%%B")
+if not defined VI_STEP exit /b 0
+if not "%VI_CUR:~-1%"=="\" set "VI_CUR=%VI_CUR%\"
+set "VI_CUR=%VI_CUR%%VI_STEP%" & goto :link_loop
 
 :check_value
 rem Refuses special characters, a UNC path, and a path that depends on the current folder of a drive.
@@ -303,8 +333,10 @@ exit /b 0
 set VI_CHK> "%VI_STAGE%\value" || exit /b 1
 "%VI_FINDSTR%" /r /c:"\.\." /c:"=/" /c:"=\./" /c:"/$" /c:"/\.$" "%VI_STAGE%\value" >nul
 if not "%ERRORLEVEL%"=="1" exit /b 1
-"%VI_FINDSTR%" /r /x /c:"VI_CHK=[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-]*/[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-]*" "%VI_STAGE%\value" >nul
-exit /b %ERRORLEVEL%
+"%VI_FINDSTR%" /r /x /c:"VI_CHK=[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-]*/[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-]*" "%VI_STAGE%\value" >nul || exit /b 1
+for /f "tokens=1,2 delims=/" %%A in ("%VI_CHK%") do (set "VI_OWNER=%%A" & set "VI_PROJECT=%%B")
+if not "%VI_OWNER:~100%%VI_PROJECT:~100%"=="" exit /b 1
+exit /b 0
 
 :check_tag
 rem A number has no leading zero and at most nine digits: one version has one text, and it fits the Java commands.

@@ -32,6 +32,7 @@ import org.veridger.files.AclAccess;
 import org.veridger.files.FileLocks;
 import org.veridger.files.FileProtection;
 import org.veridger.files.NewFile;
+import org.veridger.files.PathGuards;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.WellKnownAccounts;
@@ -158,7 +159,7 @@ public final class OAuthTokenCache {
         if (attributesIfPresent(path).isEmpty()) {
             try {
                 java.nio.file.Files.createDirectory(path, protection.directoryAttributes());
-                requireSettled(path, protection, "New OAuth cache directory is not private");
+                settleNew(path, protection, "New OAuth cache directory is not private");
             } catch (FileAlreadyExistsException race) {
                 // The next check validates the directory made by the other process.
                 if (attributesIfPresent(path).isEmpty()) {
@@ -226,7 +227,7 @@ public final class OAuthTokenCache {
         if (attributesIfPresent(path).isEmpty()) {
             try {
                 java.nio.file.Files.createFile(path, protection.fileAttributes());
-                requireSettled(path, protection, "New OAuth cache lock is not private");
+                settleNew(path, protection, "New OAuth cache lock is not private");
             } catch (FileAlreadyExistsException race) {
                 // The following validation checks the one lock file created by the other process.
                 if (attributesIfPresent(path).isEmpty()) {
@@ -240,7 +241,7 @@ public final class OAuthTokenCache {
     private void requirePrivateFile(Path path, FileProtection protection, UserPrincipal owner) throws IOException {
         BasicFileAttributes attributes = java.nio.file.Files.readAttributes(path, BasicFileAttributes.class,
                 LinkOption.NOFOLLOW_LINKS);
-        if (!attributes.isRegularFile() || attributes.isSymbolicLink() || attributes.isOther()
+        if (!attributes.isRegularFile() || PathGuards.isLinkOrReparse(attributes)
                 || !Objects.equals(owner, java.nio.file.Files.getOwner(path, LinkOption.NOFOLLOW_LINKS))) {
             throw new IOException("OAuth cache file is not a private regular file");
         }
@@ -317,6 +318,20 @@ public final class OAuthTokenCache {
     private static void requireSettled(Path path, FileProtection protection, String message) throws IOException {
         if (protection.settle(path, true).isPresent()) {
             throw new IOException(message);
+        }
+    }
+
+    /** As {@link #requireSettled}; a path that stays exposed is deleted again, so that no later sign-in finds it. */
+    private static void settleNew(Path path, FileProtection protection, String message) throws IOException {
+        try {
+            requireSettled(path, protection, message);
+        } catch (IOException failure) {
+            try {
+                java.nio.file.Files.deleteIfExists(path);
+            } catch (IOException cleanup) {
+                failure.addSuppressed(cleanup);
+            }
+            throw failure;
         }
     }
 

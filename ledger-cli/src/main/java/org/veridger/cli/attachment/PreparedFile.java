@@ -4,9 +4,9 @@ package org.veridger.cli.attachment;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.Files;
+import java.nio.channels.Channels;
 import java.nio.file.FileSystemException;
-import java.nio.file.LinkOption;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -44,19 +44,19 @@ public record PreparedFile(String fileName, long size, String sha256, String med
         Measure measure = measure(file);
         Path own = file.getFileName();
         String fileName = name != null ? name : own == null ? file.toString() : own.toString();
-        return new PreparedFile(fileName, measure.size(), measure.sha256(), mediaType(file));
+        return new PreparedFile(fileName, measure.size(), measure.sha256(), own == null ? UNKNOWN_MEDIA_TYPE : mediaType(own));
     }
 
     /**
      * Streams {@code file} once to compute its byte length and SHA-256, failing if it changes during the read. Every folder
-     * above it must be a plain folder, and the file itself must be a regular file. It is opened without following a link, so a
-     * file swapped for a link between the check and the read never gives the bytes of another file.
+     * above it must be a plain folder, and the file itself must be a regular file. It is opened through the first look at it
+     * ({@link PlainFile#open}), so a file swapped between the check and the read never gives its bytes.
      */
     public static Measure measure(Path file) {
         PlainFile before = inspect(file);
         MessageDigest digest = newSha256();
         long count = 0L;
-        try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+        try (InputStream in = Channels.newInputStream(before.open(file))) {
             byte[] buffer = new byte[BUFFER_BYTES];
             for (int read = in.readNBytes(buffer, 0, buffer.length); read > 0; read = in.readNBytes(buffer, 0, buffer.length)) {
                 digest.update(buffer, 0, read);
@@ -94,12 +94,13 @@ public record PreparedFile(String fileName, long size, String sha256, String med
         }
     }
 
-    private static String mediaType(Path file) {
+    /** The media type that the host has for the ending of the name; the file itself is not looked at again. */
+    private static String mediaType(Path name) {
         try {
-            String probed = Files.probeContentType(file);
+            String probed = Files.probeContentType(name);
             return probed == null ? UNKNOWN_MEDIA_TYPE : probed;
         } catch (IOException unknown) {
-            LOG.debug("The media type of {} could not be detected.", file.getFileName(), unknown);
+            LOG.debug("The media type of {} could not be detected.", name, unknown);
             return UNKNOWN_MEDIA_TYPE;
         }
     }

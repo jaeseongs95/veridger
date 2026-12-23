@@ -461,6 +461,21 @@ class InstallOptionsTest {
     }
 
     @ParameterizedTest
+    @FieldSource("org.veridger.release.ReleaseOptionVectors#INVALID_PORTS")
+    @DisplayName("refuses a port that the updater scripts refuse: a sign, a blank, a leading zero")
+    void refusesPortsOfAnotherForm(String port) {
+        assertRefused("--mcp-port=" + port, ErrorCode.INVALID_DEPLOY_VALUE);
+        assertRefused("--admin-port=" + port, ErrorCode.INVALID_DEPLOY_VALUE);
+    }
+
+    @ParameterizedTest
+    @FieldSource("org.veridger.release.ReleaseOptionVectors#INVALID_PATHS")
+    @DisplayName("refuses a path that every entry point refuses")
+    void refusesInvalidPaths(String path) {
+        assertRefused("--updater=" + path, ErrorCode.INVALID_OPTION_VALUE);
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"--mcp-port= ", "--admin-port=", "--version= ", "--version=", "--repo= ", "--name="})
     @DisplayName("refuses an option that is given without a value instead of taking the default")
     void refusesBlankValues(String option) {

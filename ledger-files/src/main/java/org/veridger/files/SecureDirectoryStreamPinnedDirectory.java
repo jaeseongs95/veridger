@@ -259,12 +259,13 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
         verifyUnchanged();
         Path source = Path.of(sourceName);
         Path target = Path.of(targetName);
-        requirePlainRegularFile(source);
+        Object moved = requirePlainRegularFile(source).fileKey();
         if (Objects.equals(sourceName, targetName)) {
             return;
         }
         requireReplaceable(target, existing);
         stream.move(source, stream, target);
+        requireSameFile(target, moved);
     }
 
     @Override

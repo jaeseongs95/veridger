@@ -93,9 +93,28 @@ class HostUpdateApplyOptionsTest {
     @FieldSource("org.veridger.release.ReleaseOptionVectors#INVALID_HEALTH_CEILINGS")
     @DisplayName("the command refuses a health ceiling that is no whole number of seconds in range as a wrong command line")
     void theCommandRefusesInvalidHealthCeilings(String ceiling) {
+        assertApplyRefuses("veridger", "8765", "8865", "owner/repo", ceiling);
+    }
+
+    @ParameterizedTest
+    @FieldSource("org.veridger.release.ReleaseOptionVectors#INVALID_PORTS")
+    @DisplayName("the command refuses a port that the updater scripts refuse as a wrong command line")
+    void theCommandRefusesInvalidPorts(String port) {
+        assertApplyRefuses("veridger", port, "8865", "owner/repo", "60");
+        assertApplyRefuses("veridger", "8765", port, "owner/repo", "60");
+    }
+
+    @Test
+    @DisplayName("the command refuses an instance name and a repository of another form as a wrong command line")
+    void theCommandRefusesInvalidNames() {
+        assertApplyRefuses("app-admin", "8765", "8865", "owner/repo", "60");
+        assertApplyRefuses("veridger", "8765", "8865", "owner/..", "60");
+    }
+
+    private static void assertApplyRefuses(String name, String mcpPort, String adminPort, String repo, String ceiling) {
         HostUpdateCommand command = new HostUpdateCommand(new RecordingOutput());
-        DefaultApplicationArguments arguments = new DefaultApplicationArguments("--name=veridger", "--lib=lib", "--etc=etc",
-                "--mcp-port=8765", "--admin-port=8865", "--repo=owner/repo", "--health-ceiling=" + ceiling);
+        DefaultApplicationArguments arguments = new DefaultApplicationArguments("--name=" + name, "--lib=lib", "--etc=etc",
+                "--mcp-port=" + mcpPort, "--admin-port=" + adminPort, "--repo=" + repo, "--health-ceiling=" + ceiling);
 
         assertThatThrownBy(() -> command.run(List.of("apply"), arguments)).isInstanceOfSatisfying(UsageException.class,
                 refused -> assertThat(refused.code()).isEqualTo(ErrorCode.INVALID_OPTION_VALUE));

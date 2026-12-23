@@ -8,7 +8,6 @@ import java.net.BindException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
-import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -34,6 +33,7 @@ import org.veridger.cli.deploy.DeployOptions;
 import org.veridger.cli.deploy.HostCommands;
 import org.veridger.cli.deploy.HostCommands.CommandResult;
 import org.veridger.cli.deploy.HostCommands.CommandSpec;
+import org.veridger.cli.deploy.HostUpdateHealthProbe;
 import org.veridger.cli.deploy.JvmPreset;
 import org.veridger.cli.deploy.SystemHostUpdateHealthProbe;
 import org.veridger.cli.secret.ConsoleSecretInput;
@@ -61,15 +61,10 @@ final class SystemInstallStepRunner implements InstallStepRunner {
         void run(Path secretFile) throws IOException, InterruptedException;
     }
 
-    @FunctionalInterface
-    interface HealthProbe {
-        boolean isUp(URI uri) throws InterruptedException;
-    }
-
     private final HostCommands commands;
     private final SystemInstallPlatform platform;
     private final Function<Boolean, SecretInput> secretInputs;
-    private final HealthProbe healthProbe;
+    private final Supplier<HostUpdateHealthProbe> healthProbes;
     private final Clock clock;
     private final Duration healthTimeout;
 
@@ -77,18 +72,18 @@ final class SystemInstallStepRunner implements InstallStepRunner {
             Supplier<InputStream> standardInput) {
         this(commands, platform,
                 stdin -> stdin ? new StdinSecretInput(standardInput.get()) : new ConsoleSecretInput(),
-                defaultHealthProbe(),
+                SystemHostUpdateHealthProbe::defaultProbe,
                 Clock.systemUTC(),
                 DEFAULT_HEALTH_TIMEOUT);
     }
 
     SystemInstallStepRunner(HostCommands commands, SystemInstallPlatform platform,
-            Function<Boolean, SecretInput> secretInputs, HealthProbe healthProbe, Clock clock,
-            Duration healthTimeout) {
+            Function<Boolean, SecretInput> secretInputs, Supplier<HostUpdateHealthProbe> healthProbes,
+            Clock clock, Duration healthTimeout) {
         this.commands = Objects.requireNonNull(commands, "commands");
         this.platform = Objects.requireNonNull(platform, "platform");
         this.secretInputs = Objects.requireNonNull(secretInputs, "secretInputs");
-        this.healthProbe = Objects.requireNonNull(healthProbe, "healthProbe");
+        this.healthProbes = Objects.requireNonNull(healthProbes, "healthProbes");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.healthTimeout = Objects.requireNonNull(healthTimeout, "healthTimeout");
     }
@@ -233,8 +228,10 @@ final class SystemInstallStepRunner implements InstallStepRunner {
     @Override
     public void verifyHealth(InstallPlan plan) throws IOException, InterruptedException {
         Instant deadline = Instant.now(clock).plus(healthTimeout);
-        waitUntilUp(URI.create("http://127.0.0.1:" + plan.mcpPort() + "/healthz"), "MCP", deadline);
-        waitUntilUp(URI.create("http://127.0.0.1:" + plan.adminPort() + "/healthz"), "Admin", deadline);
+        try (HostUpdateHealthProbe probe = healthProbes.get()) {
+            waitUntilUp(probe, plan.mcpPort(), "MCP", deadline);
+            waitUntilUp(probe, plan.adminPort(), "Admin", deadline);
+        }
     }
 
     @Override
@@ -252,15 +249,17 @@ final class SystemInstallStepRunner implements InstallStepRunner {
         }
     }
 
-    private void waitUntilUp(URI endpoint, String label, Instant deadline)
+    private void waitUntilUp(HostUpdateHealthProbe probe, int port, String label, Instant deadline)
             throws IOException, InterruptedException {
         Semaphore sleeper = new Semaphore(0);
         while (true) {
-            if (healthProbe.isUp(endpoint)) {
+            HostUpdateHealthProbe.ProbeResult answer = probe.probe(port);
+            if (answer.up()) {
                 return;
             }
             if (!Instant.now(clock).isBefore(deadline)) {
-                throw new IOException(label + " server at " + endpoint + " did not report UP before timeout");
+                throw new IOException(label + " server at http://127.0.0.1:" + port
+                        + "/healthz did not report UP before timeout: " + answer.detail());
             }
             if (sleeper.tryAcquire(HEALTH_POLL_INTERVAL.toMillis(), TimeUnit.MILLISECONDS)) {
                 return;
@@ -344,21 +343,9 @@ final class SystemInstallStepRunner implements InstallStepRunner {
                 : "--ledger.secrets.home=/nonexistent";
     }
 
+    /** A command of this tool logs its errors to the standard error; its standard output can hold a new token and is not shown. */
     private static CommandResult requireSuccess(CommandResult result, String step) throws IOException {
-        if (result.timedOut()) {
-            throw new IOException(step + " timed out");
-        }
-        if (result.exitCode() != 0) {
-            throw new IOException(step + " failed (exit " + result.exitCode() + ")");
-        }
+        StepOutput.requireSuccess(result, step, result.stderr());
         return result;
-    }
-
-    private static HealthProbe defaultHealthProbe() {
-        return uri -> {
-            try (SystemHostUpdateHealthProbe probe = SystemHostUpdateHealthProbe.defaultProbe()) {
-                return probe.probe(uri.getPort()).up();
-            }
-        };
     }
 }

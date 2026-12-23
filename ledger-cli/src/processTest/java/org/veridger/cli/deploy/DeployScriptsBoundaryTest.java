@@ -6,17 +6,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.FileTime;
 import java.security.KeyPair;
 import java.security.MessageDigest;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
@@ -121,6 +126,29 @@ class DeployScriptsBoundaryTest {
         }
     }
 
+    /** The Windows scripts, each with the arguments of a run that starts Java. */
+    enum WindowsScript {
+        SERVER("install", "--home"),
+        HOOK("install-hook", "--data-dir"),
+        UPDATER("veridger-updater", "--etc");
+
+        private final String script;
+        private final String pathOption;
+
+        WindowsScript(String script, String pathOption) {
+            this.script = script;
+            this.pathOption = pathOption;
+        }
+
+        List<String> arguments(DeployScriptsBoundaryTest test) throws IOException {
+            return switch (this) {
+                case SERVER -> baseArguments(Installer.SERVER, test.unsignedJars(Installer.SERVER));
+                case HOOK -> baseArguments(Installer.HOOK, test.unsignedJars(Installer.HOOK));
+                case UPDATER -> test.updaterArguments();
+            };
+        }
+    }
+
     @TempDir
     Path directory;
 
@@ -153,8 +181,11 @@ class DeployScriptsBoundaryTest {
         assertThat(any.arguments()).contains(installer.script, installer.flag)
                 .anyMatch(argument -> argument.endsWith("=" + TAG));
 
-        Result asked = sandbox.run(shell, script, with(base, "--version=" + TAG));
-        assertThat(asked.exitCode()).as(asked.output()).isZero();
+        for (String version : List.of(TAG, "latest")) {
+            Result asked = sandbox.run(shell, script, with(base, "--version=" + version));
+            assertThat(asked.exitCode()).as(asked.output()).isZero();
+            assertThat(asked.arguments()).anyMatch(argument -> argument.endsWith("=" + TAG));
+        }
 
         Result other = sandbox.run(shell, script, with(base, "--version=v1.2.4"));
         assertRefused(other);
@@ -173,6 +204,75 @@ class DeployScriptsBoundaryTest {
     }
 
     @ParameterizedTest
+    @EnumSource(Installer.class)
+    @DisplayName("a Windows installer refuses signed sums with an empty line, a line of another form, or two entries for one file, also when the names differ only in case")
+    void windowsManifestLines(Installer installer) throws Exception {
+        Path script = sandbox.copy(Shell.CMD, installer.script);
+        String entry = "0".repeat(64) + "  ";
+        List<UnaryOperator<String>> changes = List.of(text -> "\n" + text, text -> text + "\n", text -> "; x\n" + text,
+                text -> text + "; x\n", text -> text + entry + "\n", text -> text + entry + "a b\n",
+                text -> text + entry + installer.startedJar.toUpperCase(Locale.ROOT) + "\n",
+                text -> text + entry + "other\n" + entry + "other\n");
+        for (UnaryOperator<String> change : changes) {
+            Result result = sandbox.run(Shell.CMD, script, baseArguments(installer, signedRelease(installer, change)));
+            assertRefused(result);
+            assertThat(result.output()).containsAnyOf("SHA256SUMS has a malformed line", "SHA256SUMS has more than one entry");
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("installers")
+    @DisplayName("a release is downloaded over HTTPS only, from the address of its version or of the latest one, and checked like a local one")
+    void downloadedRelease(Installer installer, Shell shell) throws Exception {
+        Path script = sandbox.copy(shell, installer.script);
+        serve(signedRelease(installer, text -> text));
+        List<String> addresses = new ArrayList<>();
+        for (String version : List.of("latest", TAG)) {
+            Result result = sandbox.run(shell, script, downloadArguments(installer, version));
+            assertThat(result.exitCode()).as(result.output()).isZero();
+            assertThat(result.arguments()).contains(installer.script, installer.flag)
+                    .anyMatch(argument -> argument.endsWith("=" + TAG));
+            String folder = "https://127.0.0.1:1/jaeseongs95/veridger/releases/"
+                    + ("latest".equals(version) ? "latest/download/" : "download/" + TAG + "/");
+            Stream.concat(Stream.of("SHA256SUMS", "SHA256SUMS.sig"), installer.jars.stream()).map(folder::concat)
+                    .forEach(addresses::add);
+        }
+        assertThat(sandbox.requestedUrls()).isEqualTo(addresses);
+        assertThat(sandbox.requests())
+                .allMatch(line -> line.contains("--proto =https --proto-redir =https --tlsv1.2 --max-redirs 5"));
+
+        Result other = sandbox.run(shell, script, downloadArguments(installer, "v1.2.4"));
+        assertRefused(other);
+        assertThat(other.output()).contains("belongs to " + TAG);
+
+        Path jar = sandbox.served().resolve(installer.startedJar);
+        Files.writeString(jar, "x", StandardOpenOption.APPEND);
+        assertRefused(sandbox.run(shell, script, downloadArguments(installer, TAG)));
+        Files.delete(jar);
+        Result absent = sandbox.run(shell, script, downloadArguments(installer, TAG));
+        assertRefused(absent);
+        assertThat(absent.output()).contains("failed to download " + installer.startedJar);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Shell.class)
+    @DisplayName("the server installer downloads the updater that the sums name, and refuses sums that name it twice")
+    void downloadedUpdater(Shell shell) throws Exception {
+        Path script = sandbox.copy(shell, Installer.SERVER.script);
+        String updater = shell == Shell.CMD ? "veridger-updater.cmd" : "veridger-updater.sh";
+        Path file = Files.writeString(sandbox.served().resolve(updater), "updater");
+        String entry = sha256(file) + "  " + updater + "\n";
+
+        serve(signedRelease(Installer.SERVER, text -> text + entry));
+        Result result = sandbox.run(shell, script, downloadArguments(Installer.SERVER, "latest"));
+        assertThat(result.exitCode()).as(result.output()).isZero();
+        assertThat(result.arguments()).anyMatch(argument -> argument.startsWith("--updater=") && argument.endsWith(updater));
+
+        serve(signedRelease(Installer.SERVER, text -> text + entry + entry));
+        assertRefused(sandbox.run(shell, script, downloadArguments(Installer.SERVER, "latest")));
+    }
+
+    @ParameterizedTest
     @MethodSource("installers")
     @DisplayName("a folder of JARs behind a link, or relative to the current directory of a drive, is refused")
     void linkedFolder(Installer installer, Shell shell) throws Exception {
@@ -183,12 +283,18 @@ class DeployScriptsBoundaryTest {
         Result result = sandbox.run(shell, script, baseArguments(installer, link));
         assertRefused(result);
         assertThat(result.output()).contains("link");
+        Path jars = Path.of("..", String.valueOf(unsignedJars(installer).getFileName()));
+        Result stepBack = sandbox.run(shell, script, baseArguments(installer, link.resolve(jars)));
+        assertRefused(stepBack);
+        assertThat(stepBack.output()).contains("link");
+        assertThat(sandbox.run(shell, script, baseArguments(installer, sandbox.served().resolve(jars))).exitCode())
+                .as("a step back from a plain folder").isZero();
         assertRefused(sandbox.run(shell, script, baseArguments(installer, Path.of("C:rel"))));
     }
 
     @ParameterizedTest
     @MethodSource("installers")
-    @DisplayName("the repository and the version follow the same rules as in every other entry point")
+    @DisplayName("the repository, the version and the paths follow the same rules as in every other entry point")
     void releaseOptions(Installer installer, Shell shell) throws Exception {
         Path script = sandbox.copy(shell, installer.script);
         List<String> base = baseArguments(installer, unsignedJars(installer));
@@ -207,6 +313,10 @@ class DeployScriptsBoundaryTest {
         }
         for (String tag : ReleaseOptionVectors.INVALID_TAGS) {
             assertRefused(sandbox.run(shell, script, with(base, "--version=" + tag)));
+        }
+        for (String path : ReleaseOptionVectors.INVALID_PATHS) {
+            assertRefused(sandbox.run(shell, script, with(base, "--jars=" + path)));
+            assertRefused(sandbox.run(shell, script, with(base, "--java=" + path)));
         }
     }
 
@@ -248,11 +358,95 @@ class DeployScriptsBoundaryTest {
         List<String> base = baseArguments(installer, unsignedJars(installer));
         String command = DeployScriptSandbox.MARKER_COMMAND;
         for (String text : List.of("x&" + command, "\"x\"&" + command, "x|y", "x<y", "x>y", "x^y", "%PATH%", "x!y",
-                "x\"y z\"w", "x".repeat(2600), "x".repeat(7000))) {
+                "x%by", "x%~fb", "x%bPATH%b", "x%cy", "x%~fc", "%b%c", "%c%b", "x\"y z\"w", "x".repeat(2600), "x".repeat(7000))) {
             Result result = sandbox.run(Shell.CMD, script, with(base, installer.textOption + "=" + text));
             assertRefused(result);
             assertThat(result.output()).contains("refused argument");
         }
+    }
+
+    @ParameterizedTest
+    @EnumSource(WindowsScript.class)
+    @DisplayName("a Windows script refuses a path with a percent sign, whatever letter comes after it")
+    void windowsPercentSigns(WindowsScript windows) throws Exception {
+        Path script = sandbox.copy(Shell.CMD, windows.script);
+        List<String> base = windows.arguments(this);
+        for (String name : List.of("x%by", "x%~fb", "x%bPATH%b", "x%cy", "x%~fc")) {
+            Result result = sandbox.run(Shell.CMD, script, with(base, windows.pathOption + "=C:\\" + name));
+            assertRefused(result);
+            assertThat(result.output()).contains("refused argument");
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(WindowsScript.class)
+    @DisplayName("a Windows script leaves the target alone when the local data of the user is behind a junction")
+    void linkedLocalData(WindowsScript windows) throws Exception {
+        Path script = sandbox.copy(Shell.CMD, windows.script);
+        List<String> base = windows.arguments(this);
+        Path target = Files.createDirectory(sandbox.root().resolve("target"));
+        Path link = sandbox.root().resolve("linked data");
+        DirectoryLinks.createDirectoryLink(link, target);
+        FileTime untouched = FileTime.from(Instant.parse("2020-01-01T00:00:00Z"));
+        Files.setLastModifiedTime(target, untouched);
+
+        Result result = sandbox.run(Shell.CMD, script, base, Map.of("LOCALAPPDATA", link.toString()));
+        if (DeployScriptSandbox.stagesInWindowsFolder(Shell.CMD)) {
+            assertThat(result.exitCode()).as(result.output()).isZero();
+        } else {
+            assertRefused(result);
+            assertThat(result.output()).contains("\"LOCALAPPDATA\" crosses a link or junction");
+        }
+        assertThat(Files.getLastModifiedTime(target)).isEqualTo(untouched);
+    }
+
+    @ParameterizedTest
+    @EnumSource(WindowsScript.class)
+    @DisplayName("a Windows script runs for a user whose name has a comma")
+    void userNameWithComma(WindowsScript windows) throws Exception {
+        Path script = sandbox.copy(Shell.CMD, windows.script);
+        sandbox.nameUserWithComma(script);
+
+        assertPrivate(Shell.CMD, script, windows.arguments(this));
+    }
+
+    @ParameterizedTest
+    @EnumSource(WindowsScript.class)
+    @DisplayName("a variable of the caller whose name starts like one of a Windows script changes nothing")
+    void variablesOfTheCaller(WindowsScript windows) throws Exception {
+        Path script = sandbox.copy(Shell.CMD, windows.script);
+        Map<String, String> variables = new HashMap<>();
+        for (String prefix : List.of("VI_", "VH_", "VU_")) {
+            variables.put(prefix + "CHK_MORE", "a..b&c");
+            variables.put(prefix + "REPO_MORE", "a..b&c");
+            variables.put(prefix + "SUM_ledger-cli.jar", "x");
+        }
+        List<String> arguments = with(windows.arguments(this), "--repo=a/b");
+        Result unsigned = sandbox.run(Shell.CMD, script, arguments, variables);
+        assertThat(unsigned.exitCode()).as(unsigned.output()).isZero();
+        for (Installer installer : Installer.values()) {
+            if (installer.script.equals(windows.script)) {
+                signedRelease(installer, text -> text);
+                Result signed = sandbox.run(Shell.CMD, script, arguments, variables);
+                assertThat(signed.exitCode()).as(signed.output()).isZero();
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(WindowsScript.class)
+    @DisplayName("a Windows script starts no Java that is given behind a junction")
+    void linkedJava(WindowsScript windows) throws Exception {
+        Path script = sandbox.copy(Shell.CMD, windows.script);
+        List<String> base = windows.arguments(this);
+        Path runtime = Files.createDirectory(sandbox.root().resolve("runtime"));
+        Files.writeString(runtime.resolve("java.exe"), "no program");
+        Path link = sandbox.root().resolve("java");
+        DirectoryLinks.createDirectoryLink(link, runtime);
+
+        Result result = sandbox.run(Shell.CMD, script, with(base, "--java=" + link.resolve("java.exe")));
+        assertRefused(result);
+        assertThat(result.output()).contains("\"--java\" crosses a link or junction");
     }
 
     @ParameterizedTest
@@ -313,7 +507,10 @@ class DeployScriptsBoundaryTest {
     }
 
     private void assertPrivate(Shell shell, Path script, List<String> arguments) throws Exception {
-        BroadAccess.open(sandbox.stagingParent(shell));
+        boolean windowsFolder = DeployScriptSandbox.stagesInWindowsFolder(shell);
+        if (!windowsFolder) {
+            BroadAccess.open(sandbox.stagingParent(shell));
+        }
         Path access = sandbox.root().resolve("access");
 
         Result result = sandbox.run(shell, script, arguments, Map.of(DeployScriptSandbox.ACCESS, access.toString()));
@@ -322,10 +519,13 @@ class DeployScriptsBoundaryTest {
             case CMD -> {
                 FileSystem files = access.getFileSystem();
                 WellKnownAccounts host = WellKnownAccounts.host();
-                assertThat(Files.readAllLines(access)).containsExactlyInAnyOrder(
-                        ProcessAccount.principal(files).getName(),
+                List<String> accounts = new ArrayList<>(List.of(
                         ServicePrincipalAcl.principal(files, WellKnownAccount.SYSTEM, host).getName(),
-                        ServicePrincipalAcl.principal(files, WellKnownAccount.ADMINISTRATORS, host).getName());
+                        ServicePrincipalAcl.principal(files, WellKnownAccount.ADMINISTRATORS, host).getName()));
+                if (!windowsFolder) {
+                    accounts.add(ProcessAccount.principal(files).getName());
+                }
+                assertThat(Files.readAllLines(access)).containsExactlyInAnyOrderElementsOf(accounts);
             }
             case SH -> assertThat(Files.readAllLines(access)).containsExactly("rwx------");
         }
@@ -343,10 +543,13 @@ class DeployScriptsBoundaryTest {
         assertThat(result.arguments()).startsWith("host-update", "apply").containsAll(base);
 
         List<String> refused = new ArrayList<>(List.of("--name=X", "--name=x-", "--name=x-admin", "--name=" + "a".repeat(24),
-                "--name=", "--lib=", "--java=", "--lib=C:rel", "--java=C:rel", "--unknown=1", "--mcp-port=65536", "--admin-port=65536"));
+                "--name=", "--lib=", "--java=", "--unknown=1"));
         ReleaseOptionVectors.INVALID_REPOSITORIES.forEach(value -> refused.add("--repo=" + value));
+        ReleaseOptionVectors.INVALID_PORTS.forEach(value -> refused.addAll(List.of("--mcp-port=" + value, "--admin-port=" + value)));
+        ReleaseOptionVectors.INVALID_PATHS.forEach(
+                value -> refused.addAll(List.of("--lib=" + value, "--etc=" + value, "--java=" + value)));
         for (String value : ReleaseOptionVectors.INVALID_HEALTH_CEILINGS) {
-            refused.addAll(List.of("--health-ceiling=" + value, "--mcp-port=" + value, "--admin-port=" + value));
+            refused.add("--health-ceiling=" + value);
         }
         for (String option : refused) {
             assertRefused(sandbox.run(shell, script, with(base, option)));
@@ -394,6 +597,19 @@ class DeployScriptsBoundaryTest {
 
     private static List<String> baseArguments(Installer installer, Path jars) {
         return List.of("--jars=" + jars, "--java=" + DeployScriptSandbox.java(), installer.flag);
+    }
+
+    private static List<String> downloadArguments(Installer installer, String version) {
+        return List.of("--version=" + version, "--java=" + DeployScriptSandbox.java(), installer.flag);
+    }
+
+    /** Lets the downloads find the files of the release. */
+    private void serve(Path release) throws IOException {
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(release)) {
+            for (Path file : files) {
+                Files.copy(file, sandbox.served().resolve(file.getFileName()), StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
     }
 
     private List<String> updaterArguments() throws IOException {

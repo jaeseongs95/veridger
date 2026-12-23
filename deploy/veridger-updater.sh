@@ -48,9 +48,12 @@ check_no_symlink_ancestors() {
 is_repo() {
   case $1 in
     *[!A-Za-z0-9_./-]*|*..*|/*|*/|./*|*/.|*/*/*) return 1 ;;
-    */*) return 0 ;;
+    */*) ;;
     *) return 1 ;;
   esac
+  owner=${1%%/*}
+  project=${1#*/}
+  [ "${#owner}" -le 100 ] && [ "${#project}" -le 100 ]
 }
 # At most nine digits, which every number of the shell and of the Java command can hold.
 is_positive() {
@@ -94,6 +97,9 @@ is_repo "$REPO" || die "invalid repo"
 
 [ -n "$LIB" ] || LIB=/opt/$NAME
 [ -n "$ETC" ] || ETC=/etc/$NAME
+for path in "$LIB" "$ETC"; do
+  case $path in //*|[!/]*) die "expected an absolute path: $path" ;; esac
+done
 check_no_symlink_ancestors "$LIB" "lib directory"
 check_no_symlink_ancestors "$ETC" "etc directory"
 [ ! -L "$ETC/update" ] && [ ! -L "$ETC/update/request.properties" ] || die "refused symbolic link in update path"

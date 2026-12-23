@@ -332,16 +332,10 @@ class HostDatabaseUpdateTest {
             stepThroughRelease1702(schema);
             int result = migrate(candidate, backup);
             assertThat(result).as("candidate migration exit code (see the migration log)").isZero();
-            assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")
-                    .param("script", "V56__test_case_catalog_v17.sql").query(String.class).single()).isEqualTo("SUCCEEDED");
-            assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")
-                    .param("script", "V57__oauth_pending_consent_state.sql").query(String.class).single()).isEqualTo("SUCCEEDED");
-            assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")
-                    .param("script", "V58__enum_value_lists_from_code.sql").query(String.class).single()).isEqualTo("SUCCEEDED");
-            assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")
-                    .param("script", "V59__test_case_alias_project_keys.sql").query(String.class).single()).isEqualTo("SUCCEEDED");
-            assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")
-                    .param("script", "V60__test_run_publish_indexes.sql").query(String.class).single()).isEqualTo("SUCCEEDED");
+            assertThat(jdbc.sql("SELECT version || '/' || outcome FROM schema_history ORDER BY version, attempt")
+                    .query(String.class).list()).containsExactlyElementsOf(shippedVersions().stream()
+                            .map(version -> version + "/SUCCEEDED").toList());
+            assertSchemaOfTheNewestVersion(schema, jdbc);
             assertThat(jdbc.sql("SELECT character_maximum_length FROM information_schema.columns "
                     + "WHERE table_schema = :schema AND table_name = 'oauth_pending_consent' AND column_name = 'client_state'")
                     .param("schema", schema.name()).query(Integer.class).single()).isEqualTo(4096);
@@ -356,6 +350,28 @@ class HostDatabaseUpdateTest {
                     .containsEntry("item_kind", "issue").containsEntry("item_id", "LEGACY-I-0001");
             assertThat(output.getAll().contains(secret)).isFalse();
         }
+    }
+
+    private static List<Integer> shippedVersions() {
+        return MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION).stream()
+                .map(MigrationFile::version).toList();
+    }
+
+    /** What the files of 17.0.2 (V56) and of this major version leave: their tables, columns, constraints and codes. */
+    private static void assertSchemaOfTheNewestVersion(TestSchema schema, JdbcClient jdbc) {
+        assertThat(jdbc.sql("SELECT table_name FROM information_schema.tables WHERE table_schema = :schema")
+                .param("schema", schema.name()).query(String.class).list())
+                .contains("test_case_seq", "test_case_milestone", "test_case_test", "test_case_spec", "test_result_part",
+                        "history_milestone", "test_tag", "test_case_tag")
+                .doesNotContain("test_plan_head", "test_plan_rev", "test_plan_member", "test_plan_diff", "test_plan_decision");
+        assertThat(jdbc.sql("SELECT code FROM common_code WHERE code_group = 'TEST_CASE_KIND' ORDER BY sort_order")
+                .query(String.class).list()).containsExactlyInAnyOrder("UNIT", "INT", "E2E", "SEC", "UI", "CLI", "MIG", "MANUAL");
+        assertThat(jdbc.sql("SELECT column_name FROM information_schema.columns "
+                + "WHERE table_schema = :schema AND table_name = 'test_case'").param("schema", schema.name())
+                .query(String.class).list()).contains("inputs", "postconditions", "environment").doesNotContain("case_tags");
+        assertThat(jdbc.sql("SELECT conname FROM pg_constraint WHERE contype = 'c' AND connamespace = "
+                + "(SELECT oid FROM pg_namespace WHERE nspname = :schema)").param("schema", schema.name())
+                .query(String.class).list()).as("constraints of a condition").isEmpty();
     }
 
     /** Migrates the schema with the shipped files up to the last one of release 17.0.2, as that release did. */

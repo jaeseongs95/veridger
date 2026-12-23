@@ -27,8 +27,16 @@ import org.veridger.testing.HostShells;
 @VeridgerKind("UNIT")
 class ContainerHealthcheckTest {
 
+    private static final String PROC_DIR = "PROC_DIR=\"/proc\"";
+
     @TempDir
     private Path work;
+
+    /** Puts a process of the container that runs the JAR of the component into the folder that the check reads. */
+    private void running(int process, String component) throws IOException {
+        Path folder = Files.createDirectories(work.resolve("proc").resolve(String.valueOf(process)));
+        Files.writeString(folder.resolve("cmdline"), "java\0-jar\0/opt/veridger/lib/ledger-" + component + ".jar\0");
+    }
 
     /** What the check printed and how it ended. */
     private record Outcome(String output, int exitCode) {}
@@ -39,7 +47,9 @@ class ContainerHealthcheckTest {
         Path wget = Files.writeString(work.resolve("wget"),
                 "#!/bin/sh\nfor last; do :; done\nprintf '%s' \"$last\"\nexit " + answer + "\n");
         assertThat(wget.toFile().setExecutable(true) || Files.isExecutable(wget)).isTrue();
-        Files.copy(BuildScriptRulesTest.repoRoot().resolve("deploy/docker/healthcheck.sh"), work.resolve("healthcheck.sh"));
+        String script = Files.readString(BuildScriptRulesTest.repoRoot().resolve("deploy/docker/healthcheck.sh"));
+        assertThat(script).contains(PROC_DIR);
+        Files.writeString(work.resolve("healthcheck.sh"), script.replace(PROC_DIR, "PROC_DIR=\"./proc\""));
         ProcessBuilder builder = new ProcessBuilder(shell.toString(), "healthcheck.sh").directory(work.toFile())
                 .redirectErrorStream(true);
         ChildEnvironment.remove(builder.environment(), "VERIDGER_COMPONENT", "SERVER_PORT");
@@ -86,5 +96,23 @@ class ContainerHealthcheckTest {
     @DisplayName("An unknown component is unhealthy, and no server is asked")
     void anUnknownComponentIsUnhealthy() throws IOException, InterruptedException {
         assertThat(check(0, Map.of("VERIDGER_COMPONENT", "other"))).isEqualTo(new Outcome("", 1));
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    @DisplayName("The component that runs is checked when the argument of the entry point chose another one than the variable")
+    void theRunningComponentIsChecked() throws IOException, InterruptedException {
+        running(1, "admin-web");
+        running(7, "cli");
+        assertThat(check(0, Map.of("VERIDGER_COMPONENT", "mcp-server")))
+                .isEqualTo(new Outcome("http://127.0.0.1:8865/healthz", 0));
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    @DisplayName("The CLI is healthy also when only the argument of the entry point chose it")
+    void theRunningCliIsHealthy() throws IOException, InterruptedException {
+        running(1, "cli");
+        assertThat(check(4, Map.of())).isEqualTo(new Outcome("", 0));
     }
 }

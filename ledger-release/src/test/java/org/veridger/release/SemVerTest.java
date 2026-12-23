@@ -16,12 +16,12 @@ class SemVerTest {
     @DisplayName("Parses strict MAJOR.MINOR.PATCH with optional v prefix and rejects pre-releases, malformed text, and overflow")
     void parsesStrictVersionsOnly() {
         assertThat(SemVer.parse("v4.1.0")).contains(new SemVer(4, 1, 0));
-        assertThat(SemVer.parse(" 12.34.56 ")).contains(new SemVer(12, 34, 56));
+        assertThat(SemVer.parse("12.34.56")).contains(new SemVer(12, 34, 56));
         assertThat(SemVer.parse("0.0.0")).contains(new SemVer(0, 0, 0));
 
         assertThat(SemVer.parse(null)).isEmpty();
         for (String invalid : List.of("", "v4.1", "v4.1.0-rc1", "v4.1.0+build.1", "4.1.0.2", "V4.1.0",
-                "nightly", "v999999999999.0.0")) {
+                "nightly", "v999999999999.0.0", " 4.1.0", "4.1.0 ", "4.1.0\n")) {
             assertThat(SemVer.parse(invalid)).as(invalid).isEmpty();
         }
     }

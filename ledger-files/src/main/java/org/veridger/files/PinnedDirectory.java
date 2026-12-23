@@ -67,6 +67,16 @@ public sealed interface PinnedDirectory extends AutoCloseable
     }
 
     /**
+     * What tells the file at {@code file}, which has {@code attributes}, from every other file: the key of the file system, or
+     * where it gives none (Windows) the volume and the index of the file, read without following a link. {@code null} when the
+     * host tells neither.
+     */
+    static @Nullable Object fileKey(Path file, BasicFileAttributes attributes) throws IOException {
+        Object key = attributes.fileKey();
+        return key == null && WindowsPinnedDirectory.isSupported() ? WindowsPinnedDirectory.fileKey(file) : key;
+    }
+
+    /**
      * Returns the absolute path passed when this handle was opened (or resolved from its parent for
      * {@link #openDirectory(String)}).
      */

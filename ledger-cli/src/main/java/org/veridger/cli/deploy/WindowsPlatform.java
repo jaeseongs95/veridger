@@ -20,6 +20,7 @@ import org.veridger.files.FileKind;
 import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.WellKnownAccount;
 import org.veridger.cli.CliOptions;
+import org.veridger.cli.CliPaths;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.deploy.DeployLayout.Platform;
@@ -117,7 +118,7 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
 
     @Override
     public List<Path> wrappers(ApplicationArguments arguments) {
-        return List.of(Path.of(CliOptions.required(arguments, DeployOptions.WINSW)));
+        return List.of(CliPaths.given(CliOptions.required(arguments, DeployOptions.WINSW), ErrorCode.INVALID_OPTION_VALUE));
     }
 
     @Override

@@ -457,16 +457,7 @@ public record InstallOptions(
     }
 
     private static int resolvePort(@Nullable String raw, int defaultPort, String option) {
-        int port;
-        if (raw == null) {
-            port = defaultPort;
-        } else {
-            try {
-                port = Integer.parseInt(raw.strip());
-            } catch (NumberFormatException invalid) {
-                throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, invalid, option);
-            }
-        }
+        int port = raw == null ? defaultPort : DeployForms.requirePort(raw, option);
         requireValidPort(port, option);
         return port;
     }

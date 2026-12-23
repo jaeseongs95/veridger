@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Strict {@code MAJOR.MINOR.PATCH} semantic version parsed from a release tag ({@code v4.1.0} or {@code 4.1.0}). A number has
- * no leading zero (Semantic Versioning 2.0.0, item 2), so one version has one text.
+ * no leading zero (Semantic Versioning 2.0.0, item 2), so one version has one text; a blank around it is not cut off.
  */
 public record SemVer(int major, int minor, int patch) implements Comparable<SemVer> {
 
@@ -21,7 +21,7 @@ public record SemVer(int major, int minor, int patch) implements Comparable<SemV
         if (raw == null) {
             return Optional.empty();
         }
-        Matcher matcher = PATTERN.matcher(raw.trim());
+        Matcher matcher = PATTERN.matcher(raw);
         if (!matcher.matches()) {
             return Optional.empty();
         }

@@ -11,6 +11,7 @@ import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.CharacterCodingException;
@@ -225,12 +226,19 @@ final class TransferHttp {
         return request.timeout().orElse(CALL_TIMEOUT);
     }
 
+    /** The request whose head must also arrive before the whole exchange is over. */
+    private static HttpRequest within(ResponseDeadline deadline, HttpRequest request) throws HttpTimeoutException {
+        Duration left = deadline.remaining();
+        return request.timeout().filter(own -> own.compareTo(left) <= 0).isPresent() ? request
+                : HttpRequest.newBuilder(request, (_, _) -> true).timeout(left).build();
+    }
+
     /** Sends the request and sorts the answer; only a transport failure is thrown here. */
     private Exchange exchange(HttpClient client, HttpRequest request, URI base, Duration wholeExchange) {
         ResponseDeadline deadline = ResponseDeadline.after(wholeExchange);
         HttpResponse<InputStream> response;
         try {
-            response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            response = client.send(within(deadline, request), HttpResponse.BodyHandlers.ofInputStream());
         } catch (IOException failure) {
             throw failed(base, failure.getClass().getSimpleName(), failure);
         } catch (IllegalArgumentException malformed) {

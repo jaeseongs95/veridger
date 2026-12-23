@@ -291,6 +291,8 @@ class RenderDeployCommandTest {
                 Arguments.of(new String[] { JAVA, URL, "--app-account=a;b" }, ErrorCode.INVALID_DEPLOY_VALUE, ExitStatus.USAGE),
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--platform=macos" }, ErrorCode.INVALID_DEPLOY_VALUE, ExitStatus.USAGE),
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--mcp-port=80" }, ErrorCode.INVALID_DEPLOY_VALUE, ExitStatus.USAGE),
+                Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--mcp-port=+8765" }, ErrorCode.INVALID_DEPLOY_VALUE, ExitStatus.USAGE),
+                Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--admin-port=08865" }, ErrorCode.INVALID_DEPLOY_VALUE, ExitStatus.USAGE),
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--force" }, ErrorCode.UNKNOWN_OPTION, ExitStatus.USAGE),
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--schema" }, ErrorCode.MISSING_OPTION_VALUE, ExitStatus.USAGE),
                 // PCS-002: the options of the site and of the certificate no longer exist

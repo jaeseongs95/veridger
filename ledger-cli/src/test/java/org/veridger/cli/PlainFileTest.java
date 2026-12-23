@@ -12,6 +12,7 @@ import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributeView;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
 import org.junit.jupiter.api.DisplayName;
@@ -50,6 +51,23 @@ class PlainFileTest {
                 .hasMessageContaining("changed since it was checked");
         // the refused channel is closed: Windows would not delete a file that is still open
         Files.delete(file);
+    }
+
+    @Test
+    @DisplayName("another file with the size and all the times of the one that was looked at is refused")
+    void refusesAFileWithTheSameSizeAndTimes() throws IOException {
+        Path file = Files.write(tmp.resolve("a.bin"), new byte[] {1, 2, 3});
+        FileTime time = FileTime.from(Instant.parse("2020-01-01T00:00:00Z"));
+        Files.getFileAttributeView(file, BasicFileAttributeView.class).setTimes(time, time, time);
+        PlainFile seen = PlainFile.inspect(file);
+        Path other = Files.write(tmp.resolve("b.bin"), new byte[] {4, 5, 6});
+        Files.move(file, tmp.resolve("away.bin"));
+        Files.move(other, file);
+        Files.getFileAttributeView(file, BasicFileAttributeView.class).setTimes(time, time, time);
+
+        assertThat(PlainFile.inspect(file)).usingRecursiveComparison().ignoringFields("fileKey").isEqualTo(seen);
+        assertThatThrownBy(() -> openAndClose(seen, file)).isInstanceOf(FileSystemException.class)
+                .hasMessageContaining("changed since it was checked");
     }
 
     @Test

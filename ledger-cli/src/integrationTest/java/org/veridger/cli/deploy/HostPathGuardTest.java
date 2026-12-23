@@ -12,6 +12,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.FieldSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
@@ -103,5 +105,30 @@ class HostPathGuardTest {
 
             assertRefusedAsAPlatform(prepare);
         }
+    }
+
+    @ParameterizedTest
+    @FieldSource("org.veridger.release.ReleaseOptionVectors#INVALID_PATHS")
+    @DisplayName("render-deploy and prepare-host refuse a path that every other entry point refuses, for each option that takes one, and write nothing")
+    void refusesInvalidPaths(String path, Cli cli) {
+        String root = "--root=" + tmp.resolve("root");
+        String jars = "--jars=" + tmp.resolve("no-jars");
+        String driver = "--driver-jar=" + tmp.resolve("no-driver.jar");
+        for (String command : List.of("render-deploy", "prepare-host")) {
+            Outcome outcome = run(cli, command, WINDOWS, "prepare-host".equals(command)
+                    ? new String[] { "--root=" + path, jars, driver, "--winsw=" + tmp.resolve("no-winsw.exe") }
+                    : new String[] { "--root=" + path });
+            assertThat(outcome.code()).as(command).contains(ErrorCode.INVALID_DEPLOY_VALUE);
+            assertThat(outcome.refusal().orElseThrow().arguments()).containsExactly(DeployOptions.ROOT);
+        }
+        for (String[] options : new String[][] {
+                { root, "--jars=" + path, driver, "--winsw=" + tmp.resolve("no-winsw.exe") },
+                { root, jars, "--driver-jar=" + path, "--winsw=" + tmp.resolve("no-winsw.exe") },
+                { root, jars, driver, "--winsw=" + path } }) {
+            Outcome outcome = run(cli, "prepare-host", WINDOWS, options);
+            assertThat(outcome.code()).as(String.join(" ", options)).contains(ErrorCode.INVALID_OPTION_VALUE);
+            assertThat(outcome.refusal().orElseThrow().arguments()).containsExactly(path);
+        }
+        assertThat(tmp.resolve("root")).doesNotExist();
     }
 }

@@ -248,7 +248,7 @@ jobs:
             echo "- Image: \`$IMAGE@$DIGEST\`"
             echo "- Tags: \`$TAGS\`"
             echo "- Revision: \`$REVISION\`"
-            echo "- Verify: \`gh attestation verify oci://$IMAGE@$DIGEST --repo $REPO\`"
+            echo "- Verify: \`gh attestation verify oci://$IMAGE@$DIGEST --repo $REPO --bundle-from-oci\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Log out of GHCR

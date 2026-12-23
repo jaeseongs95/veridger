@@ -300,6 +300,7 @@ class OAuthTokenCacheBoundaryTest {
         assertThatThrownBy(() -> lockExpectingFailure(unsettledCache))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("lock is not private");
+        assertThat(files("lock-")).as("the exposed lock file is not left for the next sign-in").isEmpty();
 
         AtomicInteger lockChecks = new AtomicInteger();
         OAuthTokenCache exposedCache = cache(JsonMapper.builder().build(), exposing(plain, "openExposure",

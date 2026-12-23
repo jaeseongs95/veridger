@@ -12,6 +12,7 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -26,6 +27,7 @@ import java.util.concurrent.TimeoutException;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.veridger.files.PrivateTemp;
 import org.veridger.hookclient.WindowsCommandLine;
 
 /**
@@ -255,16 +257,44 @@ public final class SystemHookAutostart implements HookAutostart {
         private record Captured(int exitCode, String stdout, String stderr, boolean timedOut) {
         }
 
-        /** Runs one process to its end or to the time limit; nothing of it, and no reader of its output, is left behind. */
+        /**
+         * Runs one process with its input from a file. A pipe would need a thread that fills it, and nothing can end that thread
+         * while a process that outlives the command keeps the pipe open without reading it.
+         */
         private static Captured capture(ProcessBuilder builder, Duration timeout, @Nullable String stdinText)
                 throws IOException, InterruptedException {
+            if (stdinText == null) {
+                return capture(builder, timeout);
+            }
+            Path folder = PrivateTemp.directory("veridger-hook-");
+            Path input = folder.resolve("stdin");
+            try {
+                Files.writeString(input, stdinText, StandardOpenOption.CREATE_NEW);
+                return capture(builder.redirectInput(input.toFile()), timeout);
+            } finally {
+                delete(input, folder);
+            }
+        }
+
+        /** Deletes the paths; one that is still in use is only told, because the outcome of the command counts. */
+        private static void delete(Path... paths) {
+            for (Path path : paths) {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (IOException inUse) {
+                    LOG.warn("a temporary path of an ended command is left behind: {}", path, inUse);
+                }
+            }
+        }
+
+        /** Runs one process to its end or to the time limit; nothing of it, and no reader of its output, is left behind. */
+        private static Captured capture(ProcessBuilder builder, Duration timeout) throws IOException, InterruptedException {
             Process process = builder.start();
             BoundedCollector stdout = BoundedCollector.start("hook-command-stdout", process.getInputStream());
             BoundedCollector stderr = BoundedCollector.start("hook-command-stderr", process.getErrorStream());
-            CompletableFuture<@Nullable IOException> stdin = new CompletableFuture<>();
-            Thread.ofVirtual().name("hook-command-stdin").start(() -> stdin.complete(sendStdin(process, stdinText)));
             boolean exited = false;
             try {
+                process.getOutputStream().close();
                 exited = process.waitFor(timeout);
             } finally {
                 if (!exited) {
@@ -276,37 +306,9 @@ public final class SystemHookAutostart implements HookAutostart {
             if (!exited) {
                 return new Captured(-1, stdout.text(), stderr.text(), true);
             }
-            // A process that failed says more with its exit code and its output than the pipe it left unread.
-            if (process.exitValue() == 0) {
-                requireSent(stdin);
-            }
             stdout.requireRead();
             stderr.requireRead();
             return new Captured(process.exitValue(), stdout.text(), stderr.text(), false);
-        }
-
-        /** Writes the input and closes it; returns the failure when the process ended without reading all of it. */
-        private static @Nullable IOException sendStdin(Process process, @Nullable String stdinText) {
-            try (var input = process.getOutputStream()) {
-                if (stdinText != null) {
-                    input.write(stdinText.getBytes(StandardCharsets.UTF_8));
-                }
-                return null;
-            } catch (IOException unread) {
-                return unread;
-            }
-        }
-
-        /** Fails when the ended process did not read all of its input; a descendant can keep the pipe open, so the wait has an end. */
-        private static void requireSent(CompletableFuture<@Nullable IOException> stdin) throws IOException, InterruptedException {
-            try {
-                IOException unsent = stdin.get(GRACE.toNanos(), TimeUnit.NANOSECONDS);
-                if (unsent != null) {
-                    throw unsent;
-                }
-            } catch (ExecutionException | TimeoutException unread) {
-                throw new IOException("the command ended without reading its input", unread);
-            }
         }
 
         /** Ends the process and its descendants, by force after {@link #GRACE} or an interrupt, and waits until they are gone. */
