@@ -68,7 +68,6 @@ public class DeliverableQueryRepository {
             + "LEFT JOIN issue i ON d.target_entity = " + StateParameters.of(DeliverableTarget.ISSUE) + " AND i.id = d.target_id "
             + "LEFT JOIN spec s ON d.target_entity = " + StateParameters.of(DeliverableTarget.SPEC) + " AND s.id = d.target_id "
             + "LEFT JOIN task t ON d.target_entity = " + StateParameters.of(DeliverableTarget.TASK) + " AND t.id = d.target_id";
-    private static final String BY_ID = COLUMNS + TARGETS + " WHERE d.id = :id";
 
     /**
      * The columns of a list of one project, with the place of the row: the newest deliverable comes first. In the order of the id
@@ -168,9 +167,13 @@ public class DeliverableQueryRepository {
                 .query(Long.class).single();
     }
 
+    private static String byId() {
+        return COLUMNS + TARGETS + " WHERE d.id = :id";
+    }
+
     /** One deliverable by its id. */
     public Optional<Row> find(long id) {
-        return jdbc.sql(BY_ID).param("id", id)
+        return jdbc.sql(byId()).param("id", id)
                 .query((rs, _) -> row(rs)).optional();
     }
 

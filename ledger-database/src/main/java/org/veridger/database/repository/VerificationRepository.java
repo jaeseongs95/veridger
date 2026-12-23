@@ -112,7 +112,6 @@ public class VerificationRepository {
             + "(SELECT COUNT(*) FROM verification_retraction r WHERE r.verification_id = v.id) AS retracted, "
             + "(SELECT COUNT(*) FROM verification_item i WHERE i.verification_id = v.id) AS items, "
             + ITEM_COUNTS + " FROM verification v";
-    private static final String SUMMARY_BY_ID = SUMMARY_SELECT + " WHERE v.id = :id";
 
     private static final String SUMMARY_COLUMNS = SUMMARY_SELECT
             + " JOIN verification_target t ON t.verification_id = v.id WHERE ";
@@ -278,9 +277,13 @@ public class VerificationRepository {
                 rs.getLong("ver_no"))).optional();
     }
 
+    private static String byId() {
+        return SUMMARY_SELECT + " WHERE v.id = :id";
+    }
+
     /** Direct primary-key summary lookup of one record without scanning the target's history. */
     public Optional<Summary> summaryById(String id) {
-        return jdbc.sql(SUMMARY_BY_ID)
+        return jdbc.sql(byId())
                 .param("id", id)
                 .query((rs, _) -> summary(rs))
                 .optional();
