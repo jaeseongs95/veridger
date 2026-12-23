@@ -29,6 +29,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.veridger.testing.ArchitectureRules;
 import org.w3c.dom.Document;
 
@@ -284,7 +285,7 @@ class AdapterRepositoryContractTest {
     @DisplayName("JS adapter regression suite (adapters/js/test_adapters.js) executes under Node.js and passes cleanly")
     void jsAdapterRegressionSuitePassesUnderNode() throws Exception {
         Path root = repoRoot();
-        Optional<Path> node = allOnPath("node").stream().findFirst();
+        Optional<Path> node = allOnPath(System.getenv("PATH"), "node").stream().findFirst();
         assertThat(node)
                 .as("node executable not found on PATH; required to execute adapters/js/test_adapters.js")
                 .isPresent();
@@ -326,12 +327,24 @@ class AdapterRepositoryContractTest {
     private record ProcessResult(boolean finished, int exitCode, String output) {
     }
 
+    @Test
+    @DisplayName("A Python is looked for folder by folder of the PATH, so the virtual environment in front wins over a python3 behind it")
+    void theFirstFolderOfThePathGivesThePython(@TempDir Path tmp) throws IOException {
+        Path environment = Files.createDirectory(tmp.resolve("environment"));
+        Path system = Files.createDirectory(tmp.resolve("system"));
+        List<Path> expected = List.of(environment.resolve("python"), system.resolve("python3"), system.resolve("python"));
+        for (Path file : expected) {
+            Files.createFile(file);
+            assertThat(file.toFile().setExecutable(true)).as("%s is executable", file).isTrue();
+        }
+
+        assertThat(allOnPath(environment + File.pathSeparator + system, "python3", "python")).isEqualTo(expected);
+    }
+
     private static Optional<Path> findPythonWithPytest(Path workDir) throws InterruptedException {
-        for (String name : List.of("python3", "python")) {
-            for (Path candidate : allOnPath(name)) {
-                if (hasPytest(candidate, workDir)) {
-                    return Optional.of(candidate);
-                }
+        for (Path candidate : allOnPath(System.getenv("PATH"), "python3", "python")) {
+            if (hasPytest(candidate, workDir)) {
+                return Optional.of(candidate);
             }
         }
         return Optional.empty();
@@ -358,8 +371,8 @@ class AdapterRepositoryContractTest {
         return proc.exitValue() == 0;
     }
 
-    private static List<Path> allOnPath(String name) {
-        String path = System.getenv("PATH");
+    /** The programs of these names on the {@code path}, in the order of its folders and in each folder in the order of the names. */
+    private static List<Path> allOnPath(@Nullable String path, String... names) {
         if (path == null || path.isBlank()) {
             return List.of();
         }
@@ -368,10 +381,12 @@ class AdapterRepositoryContractTest {
             if (dir.isBlank()) {
                 continue;
             }
-            for (String candidateName : List.of(name, name + ".exe")) {
-                Path file = Path.of(dir.strip(), candidateName);
-                if (Files.isRegularFile(file) && Files.isExecutable(file)) {
-                    found.add(file);
+            for (String name : names) {
+                for (String candidateName : List.of(name, name + ".exe")) {
+                    Path file = Path.of(dir.strip(), candidateName);
+                    if (Files.isRegularFile(file) && Files.isExecutable(file)) {
+                        found.add(file);
+                    }
                 }
             }
         }

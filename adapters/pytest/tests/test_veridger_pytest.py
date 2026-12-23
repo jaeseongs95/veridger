@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import io
 import itertools
 import json
@@ -1142,36 +1143,50 @@ def test_static_discovery_never_reads_through_a_link_or_a_device_name(tmp_path: 
     assert [row["name"] for row in _read_ndjson(out)[1:]] == ["test_own.test_own"]
 
 
-def test_an_installed_package_loads_the_plugin_once_whether_or_not_it_is_named(tmp_path: Path) -> None:
-    """The package as pip installs it (the modules and the entry points of pyproject.toml in a .dist-info): pytest loads
-    the plugin by its entry point, and naming it again with -p does not register it a second time."""
-    project = tomllib.loads((ADAPTER_DIR / "pyproject.toml").read_text(encoding="utf-8"))
-    name, version = project["project"]["name"], project["project"]["version"]
-    site = tmp_path / "site"
-    dist_info = site / f"{name.replace('-', '_')}-{version}.dist-info"
-    dist_info.mkdir(parents=True)
-    (dist_info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n", encoding="utf-8")
-    entry_points = project["project"]["entry-points"]["pytest11"]
-    (dist_info / "entry_points.txt").write_text(
-        "[pytest11]\n" + "".join(f"{key} = {target}\n" for key, target in entry_points.items()), encoding="utf-8")
-    for module in project["tool"]["setuptools"]["py-modules"]:
-        shutil.copyfile(ADAPTER_DIR / f"{module}.py", site / f"{module}.py")
+def test_the_package_that_pip_installs_loads_the_plugin_once_whether_or_not_it_is_named(tmp_path: Path) -> None:
+    """The wheel of the package in a virtual environment of its own: pytest loads the plugin by its entry point, naming it
+    with -p does not register it a second time, and the package holds every module that a run needs."""
+    for tool in ("pip", "setuptools"):
+        if importlib.util.find_spec(tool) is None:
+            pytest.fail(f"{sys.executable} has no {tool}, which builds the package; install the tools of these tests with "
+                        "python -m pip install --require-hashes -r .github/scripts/pytest-requirements.txt")
+    env = {key: value for key, value in os.environ.items() if not key.startswith(("PYTHON", "PYTEST_", "PIP_", "VERIDGER_"))}
+
+    def python(executable: Path | str, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([str(executable), "-B", *args], cwd=str(tmp_path), env=env, capture_output=True, encoding="utf-8",
+                              errors="replace", check=False, stdin=subprocess.DEVNULL)
+
+    # setuptools writes build/ and an egg-info beside the sources, so it gets a copy of them
+    source, wheels, home = tmp_path / "source", tmp_path / "wheels", tmp_path / "venv"
+    shutil.copytree(ADAPTER_DIR, source, ignore=shutil.ignore_patterns("tests", "__pycache__", "build", "*.egg-info"))
+    pip = ("-m", "pip", "--isolated", "--disable-pip-version-check")
+    built = python(sys.executable, *pip, "wheel", "--no-index", "--no-deps", "--no-build-isolation", f"--wheel-dir={wheels}", str(source))
+    assert built.returncode == 0, built.stdout + built.stderr
+    [wheel] = wheels.iterdir()
+    made = python(sys.executable, "-m", "venv", "--without-pip", str(home))
+    assert made.returncode == 0, made.stdout + made.stderr
+    installed_python = home / ("Scripts/python.exe" if (home / "Scripts").is_dir() else "bin/python")
+    installed = python(sys.executable, *pip, f"--python={installed_python}", "install", "--no-index", "--no-deps", str(wheel))
+    assert installed.returncode == 0, installed.stdout + installed.stderr
+    asked = python(installed_python, "-c", "import sysconfig; print(sysconfig.get_path('purelib'))")
+    assert asked.returncode == 0, asked.stderr
+    # pytest itself comes from the environment of these tests, as nothing may be downloaded
+    (Path(asked.stdout.strip()) / "pytest_of_the_tests.pth").write_text(f"{Path(pytest.__file__).parents[1]}\n", encoding="utf-8")
+
+    project = tmp_path / "project"
+    _write(project, "test_installed.py", f"import sys\nfrom pathlib import Path\n\nimport veridger_pytest\n{UNIT_MODULE}"
+           f'@veridger_case("{_case(1)}")\ndef test_one():\n'
+           "    assert Path(veridger_pytest.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())\n")
     # a module that is not collected needs the static discovery, so the package has to hold it
-    suite = _write(tmp_path, "test_installed.py", f"import pytest\n{UNIT_MODULE}pytest.importorskip('no_such_module')\n\n\ndef test_one():\n    pass\n")
-    env = {key: value for key, value in os.environ.items()
-           if key not in ("PYTHONPATH", "PYTEST_ADDOPTS", "PYTEST_PLUGINS", "PYTEST_DISABLE_PLUGIN_AUTOLOAD")}
-    env["PYTHONPATH"] = str(site)
-    for named in ([], ["-p", "veridger_pytest"]):
-        manifest_out = tmp_path / f"installed-{len(named)}.ndjson"
-        proc = subprocess.run(
-            [sys.executable, "-B", "-m", "pytest", *named, "-p", "no:cacheprovider", "--collect-only", "-q",
-             f"--rootdir={tmp_path}", f"--veridger-manifest={manifest_out}", f"--veridger-project-root={tmp_path}",
-             str(suite)],
-            cwd=str(tmp_path), env=env, capture_output=True, text=True, check=False,
-            stdin=subprocess.DEVNULL,
-        )
-        assert proc.returncode == pytest.ExitCode.NO_TESTS_COLLECTED, (named, proc.stdout, proc.stderr)
-        assert [row["name"] for row in _read_ndjson(manifest_out)[1:]] == ["test_installed.test_one"], named
+    _write(project, "test_skipped.py", f"import pytest\n{UNIT_MODULE}pytest.importorskip('no_such_module')\n\n\n"
+           f'@veridger_case("{_case(2)}")\ndef test_two():\n    pass\n')
+    for named in ((), ("-p", "veridger_pytest")):
+        manifest_out, results_out = (tmp_path / f"{kind}-{len(named)}.ndjson" for kind in ("manifest", "results"))
+        proc = python(installed_python, "-m", "pytest", *named, "-p", "no:cacheprovider", f"--rootdir={project}",
+                      f"--veridger-manifest={manifest_out}", f"--veridger-results={results_out}", str(project))
+        assert proc.returncode == 0, (named, proc.stdout, proc.stderr)
+        assert sorted(row["name"] for row in _read_ndjson(manifest_out)[1:]) == ["test_installed.test_one", "test_skipped.test_two"], named
+        assert {row["case_id"]: row["outcome"] for row in _read_ndjson(results_out)[1:]} == {_case(1): "PASS", _case(2): "SKIP"}, named
 
 
 class NoNotes(OSError):

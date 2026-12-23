@@ -15,6 +15,8 @@ JDK 25와 Gradle 래퍼만 있으면 되며, 래퍼가 Gradle을 직접 내려�
 런타임 클래스패스에 없는지 확인합니다. `ledger-cli`의 문서 시험은 영문·국문 README, 가이드,
 릴리스 노트를 코드와 대조합니다.
 
+pytest 어댑터 시험에는 `.github/scripts/pytest-requirements.txt`의 도구를 설치한 Python이 `PATH`에 있어야 합니다. 가상 환경에 `python -m pip install --require-hashes -r .github/scripts/pytest-requirements.txt`로 설치합니다.
+
 `ledger-system-test`의 시스템 시험에도 같은 PostgreSQL과 빌드된 jar가 필요합니다. 이 시험은 설치 명령, `ledger-cli.jar`,
 `ledger-mcp-server.jar`, 훅(가벼운 클라이언트와 상주 프로그램)을 각각 별도의 Java 프로세스로 시험 데이터베이스에 대해 실행하므로, 빌드가 시험 전에 jar를 먼저 만듭니다.
 `./gradlew build`에 포함되며, `./gradlew :ledger-system-test:systemTest`로 단독 실행할 수 있습니다.

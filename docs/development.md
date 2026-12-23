@@ -15,6 +15,8 @@ The build compiles with warnings as errors, runs every module test against a run
 migration tool or Lombok is on a runtime classpath. The documentation tests of
 `ledger-cli` check the README files, guides and release notes against the code.
 
+The tests of the pytest adapter need a Python on the `PATH` with the tools of `.github/scripts/pytest-requirements.txt`; install them into a virtual environment with `python -m pip install --require-hashes -r .github/scripts/pytest-requirements.txt`.
+
 The system test of `ledger-system-test` needs that same PostgreSQL and the built jars: it runs the installation
 commands, `ledger-cli.jar`, `ledger-mcp-server.jar` and the hook jar as separate Java processes against the test database, so the build
 makes the jars before it runs the test. It is part of `./gradlew build`; `./gradlew :ledger-system-test:systemTest` runs it alone.
