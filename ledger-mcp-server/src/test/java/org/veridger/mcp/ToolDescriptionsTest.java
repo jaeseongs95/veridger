@@ -169,6 +169,10 @@ class ToolDescriptionsTest {
         assertThat(en("field.project_id")).contains("cannot move", "free text", "<PROJECT_CODE>-S-NNNN",
                 "<PROJECT_CODE>-T-NNNN", "child specs");
         assertThat(ko("field.project_id")).contains("옮길 수 없다", "자유 형식", "자식 명세");
+        for (String text : List.of(en("tool.ledger_task_save"), ko("tool.ledger_task_save"), en("field.project_id"),
+                ko("field.project_id"))) {
+            assertThat(text).contains("TEST_SCOPE_REDUCED");
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6601")

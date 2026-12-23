@@ -29,6 +29,7 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.ProjectId;
+import org.veridger.domain.value.VisibleText;
 import org.veridger.domain.workrule.RulesRevision;
 
 /**
@@ -82,7 +83,7 @@ public class RulesAckOperation extends WriteOperation<RulesAckCommand, RulesAckR
             throw ValidationException.invalid("rules_rev", ValidationReason.OUT_OF_RANGE, "0",
                     Long.toString(Long.MAX_VALUE));
         }
-        String sha = c.rulesSha256() == null || c.rulesSha256().isBlank() ? null : c.rulesSha256().trim();
+        String sha = VisibleText.text("rules_sha256", c.rulesSha256(), false, true);
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty()
                 .text("project_id", projectId.value())
                 .text("rules_rev", Long.toString(c.rulesRev()))

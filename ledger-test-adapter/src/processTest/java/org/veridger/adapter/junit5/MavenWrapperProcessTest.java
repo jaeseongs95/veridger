@@ -3,6 +3,7 @@
 package org.veridger.adapter.junit5;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.net.URISyntaxException;
@@ -166,6 +167,64 @@ class MavenWrapperProcessTest {
         }
     }
 
+    @ParameterizedTest
+    @EnumSource(MavenWrapper.class)
+    @DisplayName("a relative output of a run inside a link to a folder is refused before Maven runs, and the file behind the link stays")
+    void aRelativeOutputInsideALinkIsRefused(MavenWrapper wrapper) throws Exception {
+        assumeTrue(wrapper.seesTheLinkOfItsFolder(), "the system names the folder behind the link: no path holds a link");
+        Path folder = Files.createDirectory(tmp.resolve("kept"));
+        Files.createDirectory(folder.resolve("sub"));
+        Path manifest = Files.writeString(folder.resolve("manifest.ndjson"), STALE, StandardCharsets.UTF_8);
+
+        for (Path link : links(folder)) {
+            Map<Path, String> outputs = Map.of(link, "manifest.ndjson", link.resolve("sub"), "../manifest.ndjson");
+            for (Map.Entry<Path, String> output : outputs.entrySet()) {
+                Run run = run(wrapper, output.getKey(), output.getValue(), wrapper.text(tmp.resolve("results.ndjson")), true, 0);
+
+                assertThat(run.exit()).as("exit of the wrapper in %s:%n%s", output, run.output()).isNotZero();
+                assertThat(run.output()).contains("goes through a link");
+                assertThat(run.mavenRan()).isFalse();
+                assertThat(manifest).hasContent(STALE);
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(MavenWrapper.class)
+    @DisplayName("a relative output of a run in a plain folder is written there")
+    void aRelativeOutputInAPlainFolderIsWritten(MavenWrapper wrapper) throws Exception {
+        Path manifest = Files.writeString(tmp.resolve("manifest.ndjson"), STALE, StandardCharsets.UTF_8);
+
+        Run run = run(wrapper, tmp, "manifest.ndjson", "results.ndjson", true, 0);
+
+        assertThat(run.exit()).as("exit of the wrapper:%n%s", run.output()).isZero();
+        assertThat(manifest).hasContent(FRESH);
+        assertThat(tmp.resolve("results.ndjson")).hasContent(FRESH);
+    }
+
+    @ParameterizedTest
+    @EnumSource(MavenWrapper.class)
+    @DisplayName("a UNC or device path and a path with white space at an edge are refused as they are given, and the other output stays")
+    void anOutputWithAWrongTextIsRefused(MavenWrapper wrapper) throws Exception {
+        Path manifest = Files.writeString(tmp.resolve("manifest.ndjson"), STALE, StandardCharsets.UTF_8);
+        String good = wrapper.text(tmp.resolve("results.ndjson"));
+        Map<String, List<String>> wrong = Map.of(
+                "is a UNC or device path", List.of("\\\\host.invalid\\share\\r.ndjson", "//host.invalid/share/r.ndjson",
+                        "\\/host.invalid/share/r.ndjson", "/\\host.invalid/share/r.ndjson", "//?/C:/r.ndjson", "/??/C:/r.ndjson"),
+                "white space or a control character", List.of(" " + good, good + " ", "\t" + good));
+
+        for (Map.Entry<String, List<String>> refusal : wrong.entrySet()) {
+            for (String results : refusal.getValue()) {
+                Run run = run(wrapper, tmp, wrapper.text(manifest), results, true, 0);
+
+                assertThat(run.exit()).as("exit of the wrapper for '%s':%n%s", results, run.output()).isNotZero();
+                assertThat(run.output()).contains(refusal.getKey());
+                assertThat(run.mavenRan()).isFalse();
+                assertThat(manifest).hasContent(STALE);
+            }
+        }
+    }
+
     /** The links to a folder that this host has: a junction beside the usual one where cmd.exe makes it. */
     private List<Path> links(Path folder) throws IOException, InterruptedException {
         List<Path> links = new ArrayList<>(List.of(tmp.resolve("link")));
@@ -183,10 +242,16 @@ class MavenWrapperProcessTest {
 
     private Run run(MavenWrapper wrapper, Path manifest, Path results, boolean write, int exit)
             throws IOException, InterruptedException, URISyntaxException {
+        return run(wrapper, tmp, wrapper.text(manifest), wrapper.text(results), write, exit);
+    }
+
+    /** Runs the wrapper in {@code directory}, which PWD names as a shell that changed to it does. */
+    private Run run(MavenWrapper wrapper, Path directory, String manifest, String results, boolean write, int exit)
+            throws IOException, InterruptedException, URISyntaxException {
         Path log = tmp.resolve("maven-args.txt");
         Map<String, String> settings = Map.of("VERIDGER_FAKE_LOG", log.toString(), "VERIDGER_FAKE_WRITE", write ? "1" : "0",
-                "VERIDGER_FAKE_RC", Integer.toString(exit));
-        MavenWrapper.Run run = wrapper.run(tmp, tmp.resolve("wrapper.out"), launcher(wrapper), manifest, results, settings,
+                "VERIDGER_FAKE_RC", Integer.toString(exit), "PWD", directory.toString());
+        MavenWrapper.Run run = wrapper.run(directory, tmp.resolve("wrapper.out"), launcher(wrapper), manifest, results, settings,
                 "-Pveridger-tests");
         return new Run(run.exit(), run.output(), Files.exists(log));
     }

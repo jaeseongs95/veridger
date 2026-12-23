@@ -299,10 +299,18 @@ class UpdatePageScriptTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"400,Not read (HTTP 400).", "404,Not read (HTTP 404).", "429,Not read (HTTP 429).", "500,Server is restarting..."})
-    @DisplayName("/updates live polling asks less and less often after every refused answer and says why, and goes back to its "
-            + "pace and its text with the next good answer")
-    void livePollingBacksOffFromEveryRefusedAnswer(int status, String told, @TempDir Path dir) throws Exception {
+    @CsvSource(delimiter = '|', value = {
+        "400 | {} | Not read (HTTP 400).",
+        "404 | {} | Not read (HTTP 404).",
+        "429 | {} | Not read (HTTP 429).",
+        "500 | {} | Server is restarting...",
+        "200 | <html></html> | Not read (HTTP 200).",
+        "200 | {} | Not read (HTTP 200).",
+        "200 | null | Not read (HTTP 200)."
+    })
+    @DisplayName("/updates live polling asks less and less often after every refused or unreadable answer and says why, "
+            + "without loading the page again, and goes back to its pace and its text with the next good answer")
+    void livePollingBacksOffFromEveryRefusedAnswer(int status, String body, String told, @TempDir Path dir) throws Exception {
         String html = """
                 <!DOCTYPE html>
                 <html lang="en">
@@ -324,7 +332,8 @@ class UpdatePageScriptTest {
                 """;
         String before = """
                 "use strict";
-                const upd = { errors: [], delays: [], texts: [] };
+                const upd = { errors: [], delays: [], texts: [], reloads: 0 };
+                document.addEventListener("veridger:update-reload", (e) => { e.preventDefault(); upd.reloads += 1; });
                 window.addEventListener("error", (e) => upd.errors.push(String(e.message)));
                 window.addEventListener("unhandledrejection", (e) => upd.errors.push(String(e.reason)));
                 const realSetTimeout = window.setTimeout.bind(window);
@@ -340,11 +349,12 @@ class UpdatePageScriptTest {
                 };
                 window.fetch = async () => upd.delays.length === 6
                   ? { ok: true, status: 200, json: async () => ({ state: "STAGING", currentVersion: "15.0.2" }) }
-                  : { ok: false, status: %d, json: async () => ({}) };
-                """.formatted(status);
+                  : new Response('%s', { status: %d });
+                """.formatted(body, status);
 
         JsonNode result = runBrowserScenario(dir, html, before, "");
         assertThat(result.get("errors").size()).as("%s", result.get("errors")).isZero();
+        assertThat(result.get("reloads").asInt()).isZero();
         assertThat(result.get("delays").valueStream().map(JsonNode::asInt)).as("the pace of the poll")
                 .containsExactly(2000, 2000, 4000, 8000, 15000, 15000, 2000, 2000);
         assertThat(result.get("texts").valueStream().map(JsonNode::asString))

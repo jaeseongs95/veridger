@@ -93,7 +93,12 @@ call :check_positive || (echo veridger-updater.cmd: invalid health-ceiling& goto
 call :check_repo || (echo veridger-updater.cmd: invalid repo& goto :done)
 if not defined VU_LIB set "VU_LIB=C:\ProgramData\%VU_NAME%\lib"
 if not defined VU_ETC set "VU_ETC=C:\ProgramData\%VU_NAME%\etc"
-for %%P in ("%VU_LIB%" "%VU_ETC%" "%VU_ETC%\update" "%VU_ETC%\update\request.properties" "%VU_LIB%\ledger-cli.jar" "%VU_LIB%\.updater-java") do (set "VU_CHK=%%~P" & call :check_path "host path" || goto :done)
+rem These two come first and alone, because "for" leaves out a path with a wildcard.
+set "VU_CHK=%VU_LIB%"
+call :check_path "--lib" || goto :done
+set "VU_CHK=%VU_ETC%"
+call :check_path "--etc" || goto :done
+for %%P in ("%VU_ETC%\update" "%VU_ETC%\update\request.properties" "%VU_LIB%\ledger-cli.jar" "%VU_LIB%\.updater-java") do (set "VU_CHK=%%~P" & call :check_path "host path" || goto :done)
 if not exist "%VU_LIB%\ledger-cli.jar" (echo veridger-updater.cmd: missing ledger-cli.jar& goto :done)
 if not defined VU_JAVA if not exist "%VU_LIB%\.updater-java" (echo veridger-updater.cmd: missing .updater-java& goto :done)
 if not defined VU_JAVA for /f "usebackq delims=" %%L in ("%VU_LIB%\.updater-java") do if not defined VU_JAVA set "VU_JAVA=%%L"
@@ -121,12 +126,13 @@ rem without them), so nobody can replace the outer folder. cmd.exe cannot make a
 rem outer one has the rights of its parent for a moment; the files go into a folder that is made inside it once it is closed.
 set "VU_ID=veridger-update-%RANDOM%-%RANDOM%-%RANDOM%" & set "VU_ACCESS="
 set "VU_CHK=%SystemRoot%"
-call :check_links "Windows folder" || exit /b 1
+call :check_path "Windows folder" || exit /b 1
 set "VU_OUTER=%SystemRoot%\%VU_ID%"
 mkdir "%VU_OUTER%" >nul 2>&1 && goto :protect_stage
 if not defined LOCALAPPDATA (echo veridger-updater.cmd: LOCALAPPDATA is not set& exit /b 1)
+if not "%LOCALAPPDATA:"=%"=="%LOCALAPPDATA:"=_%" (echo veridger-updater.cmd: LOCALAPPDATA has a quote& exit /b 1)
 set "VU_CHK=%LOCALAPPDATA%"
-call :check_links "LOCALAPPDATA" || exit /b 1
+call :check_path "LOCALAPPDATA" || exit /b 1
 set "VU_OUTER=%LOCALAPPDATA%\%VU_ID%"
 mkdir "%VU_OUTER%" >nul 2>&1 || (echo veridger-updater.cmd: could not create a private directory& exit /b 1)
 rem The SID is the second quoted text; the first, the name of the user, can have a comma.
@@ -141,14 +147,13 @@ call :check_path "private directory" || (rmdir /s /q "%VU_OUTER%" & exit /b 1)
 exit /b 0
 
 :check_path
-rem Checks the absolute path VU_CHK and every folder above it that exists.
+rem Checks the absolute path VU_CHK and every folder above it that exists. It writes no file, because the private directory is
+rem not there yet when its parents are checked.
 if not "%VU_CHK:"=%"=="%VU_CHK:"=_%" (echo veridger-updater.cmd: refused path& exit /b 1)
-set VU_CHK> "%VU_STAGE%\value" || exit /b 1
-"%VU_FINDSTR%" /r "[&|<>^%%!*?;`']" "%VU_STAGE%\value" >nul
-if not "%ERRORLEVEL%"=="1" (echo veridger-updater.cmd: refused path& exit /b 1)
+set VU_CHK| "%VU_FINDSTR%" /r "[&|<>^%%!*?;`']" >nul
+if not "%ERRORLEVEL%"=="1" (echo veridger-updater.cmd: "%~1" uses a refused character& exit /b 1)
 set "VU_NORM=%VU_CHK:\=/%"
-if not "%VU_NORM:~1,2%"==":/" (echo veridger-updater.cmd: expected absolute drive path& exit /b 1)
-:check_links
+if not "%VU_NORM:~1,2%"==":/" (echo veridger-updater.cmd: "%~1" must be an absolute drive path& exit /b 1)
 rem Goes down from the drive, so a link is found also when the path steps back from it with "..".
 set "VU_REST=%VU_CHK:/=\%"
 if "%VU_REST:~0,1%"=="\" set "VU_REST=%CD:~0,2%%VU_REST%"

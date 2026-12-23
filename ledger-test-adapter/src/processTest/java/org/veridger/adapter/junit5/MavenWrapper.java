@@ -23,9 +23,19 @@ import org.veridger.testing.HostShells;
 enum MavenWrapper {
     POSIX {
         @Override
-        List<String> command(Path maven, Path manifest, Path results) {
-            return List.of(posixShell().toString(), slashes(script("veridger-maven.sh")), "--manifest-out=" + slashes(manifest),
-                    "--results-out=" + slashes(results), "--mvn=" + slashes(maven), "--");
+        List<String> command(Path maven, String manifest, String results) {
+            return List.of(posixShell().toString(), slashes(script("veridger-maven.sh")), "--manifest-out=" + manifest,
+                    "--results-out=" + results, "--mvn=" + slashes(maven), "--");
+        }
+
+        @Override
+        String text(Path output) {
+            return slashes(output);
+        }
+
+        @Override
+        boolean seesTheLinkOfItsFolder() {
+            return true;
         }
 
         /** The tools that the script calls (rm) are next to the shell, which a Windows PATH need not name. */
@@ -51,10 +61,15 @@ enum MavenWrapper {
     },
     POWERSHELL {
         @Override
-        List<String> command(Path maven, Path manifest, Path results) {
+        List<String> command(Path maven, String manifest, String results) {
             return List.of(powerShell().toString(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
-                    script("veridger-maven.ps1").toString(), "-ManifestOut", manifest.toString(), "-ResultsOut", results.toString(),
+                    script("veridger-maven.ps1").toString(), "-ManifestOut", manifest, "-ResultsOut", results,
                     "-Maven", maven.toString());
+        }
+
+        @Override
+        String text(Path output) {
+            return output.toString();
         }
 
         @Override
@@ -71,6 +86,12 @@ enum MavenWrapper {
         boolean startsBatchFiles() {
             return HostShells.hasCmdExe();
         }
+
+        /** Only Windows starts a process in a folder under the name that was given; a POSIX system resolves it. */
+        @Override
+        boolean seesTheLinkOfItsFolder() {
+            return HostShells.hasCmdExe();
+        }
     };
 
     private static final long RUN_MINUTES = 5;
@@ -80,7 +101,13 @@ enum MavenWrapper {
     }
 
     /** The command up to the arguments for Maven. */
-    abstract List<String> command(Path maven, Path manifest, Path results);
+    abstract List<String> command(Path maven, String manifest, String results);
+
+    /** An output as it is named on the command line. */
+    abstract String text(Path output);
+
+    /** Whether the wrapper is told a folder that it was started in by the name with the link, as a person entered it. */
+    abstract boolean seesTheLinkOfItsFolder();
 
     abstract void prepare(Map<String, String> environment);
 
@@ -91,6 +118,12 @@ enum MavenWrapper {
 
     /** Runs the wrapper in {@code directory} with the given Maven; the console output is kept in {@code console}. */
     final Run run(Path directory, Path console, Path maven, Path manifest, Path results, Map<String, String> settings,
+            String... mavenArguments) throws IOException, InterruptedException {
+        return run(directory, console, maven, text(manifest), text(results), settings, mavenArguments);
+    }
+
+    /** The same with the outputs written as they are given, also those that no {@link Path} can hold. */
+    final Run run(Path directory, Path console, Path maven, String manifest, String results, Map<String, String> settings,
             String... mavenArguments) throws IOException, InterruptedException {
         ProcessBuilder builder = new ProcessBuilder(
                 Stream.concat(command(maven, manifest, results).stream(), Stream.of(mavenArguments)).toList())

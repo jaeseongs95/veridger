@@ -44,8 +44,8 @@ public class OAuthClientRepository {
             return new Inconsistencies()
                     .when((authMethod == OAuthClientAuthMethod.NONE) == (secretHash != null), "secret_hash",
                             ValidationReason.SET_EXACTLY_FOR, "an authentication method with a secret")
-                    .when(revokedAt != null && revokedAt.isBefore(createdAt), "revoked_at", ValidationReason.MUST_EXCEED,
-                            "created_at")
+                    .when(revokedAt != null && revokedAt.isBefore(createdAt), "revoked_at",
+                            ValidationReason.MUST_NOT_BE_BEFORE, "created_at")
                     .list();
         }
     }

@@ -4,6 +4,7 @@ package org.veridger.cli.tests;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.ingest.TestRecord.TestLine;
 import org.veridger.cli.ErrorCode;
+import org.veridger.cli.ErrorKey;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.tests.LanguageDiscovery.Tool;
 import org.veridger.testing.files.FaultFileSystem;
@@ -80,6 +82,25 @@ class LanguageDiscoveryTest {
                     assertThat(refused.code()).isEqualTo(ErrorCode.TESTS_RUNTIME_MISSING);
                     assertThat(refused.arguments()).containsExactly("python", "veridger-no-such-python");
                 });
+    }
+
+    @Test
+    @DisplayName("Python 3.9 is too old to read the sources, and Python 3.10 is taken")
+    void theOldestPythonIsTheOneOfTheAdapter() throws Exception {
+        Path py = source("test_cart.py", "def test_x():\n    pass\n");
+
+        assertThat(refusalOfPython("309", py)).isEqualTo(ErrorCode.TESTS_RUNTIME_MISSING);
+        // it is run, and fails only because this stand-in prints its version instead of reading the sources
+        assertThat(refusalOfPython("310", py)).isEqualTo(ErrorCode.TESTS_DISCOVERY_FAILED);
+    }
+
+    /** What the scan says with a Python that gives {@code version} as its own. */
+    private ErrorKey refusalOfPython(String version, Path source) {
+        String print = "print(" + version + ")";
+        LanguageDiscovery discovery = new LanguageDiscovery(Duration.ofMinutes(2),
+                Map.of(Tool.PYTHON, List.of(List.of("python3", "-c", print), List.of("python", "-c", print))));
+        return catchThrowableOfType(FailureException.class,
+                () -> discovery.discover(SourceScanLanguage.PYTHON, List.of(source), root, null)).code();
     }
 
     @Test

@@ -1368,16 +1368,18 @@ function buildAttentionRowData(item, includeProject) {
 
 /**
  * Replaces the rows of the attention grid in {@code wrapEl} with {@code items}. The answer comes once the grid has taken the
- * rows: true, or false when there is no such grid (any more). A grid that refuses the rows rejects.
+ * rows: true, or false when there is no such grid (any more) or {@code signal} has ended the request for the rows. A grid
+ * that refuses the rows rejects.
  */
-export async function replaceAttentionRows(wrapEl, items) {
+export async function replaceAttentionRows(wrapEl, items, signal) {
   const record = byWrap.get(wrapEl);
   if (!record) { return false; }
   await record.buildSettled;
-  if (record.destroyed) { return false; }
+  if (record.destroyed || signal.aborted) { return false; }
   const includeProject = record.showProjectCol;
   const mapped = (items || []).map((item) => buildAttentionRowData(item, includeProject));
   await record.tabulator.replaceData(mapped);
+  if (record.destroyed || signal.aborted) { return false; }
   record.rowsData = mapped;
   record.total = mapped.length;
   formatLocalTimes(record.host);

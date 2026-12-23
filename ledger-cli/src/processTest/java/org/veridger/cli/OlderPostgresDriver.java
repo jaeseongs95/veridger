@@ -23,9 +23,9 @@ import org.jspecify.annotations.Nullable;
  * a program that would change this database ends with that failure and not with the refusal of the version. The product loads the
  * class from a jar on its own, so it uses the classes of the JDK only.
  */
-public final class OlderPostgresDriver implements Driver {
+public class OlderPostgresDriver implements Driver {
 
-    static final String VERSION = "17.4";
+    public static final String VERSION = "17.4";
     private static final Set<String> STATEMENTS = Set.of("createStatement", "prepareStatement", "prepareCall");
 
     @Override

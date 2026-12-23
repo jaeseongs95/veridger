@@ -144,6 +144,66 @@ class AdminFormScriptsTest {
         assertThat(result.at("/after/alerts")).isEmpty();
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "the grid takes the rows late | done()",
+        "the grid refuses the rows late | refuse(new Error(\"refused\"))"
+    })
+    @DisplayName("an attention kind that a later click replaced while the grid was taking its rows changes nothing of the card "
+            + "and raises no error, however it ends")
+    void aReplacedAttentionKindLeavesTheCardOfTheLaterOne(String cause, String end) throws Exception {
+        JsonNode result = run(ATTENTION, CARD + """
+                await window.t.gridsReady();
+                window.fetch = async (url) => {
+                  const kind = new URL(url, window.location.href).searchParams.get("kind");
+                  return window.t.answer({ kind, kindLabel: kind, items: items(kind === "TASK_UNKNOWN" ? "I-3" : "I-2") });
+                };
+                const take = grid().replaceData.bind(grid());
+                let finish;
+                grid().replaceData = () => new Promise((done, refuse) => { finish = () => %s; });
+                chips[0].click();
+                await window.t.until(() => finish);
+                grid().replaceData = take;
+                chips[1].click();
+                await settled();
+                const before = card();
+                finish();
+                await new Promise((done) => setTimeout(done));
+                return { before, after: card() };
+                """.formatted(end));
+
+        assertThat(result.at("/before/text").asString()).contains("I-3");
+        assertThat(texts(result.at("/before/current"))).containsExactly("TASK_UNKNOWN");
+        assertThat(result.at("/before/kind").asString()).isEqualTo("TASK_UNKNOWN");
+        assertThat(result.at("/before/alerts")).isEmpty();
+        assertThat(result.get("after")).as(cause).isEqualTo(result.get("before"));
+    }
+
+    @Test
+    @DisplayName("an attention kind that a later click replaced before the grid was built never reaches the grid")
+    void aKindReplacedBeforeTheGridIsBuiltNeverReachesIt() throws Exception {
+        JsonNode result = run(ATTENTION, """
+                await window.t.gridsReady();
+                const { connectGrids, replaceAttentionRows } = await import(new URL("js/admin/grid.js", window.location.href));
+                const main = document.getElementById("main");
+                main.insertAdjacentHTML("beforeend", '<div id="later" class="table-wrap"><table><thead><tr><th>Kind</th>'
+                  + '<th>Title</th><th>ID</th><th>Entity</th><th>Owner</th><th>Updated</th></tr></thead><tbody><tr><td>K</td>'
+                  + '<td>First title</td><td>I-1</td><td>Issue</td><td>-</td><td>-</td></tr></tbody></table></div>');
+                const later = document.getElementById("later");
+                connectGrids(new AbortController().signal);
+                const replaced = new AbortController();
+                const rows = (id) => [{ title: id + " title", id }];
+                const first = replaceAttentionRows(later, rows("I-2"), replaced.signal);
+                const second = replaceAttentionRows(later, rows("I-3"), new AbortController().signal);
+                replaced.abort();
+                return { first: await first, second: await second, text: later.textContent };
+                """);
+
+        assertThat(result.get("first").asBoolean()).isFalse();
+        assertThat(result.get("second").asBoolean()).isTrue();
+        assertThat(result.get("text").asString()).contains("I-3").doesNotContain("I-2");
+    }
+
     @Test
     @DisplayName("the rule enforcement note names the hook version of the page and the authors to wait for, follows the choice, and "
             + "without a version keeps the sentence of the server")

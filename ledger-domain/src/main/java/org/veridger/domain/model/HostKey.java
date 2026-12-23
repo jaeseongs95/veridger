@@ -3,8 +3,13 @@
 package org.veridger.domain.model;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.validation.Inconsistencies;
+import org.veridger.domain.validation.SelfConsistent;
 import org.veridger.domain.value.TextRule;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.relational.core.mapping.Table;
@@ -23,7 +28,7 @@ import org.springframework.data.relational.core.mapping.Table;
 @Table("host_key")
 public record HostKey(@Id Long id, String label, String publicKey, String fingerprint, String registeredBy,
         Instant registeredAt, @Nullable Instant revokedAt, @Nullable String note, String labelKey,
-        String fingerprintKey) {
+        String fingerprintKey) implements SelfConsistent {
 
     /** The longest label ({@code host_key.label} is 100 characters). */
     public static final int LABEL_MAX = 100;
@@ -33,6 +38,14 @@ public record HostKey(@Id Long id, String label, String publicKey, String finger
 
     private static final Pattern LABEL_PATTERN = Pattern.compile(LABEL_FORMAT);
     private static final Pattern FINGERPRINT_PATTERN = Pattern.compile("[0-9a-f]{64}");
+
+    @Override
+    public List<ValidationIssue> inconsistencies() {
+        return new Inconsistencies()
+                .when(revokedAt != null && revokedAt.isBefore(registeredAt), "revoked_at",
+                        ValidationReason.MUST_NOT_BE_BEFORE, "registered_at")
+                .list();
+    }
 
     /**
      * Whether the text can be the label of a host key. A label that looks like a fingerprint (64 hex characters) is not

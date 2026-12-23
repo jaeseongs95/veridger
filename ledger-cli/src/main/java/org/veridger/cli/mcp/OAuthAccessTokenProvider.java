@@ -556,15 +556,16 @@ public class OAuthAccessTokenProvider {
     /**
      * Reads a JSON document. Every address that is asked is held to the address rule ({@link #normalizeUri}), the first one
      * and each one that a redirect names; at most {@link #MAX_REDIRECTS} redirects are followed, and no more than
-     * {@link #MAX_RESPONSE_BYTES} of the body are read. The JSON text {@code null} is no document.
+     * {@link #MAX_RESPONSE_BYTES} of the body are read. The redirects and the body share the time of one request. The JSON text
+     * {@code null} is no document.
      */
     private <T> T getJson(URI uri, Class<T> type, boolean requireHttps) throws IOException, InterruptedException {
         URI current = uri;
+        ResponseDeadline deadline = ResponseDeadline.after(requestTime);
         for (int followed = 0; followed <= MAX_REDIRECTS; followed++) {
             HttpRequest request = HttpRequest
                     .newBuilder(URI.create(normalizeUri(current.toASCIIString(), requireHttps)))
-                    .timeout(requestTime).header("Accept", "application/json").GET().build();
-            ResponseDeadline deadline = ResponseDeadline.after(requestTime);
+                    .timeout(deadline.remaining()).header("Accept", "application/json").GET().build();
             HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
             try (InputStream body = deadline.guard(response.body())) {
                 int status = response.statusCode();

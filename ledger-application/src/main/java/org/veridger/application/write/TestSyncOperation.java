@@ -184,7 +184,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
             if (file == null) {
                 throw new IllegalStateException("the tests of a manifest file are read before sync");
             }
-            String ingestId = c.ingestId().strip();
+            String ingestId = TestResultsOperation.ingestId(c.ingestId());
             SuiteTests suite = SuiteTests.of(file.suite(), file.tests(), IngestLimits.MAX_CASES);
             String digest = suite.digest();
             return new Prepared<>(payload.text("ingest_id", ingestId).text("manifest_sha256", digest)

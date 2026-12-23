@@ -11,11 +11,16 @@ import java.util.function.IntPredicate;
 import java.util.regex.PatternSyntaxException;
 
 /**
- * A glob that a person gives a command, in the syntax of {@link java.nio.file.FileSystem#getPathMatcher}: {@code *} stands for any
- * characters inside one folder, {@code **} for any characters, {@code ?} for one character of a name, {@code [a-z]} and
+ * A glob that a person gives a command, close to the syntax of {@link java.nio.file.FileSystem#getPathMatcher}: {@code *}
+ * stands for any characters inside one folder, {@code **} for any characters, {@code ?} for one character of a name, {@code [a-z]} and
  * {@code [!a-z]} for one character of a set or outside it, and <code>{one,two}</code> for one of the texts. The matcher of the
  * JDK turns a glob into a regular expression, whose time can double with every wildcard; this one goes over the path once for
  * each element of the glob.
+ *
+ * <p>It differs from the matcher of the JDK on purpose. There is no escape: the commands read a backslash as a folder separator,
+ * and a set of one character ({@code [*]}) stands for that character. The glob is held against the names of a path without its
+ * root, so one that starts with a root matches nothing. Where the host takes two names that differ in case only for one, a
+ * character matches its simple upper and lower case form and no further one.
  */
 final class PathGlob {
 
@@ -149,8 +154,31 @@ final class PathGlob {
             }
             case '?' -> new One(IN_A_NAME);
             case '[' -> new One(readSet());
-            default -> new One(range(character, character));
+            default -> new One(new Characters(List.of(new Range(character, character))));
         };
+    }
+
+    /** The characters from {@code from} to {@code to}, both included. */
+    private record Range(int from, int to) {
+    }
+
+    /** The characters of some ranges, on a host of one case in either case. */
+    private record Characters(List<Range> ranges) implements IntPredicate {
+
+        @Override
+        public boolean test(int character) {
+            return holds(character)
+                    || ONE_CASE && (holds(Character.toUpperCase(character)) || holds(Character.toLowerCase(character)));
+        }
+
+        private boolean holds(int character) {
+            for (Range range : ranges) {
+                if (character >= range.from && character <= range.to) {
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 
     private IntPredicate readSet() {
@@ -158,30 +186,33 @@ final class PathGlob {
         if (outside) {
             at++;
         }
-        IntPredicate set = _ -> false;
+        List<Range> ranges = new ArrayList<>();
+        boolean afterRange = false;
         int first = at;
         while (at < text.length && text[at] != ']') {
             int from = text[at++];
             int to = from;
-            if (at + 1 < text.length && text[at] == '-' && text[at + 1] != ']') {
+            if (from == '-' && afterRange) {
+                throw refused("a range without its start");
+            }
+            boolean range = from != '-' && at + 1 < text.length && text[at] == '-' && text[at + 1] != ']';
+            if (range) {
                 to = text[at + 1];
                 at += 2;
             }
             if (from == SEPARATOR || to == SEPARATOR || to < from) {
                 throw refused("a set with a folder separator or a range that runs backwards");
             }
-            set = set.or(range(from, to));
+            ranges.add(new Range(from, to));
+            // a '-' that stands for itself starts no range either
+            afterRange = range || from == '-';
         }
         if (at == text.length || at == first) {
             throw refused("a set that is empty or without its end");
         }
         at++;
+        IntPredicate set = new Characters(List.copyOf(ranges));
         return IN_A_NAME.and(outside ? set.negate() : set);
-    }
-
-    private static IntPredicate range(int from, int to) {
-        IntPredicate exact = c -> c >= from && c <= to;
-        return ONE_CASE ? exact.or(c -> exact.test(Character.toUpperCase(c)) || exact.test(Character.toLowerCase(c))) : exact;
     }
 
     private PatternSyntaxException refused(String reason) {

@@ -341,7 +341,11 @@ class TestOperationsBoundaryTest {
                 new BadWaiver(new TestWaiverCommand("op", "P1", "withdraw", null, null, "ACME-TC-UNIT-0001", null, validUuid, 0L, "r"),
                         "case_id", ValidationReason.EXISTS_ONLY_FOR),
                 new BadWaiver(new TestWaiverCommand("op", "P1", "withdraw", null, null, null, "FLAKY", validUuid, 0L, "r"),
-                        "kind", ValidationReason.EXISTS_ONLY_FOR));
+                        "kind", ValidationReason.EXISTS_ONLY_FOR),
+                new BadWaiver(new TestWaiverCommand("op", "P1", "withdraw", null, null, null, null, validUuid, 0L, null),
+                        "reason", ValidationReason.REQUIRED),
+                new BadWaiver(new TestWaiverCommand("op", "P1", "withdraw", null, null, null, null, validUuid, 0L, "   "),
+                        "reason", ValidationReason.REQUIRED));
         for (BadWaiver bad : badCommands) {
             assertValidation(() -> op.prepare(bad.cmd()), bad.path(), bad.reason());
         }
@@ -774,6 +778,48 @@ class TestOperationsBoundaryTest {
         org.mockito.Mockito.doNothing().when(gatePin).pin("P1", "M1");
 
         assertThat(testGate.status(HistoryEntity.ISSUE, "ACME-I-0001", ProjectId.of("P1")).blocks()).isTrue();
+    }
+
+    @Test
+    @DisplayName("a value of a control character is refused for that character in every field of a waiver, a test scope, a milestone and a staged file, not taken for one that was left out")
+    void aControlCharacterIsNoMissingValue() {
+        TestMilestones milestones = new TestMilestones(mock(ProjectAttributeService.class), mock(MilestoneRepository.class));
+        TestCaseRepository cases = mock(TestCaseRepository.class);
+        TestRunRepository runs = mock(TestRunRepository.class);
+        TestWaiverOperation waiver = new TestWaiverOperation(mock(WriteGate.class), mock(ReceiptService.class),
+                mock(Rows.class), milestones, cases, mock(TestWaiverRepository.class), mock(HistoryWriter.class), CLOCK);
+        TestScopeOperation scope = new TestScopeOperation(mock(WriteGate.class), mock(ReceiptService.class),
+                mock(Rows.class), milestones, mock(MilestoneRepository.class), cases,
+                new TestTags(mock(TestTagRepository.class)), mock(TestScopeRepository.class), mock(TestScopes.class), runs,
+                mock(TestMilestonePin.class), mock(TestStandings.class), mock(TestGate.class), mock(HistoryWriter.class),
+                CLOCK);
+
+        refusedForTab(() -> waiver.prepare(new TestWaiverCommand("op", "P1", "request", "M1", null, "\t", "FAIL", null, null,
+                "r")), "case_id");
+        refusedForTab(() -> waiver.prepare(new TestWaiverCommand("op", "P1", "request", "M1", null, "ACME-TC-UNIT-0001",
+                "\t", null, null, "r")), "kind");
+        refusedForTab(() -> waiver.prepare(new TestWaiverCommand("op", "P1", "withdraw", null, null, null, null, "\t", 0L,
+                "r")), "waiver_id");
+        refusedForTab(() -> scope.prepare(new TestScopeCommand("op", "P1", "\t", "ACME-I-0001", "add", null, null, null,
+                "KIND", "UNIT", null, null)), "entity");
+        refusedForTab(() -> scope.prepare(new TestScopeCommand("op", "P1", "issue", "\t", "add", null, null, null,
+                "KIND", "UNIT", null, null)), "id");
+        refusedForTab(() -> scope.prepare(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, "\t",
+                "KIND", "UNIT", null, null)), "mode");
+        refusedForTab(() -> scope.prepare(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null,
+                "\t", "UNIT", null, null)), "kind");
+        refusedForTab(() -> scope.prepare(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null,
+                "CASE", "\t", null, null)), "pattern");
+        refusedForTab(() -> milestones.milestone("P1", "\t", null), "milestone_id");
+        refusedForTab(() -> milestones.milestone("P1", null, "\t"), "milestone");
+        refusedForTab(() -> TestResultsOperation.ingestId("\t"), "ingest_id");
+        refusedForTab(() -> TestResultsOperation.upload(new UploadInput(10L, "\t", "JUNIT_XML")), "upload.sha256");
+        assertThatThrownBy(() -> TestResultsOperation.ingestId(" "))
+                .satisfies(refusal("ingest_id", ValidationReason.REQUIRED));
+    }
+
+    private static void refusedForTab(org.assertj.core.api.ThrowableAssert.ThrowingCallable call, String path) {
+        assertThatThrownBy(call).as(path).satisfies(refusal(path, ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
     }
 
     @Test

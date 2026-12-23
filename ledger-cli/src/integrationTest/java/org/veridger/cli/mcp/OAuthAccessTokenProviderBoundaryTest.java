@@ -52,6 +52,7 @@ import org.veridger.cli.FailureException;
 import org.veridger.cli.support.RecordingOutput;
 import org.veridger.files.FileProtection;
 import org.veridger.files.WellKnownAccounts;
+import org.veridger.testing.Waits;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Boundary, metadata fallback, expiry, normalization, and error-path tests for {@link OAuthAccessTokenProvider}. */
@@ -384,6 +385,18 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @Test
+    @DisplayName("the redirects of one document share the time of one request")
+    void redirectsShareTheTimeOfOneRequest() throws IOException {
+        try (StubServer metadata = new StubServer()) {
+            metadata.delayedRedirect("/.well-known/oauth-protected-resource/mcp", "/moved-once");
+            metadata.delayedRedirect("/moved-once", "/moved/oauth-protected-resource");
+
+            assertMetadataFailure(impatientProvider("slow-redirects"), metadata.endpoint("/mcp"));
+            assertThat(metadata.requestedPaths()).doesNotContain("/moved/oauth-protected-resource");
+        }
+    }
+
     /** A provider that gives every request two seconds. */
     private OAuthAccessTokenProvider impatientProvider(String name) throws IOException {
         return new OAuthAccessTokenProvider(JsonMapper.builder().build(), new RecordingOutput(), messages(),
@@ -626,6 +639,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         private final List<Map<String, String>> tokenRequests = new CopyOnWriteArrayList<>();
         private final AtomicInteger clientSequence = new AtomicInteger();
         private final Map<String, Integer> stalled = new ConcurrentHashMap<>();
+        private final Map<String, String> delayedRedirects = new ConcurrentHashMap<>();
         private final CountDownLatch closed = new CountDownLatch(1);
 
         StubServer() throws IOException {
@@ -659,6 +673,11 @@ class OAuthAccessTokenProviderBoundaryTest {
         /** The answer at {@code path} starts with this status and a first byte, and the rest of its body never comes. */
         void stall(String path, int status) {
             stalled.put(path, status);
+        }
+
+        /** The redirect at {@code path} takes more than half of the time of a request of an impatient provider. */
+        void delayedRedirect(String path, String location) {
+            delayedRedirects.put(path, location);
         }
 
         List<String> requestedPaths() {
@@ -695,6 +714,18 @@ class OAuthAccessTokenProviderBoundaryTest {
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                 }
+                exchange.close();
+                return;
+            }
+            String location = delayedRedirects.get(path);
+            if (location != null) {
+                try {
+                    Waits.hang(Duration.ofMillis(1200));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+                exchange.getResponseHeaders().set("Location", location);
+                exchange.sendResponseHeaders(302, -1);
                 exchange.close();
                 return;
             }

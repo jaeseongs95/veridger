@@ -81,7 +81,7 @@ public final class VeridgerNdjsonMerger {
             } else if (arg.startsWith("--")) {
                 throw new IllegalArgumentException("unknown option: " + arg);
             } else {
-                inputs.add(Path.of(arg).toAbsolutePath().normalize());
+                inputs.add(SafeFileWriter.normalized(Path.of(arg)));
             }
         }
         if (out == null || out.isBlank()) {

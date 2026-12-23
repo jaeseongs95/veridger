@@ -75,7 +75,7 @@ record SuiteTests(String suite, List<SuiteTest> tests) {
         if (input == null) {
             throw ValidationException.invalid(path, ValidationReason.REQUIRED);
         }
-        if (input.name() == null || input.name().isBlank()) {
+        if (VisibleText.clipped(input.name(), false, Integer.MAX_VALUE) == null) {
             throw ValidationException.invalid(path + ".name", ValidationReason.REQUIRED);
         }
         String kind = TestCaseText.requiredKindCode(input.caseKind(), path + ".case_kind");

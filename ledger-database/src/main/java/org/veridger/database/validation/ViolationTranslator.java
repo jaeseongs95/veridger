@@ -24,7 +24,9 @@ import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.validation.Between;
 import org.veridger.domain.validation.Consistent;
+import org.veridger.domain.validation.HasVisibleText;
 import org.veridger.domain.validation.SelfConsistent;
+import org.veridger.domain.value.VisibleText;
 import tools.jackson.databind.PropertyNamingStrategies;
 
 /**
@@ -130,8 +132,15 @@ public final class ViolationTranslator {
         return standard == null || ownMessage ? ValidationReason.ofTemplate(violation.getMessageTemplate()) : standard;
     }
 
-    /** The arguments of a reason: the constraint attributes its pattern names, in the order of its placeholders. */
+    /**
+     * The arguments of a reason: the constraint attributes its pattern names, in the order of its placeholders, or the character
+     * that a {@link HasVisibleText} refuses.
+     */
     private static List<String> reasonArgs(ValidationReason reason, ConstraintViolation<?> violation) {
+        if (reason == ValidationReason.CONTAINS_CONTROL_CHAR && violation.getInvalidValue() instanceof String text
+                && violation.getConstraintDescriptor().getAnnotation() instanceof HasVisibleText rule) {
+            return List.of(VisibleText.codePointName(VisibleText.firstDisallowed(text, rule.multiLine())));
+        }
         Map<String, Object> attributes = violation.getConstraintDescriptor().getAttributes();
         return REASON_ATTRIBUTES.getOrDefault(reason, List.of()).stream()
                 .map(name -> String.valueOf(attributes.get(name))).toList();

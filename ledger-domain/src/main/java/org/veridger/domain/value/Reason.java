@@ -52,12 +52,17 @@ public record Reason(String text) {
      * Checks the reason of a history entry, new or stored: {@link #MIN}..{@link #MAX} characters after trimming, whatever they are.
      * A new one is a {@link Reason} already; a stored one may be older than the rule on its characters and stays readable.
      *
-     * @throws ValidationException REASON_INVALID when the text is too short or too long
+     * @throws ValidationException REASON_INVALID when the text is too short or too long, naming the first character that a reason
+     *         may not hold when there is one
      */
     public static void requireStoredLength(String text) {
         String trimmed = VisibleText.stripEdges(text);
         int length = trimmed.codePointCount(0, trimmed.length());
         if (length < MIN || length > MAX) {
+            int bad = VisibleText.firstDisallowed(text, true);
+            if (bad >= 0) {
+                throw invalid(ValidationReason.CONTAINS_CONTROL_CHAR, VisibleText.codePointName(bad));
+            }
             throw invalid(ValidationReason.MUST_BE_CHARS_RANGE, String.valueOf(MIN), String.valueOf(MAX));
         }
     }

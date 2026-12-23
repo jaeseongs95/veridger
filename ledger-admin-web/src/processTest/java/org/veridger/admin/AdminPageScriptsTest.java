@@ -21,6 +21,8 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.ClassPathResource;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.DevToolsBrowser;
@@ -309,6 +311,53 @@ class AdminPageScriptsTest {
         assertThat(result.at("/other/open").asBoolean()).isTrue();
         assertThat(result.at("/other/label").asString()).as("the label of the form before does not stay")
                 .isEqualTo("Confirm");
+        assertThat(texts(result.get("sent"))).containsExactly("retire");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "  "})
+    @DisplayName("a dangerous form whose confirmation title is blank asks under the dialog's own title, also after another form "
+            + "asked on a page before")
+    void aBlankConfirmationTitleStillAsks(String title) throws Exception {
+        String body = """
+                <main id="main">
+                <form id="revoke" method="post" action="revoke" data-confirm-title="Revoke?" data-confirm-submit="Revoke now">
+                  <button type="submit" id="revoke-send">Revoke</button>
+                </form>
+                <form id="retire" method="post" action="retire" data-confirm-title="%s">
+                  <button type="submit" id="retire-send">Retire</button>
+                </form>
+                </main>
+                <dialog id="modal-confirm-action" class="modal-dialog">
+                  <h2 id="modal-confirm-action-title">Confirm action</h2>
+                  <p id="modal-confirm-action-body"></p>
+                  <button type="button" id="cancel" data-modal-close data-confirm-cancel>Cancel</button>
+                  <button type="button" id="accept" data-confirm-accept>Confirm</button>
+                </dialog>
+                """.formatted(title);
+        String scenario = """
+                const dialog = document.getElementById("modal-confirm-action");
+                document.getElementById("revoke-send").click();
+                document.getElementById("cancel").click();
+                await window.t.task();
+                document.dispatchEvent(new Event("veridger:before-page"));
+                document.dispatchEvent(new Event("veridger:page"));
+                const sent = [];
+                document.addEventListener("submit", (e) => { sent.push(e.target.id); e.preventDefault(); }, true);
+                document.getElementById("retire-send").click();
+                await window.t.task();
+                const asked = { open: dialog.open, sent: sent.slice(), label: document.getElementById("accept").textContent,
+                  title: document.getElementById("modal-confirm-action-title").textContent };
+                document.getElementById("accept").click();
+                await window.t.task();
+                window.t.done({ asked, sent });
+                """;
+        JsonNode result = run(page(body, false), scenario, "1280,900");
+
+        assertThat(result.at("/asked/open").asBoolean()).isTrue();
+        assertThat(result.at("/asked/sent")).isEmpty();
+        assertThat(result.at("/asked/title").asString()).isEqualTo("Confirm action");
+        assertThat(result.at("/asked/label").asString()).isEqualTo("Confirm");
         assertThat(texts(result.get("sent"))).containsExactly("retire");
     }
 

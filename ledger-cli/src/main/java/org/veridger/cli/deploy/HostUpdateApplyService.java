@@ -314,7 +314,7 @@ public final class HostUpdateApplyService {
             HostUpdateDatabaseOperations.Plan plan;
             try {
                 plan = databaseOperations.plan(lib, workDir, etc);
-            } catch (IOException | IllegalArgumentException failure) {
+            } catch (IOException | RuntimeException failure) {
                 return failAndCleanup(updPin, targetVersion, formatPreflightFailure(failure));
             }
 

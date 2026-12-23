@@ -501,6 +501,8 @@ class ResultFold:
         duration_ms: int | None = None,
         message: str | None = None,
     ) -> None:
+        if outcome not in _OUTCOME_RANK:
+            raise ValueError(f"invalid outcome: {outcome}")
         self.attempts = min(MAX_ATTEMPTS, self.attempts + 1)
         msg = sanitize_message(message)
         self.last_passed = outcome == Outcome.PASS
@@ -1089,8 +1091,7 @@ class VeridgerPytestPlugin:
     def pytest_collectstart(self, collector: Any) -> None:
         import pytest
 
-        # pytest 7 has no node for a folder
-        if self.enabled and isinstance(collector, getattr(pytest, "Directory", ())):
+        if self.enabled and isinstance(collector, pytest.Directory):
             self._folders[collector.nodeid] = collector
 
     def pytest_collectreport(self, report: Any) -> None:
@@ -1246,9 +1247,7 @@ class VeridgerPytestPlugin:
         if not self.enabled or self.is_xdist_worker:
             return
         for state in list(self._in_progress.values()):
-            if state.outcome is not None:
-                self._finish_attempt(state)
-        self._in_progress.clear()
+            self._finish_attempt(state)
         try:
             self.write(with_results=not session.config.option.collectonly)
         except (OSError, ValueError) as refused:

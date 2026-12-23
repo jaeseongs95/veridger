@@ -84,7 +84,7 @@ final class LanguageDiscovery {
                 List.of("pytest/veridger_pytest.py", "pytest/veridger_sdk.py"),
                 "pytest/veridger_discover.py", "pytest/veridger_migrate.py",
                 List.of(List.of("python3"), List.of("python")), List.of("-I", "-B"),
-                List.of("-I", "-c", "import sys; print(sys.version_info[0] * 100 + sys.version_info[1])"), 309);
+                List.of("-I", "-c", "import sys; print(sys.version_info[0] * 100 + sys.version_info[1])"), 310);
 
         private final SourceScanLanguage language;
         private final List<String> libraries;

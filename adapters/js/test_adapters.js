@@ -1028,6 +1028,7 @@ try {
     for (const call of [
       `veridgerCase('${one}', () => {})`, `(veridgerCase("${one}", () => {}))`, `((sdk.veridgerCase((\`${one}\`), (() => {}))))`,
       `a.b.veridgerCase(['${one}'], () => {})`, `veridgerCase([('${one}'),], () => {},)`, `veridgerCase<Fn>('${one}', () => {}) as Fn`,
+      `veridgerCase('${one}', () => {}) as unknown as Fn<Row>[]`, `(veridgerCase('${one}', () => {}) satisfies Fn)`,
       `{ timeout: 5 }, veridgerCase('${one}', callback)`, `veridgerCase('${one}', async function named() {}), 5000`
     ]) {
       assert.deepStrictEqual(idsOf(call), [one], call);
@@ -1069,7 +1070,8 @@ try {
         'const { sdk: { veridgerCase: numbered } } = all;', 'const { veridgerCase = other } = sdk;', 'export { veridgerCase };',
         "export { veridgerCase } from './sdk';", 'beforeAll(() => { use(veridgerCase); });'
       ].map((line) => [`${line}\ntest('t', () => {});`, renamed]),
-      ...["veridgerCase('N', f) ? a : b", "veridgerCase('N', f) || other", "veridgerCase('N', f)()", "veridgerCase('N', f) as Fn || other"]
+      ...["veridgerCase('N', f) ? a : b", "veridgerCase('N', f) || other", "veridgerCase('N', f)()", "veridgerCase('N', f) as Fn || other",
+        ...['!= f', '> f', '< f', '()', '.prop', '!()', '[0]', '| f', 'as'].map((more) => `veridgerCase('N', f) as any ${more}`)]
         .map((argument) => [`test('t', ${argument.replace('N', one)});`, alone]),
       [`test('t', async (t) => { await t.test('s', (0, veridgerCase)('${one}', () => {})); });`, renamed],
       [`test('t', { fn: veridgerCase('${one}', f) }, () => {});`, alone]
@@ -1081,6 +1083,25 @@ try {
       "const names = ['veridgerCase', 'other'];", "test('body', () => { foo['veridgerCase'](); (0, veridgerCase)('N', run); const f = veridgerCase; });"
     ]) {
       assert.strictEqual(titlesOfSource('number-mentions', `${source}\ntest('t', () => {});\n`).pop(), 't', source);
+    }
+    // a computed key hides the name of a function of the SDK; the same call of any other module is ordinary code
+    const hidden = /src\/probe\.test\.ts:\d+: a function of the SDK must be called by its name and not by a computed key/;
+    assertRefusals([
+      ...["import * as sdk from './veridger-sdk.js';", "import sdk from '../lib/veridger-sdk';", "import sdk, { SDK_VERSION } from './veridger-sdk';",
+        "const sdk = require('./veridger-sdk.js');", "const sdk = await import('./veridger-sdk.js');", "import * as sdk from './sdk';\nsdk.veridgerKind;"]
+        .map((line) => [`${line}\ntest('t', sdk['veridger' + 'Case']('${one}', () => {}));`, line.includes('sdk.veridgerKind') ? /./ : hidden]),
+      ...['sdk[k]', 'sdk[`veridger${s}`]', 'sdk?.[k]', 'sdk[k]<Fn>'].map((callee) => [
+        `const sdk = require('./veridger-sdk.js');\ntest('t', ${callee}('${one}', () => {}));`, hidden])
+    ], (source) => testsOfSource('computed-calls', source));
+    assert.throws(() => discover.discoverFiles([writeFile(newProject('computed-kind'), 'a.test.js',
+      `const sdk = require('./tools');\nsdk.veridgerKind('UNIT');\ntest('t', sdk[k]('${one}', () => {}));`)],
+    { projectRoot: path.join(tmpRoot, 'computed-kind') }), /a\.test\.js:3: a function of the SDK must be called by its name/);
+    for (const source of [
+      "import * as handlers from './handlers';\nhandlers[k]();", "const handlers = require('./handlers');\nhandlers['a' + 'b']();",
+      "import { SDK_VERSION } from './veridger-sdk';\nhandlers[k]();", "const sdk = require('./veridger-sdk');\nother.sdk[k]();",
+      "const sdk = require('./veridger-sdk');\nsdk['SDK_VERSION'].at(0);", "const sdk = require('./veridger-sdk');\ntest('body', () => { sdk[k](); });"
+    ]) {
+      assert.strictEqual(titlesOfSource('computed-calls', `${source}\ntest('t', () => {});\n`).pop(), 't', source);
     }
     // what a test does in its body says nothing of the test
     assert.deepStrictEqual(idsOf(`() => { veridgerCase('${one}', () => {}); }`), []);
@@ -1578,12 +1599,35 @@ try {
     }
     assert.deepStrictEqual(jest({ numFailedTests: 1 }, 'failed'), ['PASS', 'FAIL'], 'a failed test says why');
 
+    // a run that is not complete, or that failed by itself, is explained by no test without a number, and by no test that skipped
+    const jestBeside = (more, beside, status = 'passed') => outcomes(runJest(root, [[file, [jestResult(['a'], 'passed'), jestResult(['S', 'b'], status),
+      jestResult(['no number'], beside)]]], {}, { numFailedTests: 1, ...more }));
+    assert.deepStrictEqual(jestBeside({}, 'failed'), passed, 'the failed test without a number is all that is wrong');
+    assert.deepStrictEqual(jestBeside({ snapshot: { failure: true, unmatched: 1 } }, 'failed'), passed);
+    for (const [more, message] of [[{ wasInterrupted: true }, 'the run was interrupted'], [{ runExecError: { message: 'no worker' } }, 'no worker'],
+      [{ snapshot: { failure: true, unmatched: 0 } }, 'the run failed, and no test says why']]) {
+      for (const status of ['passed', 'pending']) {
+        assert.deepStrictEqual(jestBeside(more, 'failed', status), everyTest(message), `${message} ${status}`);
+      }
+    }
+    assert.deepStrictEqual(jestBeside({ wasInterrupted: true }, 'passed', 'failed'), ['ERROR: the run was interrupted', 'FAIL']);
+    assert.deepStrictEqual(jestBeside({ runExecError: { message: 'no worker' } }, 'passed', 'failed'), ['PASS', 'FAIL']);
+    assert.deepStrictEqual(jestBeside({ numFailedTests: 0 }, 'passed', 'pending'), ['PASS', 'SKIP: skipped (pending)']);
+
     const silent = 'failed without an error (a hook, the setup or the module itself)';
     const children = [{ test: 'a', state: 'passed' }, { suite: 'S', children: [{ test: 'b', state: 'passed' }] }];
     const vitest3 = (reason) => outcomes(runVitest3(root, [vitestModule({ moduleId: file, children })], [], reason));
     assert.deepStrictEqual(vitest3('passed'), passed);
     assert.deepStrictEqual(vitest3('interrupted'), everyTest('the run was interrupted'));
     assert.deepStrictEqual(vitest3('failed'), everyTest(silent));
+    const beside = [...children, { test: 'no number', state: 'failed', errors: [{ message: 'no' }] }];
+    const vitest3Beside = (unhandled, reason, more) => outcomes(runVitest3(root, [vitestModule({ moduleId: file, children: beside, ...more })],
+      unhandled, reason));
+    assert.deepStrictEqual(vitest3Beside([], 'failed'), passed, 'the failed test without a number is all that is wrong');
+    assert.deepStrictEqual(vitest3Beside([], 'interrupted'), everyTest('the run was interrupted'));
+    assert.deepStrictEqual(vitest3Beside(new Error('one alone'), 'passed'), everyTest('one alone'));
+    const skipping = [{ test: 'a', state: 'skipped' }, { suite: 'S', children: [{ test: 'b', state: 'skipped' }] }];
+    assert.deepStrictEqual(vitest3Beside([], 'passed', { children: skipping, errors: [{ message: 'afterAll boom' }] }), everyTest('afterAll boom'));
 
     // a task of a type that the reporter does not know fails: the tests around it are errors, and at least the whole run is
     const task = (name) => ({ type: 'test', name, result: { state: 'pass' } });
@@ -1596,12 +1640,29 @@ try {
     assert.deepStrictEqual(vitest2([], [collector()], failed), everyTest(silent));
     assert.deepStrictEqual(vitest2([], [{ type: 'suite', name: 'none', result: failed, tasks: [collector()] }], failed), everyTest(silent));
 
+    const emptySuite = { type: 'suite', name: 'none', result: { state: 'pass' }, tasks: [collector({ errors: [{ message: 'boom' }] })] };
+    assert.deepStrictEqual(vitest2([], [emptySuite], { state: 'pass' }), everyTest('boom'), 'a failure that reaches no test is one of the run');
+    assert.deepStrictEqual(outcomes(runVitest2(root, [{ filepath: file, result: { state: 'pass' }, tasks: [task('a'),
+      { type: 'suite', name: 'S', tasks: [task('b')] }] }], new Error('one alone'))), everyTest('one alone'));
+
     // node:test: the suite ends in its before() hook, with no test started and no word that it is a suite
     const hookFailed = { details: { error: { failureType: 'hookFailed', message: 'before boom' } } };
     const node = runNodeEvents(root, [nodeEvent('start', file, 0, 'a'), nodeEvent('pass', file, 0, 'a'),
       nodeEvent('start', file, 0, 'S'), nodeEvent('fail', file, 0, 'S', hookFailed)]);
     assert.deepStrictEqual(outcomes(node), ['PASS', 'ERROR: before boom']);
     assert.deepStrictEqual(Array.from(node.tests.keys()), ['a.test.js > a', 'a.test.js > S > b']);
+    // the same of a suite without a test that the source shows, also when a test without a number fails too
+    const passing = [nodeEvent('start', file, 0, 'a'), nodeEvent('pass', file, 0, 'a'), nodeEvent('start', file, 0, 'S'),
+      nodeEvent('start', file, 1, 'b'), nodeEvent('pass', file, 1, 'b'), nodeEvent('pass', file, 0, 'S')];
+    const unnumbered = [nodeEvent('start', file, 0, 'no number'),
+      nodeEvent('fail', file, 0, 'no number', { details: { type: 'test', error: { failureType: 'hookFailed', message: 'its hook' } } })];
+    assert.deepStrictEqual(outcomes(runNodeEvents(root, [...passing, ...unnumbered])), passed);
+    for (const type of [undefined, 'suite']) {
+      const empty = runNodeEvents(root, [...passing, ...unnumbered, nodeEvent('start', file, 0, 'Empty'),
+        nodeEvent('fail', file, 0, 'Empty', { details: { ...hookFailed.details, type } })]);
+      assert.deepStrictEqual(outcomes(empty), everyTest('before boom'));
+      assert.ok(!empty.tests.has('a.test.js > Empty'));
+    }
     // a file with no test in it that cannot run fails the run and no test of its own
     const broken = writeFile(root, 'broken.test.js', "veridgerKind('UNIT');\n");
     const alone = runNodeEvents(root, [nodeEvent('start', file, 0, 'a'), nodeEvent('pass', file, 0, 'a'),
@@ -1822,19 +1883,18 @@ try {
 
   test('an object literal is the options of a test only when it is the whole argument', () => {
     const disabled = (source) => testsOfSource('literal-bounds', source, 'node-test').map((found) => found.disabled);
-    assert.deepStrictEqual(disabled("test('kept', { skip: true }.never ? 1 : undefined, () => {});\n"), [false]);
-    assert.deepStrictEqual(disabled("test('skipped', { skip: true }, () => {});\n"), [true]);
-    assert.deepStrictEqual(disabled([
-      "describe('KeptSuite', { skip: true }.never ? 1 : undefined, () => {",
-      "  it('kept child', () => {});",
-      "});",
-      "describe('KeptSuiteOr', { skip: true } || fallback, () => {",
-      "  it('kept or child', () => {});",
-      "});",
-      "describe('SkippedSuite', { skip: true }, () => {",
-      "  it('skipped child', () => {});",
-      "});"
-    ].join('\n')), [false, false, true]);
+    for (const options of ['{ skip: true }', '{ skip: true } as any', '({ skip: true }) as Options', '{ skip: true } as unknown as Options<Mode>[]',
+      '({ skip: true } satisfies Options)', '{ skip: true } as const']) {
+      assert.deepStrictEqual(disabled(`test('skipped', ${options}, () => {});\n`), [true], options);
+      assert.deepStrictEqual(disabled(`describe('S', ${options}, () => { it('child', () => {}); });\n`), [true], options);
+    }
+    assert.deepStrictEqual(disabled("test('fixture', ({ skip }) => {});\n"), [false], 'the parameter of a callback is no option');
+    for (const options of ['{ skip: true }.never ? 1 : undefined', '{ skip: true } || fallback', '{ skip: true } as any != other',
+      '{ skip: true } as any < other', '{ skip: true } as any()', '{ skip: true } as any.prop']) {
+      for (const source of [`test('t', ${options}, () => {});`, `describe('S', ${options}, () => { it('t', () => {}); });`]) {
+        assert.throws(() => disabled(source), /src\/probe\.test\.ts:2: an object literal in the place of the options/, source);
+      }
+    }
   });
 
   test('--files0-from reads NUL-ended paths exactly as written', () => {
@@ -1907,10 +1967,20 @@ try {
       assert.deepStrictEqual(titlesOfSource('slash', `${line}\ntest('real', () => {});\n`), ['real'], line);
     }
     // after the type of an assertion a new line reads both ways, so nothing is guessed
-    for (const line of ['const a = { v: 1 } as const', 'const a = b satisfies B']) {
+    for (const line of ['const a = { v: 1 } as const', 'const a = b satisfies B', 'const a = b as Record<string, number>', 'const a = b as Box<A> as Box<B>',
+      'const a = b as (x: number) => string', 'const a = b as T extends U ? A : B', 'const a = b as { v: number }', 'const a = b as {\n  v: number;\n}',
+      'const a = b as () => { v: number }', 'const a = b as Record<\n  string,\n  number\n>']) {
       assert.throws(() => titlesOfSource('slash', `${line}\n${literal}.test(x);\ntest('real', () => {});\n`),
-        /probe\.test\.ts: line 3: a line that starts with '\/' after a type assertion/, line);
+        new RegExp(`probe\\.test\\.ts: line ${2 + line.split('\n').length}: a '/' after a type assertion`), line);
       assert.deepStrictEqual(titlesOfSource('slash', `${line};\n${literal}.test(x);\ntest('real', () => {});\n`), ['real'], line);
+    }
+    for (const line of ['const a = b as Record<string, number> / 2, c = "/";', 'const a = (b as Record<string, number>\n/ 2), c = "/";']) {
+      assert.throws(() => titlesOfSource('slash', `${line}\ntest('real', () => {});\n`), /probe\.test\.ts: line \d: a '\/' after a type assertion/, line);
+    }
+    for (const line of ['const a = b as { v: number } / 2, c = "/";', 'const a = (b as Record<string, number>) / 2, c = "/";',
+      `const a = b as T, f = () => ${literal};`, `const a = b as Record<string, number>;\n${literal}.test(x);`,
+      `const a = b as Record<string, number>\nrun(); ${literal}.test(x);`]) {
+      assert.deepStrictEqual(titlesOfSource('slash', `${line}\ntest('real', () => {});\n`), ['real'], line);
     }
     // the text between the tags of JSX is no code, whatever it looks like; type parameters are no JSX
     const [license, ...elements] = fs.readFileSync(path.join(__dirname, 'test_jsx_samples.txt'), 'utf8').trimEnd().split(/\r?\n\r?\n/);
@@ -1947,9 +2017,15 @@ try {
       assert.strictEqual(disabled(options, 'vitest'), others, `vitest ${options}`);
     }
     for (const source of ["test('t', { [mark]: true }, () => {});", "test('t', { ['sk' + 'ip']: true }, () => {});",
-      "describe('S', { [mark]: true }, () => { test('t', () => {}); });"]) {
+      "describe('S', { [mark]: true }, () => { test('t', () => {}); });", "test('t', { [mark]: true } as any, () => {});",
+      "test('t', ({ [mark]: true }) as any, () => {});"]) {
       assert.throws(() => testsOfSource('option-keys', source, 'node-test'), /src\/probe\.test\.ts:2: a computed key in the options/, source);
     }
+    // what may hold a mark that the source does not show is refused, and any other name without a value is fine
+    for (const options of ['{ ...base }', '{ timeout: 5, ...base }', '{ skip }', '{ todo }', '{ get skip() { return true; } }', '{ skip() {} }']) {
+      assert.throws(() => disabled(options, 'node-test'), /src\/probe\.test\.ts:2: the options of a test must be written as names with values/, options);
+    }
+    assert.strictEqual(disabled('{ timeout, concurrency: 2 }', 'node-test'), false);
     // what node:test itself says of the same options
     const root = newProject('node-marks');
     const given = ['{ skip: 1 }', '{ skip: 0 }', '{ todo: null }', '{ skip: false }', '{ skip: undefined }', "{ skip: '' }", "{ ['skip']: true }"];

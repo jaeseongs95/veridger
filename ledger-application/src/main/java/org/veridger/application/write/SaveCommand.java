@@ -5,6 +5,7 @@ package org.veridger.application.write;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Create (expected version absent or 0) or edit (expected version of the row) an issue, specification, task, or
@@ -32,11 +33,17 @@ public record SaveCommand(String operationKey, String entity, @Nullable String i
         return expectedVersion == null || expectedVersion == 0;
     }
 
+    /** The id that the caller names, or {@code null} when it is absent or blank. */
+    @Nullable String explicitId() {
+        return VisibleText.isBlank("id", id) ? null : id;
+    }
+
     public String requireId() {
-        if (id == null || id.isBlank()) {
+        String explicit = explicitId();
+        if (explicit == null) {
             throw ValidationException.invalid("id", ValidationReason.REQUIRED_TO_EDIT);
         }
-        return id;
+        return explicit;
     }
 
     @Nullable String mentionedProject() {

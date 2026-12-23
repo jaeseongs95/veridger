@@ -92,6 +92,18 @@ class OAuthManualRequestTest {
         verifyNoInteractions(clients);
     }
 
+    @Test
+    @DisplayName("the name of a manual client follows the rule of visible text on registration and edit: blank fillers are no name, a format character is refused")
+    void clientNamesAreVisibleText() {
+        String filler = Character.toString(0x3164);
+        refused(new ManualClientCommand(filler, REDIRECTS, null), "client_name", ValidationReason.REQUIRED);
+        refused(new ManualClientCommand("De\u202Esk", REDIRECTS, null), "client_name", ValidationReason.CONTAINS_CONTROL_CHAR);
+        refusedUpdate(new UpdateManualClientCommand("oc_1", filler, REDIRECTS), "client_name", ValidationReason.REQUIRED);
+        refusedUpdate(new UpdateManualClientCommand("oc_1", "De\u202Esk", REDIRECTS), "client_name",
+                ValidationReason.CONTAINS_CONTROL_CHAR);
+        verifyNoInteractions(clients, audit);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0725")
     @Test
     @DisplayName("manual client edit validates input before lookup, refuses missing/revoked/DCR clients, and audits OAUTH_CLIENT_EDITED for a live MANUAL client")

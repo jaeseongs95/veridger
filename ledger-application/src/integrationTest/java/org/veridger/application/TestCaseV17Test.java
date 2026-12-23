@@ -455,17 +455,16 @@ class TestCaseV17Test {
         Expect.fails(() -> console.changeCaseMilestone(TestOwners.OWNER, failing.id(), closedMsId, false, Scenario.uuid()),
                 TransitionCode.MILESTONE_NOT_ACTIVE);
 
-        // 5. TestMilestones activeMilestones / activeMilestonesByIds validation and filtering
+        // 5. TestMilestones activeMilestones validation: a blank name or id is missing, a control character is refused as such
         TestMilestones tm = s.bean(TestMilestones.class);
-        assertThat(tm.activeMilestonesByIds(s.projectId(), null)).isEmpty();
-        assertThat(tm.activeMilestonesByIds(s.projectId(), List.of())).isEmpty();
-        assertThat(tm.activeMilestonesByIds(s.projectId(),
-                Arrays.asList(null, " ", ms1Id, ms1Id, closedMsId, "missing-id")))
-                .extracting(TestMilestones.Milestone::id).containsExactly(ms1Id);
         Expect.refused(() -> tm.activeMilestones(s.projectId(), null, null, List.of(" "), null), "milestone_ids",
                 ValidationReason.REQUIRED);
         Expect.refused(() -> tm.activeMilestones(s.projectId(), null, null, null, List.of(" ")), "milestones",
                 ValidationReason.REQUIRED);
+        Expect.refused(() -> tm.activeMilestones(s.projectId(), null, null, List.of("\t"), null), "milestone_ids",
+                ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009");
+        Expect.refused(() -> tm.activeMilestones(s.projectId(), null, null, null, List.of("\t")), "milestones",
+                ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7393")

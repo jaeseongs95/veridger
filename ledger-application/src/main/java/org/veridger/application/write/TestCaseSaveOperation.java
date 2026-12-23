@@ -121,12 +121,10 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
     protected Prepared<TestCaseSaveResult> prepare(TestCaseSaveCommand c) {
         ProjectId project = ProjectId.of(c.projectId());
         String id = VisibleText.text("id", c.id(), false, true);
-        // version 0 is how a caller may say that it creates a case: the same call as one without a version
-        Long version = id == null && Objects.equals(c.expectedVersion(), 0L) ? null : c.expectedVersion();
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty()
                 .text("project_id", project.value())
                 .text("id", id)
-                .text("expected_version", version == null ? null : version.toString())
+                .text("expected_version", TestCaseSaveCommand.digestVersion(id, c.expectedVersion()))
                 .text("kind", c.kind())
                 .text("title", c.title())
                 .text("purpose", c.purpose())

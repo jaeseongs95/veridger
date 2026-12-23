@@ -5,7 +5,9 @@ package org.veridger.application.write;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Creates (no {@code id}) or updates a single test case in a project's catalog via {@code ledger_test_case_save} or
@@ -31,5 +33,20 @@ public record TestCaseSaveCommand(String operationKey, @Nullable String projectI
         milestoneIds = milestoneIds == null ? null : Collections.unmodifiableList(new ArrayList<>(milestoneIds));
         milestones = milestones == null ? null : Collections.unmodifiableList(new ArrayList<>(milestones));
         specIds = specIds == null ? null : Collections.unmodifiableList(new ArrayList<>(specIds));
+    }
+
+    /**
+     * The id in the digest of a call: a blank one is none, as for the save itself. An id with a character it may not hold stays
+     * as it is, and the save refuses it.
+     */
+    static @Nullable String digestId(@Nullable String id) {
+        String given = VisibleText.token(id);
+        return given.isEmpty() ? null : given;
+    }
+
+    /** The version in the digest of a call: 0 is how a caller may say that it creates a case, the same call as one without a version. */
+    static @Nullable String digestVersion(@Nullable String id, @Nullable Long expectedVersion) {
+        return expectedVersion == null || digestId(id) == null && Objects.equals(expectedVersion, 0L) ? null
+                : expectedVersion.toString();
     }
 }

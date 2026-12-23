@@ -378,6 +378,10 @@ class CiServicesAndScreensBoundaryTest {
                 .satisfies(refusal("label", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> service.issue(new IssueCommand("DEMO", null, "  ", 30), ACTOR))
                 .satisfies(refusal("label", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> service.issue(new IssueCommand("DEMO", null, Character.toString(0x3164), 30), ACTOR))
+                .satisfies(refusal("label", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> service.issue(new IssueCommand("DEMO", null, "ci\u202Elabel", 30), ACTOR))
+                .satisfies(refusal("label", ValidationReason.CONTAINS_CONTROL_CHAR, "U+202E"));
         assertThatThrownBy(() -> service.issue(new IssueCommand("DEMO", null, "x".repeat(121), 30), ACTOR))
                 .satisfies(refusal("label", ValidationReason.MUST_BE_AT_MOST_CHARS, "120"));
         assertThatThrownBy(() -> service.issue(new IssueCommand("DEMO", null, "ok", 0), ACTOR))

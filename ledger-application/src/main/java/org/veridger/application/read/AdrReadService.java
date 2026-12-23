@@ -31,6 +31,7 @@ import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * The reads of architecture decision records: the list of a project (newest number first; by default the records in force
@@ -111,10 +112,7 @@ public class AdrReadService {
             throw ValidationException.invalid("project", ValidationReason.REQUIRED);
         }
         ProjectId project = ProjectId.of(q.project());
-        String text = q.text() == null || q.text().isBlank() ? null : q.text().strip();
-        if (text != null && text.codePointCount(0, text.length()) > TEXT_MAX) {
-            throw ValidationException.invalid("query", ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(TEXT_MAX));
-        }
+        String text = VisibleText.text("query", q.text(), true, true, TEXT_MAX);
         Set<AdrStatus> statuses = statuses(q.status());
         AdrRepository.Filter filter = new AdrRepository.Filter(project, statuses, text);
         MaxRows maxRows = cursors.maxRows(q.maxRows());

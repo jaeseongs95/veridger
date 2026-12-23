@@ -37,7 +37,7 @@ class PathGlobTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"[unclosed", "[", "[]", "[b-a]", "[a/b]", "{a,b", "{a,{b,c}}"})
+    @ValueSource(strings = {"[unclosed", "[", "[]", "[b-a]", "[a/b]", "{a,b", "{a,{b,c}}", "[a-b-c]", "[a-b-]", "[--a]", "[!--]"})
     @DisplayName("a set or a group that is not whole is refused")
     void refusesABrokenGlob(String glob) {
         assertThatThrownBy(() -> new PathGlob(glob)).isInstanceOfSatisfying(PatternSyntaxException.class,
@@ -51,6 +51,15 @@ class PathGlobTest {
         Path path = Path.of("a/".repeat(times) + "a".repeat(times) + "c");
 
         assertThat(new PathGlob(repeated.repeat(times) + "b").matches(path)).isFalse();
+    }
+
+    @Test
+    @DisplayName("a set of very many characters is answered like a short one")
+    void takesALongSet() {
+        PathGlob glob = new PathGlob("[" + "b".repeat(100_000) + "c-d].xml");
+
+        assertThat(glob.matches(Path.of("d.xml"))).isTrue();
+        assertThat(glob.matches(Path.of("a.xml"))).isFalse();
     }
 
     @Test

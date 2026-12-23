@@ -12,11 +12,13 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import org.jspecify.annotations.Nullable;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.VisibleText;
 
 /**
- * A text of which a reader sees something, by the rules of {@link VisibleText}: not missing, and more than white space, blank
- * fillers, combining marks and characters that no text field may hold.
+ * A text of which a reader sees something, by the rules of {@link VisibleText}: no character that a field of its lines may not
+ * hold (the reason {@code CONTAINS_CONTROL_CHAR}), not missing, and more than white space, blank fillers and combining marks
+ * (the reason {@code REQUIRED}). The value is judged as it is and never cleaned.
  */
 @Documented
 @Target({ElementType.FIELD, ElementType.PARAMETER})
@@ -30,12 +32,28 @@ public @interface HasVisibleText {
 
     Class<? extends Payload>[] payload() default {};
 
+    /** Whether the field holds many lines: only then may the text hold line feeds and tabs. */
+    boolean multiLine() default false;
+
     /** Asks {@link VisibleText}. */
     final class Check implements ConstraintValidator<HasVisibleText, String> {
 
+        private boolean multiLine;
+
+        @Override
+        public void initialize(HasVisibleText constraint) {
+            multiLine = constraint.multiLine();
+        }
+
         @Override
         public boolean isValid(@Nullable String value, ConstraintValidatorContext context) {
-            return VisibleText.clipped(value, true, Integer.MAX_VALUE) != null;
+            if (value != null && VisibleText.firstDisallowed(value, multiLine) >= 0) {
+                context.disableDefaultConstraintViolation();
+                context.buildConstraintViolationWithTemplate("{" + ValidationReason.CONTAINS_CONTROL_CHAR.messageKey() + "}")
+                        .addConstraintViolation();
+                return false;
+            }
+            return VisibleText.hasVisibleGlyph(value);
         }
     }
 }

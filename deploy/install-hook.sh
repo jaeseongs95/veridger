@@ -74,21 +74,24 @@ compute_sha256() {
   fi
 }
 
+# The digest of the file with the name, or nothing. The rule of every reader of this file: a line is empty, a comment, or the
+# digest and the plain name of one file, and no two names differ only in case.
+sums_entry() {
+  LC_ALL=C awk -v target="$2" '
+    { sub(/\r$/, ""); sub(/^[ \t]+/, ""); sub(/[ \t]+$/, ""); if ($0 == "" || /^#/) next }
+    { name = $2; sub(/^\*/, "", name); key = tolower(name); stem = key; sub(/\..*$/, "", stem)
+      if ($0 !~ /^[0-9a-fA-F]+[ \t]+\*?[A-Za-z0-9._-]+$/ || length($1) != 64 || name ~ /\.$/ \
+          || stem ~ /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/ || key in seen) { bad = 1; exit }
+      seen[key] = 1; if (name == target) val = tolower($1) }
+    END { if (bad) exit 1; print val }
+  ' "$1" || die "SHA256SUMS has a malformed line or more than one entry for one file"
+}
+
 verify_sha256_entry() {
-  sums_file=$1
-  file_path=$2
-  file_name=$3
-  expected=$(awk -v target="$file_name" '
-    { sub(/\r$/, "") }
-    NF == 2 && $0 ~ /^[0-9a-fA-F]+[[:space:]]+\*?[^[:space:]\/\\]+$/ && length($1) == 64 {
-      name = $2; sub(/^\*/, "", name);
-      if (name == target) { count++; val = tolower($1) }
-    }
-    END { if (count == 1) print val }
-  ' "$sums_file")
-  [ -n "$expected" ] || die "SHA256SUMS is missing a unique entry for $file_name"
-  actual=$(compute_sha256 "$file_path")
-  [ "$actual" = "$expected" ] || die "SHA-256 verification failed for $file_name"
+  expected=$(sums_entry "$1" "$3") || exit 1
+  [ -n "$expected" ] || die "SHA256SUMS has no entry for $3"
+  actual=$(compute_sha256 "$2")
+  [ "$actual" = "$expected" ] || die "SHA-256 verification failed for $3"
 }
 
 verify_release_signature() {

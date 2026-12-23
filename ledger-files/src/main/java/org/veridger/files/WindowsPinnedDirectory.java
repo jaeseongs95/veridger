@@ -292,18 +292,18 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
      */
     private OpenHandle createProtected(String name, NewFile.Protection protection) throws IOException {
         String target = childPath(name);
-        try (Created created = new Created(name);
-                SeekableByteChannel channel = Files.newByteChannel(path.resolve(name), CREATE_TO_WRITE,
-                        protection.fileAttributes());
-                OpenHandle opened = openHandle(kernel, target, GENERIC_WRITE | DELETE, FILE_SHARE_WRITE, OPEN_EXISTING,
-                        FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_WRITE_THROUGH)) {
-            requireSize(opened, 0);
-            channel.write(ByteBuffer.allocate(1));
-            requireSize(opened, 1);
-            channel.truncate(0);
-            requireSize(opened, 0);
-            created.handOver();
-            return opened.transfer();
+        try (Created created = new Created(name)) {
+            try (SeekableByteChannel channel = Files.newByteChannel(path.resolve(name), CREATE_TO_WRITE,
+                    protection.fileAttributes())) {
+                OpenHandle opened = created.hold(openHandle(kernel, target, GENERIC_WRITE | DELETE, FILE_SHARE_WRITE,
+                        OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_WRITE_THROUGH));
+                requireSize(opened, 0);
+                channel.write(ByteBuffer.allocate(1));
+                requireSize(opened, 1);
+                channel.truncate(0);
+                requireSize(opened, 0);
+            }
+            return created.handOver();
         }
     }
 
@@ -313,24 +313,37 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         }
     }
 
-    /** A new, still empty file that no handle deletes yet: deleted unless it was handed over to one. */
+    /** A new, still empty file and the handle that is to write it: closed and deleted unless the handle was handed over. */
     private final class Created implements AutoCloseable {
 
         private final String name;
+        private @Nullable OpenHandle handle;
         private boolean handedOver;
 
         Created(String name) {
             this.name = name;
         }
 
-        void handOver() {
+        OpenHandle hold(OpenHandle opened) {
+            handle = opened;
+            return opened;
+        }
+
+        OpenHandle handOver() {
+            OpenHandle opened = Objects.requireNonNull(handle, "handle");
             handedOver = true;
+            return opened;
         }
 
         @Override
         public void close() throws IOException {
-            if (!handedOver) {
-                deleteIfExists(name);
+            if (handedOver) {
+                return;
+            }
+            try (Closeable _ = () -> deleteIfExists(name)) {
+                if (handle != null) {
+                    handle.close();
+                }
             }
         }
     }

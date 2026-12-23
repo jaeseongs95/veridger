@@ -30,7 +30,7 @@ public record SessionToken(@Id Long id, AuthorId authorId, String tokenHash, Str
                 .when(expiresAt != null && !expiresAt.isAfter(issuedAt), "expires_at",
                         ValidationReason.MUST_BE_AFTER_GRANT_TIME)
                 .when(revokedAt != null && revokedAt.isBefore(issuedAt), "revoked_at",
-                        ValidationReason.MUST_BE_AFTER_GRANT_TIME)
+                        ValidationReason.MUST_NOT_BE_BEFORE, "issued_at")
                 .list();
     }
 

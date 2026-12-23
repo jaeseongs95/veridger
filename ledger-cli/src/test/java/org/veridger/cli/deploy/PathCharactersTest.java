@@ -156,4 +156,17 @@ class PathCharactersTest {
                 .isEqualTo("C:\\a&b <c>\"d'\\java.exe");
         assertThat(configuration).contains("<executable>C:\\a&amp;b &lt;c&gt;&quot;d&apos;\\java.exe</executable>");
     }
+
+    @Test
+    @DisplayName("a character that XML cannot hold never gets into the WinSW file")
+    void winswRefusesWhatXmlCannotHold() {
+        DeployLayout layout = DeployLayout.windows("veridger", "C:/ProgramData/veridger");
+        for (String java : List.of("C:/a\u0001b/java.exe", "C:/a\uD83D/java.exe")) {
+            DeployParameters parameters = new DeployParameters(layout, java, "jdbc:postgresql://127.0.0.1:5432/ledger",
+                    "ledger_app", "ledger", 8864, 8865, null, null);
+
+            assertThatThrownBy(() -> WinswServices.configuration(parameters, Service.mcp(layout)))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("control character");
+        }
+    }
 }

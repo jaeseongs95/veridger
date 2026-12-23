@@ -98,7 +98,7 @@ is_repo "$REPO" || die "invalid repo"
 [ -n "$LIB" ] || LIB=/opt/$NAME
 [ -n "$ETC" ] || ETC=/etc/$NAME
 for path in "$LIB" "$ETC"; do
-  case $path in //*|[!/]*) die "expected an absolute path: $path" ;; esac
+  case $path in //*|/\\*|[!/]*) die "expected an absolute path: $path" ;; esac
 done
 check_no_symlink_ancestors "$LIB" "lib directory"
 check_no_symlink_ancestors "$ETC" "etc directory"

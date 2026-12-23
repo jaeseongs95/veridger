@@ -225,6 +225,19 @@ class MarkdownSecurityTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"&#x202E;", "&#x2066;", "&#x200B;", "&zwj;", "&shy;", "&#xFEFF;", "&#7;", "&#xE000;"})
+    @DisplayName("a character that no field may hold leaves no trace in the rendered text when an entity spells it, and an address "
+            + "that holds one is no link; written as code the entity stays as it is")
+    void aForbiddenCharacterWrittenAsAnEntityIsNotRendered(String entity) {
+        assertThat(markdown.render("a" + entity + "b")).isEqualTo("<p>ab</p>\n");
+        assertThat(markdown.render("- [ ] a" + entity + "b")).contains("aria-label=\"ab\" /> ab</li>");
+        assertThat(markdown.render("[a" + entity + "b](https://example.test/x \"c" + entity + "d\")"))
+                .contains("title=\"cd\"", ">ab</a>");
+        assertThat(markdown.render("[ab](/" + entity + "/example.test)")).isEqualTo("<p>ab</p>\n");
+        assertThat(markdown.render("`" + entity + "`")).contains("<code>" + entity.replace("&", "&amp;") + "</code>");
+    }
+
     @Test
     @DisplayName("the alternative text of an image over two lines keeps the space between them")
     void theLinesOfAnAlternativeTextStayApart() {

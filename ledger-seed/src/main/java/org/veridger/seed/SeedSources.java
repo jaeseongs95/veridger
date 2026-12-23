@@ -21,7 +21,8 @@ import org.veridger.domain.value.VisibleText;
  * The two text files of the seed (written in {@code ledger-cli/src/seed}, packed as class path resources), checked: a bad line is
  * refused with a message that names the file and the line, so no seed is ever taken from a half-valid source. The bytes are
  * read by {@link SeedBundle}; this class decodes them as strict UTF-8 and checks every line. A line of spaces and tabs only is
- * an empty line; a line of any other character that does not show is a bad line, never skipped.
+ * an empty line; a line of any other character that does not show is a bad line, never skipped. The texts are read in Unicode NFC,
+ * as the text fields of the ledger store them.
  *
  * <ul>
  * <li>{@value #CATEGORIES}: tab separated, a header line and one line per code: {@code code}, the Korean and the English name,
@@ -163,7 +164,8 @@ public final class SeedSources {
     private static List<String> lines(String file, byte[] content) {
         try {
             return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(content)).toString().lines().toList();
+                    .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(content)).toString().lines()
+                    .map(line -> VisibleText.normalize(line, false)).toList();
         } catch (CharacterCodingException e) {
             throw new SeedUnavailableException("the seed source " + file + " cannot be read as UTF-8 text: " + e, e);
         }

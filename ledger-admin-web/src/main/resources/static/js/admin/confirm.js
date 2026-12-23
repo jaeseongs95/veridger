@@ -53,8 +53,11 @@ export function connectConfirmAction(signal) {
   const bodyEl = document.getElementById("modal-confirm-action-body");
   const cancelBtn = confirmActionDialog.querySelector("[data-confirm-cancel]");
   const acceptBtn = confirmActionDialog.querySelector("[data-confirm-accept]");
-  // the label of the dialog's own button, put back for a form that names none (else the last form's label would stay)
-  const defaultAcceptLabel = acceptBtn ? acceptBtn.textContent : "";
+  // the dialog's own title and button label, put back for a form that names none (else those of the last form would stay);
+  // the dialog outlives the pages, so they are kept on it before a form replaces them
+  const own = confirmActionDialog.dataset;
+  own.defaultTitle ??= titleEl?.textContent ?? "";
+  own.defaultAcceptLabel ??= acceptBtn?.textContent ?? "";
   // closing the dialog in any way but accepting (cancel, Escape, the close button) forgets the form it asked about
   confirmActionDialog.addEventListener("close", () => {
     if (confirmActionDialog.open) { return; }
@@ -64,7 +67,7 @@ export function connectConfirmAction(signal) {
 
   document.addEventListener("submit", (event) => {
     const form = event.target;
-    if (!(form instanceof HTMLFormElement) || !form.dataset.confirmTitle) { return; }
+    if (!(form instanceof HTMLFormElement) || !form.hasAttribute("data-confirm-title")) { return; }
     if (form.dataset.confirmAccepted === "1") {
       delete form.dataset.confirmAccepted;
       return;
@@ -73,9 +76,9 @@ export function connectConfirmAction(signal) {
     event.stopImmediatePropagation();
     pendingConfirmForm = form;
     pendingConfirmSubmitter = event.submitter || null;
-    if (titleEl) { titleEl.textContent = form.dataset.confirmTitle; }
+    if (titleEl) { titleEl.textContent = form.dataset.confirmTitle.trim() || own.defaultTitle; }
     if (bodyEl) { bodyEl.textContent = form.dataset.confirmBody || ""; }
-    if (acceptBtn) { acceptBtn.textContent = form.dataset.confirmSubmit || defaultAcceptLabel; }
+    if (acceptBtn) { acceptBtn.textContent = form.dataset.confirmSubmit || own.defaultAcceptLabel; }
     openModal(confirmActionDialog, event.submitter || form);
     if (cancelBtn) { cancelBtn.focus(); }
   }, { capture: true, signal });

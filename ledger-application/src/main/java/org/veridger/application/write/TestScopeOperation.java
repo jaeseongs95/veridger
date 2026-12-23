@@ -46,6 +46,7 @@ import org.veridger.domain.value.TestCaseId;
 import org.veridger.domain.value.TestCaseText;
 import org.veridger.domain.value.Token;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Component;
 
 /**
@@ -272,29 +273,30 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
 
     /** The owner named by the command: an issue or a task by its id. */
     static TestScopeRepository.Owner owner(@Nullable String entity, @Nullable String id) {
-        if (entity == null || entity.isBlank()) {
+        if (VisibleText.isBlank("entity", entity)) {
             throw ValidationException.invalid("entity", ValidationReason.REQUIRED);
         }
-        if (id == null || id.isBlank()) {
+        String given = VisibleText.text("id", id, false, true);
+        if (given == null) {
             throw ValidationException.invalid("id", ValidationReason.REQUIRED);
         }
-        return switch (Tokens.parse("entity", entity.strip().toLowerCase(Locale.ROOT), OwnerKind.values())) {
-            case ISSUE -> new TestScopeRepository.Owner(HistoryEntity.ISSUE.name(), IssueId.of(id.strip()).value());
-            case TASK -> new TestScopeRepository.Owner(HistoryEntity.TASK.name(), TaskId.of(id.strip()).value());
+        return switch (Tokens.parse("entity", VisibleText.token(entity).toLowerCase(Locale.ROOT), OwnerKind.values())) {
+            case ISSUE -> new TestScopeRepository.Owner(HistoryEntity.ISSUE.name(), IssueId.of(given).value());
+            case TASK -> new TestScopeRepository.Owner(HistoryEntity.TASK.name(), TaskId.of(given).value());
         };
     }
 
     private static Change change(TestScopeCommand c) {
-        return switch (Tokens.parse("action", c.action() == null ? null : c.action().strip().toLowerCase(Locale.ROOT),
+        return switch (Tokens.parse("action", VisibleText.token(c.action()).toLowerCase(Locale.ROOT),
                 Action.values())) {
             case ADD -> {
                 if (c.selectorNo() != null) {
                     throw ValidationException.invalid("selector_no", ValidationReason.EXISTS_ONLY_FOR,
                             Action.REMOVE.token());
                 }
-                TestSelectorMode mode = c.mode() == null || c.mode().isBlank() ? TestSelectorMode.INCLUDE
+                TestSelectorMode mode = VisibleText.isBlank("mode", c.mode()) ? TestSelectorMode.INCLUDE
                         : Tokens.parse("mode", c.mode(), TestSelectorMode.values());
-                if (c.kind() == null || c.kind().isBlank()) {
+                if (VisibleText.isBlank("kind", c.kind())) {
                     throw ValidationException.invalid("kind", ValidationReason.REQUIRED);
                 }
                 TestPatternKind kind = Tokens.parse("kind", c.kind(), TestPatternKind.values());
@@ -320,7 +322,7 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
     private static String pattern(TestPatternKind kind, @Nullable String raw) {
         return switch (kind) {
             case CASE -> {
-                String number = raw == null ? null : raw.strip();
+                String number = VisibleText.text("pattern", raw, false, true);
                 if (!TestCaseId.isValid(number)) {
                     throw ValidationException.invalid("pattern", ValidationReason.TEST_ID_FORMAT, TestCaseId.FORM);
                 }
@@ -351,8 +353,8 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
             List<TestScopeRepository.Selector> current) {
         HistoryEntity kind = HistoryEntity.valueOf(owner.entity());
         List<MilestoneRepository.Stored> of = milestoneRows.milestonesForItem(project, kind, owner.id());
-        boolean named = (c.milestoneId() != null && !c.milestoneId().isBlank())
-                || (c.milestone() != null && !c.milestone().isBlank());
+        boolean named = !VisibleText.isBlank("milestone_id", c.milestoneId())
+                || !VisibleText.isBlank("milestone", c.milestone());
         String id;
         String label;
         if (named) {

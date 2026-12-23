@@ -24,6 +24,7 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.Evidence;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * The links between test cases and the specifications they check, for every operation that writes one: the creation of a case, a
@@ -56,11 +57,12 @@ public class TestCaseSpecs {
         }
         TreeSet<SpecId> out = new TreeSet<>(Comparator.comparing(SpecId::value));
         for (int i = 0; i < input.size(); i++) {
-            String raw = input.get(i);
-            if (raw == null || raw.isBlank()) {
-                throw ValidationException.invalid(FIELD + "[" + i + "]", ValidationReason.REQUIRED);
+            String path = FIELD + "[" + i + "]";
+            String text = VisibleText.text(path, input.get(i), false, true);
+            if (text == null) {
+                throw ValidationException.invalid(path, ValidationReason.REQUIRED);
             }
-            SpecId id = SpecId.of(raw.strip());
+            SpecId id = SpecId.of(text);
             if (!out.add(id)) {
                 throw ValidationException.invalid(FIELD, ValidationReason.LISTED_TWICE, id.value());
             }

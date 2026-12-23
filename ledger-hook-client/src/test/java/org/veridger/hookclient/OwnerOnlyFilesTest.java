@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystemException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -33,6 +34,8 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.FileProtection;
 import org.veridger.files.ProcessAccount;
+import org.veridger.testing.DirectoryLinks;
+import org.veridger.testing.files.FaultFileSystem;
 
 /**
  * (owner only, capability not operating system name): the folder and the files of the state folder are reachable by
@@ -176,6 +179,30 @@ class OwnerOnlyFilesTest {
         Path existingFile = Files.writeString(root.resolve("existing-file"), "content");
         assertThatThrownBy(() -> files().createDirectories(existingFile))
                 .isInstanceOf(FileAlreadyExistsException.class);
+    }
+
+    @Test
+    @DisplayName("createDirectories refuses a path that steps back over a link, which the normalized path would no longer show")
+    void aStepBackOverALinkIsRefused() throws IOException {
+        Path link = root.resolve("link");
+        DirectoryLinks.createDirectoryLink(link, Files.createDirectories(root.resolve("real").resolve("deep")));
+
+        assertThatThrownBy(() -> files().createDirectories(link.resolve("..").resolve("state")))
+                .isInstanceOf(FileSystemException.class).hasMessageContaining("symbolic link or reparse point");
+        assertThat(root.resolve("state")).doesNotExist();
+        assertThat(root.resolve("real").resolve("state")).doesNotExist();
+    }
+
+    @Test
+    @DisplayName("a new folder that stays open to another account is deleted again, and its private parent is kept")
+    void anExposedNewFolderIsDeleted() {
+        FaultFileSystem exposing = new FaultFileSystem(FileSystems.getDefault()).exposed(path -> path.endsWith("exposed"));
+        Path folder = root.resolve("parent").resolve("exposed");
+
+        assertThatThrownBy(() -> files().createDirectories(exposing.wrap(folder))).isInstanceOf(IOException.class)
+                .hasMessageContaining("could not be made private");
+        assertThat(folder).doesNotExist();
+        assertThat(folder.getParent()).isDirectory();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2408")

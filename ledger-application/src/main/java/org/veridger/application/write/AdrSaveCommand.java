@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Creates (no {@code id}) or changes an architecture decision record: its text while it is proposed, its status, the
@@ -69,6 +70,6 @@ public record AdrSaveCommand(String operationKey, @Nullable String id, @Nullable
     }
 
     public boolean isCreate() {
-        return id == null || id.isBlank();
+        return VisibleText.isBlank("id", id);
     }
 }

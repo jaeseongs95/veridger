@@ -69,6 +69,7 @@ import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
 
@@ -123,7 +124,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
     protected Resolution resolve(SaveCommand c) {
         HistoryEntity entity = entity(c.entity());
         String project = c.mentionedProject();
-        boolean projectNamed = project != null && !project.isBlank();
+        boolean projectNamed = !VisibleText.isBlank("project_id", project);
         if (c.isCreate()) {
             if (!projectNamed) {
                 throw ValidationException.invalid("project_id", ValidationReason.REQUIRED);
@@ -189,11 +190,11 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
             payloadFields = payloadFields.text(field.getKey(), value);
         }
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty().text("entity", entity.token())
-                .text("id", c.id() == null || c.id().isBlank() ? null : c.id())
+                .text("id", c.explicitId())
                 .text("v", Long.toString(c.expectedVersion() == null ? 0 : c.expectedVersion()))
                 .with("fields", payloadFields).text("milestone", milestone).text(MilestoneIds.FIELD, milestoneId);
         return new Prepared<>(payload, ctx -> create
-                ? create(ctx, entity, fields, c.id(), mentioned, milestone, milestoneId)
+                ? create(ctx, entity, fields, c.explicitId(), mentioned, milestone, milestoneId)
                 : edit(ctx, entity, fields, c.requireId(), Objects.requireNonNull(c.expectedVersion()), mentioned));
     }
 
@@ -212,7 +213,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         }
         MilestoneService.Milestone criterionMs = null;
         // an id the counter issues is held by no record; one that is held is an integrity failure (IssuedIds)
-        boolean issued = explicitId == null || explicitId.isBlank();
+        boolean issued = explicitId == null;
         String id;
         long version;
         switch (fields) {
@@ -246,7 +247,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 version = saved.version();
             }
             case CriterionFields f -> {
-                if (explicitId == null || explicitId.isBlank()) {
+                if (explicitId == null) {
                     throw ValidationException.invalid("id", ValidationReason.REQUIRED_FOR_CRITERION);
                 }
                 CriterionId criterionId = CriterionId.of(explicitId);
@@ -294,7 +295,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
     }
 
     private IssueId issueId(Project project, @Nullable String explicit) {
-        if (explicit == null || explicit.isBlank()) {
+        if (explicit == null) {
             return IssueId.of(project.code(), ids.nextIssueNo(project.code()));
         }
         IssueId candidate = IssueId.of(explicit);
@@ -314,7 +315,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
     }
 
     private SpecId specId(WriteContext ctx, Project project, @Nullable String explicit) {
-        if (explicit == null || explicit.isBlank()) {
+        if (explicit == null) {
             return SpecId.issue(project.code(), ids.nextSpecNo(project.code()));
         }
         SpecId candidate = SpecId.of(explicit);
@@ -338,7 +339,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
     }
 
     private TaskId taskId(WriteContext ctx, Project project, @Nullable String explicit) {
-        if (explicit == null || explicit.isBlank()) {
+        if (explicit == null) {
             return TaskId.issue(project.code(), ids.nextTaskNo(project.code()));
         }
         TaskId candidate = TaskId.of(explicit);

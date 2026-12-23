@@ -153,12 +153,13 @@ rem without them), so nobody can replace the outer folder. cmd.exe cannot make a
 rem outer one has the rights of its parent for a moment; the files go into a folder that is made inside it once it is closed.
 set "VI_NAME=veridger-install-%RANDOM%-%RANDOM%-%RANDOM%" & set "VI_ACCESS="
 set "VI_CHK=%SystemRoot%"
-call :check_links "Windows folder" || exit /b 1
+call :check_path "Windows folder" || exit /b 1
 set "VI_OUTER=%SystemRoot%\%VI_NAME%"
 mkdir "%VI_OUTER%" >nul 2>&1 && goto :protect_stage
 if not defined LOCALAPPDATA (echo install.cmd: LOCALAPPDATA is not set& exit /b 1)
+if not "%LOCALAPPDATA:"=%"=="%LOCALAPPDATA:"=_%" (echo install.cmd: LOCALAPPDATA has a quote& exit /b 1)
 set "VI_CHK=%LOCALAPPDATA%"
-call :check_links "LOCALAPPDATA" || exit /b 1
+call :check_path "LOCALAPPDATA" || exit /b 1
 set "VI_OUTER=%LOCALAPPDATA%\%VI_NAME%"
 mkdir "%VI_OUTER%" >nul 2>&1 || (echo install.cmd: could not create a staging directory& exit /b 1)
 rem The SID is the second quoted text; the first, the name of the user, can have a comma.
@@ -184,7 +185,7 @@ call :fetch SHA256SUMS || exit /b 1
 call :fetch SHA256SUMS.sig || exit /b 1
 call :verify_sig_and_tag "%VI_VER%" || exit /b 1
 for %%F in (ledger-cli.jar ledger-mcp-server.jar ledger-admin-web.jar) do (call :fetch "%%F" || exit /b 1 & call :verify_staged_hash "%%F" || exit /b 1)
-if not defined VI_SUM_veridger-updater.cmd exit /b 0
+"%VI_FINDSTR%" /b /l /c:"VI_SUM_veridger-updater.cmd=" "%VI_STAGE%\sums" >nul || exit /b 0
 call :fetch veridger-updater.cmd || exit /b 1
 call :verify_staged_hash veridger-updater.cmd
 exit /b %ERRORLEVEL%
@@ -216,43 +217,44 @@ echo veridger-release namespaces="veridger-release" %RELEASE_SIGNING_KEY%>"%VI_A
 rem An exit code of ssh-keygen can be negative: every code but 0 is a failure.
 "%VI_SSHKEYGEN%" -Y verify -f "%VI_ALLOWED%" -I veridger-release -n veridger-release -s "%VI_STAGE%\SHA256SUMS.sig" < "%VI_STAGE%\SHA256SUMS" > "%VI_SIG_OUT%" 2>&1 || (type "%VI_SIG_OUT%" >&2 & echo install.cmd: invalid SHA256SUMS signature& exit /b 1)
 call :read_manifest || exit /b 1
-if not "%VI_FIRST:~0,20%"=="# veridger-release v" (echo install.cmd: signed SHA256SUMS first line is not '# veridger-release vX.Y.Z'& exit /b 1)
-set "VI_RESOLVED_TAG=%VI_FIRST:~19%"
-set "VI_CHK=%VI_RESOLVED_TAG%"
 call :check_tag || (echo install.cmd: invalid release tag in SHA256SUMS& exit /b 1)
+set "VI_RESOLVED_TAG=%VI_CHK%"
 if not "%~1"=="latest" if not "%VI_RESOLVED_TAG%"=="%~1" (echo install.cmd: signed SHA256SUMS belongs to %VI_RESOLVED_TAG%, not %~1& exit /b 1)
 exit /b 0
 
 :read_manifest
-rem Every line is a comment or the entry of one file, and "set" takes two names that differ only in case for one. The line numbers
-rem keep the empty lines, which "for" would leave out.
-set "VI_FIRST=empty"
-"%VI_FINDSTR%" /r /c:"[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ._*#-]" /c:".#" /c:"[^ ]\*" "%VI_STAGE%\SHA256SUMS" >nul
-if not "%ERRORLEVEL%"=="1" (echo install.cmd: SHA256SUMS has a malformed line& exit /b 1)
+rem A line is empty, a comment (any character, so it is taken out first), or the digest and the plain name of one file; no two
+rem names differ only in case. The gaps in the brackets are a space and a tab. VI_CHK gets the release of the first line.
+set "VI_CHK="
 "%VI_FINDSTR%" /n "^" "%VI_STAGE%\SHA256SUMS" > "%VI_STAGE%\lines"
-for /f "usebackq tokens=1* delims=:" %%A in ("%VI_STAGE%\lines") do (call :manifest_line "%%A" "%%B" || exit /b 1)
+"%VI_FINDSTR%" /b /c:"1:# veridger-release v" "%VI_STAGE%\lines" > "%VI_STAGE%\first"
+for /f "usebackq tokens=2*" %%A in ("%VI_STAGE%\first") do set "VI_CHK=%%B"
+if not defined VI_CHK (echo install.cmd: signed SHA256SUMS first line is not '# veridger-release vX.Y.Z'& exit /b 1)
+"%VI_FINDSTR%" /v /r /c:"^[ 	]*#" "%VI_STAGE%\SHA256SUMS" > "%VI_STAGE%\entries"
+"%VI_FINDSTR%" /r /c:"[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 	._*-]" /c:"[^ 	]\*" "%VI_STAGE%\entries" >nul
+if not "%ERRORLEVEL%"=="1" (echo install.cmd: SHA256SUMS has a malformed line& exit /b 1)
+for /f "usebackq tokens=1,2,*" %%A in ("%VI_STAGE%\entries") do (call :manifest_entry "%%A" "%%B" "%%C" || exit /b 1)
+set VI_SUM_> "%VI_STAGE%\sums" 2>nul
 exit /b 0
 
-:manifest_line
-if "%~1"=="1" set "VI_FIRST=%~2"
-set "VI_LINE=%~2" & set "VI_CA=" & set "VI_CB=" & set "VI_CC="
-if not defined VI_LINE goto :malformed_line
-if "%VI_LINE:~0,1%"=="#" exit /b 0
-for /f "tokens=1,2,*" %%A in ("%VI_LINE%") do (set "VI_CA=%%A" & set "VI_CB=%%B" & set "VI_CC=%%C")
-if not defined VI_CB goto :malformed_line
-if "%VI_CB:~0,1%"=="*" set "VI_CB=%VI_CB:~1%"
-if not defined VI_CB goto :malformed_line
-if defined VI_CC goto :malformed_line
-call :is_sha256 "%VI_CA%" || goto :malformed_line
-if defined VI_SUM_%VI_CB% (echo install.cmd: SHA256SUMS has more than one entry for %VI_CB%& exit /b 1)
-set "VI_SUM_%VI_CB%=%VI_CA%"
+:manifest_entry
+set "VI_ENTRY=%~2" & if "%~2"=="" goto :malformed_line
+if "%VI_ENTRY:~0,1%"=="*" set "VI_ENTRY=%VI_ENTRY:~1%"
+if not defined VI_ENTRY goto :malformed_line
+if not "%~3"=="" goto :malformed_line
+if "%VI_ENTRY:~-1%"=="." goto :malformed_line
+if not "%VI_ENTRY:~0,1%"=="." for /f "delims=." %%N in ("%VI_ENTRY%") do for %%R in (CON PRN AUX NUL COM0 COM1 COM2 COM3 COM4 COM5 COM6 COM7 COM8 COM9 LPT0 LPT1 LPT2 LPT3 LPT4 LPT5 LPT6 LPT7 LPT8 LPT9) do if /i "%%N"=="%%R" goto :malformed_line
+call :is_sha256 "%~1" || goto :malformed_line
+if defined VI_SUM_%VI_ENTRY% (echo install.cmd: SHA256SUMS has more than one entry for %VI_ENTRY%& exit /b 1)
+set "VI_SUM_%VI_ENTRY%=%~1"
 exit /b 0
 :malformed_line
-echo install.cmd: SHA256SUMS has a malformed line: %~1
+echo install.cmd: SHA256SUMS has a malformed line: "%~1" "%~2"
 exit /b 1
 
 :verify_staged_hash
-if not defined VI_SUM_%~1 (echo install.cmd: SHA256SUMS has no entry for %~1& exit /b 1)
+rem The name has to be the same in case as well, which "if defined" does not see.
+"%VI_FINDSTR%" /b /l /c:"VI_SUM_%~1=" "%VI_STAGE%\sums" >nul || (echo install.cmd: SHA256SUMS has no entry for %~1& exit /b 1)
 call set "VI_EXPECTED=%%VI_SUM_%~1%%"
 call :compute_sha256 "%~1" || exit /b 1
 if /i not "%VI_ACTUAL%"=="%VI_EXPECTED%" (echo install.cmd: SHA-256 verification failed for %~1& exit /b 1)
@@ -302,7 +304,6 @@ exit /b 0
 :check_path
 rem Checks the path VI_CHK, which the argument names in a message, and every folder above it; VI_KIND gets its attributes.
 call :check_value || (echo install.cmd: "%~1" uses a refused path or character& exit /b 1)
-:check_links
 rem Goes down from the drive, so a link is found also when the path steps back from it with "..".
 set "VI_REST=%VI_CHK:/=\%"
 if "%VI_REST:~0,1%"=="\" set "VI_REST=%CD:~0,2%%VI_REST%"
@@ -319,10 +320,10 @@ if not "%VI_CUR:~-1%"=="\" set "VI_CUR=%VI_CUR%\"
 set "VI_CUR=%VI_CUR%%VI_STEP%" & goto :link_loop
 
 :check_value
-rem Refuses special characters, a UNC path, and a path that depends on the current folder of a drive.
+rem Refuses special characters, a UNC path and a path relative to a drive; writes no file, as it runs before there is a stage.
+if not defined VI_CHK exit /b 1
 if not "%VI_CHK:"=%"=="%VI_CHK:"=_%" exit /b 1
-set VI_CHK> "%VI_STAGE%\value" || exit /b 1
-"%VI_FINDSTR%" /r "[&|<>^%%!*?;`']" "%VI_STAGE%\value" >nul
+set VI_CHK| "%VI_FINDSTR%" /r "[&|<>^%%!*?;`']" >nul
 if not "%ERRORLEVEL%"=="1" exit /b 1
 set "VI_NORM=%VI_CHK:\=/%"
 if "%VI_NORM:~0,2%"=="//" exit /b 1

@@ -43,6 +43,7 @@ import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Dynamic Client Registration (RFC 7591) and owner-driven OAuth 2.1 client and token-family administration.
@@ -255,16 +256,20 @@ public class OAuthAdminService {
         return clientName == null || clientName.isBlank() ? "Dynamic MCP Client" : clientName.strip();
     }
 
-    /** Registers a client manually on behalf of the authenticated owner and records {@code OAUTH_CLIENT_ADDED}. */
-    public RegisteredClient registerManualClient(@Nullable ManualClientCommand command, OwnerIdentity actor) {
-        if (command == null || command.clientName() == null || command.clientName().isBlank()) {
+    private static String requiredClientName(@Nullable String raw) {
+        String name = VisibleText.text("client_name", raw, false, true, CLIENT_NAME_MAX);
+        if (name == null) {
             throw ValidationException.invalid("client_name", ValidationReason.REQUIRED);
         }
-        String trimmedName = command.clientName().strip();
-        if (trimmedName.length() > CLIENT_NAME_MAX) {
-            throw ValidationException.invalid("client_name", ValidationReason.MUST_BE_AT_MOST_CHARS,
-                    Integer.toString(CLIENT_NAME_MAX));
+        return name;
+    }
+
+    /** Registers a client manually on behalf of the authenticated owner and records {@code OAUTH_CLIENT_ADDED}. */
+    public RegisteredClient registerManualClient(@Nullable ManualClientCommand command, OwnerIdentity actor) {
+        if (command == null) {
+            throw ValidationException.invalid("client_name", ValidationReason.REQUIRED);
         }
+        String trimmedName = requiredClientName(command.clientName());
         List<String> redirects = OAuthUriPolicy.requireValidManualRedirectUris(command.redirectUris());
         OAuthClientAuthMethod authMethod = command.authMethod() == null
                 ? OAuthClientAuthMethod.NONE
@@ -288,14 +293,7 @@ public class OAuthAdminService {
             throw ValidationException.invalid("client_id", ValidationReason.REQUIRED);
         }
         String trimmedId = command.clientId().strip();
-        if (command.clientName() == null || command.clientName().isBlank()) {
-            throw ValidationException.invalid("client_name", ValidationReason.REQUIRED);
-        }
-        String trimmedName = command.clientName().strip();
-        if (trimmedName.length() > CLIENT_NAME_MAX) {
-            throw ValidationException.invalid("client_name", ValidationReason.MUST_BE_AT_MOST_CHARS,
-                    Integer.toString(CLIENT_NAME_MAX));
-        }
+        String trimmedName = requiredClientName(command.clientName());
         List<String> redirects = OAuthUriPolicy.requireValidManualRedirectUris(command.redirectUris());
         ClientRow existing = clients.findByClientId(trimmedId)
                 .filter(row -> row.revokedAt() == null)

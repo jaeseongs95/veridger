@@ -132,18 +132,17 @@ export function connectAttention(signal) {
       }
       const data = await resp.json();
       if (superseded()) { return; }
-      const shown = await replaceAttentionRows(tableWrap, data.items || []);
-      if (signal.aborted) { return; }
+      const shown = await replaceAttentionRows(tableWrap, data.items || [], localCtrl.signal);
+      if (superseded()) { return; }
       if (!shown) {
         showAttentionError();
         return;
       }
-      // the rows are in the grid now, so the chips and the address follow them even when another kind was asked for meanwhile
-      if (localSeq === requestSeq) { clearAttentionError(); }
+      clearAttentionError();
       showResult(data);
     } catch (err) {
-      // only a request that a later one or the end of the page aborted has nothing to tell
-      if (localCtrl.signal.aborted && err?.name === "AbortError") { return; }
+      // a request that a later one or the end of the page replaced has nothing to tell, however it ended
+      if (localCtrl.signal.aborted) { return; }
       console.error("Failed to load attention drilldown", err);
       showAttentionError();
     } finally {

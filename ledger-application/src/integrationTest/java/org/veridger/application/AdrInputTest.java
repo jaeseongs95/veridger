@@ -84,6 +84,21 @@ class AdrInputTest {
                 new Cmd(null, null, s.projectId(), ACCEPTED_TITLE, null, "ACCEPTED", null, null, null).command());
     }
 
+    @Test
+    @DisplayName("an id of a decision record call that shows nothing is a missing one, and one with a control character is refused")
+    void idsFollowTheRuleOfVisibleText(Scenario s) {
+        String filler = Character.toString(0x3164);
+        assertInvalid(s, new Cmd(null, null, filler, "T", null, null, null, null, null), "project_id", ValidationReason.REQUIRED);
+        assertInvalid(s, new Cmd("\t", null, s.projectId(), "T", null, null, null, null, null), "id",
+                ValidationReason.CONTAINS_CONTROL_CHAR);
+        assertInvalid(s, new Cmd(null, null, s.projectId(), "T", "\t", null, null, null, null), "owner_actor_id",
+                ValidationReason.CONTAINS_CONTROL_CHAR);
+        assertInvalid(s, new Cmd(null, null, s.projectId(), "T", null, null, null, "\t", null), "superseded_by",
+                ValidationReason.CONTAINS_CONTROL_CHAR);
+        assertThat(s.bean(AdrService.class).save(Scenario.AUTHOR,
+                new Cmd(filler, null, s.projectId(), "T", null, null, null, filler, null).command()).id()).isNotEmpty();
+    }
+
     private static List<String> tooManySupersedes(String value) {
         return new ArrayList<>(Collections.nCopies(AdrSaveCommand.MAX_SUPERSEDES + 1, value));
     }

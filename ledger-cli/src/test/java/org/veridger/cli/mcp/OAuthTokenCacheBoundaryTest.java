@@ -43,6 +43,7 @@ import org.veridger.files.FileProtection;
 import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.WellKnownAccount;
 import org.veridger.files.WellKnownAccounts;
+import org.veridger.testing.DirectoryLinks;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -103,6 +104,21 @@ class OAuthTokenCacheBoundaryTest {
                 .toAbsolutePath().normalize();
 
         assertThat(cache.directory()).isEqualTo(expected);
+    }
+
+    @Test
+    @DisplayName("a cache folder whose path steps back over a link is refused before anything is created")
+    void aStepBackOverALinkIsRefused() throws IOException {
+        Path link = root.resolve("link");
+        DirectoryLinks.createDirectoryLink(link, Files.createDirectory(home.resolve("deep")));
+        OAuthTokenCache cache = new OAuthTokenCache(JsonMapper.builder().build(), ownerOfHome,
+                link.resolve("..").resolve(".veridger").resolve("oauth"), WellKnownAccounts.host(),
+                _ -> new FileProtection.Unprotected());
+
+        assertThatThrownBy(() -> lockExpectingFailure(cache)).isInstanceOf(IOException.class)
+                .hasMessageContaining("symbolic link or reparse point");
+        assertThat(root.resolve(".veridger")).doesNotExist();
+        assertThat(home.resolve(".veridger")).doesNotExist();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6365")

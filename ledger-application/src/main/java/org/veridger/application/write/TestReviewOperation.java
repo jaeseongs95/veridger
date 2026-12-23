@@ -38,6 +38,7 @@ import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.Evidence;
 import org.veridger.domain.value.ProjectId;
+import org.veridger.domain.value.TextRule;
 
 /**
  * Reviewer decisions on requested test case waivers via {@code ledger_review(entity="test_waiver")}. Approving a waiver
@@ -194,7 +195,7 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
                     ValidationReason.EXISTS_ONLY_FOR, "issue, spec, task, criterion");
         }
         String reason = TestWaiverOperation.reason(c.reason());
-        String evidenceUri = c.evidenceUri() == null || c.evidenceUri().isBlank() ? null : c.evidenceUri().strip();
+        String evidenceUri = TextRule.EVIDENCE_URI.optional(c.evidenceUri());
         return new Decision(id, c.to().strip().toUpperCase(Locale.ROOT), c.expectedVersion(), reason, evidenceUri);
     }
 }

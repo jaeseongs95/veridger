@@ -3,7 +3,6 @@
 package org.veridger.database.repository;
 
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import java.sql.ResultSet;
@@ -52,11 +51,11 @@ public class TestCaseRepository {
 
     /** One test case of a project's catalog. */
     public record Case(String id, String projectId, @HasVisibleText String kindCode, @Positive long kindSeq,
-            @Positive long caseNo, @HasVisibleText String title, @HasVisibleText String purpose, @Nullable String preconditions,
-            @Nullable String inputs, @Nullable String steps,
+            @Positive long caseNo, @HasVisibleText String title, @HasVisibleText(multiLine = true) String purpose,
+            @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
             @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
             @Nullable TestCasePriority priority, @Nullable String testRef, @Nullable String testRefHash,
-            @NotEmpty String testRefKey, @Nullable String framework, @Nullable String sourcePath, @Nullable String priorId,
+            @HasVisibleText String testRefKey, @Nullable String framework, @Nullable String sourcePath, @Nullable String priorId,
             TestCaseState state, @PositiveOrZero long version, String createdBy, Instant createdAt,
             String updatedBy, Instant updatedAt) implements SelfConsistent {
 

@@ -67,7 +67,7 @@ public class TestManifestService {
             throw ValidationException.invalid(SuiteTests.FIELD, ValidationReason.MUST_BE_EXACTLY_ONE_OF, "tests, upload",
                     "ingest_id");
         }
-        return command.ingestId().strip();
+        return TestResultsOperation.ingestId(command.ingestId());
     }
 
     /** The tests of the file; a file that cannot be read is marked FAILED with its problem and line, and refused. */

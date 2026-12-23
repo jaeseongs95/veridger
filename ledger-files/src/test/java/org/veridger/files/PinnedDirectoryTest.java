@@ -18,6 +18,7 @@ import java.nio.file.ClosedDirectoryStreamException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystemException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.NoSuchFileException;
@@ -44,6 +45,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.jspecify.annotations.Nullable;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.PinnedDirectory.NewFileMode;
+import org.veridger.testing.files.FaultFileSystem;
 import org.veridger.testing.files.InMemoryFileSystem;
 
 @VeridgerKind("UNIT")
@@ -659,6 +661,22 @@ class PinnedDirectoryTest {
             assertThat(file).hasContent("new");
             assertThat(expected.openExposure(file)).isEmpty();
             assertThat(pinned.listNames()).containsExactly("secret");
+        }
+    }
+
+    @Test
+    @DisplayName("a protected file whose first channel cannot be closed is not left behind, and neither is the handle that holds it")
+    void windowsBoundaryCleansUpWhenTheFirstChannelDoesNotClose(@TempDir Path temp) throws IOException {
+        assumeTrue(WindowsPinnedDirectory.isSupported(), "the boundary of a Windows host");
+        Path root = Files.createDirectory(temp.resolve("pinned"));
+        Path faulty = new FaultFileSystem(FileSystems.getDefault()).failingCloses().wrap(root);
+        WindowsPinnedDirectory.Kernel32 real = Native.load("kernel32", WindowsPinnedDirectory.Kernel32.class);
+        try (PinnedDirectory pinned = WindowsPinnedDirectory.open(real, faulty)) {
+            assertThatThrownBy(() -> pinned.writeAtomic("secret", NewFile.ownerOnly(root), out -> out.write(1)))
+                    .hasMessage("simulated CLOSE failure")
+                    .satisfies(failure -> assertThat(failure.getSuppressed()).isEmpty());
+            // the handle shares no delete, so the file can only be gone when the handle was closed
+            assertThat(root).isEmptyDirectory();
         }
     }
 

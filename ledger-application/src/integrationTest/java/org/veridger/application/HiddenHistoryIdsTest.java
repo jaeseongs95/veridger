@@ -191,7 +191,7 @@ class HiddenHistoryIdsTest {
     @ParameterizedTest(name = "include_before = {0}")
     @NullSource
     @ValueSource(booleans = {false, true})
-    @DisplayName("a criterion that came from a hidden project does not name the milestone it had there, whether or not before_data is asked for")
+    @DisplayName("a criterion that came from a hidden project does not name the milestone it had there, by its id or its name, whether or not before_data is asked for")
     void theMilestoneThatACriterionCameFrom(@Nullable Boolean includeBefore, Scenario s) {
         World w = World.of(s);
         MilestoneService milestones = s.bean(MilestoneService.class);
@@ -208,8 +208,31 @@ class HiddenHistoryIdsTest {
         String open = ids(w.page(w.insider(), "criterion", criterion, 200, includeBefore).items().getLast());
         String hidden = ids(w.page(w.outsider(), "criterion", criterion, 200, includeBefore).items().getLast());
 
-        assertThat(open).contains(there).contains(here);
-        assertThat(hidden).doesNotContain(there).contains(here).contains("\"(hidden)\"");
+        assertThat(open).contains(there).contains(here).contains("\"there\"");
+        assertThat(hidden).doesNotContain(there).doesNotContain("\"there\"").contains(here).contains("\"here\"")
+                .contains("\"(hidden)\"");
+    }
+
+    @ParameterizedTest(name = "include_before = {0}")
+    @NullSource
+    @ValueSource(booleans = {false, true})
+    @DisplayName("a specification that came from a hidden project does not name the parent it had there, whether or not before_data is asked for")
+    void theParentThatASpecificationCameFrom(@Nullable Boolean includeBefore, Scenario s) {
+        World w = World.of(s);
+        String there = w.specThere();
+        String here = s.newSpec("here").id();
+        Map<String, String> fields = s.specFields("Moved");
+        fields.put("project_id", w.other());
+        fields.put("parent_id", there);
+        String spec = w.save("spec", "moved-" + Scenario.uuid(), fields);
+        s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("spec", spec, 1,
+                Map.of("project_id", s.projectId(), "parent_id", here)));
+
+        String open = ids(w.page(w.insider(), "spec", spec, 200, includeBefore).items().getLast());
+        String hidden = ids(w.page(w.outsider(), "spec", spec, 200, includeBefore).items().getLast());
+
+        assertThat(open).contains("\"" + there + "\"").contains("\"" + here + "\"");
+        assertThat(hidden).doesNotContain(there).contains("\"" + here + "\"").contains("\"(hidden)\"");
     }
 
     @Test

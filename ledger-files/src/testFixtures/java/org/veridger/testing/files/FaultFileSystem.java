@@ -324,6 +324,9 @@ public final class FaultFileSystem extends FileSystem {
         public SeekableByteChannel newByteChannel(Path path, Set<? extends OpenOption> options,
                 FileAttribute<?>... attrs) throws IOException {
             boolean writes = options.contains(StandardOpenOption.WRITE) || options.contains(StandardOpenOption.APPEND);
+            if (closeFails) {
+                return newFileChannel(path, options, attrs);
+            }
             check(writes ? Operation.WRITE : Operation.READ, path);
             return real.newByteChannel(real(path), options, attrs);
         }

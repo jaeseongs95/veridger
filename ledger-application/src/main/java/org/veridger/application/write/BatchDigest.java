@@ -79,8 +79,9 @@ final class BatchDigest {
                     .text("project_id", t.projectId()).text("action", t.action()).text("code", t.code())
                     .text("name", t.name()).text("expected_version", text(t.expectedVersion())).text("reason", t.reason());
             case BatchOpInput.TestCaseSave tc -> CanonicalPayload.Fields.empty().text("op", "test_case_save")
-                    .text("project_id", tc.projectId()).text("id", tc.id())
-                    .text("expected_version", text(tc.expectedVersion())).text("kind", tc.kind())
+                    .text("project_id", tc.projectId()).text("id", TestCaseSaveCommand.digestId(tc.id()))
+                    .text("expected_version", TestCaseSaveCommand.digestVersion(tc.id(), tc.expectedVersion()))
+                    .text("kind", tc.kind())
                     .text("title", tc.title()).text("purpose", tc.purpose()).text("preconditions", tc.preconditions())
                     .text("inputs", tc.inputs()).text("steps", tc.steps()).text("expected_result", tc.expectedResult())
                     .text("postconditions", tc.postconditions()).text("environment", tc.environment())
