@@ -58,7 +58,7 @@
   그렇지 않으면 서버가 시작되지 않습니다(`ledger.schema.require-utc`). 각 프로그램은 시작할 때 자기 JVM의 기본 시간대를 UTC로 설정하므로,
   호스트의 시간대가 무엇이든 이 README에 적힌 대로 준 명령에는 `-Duser.timezone=UTC`가 필요 없습니다(설치 프로그램의 서비스 정의도 이 옵션을 함께 줍니다).
 - **PostgreSQL 18 이상과 표준 SQL.** 장부는 PostgreSQL에서만 동작합니다.
-  다른 제품에 연결하면 아무것도 만들거나 바꾸기 전에 거부합니다(`DATABASE_PRODUCT_UNSUPPORTED`).
+  다른 제품(`DATABASE_PRODUCT_UNSUPPORTED`)이나 18보다 낮은 버전(`DATABASE_VERSION_TOO_OLD`)에 연결하면 아무것도 만들거나 바꾸기 전에 거부합니다.
   제품은 JDBC 드라이버를 동봉하지 않습니다. 데이터베이스의 JDBC 드라이버를 직접 구해 `driver-register`로 등록합니다.
   표준에 해당 형식이 있는 곳에서는 JDBC 표준을 통해 ANSI SQL을 쓰고, 스키마 파일은 DBMS 고유 프로그래밍 기능을 쓰지 않습니다. 트리거, 프로시저, 뷰, 시퀀스, 자동 증가 열, 불리언 열이 없으며
   그 규칙은 애플리케이션 서비스가 강제합니다. ANSI SQL에 안전한 형식이 없는 몇 개의 문장은 클래스 하나(`SqlBuilder`)에 모여 있습니다.

@@ -158,6 +158,7 @@ class ApplicationAccountDriverBoundaryTest {
         Driver driver = mock(Driver.class);
         when(driver.acceptsURL("jdbc:postgresql://127.0.0.1:5432/ledger")).thenReturn(true);
         when(driver.acceptsURL("jdbc:postgresql://127.0.0.1:5433/ledger")).thenReturn(true);
+        when(driver.acceptsURL("jdbc:postgresql://127.0.0.1:5434/ledger")).thenReturn(true);
         when(driver.acceptsURL("jdbc:other://127.0.0.1/ledger")).thenReturn(false);
         when(driver.acceptsURL("jdbc:mysql://127.0.0.1:3306/ledger")).thenReturn(true);
 
@@ -235,6 +236,27 @@ class ApplicationAccountDriverBoundaryTest {
                         assertThat(e.code()).isEqualTo(InfrastructureCode.DATABASE_PRODUCT_MISMATCH);
                         assertThat(e.args()).containsExactly("POSTGRESQL", "MySQL");
                     });
+
+            // a PostgreSQL server that is too old: refused before any statement is asked for, and the pool is closed
+            Connection olderConn = mock(Connection.class);
+            DatabaseMetaData olderMeta = mock(DatabaseMetaData.class);
+            when(olderConn.getMetaData()).thenReturn(olderMeta);
+            when(olderMeta.getDatabaseProductName()).thenReturn("PostgreSQL");
+            when(olderMeta.getDatabaseMajorVersion()).thenReturn(17);
+            when(olderMeta.getDatabaseProductVersion()).thenReturn("17.4");
+            when(olderConn.isValid(anyInt())).thenReturn(true);
+            when(driver.connect(eq("jdbc:postgresql://127.0.0.1:5434/ledger"), any(Properties.class)))
+                    .thenReturn(olderConn);
+
+            LedgerJdbcProperties olderProps = new LedgerJdbcProperties("jdbc:postgresql://127.0.0.1:5434/ledger",
+                    "app", "pw", 1, new DriverRegistration(null, null, null, null));
+            assertThatThrownBy(() -> DriverDataSources.create(registered, olderProps, "ledger"))
+                    .isInstanceOfSatisfying(InfrastructureException.class, e -> {
+                        assertThat(e.code()).isEqualTo(InfrastructureCode.DATABASE_VERSION_TOO_OLD);
+                        assertThat(e.args()).containsExactly("17.4", "18");
+                    });
+            assertThat(mockingDetails(olderConn).getInvocations()).extracting(call -> call.getMethod().getName())
+                    .contains("close").doesNotContain("createStatement", "prepareStatement", "prepareCall");
         }
     }
 

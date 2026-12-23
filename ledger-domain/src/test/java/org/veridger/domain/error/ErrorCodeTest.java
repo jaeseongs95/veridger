@@ -85,7 +85,8 @@ class ErrorCodeTest {
         // 18.0.0: REAUTH_INVALID is gone (a refused re-authentication answers UNAUTHORIZED, a missing one REAUTH_REQUIRED): 120
         // 18.0.0: SCHEMA_DATABASE_NOT_OWNED (migrate cannot make the schema of the ledger the default of a database it does not own): 121
         // 18.0.0: SCHEMA_UPGRADE_UNFINISHED (the migrate of the last release of the previous major stopped part way): 122
-        assertThat(codes).hasSize(122);
+        // 18.0.0: DATABASE_VERSION_TOO_OLD (the PostgreSQL server is older than the ledger supports) is one more: 123
+        assertThat(codes).hasSize(123);
         assertThat(codes.stream().map(ErrorCode::token)).doesNotHaveDuplicates();
         assertThat(codes.stream().map(ErrorCode::token)).contains("AUTHOR_ID_FORMAT", "SESSION_NOT_GRANTED",
                 "HOST_ATTESTATION_REQUIRED", "VERSION_CONFLICT", "SAME_SESSION", "MERGED_ISSUE", "VERIFIED_ENTITY",
@@ -188,7 +189,7 @@ class ErrorCodeTest {
                 .contains("2", "V4");
     }
 
-    /** SQB-001: the three failures about the database product are INFRASTRUCTURE codes with a message in both bundles. */
+    /** SQB-001: the failures about the database product and its version are INFRASTRUCTURE codes with a message in both bundles. */
     @DisplayName("SQB-001: the database product failures are infrastructure codes with a message each")
     @Test
     @VeridgerCase(testRef = "org.veridger.domain.BatchAndErrorsTest.sqb001_theDatabaseProductFailuresAreInfrastructureCodesWithAMessageEach()")
@@ -196,7 +197,7 @@ class ErrorCodeTest {
         ResourceBundle en = ResourceBundle.getBundle("messages/ledger-errors", Locale.ROOT);
         ResourceBundle ko = ResourceBundle.getBundle("messages/ledger-errors", Locale.KOREAN);
         for (String token : List.of("DATABASE_PRODUCT_UNREADABLE", "DATABASE_PRODUCT_UNSUPPORTED",
-                "DATABASE_PRODUCT_MISMATCH")) {
+                "DATABASE_PRODUCT_MISMATCH", "DATABASE_VERSION_TOO_OLD")) {
             InfrastructureCode code = InfrastructureCode.valueOf(token);
             assertThat(code.category()).isEqualTo(ErrorCategory.INFRASTRUCTURE);
             assertThat(code.token()).isEqualTo(token);
@@ -208,5 +209,9 @@ class ErrorCodeTest {
                 .format(new Object[] {"MYSQL", "POSTGRESQL"})).contains("MYSQL", "POSTGRESQL");
         assertThat(new MessageFormat(en.getString("error.DATABASE_PRODUCT_UNSUPPORTED"))
                 .format(new Object[] {"Derby"})).contains("Derby");
+        for (ResourceBundle bundle : List.of(en, ko)) {
+            assertThat(new MessageFormat(bundle.getString("error.DATABASE_VERSION_TOO_OLD")).format(new Object[] {"17.9", "18"}))
+                    .contains("17.9", "PostgreSQL 18", "pg_upgrade");
+        }
     }
 }

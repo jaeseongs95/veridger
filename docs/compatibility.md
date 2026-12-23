@@ -122,7 +122,7 @@ that gets security fixes is listed in [the security policy](../SECURITY.md#suppo
 | Area | Supported | Notes |
 |---|---|---|
 | Java | Java 25 | The jars are compiled for Java 25 (Gradle toolchain); the build needs JDK 25, the server host and every client PC need a Java 25 runtime. |
-| Database | PostgreSQL 18 or later | No other product is accepted. All CI suites, schema migrations (using standard `BIGINT` and `TIMESTAMP` types), and host-updater automatic schema updates are verified on PostgreSQL 18. |
+| Database | PostgreSQL 18 or later | No other product and no earlier version is accepted (`DATABASE_VERSION_TOO_OLD`). All CI suites, schema migrations (using standard `BIGINT` and `TIMESTAMP` types), and host-updater automatic schema updates are verified on PostgreSQL 18. |
 | Server OS | Linux with systemd, Windows (services through WinSW) | The CI runs the tests on Ubuntu and Windows. macOS is not supported as a server. Linux needs glibc: on a musl distribution such as Alpine, Java does not offer the folder access that the product uses for its files. |
 | Client PC | Linux, macOS and Windows | The client hook and `ledger-cli` run on the client PC with Java 25; the hook installers cover the three systems (a systemd user service, a launchd agent, a Scheduled Task). Linux needs glibc here too. |
 

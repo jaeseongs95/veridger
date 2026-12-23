@@ -95,6 +95,8 @@ public enum InfrastructureCode implements ErrorCode {
     DATABASE_PRODUCT_UNSUPPORTED("error.DATABASE_PRODUCT_UNSUPPORTED"),
     /** The configured JDBC URL names another product than the one the connection reports; {0} = configured, {1} = connected. */
     DATABASE_PRODUCT_MISMATCH("error.DATABASE_PRODUCT_MISMATCH"),
+    /** The PostgreSQL server is older than the ledger supports; {0} = its version, {1} = the lowest supported major version. */
+    DATABASE_VERSION_TOO_OLD("error.DATABASE_VERSION_TOO_OLD"),
     /** A stored attachment fails the check of its tags, end mark, size or hash. */
     ARTIFACT_CORRUPTED("error.ARTIFACT_CORRUPTED"),
     /**

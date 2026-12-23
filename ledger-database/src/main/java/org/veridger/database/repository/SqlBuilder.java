@@ -41,6 +41,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class SqlBuilder {
 
+    /** The oldest major version of PostgreSQL that the ledger runs on (docs/compatibility.md): the one place that names it. */
+    private static final int MINIMUM_MAJOR_VERSION = 18;
+
     private final DataSource dataSource;
     private volatile boolean confirmed;
 
@@ -370,6 +373,20 @@ public class SqlBuilder {
         if (DatabaseDriver.fromProductName(productName) != DatabaseDriver.POSTGRESQL) {
             throw new InfrastructureException(InfrastructureCode.DATABASE_PRODUCT_MISMATCH,
                     List.of(DatabaseDriver.POSTGRESQL.name(), String.valueOf(productName)));
+        }
+    }
+
+    /**
+     * Refuses a PostgreSQL server that is older than {@link #MINIMUM_MAJOR_VERSION}.
+     *
+     * @param major   the major version that the connection reports
+     * @param version the whole version as the server writes it, for the refusal
+     * @throws InfrastructureException DATABASE_VERSION_TOO_OLD
+     */
+    public static void requireSupportedVersion(int major, String version) {
+        if (major < MINIMUM_MAJOR_VERSION) {
+            throw new InfrastructureException(InfrastructureCode.DATABASE_VERSION_TOO_OLD,
+                    List.of(version, Integer.toString(MINIMUM_MAJOR_VERSION)));
         }
     }
 }

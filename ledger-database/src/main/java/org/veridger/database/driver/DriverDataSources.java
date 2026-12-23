@@ -83,15 +83,17 @@ public final class DriverDataSources {
     }
 
     /**
-     * Refuses a configured JDBC URL that does not name PostgreSQL, the one database the ledger supports ({@link SqlBuilder}), and a
-     * pool whose connections report another product than the URL names.
+     * Refuses a configured JDBC URL that does not name PostgreSQL, the one database the ledger supports ({@link SqlBuilder}), a
+     * pool whose connections report another product than the URL names, and a PostgreSQL server that is too old.
      *
-     * @throws InfrastructureException DATABASE_PRODUCT_UNSUPPORTED, DATABASE_PRODUCT_MISMATCH, or INTERNAL_ERROR when the
-     *         product cannot be read
+     * @throws InfrastructureException DATABASE_PRODUCT_UNSUPPORTED, DATABASE_PRODUCT_MISMATCH, DATABASE_VERSION_TOO_OLD, or
+     *         INTERNAL_ERROR when the product cannot be read
      */
     public static void requireConfiguredProduct(DataSource dataSource, String jdbcUrl) {
         SqlBuilder.requireSame(jdbcUrl,
                 SchemaHistoryRepository.inspect(dataSource, DatabaseMetaData::getDatabaseProductName));
+        SqlBuilder.requireSupportedVersion(SchemaHistoryRepository.inspect(dataSource, DatabaseMetaData::getDatabaseMajorVersion),
+                SchemaHistoryRepository.inspect(dataSource, DatabaseMetaData::getDatabaseProductVersion));
     }
 
     /**

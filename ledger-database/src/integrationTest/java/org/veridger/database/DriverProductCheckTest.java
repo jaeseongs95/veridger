@@ -10,6 +10,8 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.database.driver.DriverDataSources;
 import org.veridger.database.support.ReportingDataSource;
 import org.veridger.domain.error.InfrastructureCode;
@@ -51,5 +53,26 @@ class DriverProductCheckTest {
                     assertThat(refused.code()).isEqualTo(InfrastructureCode.DATABASE_PRODUCT_MISMATCH);
                     assertThat(refused.args()).containsExactly("POSTGRESQL", "MySQL");
                 });
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {9, 16, 17})
+    @DisplayName("a PostgreSQL server older than version 18 is refused with its version and the version that is needed")
+    void anOlderServerIsRefused(int major) throws Exception {
+        DataSource older = ReportingDataSource.postgres(major).source();
+        assertThatThrownBy(() -> DriverDataSources.requireConfiguredProduct(older, TestDatabase.shared().settings().url()))
+                .isInstanceOfSatisfying(InfrastructureException.class, refused -> {
+                    assertThat(refused.code()).isEqualTo(InfrastructureCode.DATABASE_VERSION_TOO_OLD);
+                    assertThat(refused.args()).containsExactly(major + ".4", "18");
+                });
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {18, 19, 20})
+    @DisplayName("PostgreSQL 18 and every later version is accepted")
+    void theLowestSupportedVersionAndLaterOnesAreAccepted(int major) throws Exception {
+        DataSource supported = ReportingDataSource.postgres(major).source();
+        assertThatCode(() -> DriverDataSources.requireConfiguredProduct(supported, TestDatabase.shared().settings().url()))
+                .doesNotThrowAnyException();
     }
 }

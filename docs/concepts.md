@@ -97,8 +97,9 @@
   the database session must run in UTC, and a server that finds otherwise does not start (`ledger.schema.require-utc`). Each program
   sets the default time zone of its own JVM to UTC when it starts. A command given as in this README therefore needs no
   `-Duser.timezone=UTC`, whatever time zone the host has; the service definitions of the installers pass the option as well.
-- **PostgreSQL 18 or later, in plain SQL.** The ledger runs on PostgreSQL only. A connection to another product is refused before
-  anything is created or changed (`DATABASE_PRODUCT_UNSUPPORTED`). The product does not bundle a JDBC driver: you obtain the
+- **PostgreSQL 18 or later, in plain SQL.** The ledger runs on PostgreSQL only. A connection to another product
+  (`DATABASE_PRODUCT_UNSUPPORTED`) or to an earlier version (`DATABASE_VERSION_TOO_OLD`) is refused before anything is
+  created or changed. The product does not bundle a JDBC driver: you obtain the
   JDBC driver of the database and register it with `driver-register`.
   The SQL is ANSI SQL through the JDBC standard wherever the standard has a form for it, and the schema files use no DBMS-specific
   programming: they have no triggers, procedures, views, sequences, identity columns or boolean columns, and the application

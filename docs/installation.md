@@ -143,8 +143,9 @@ What every target has in common:
   default `search_path` to it); its password is typed with hidden input and is never stored. The session time zone of the
   database must be UTC. `migrate --app-account=<account>` lets the application account use the schema together with its table
   rights, and `setup` checks that it can (see First setup).
-- **PostgreSQL version.** The CI of this repository verifies PostgreSQL 18, and the module tests need 18 or later. The product has no check of a minimum
-  version at run time, so an earlier version is neither refused nor tested: use 18 or later.
+- **PostgreSQL version.** The CI of this repository verifies PostgreSQL 18, and the module tests need 18 or later. Both servers and
+  every `ledger-cli` command that uses the database refuse a server before 18 (`DATABASE_VERSION_TOO_OLD`) before they change
+  anything in it.
 - **Jars and the driver.** Build the jars with `./gradlew assemble` (the jars only; `./gradlew build` also runs the tests, which need a PostgreSQL of their own, see Build and test) and collect the three jars of the host in one directory.
   The PostgreSQL JDBC driver is obtained by you, and you name its class; it is not bundled.
 
@@ -471,7 +472,7 @@ one row to `SUCCEEDED`; if the file fails, the attempt is rolled back, the row s
 the next attempt without changing or deleting the earlier rows. Two `migrate` runs at the same time are safe: the second waits in the
 database for the first and then skips what the first has applied. A file that was changed after it was applied stops `migrate` before it
 applies anything, and every process at start; no row is added for it. The database must be PostgreSQL and use the encoding UTF-8:
-`migrate` checks the product name of the connection and proves the encoding with a probe query before it changes anything.
+`migrate` checks the product name and the version of the connection and proves the encoding with a probe query before it changes anything.
 
 The ledger does not use Flyway: it records each attempt and its digest itself, as described above. And the ledger migrates by this explicit command and not when a server
 starts, because the servers never hold the password of the DDL account: a server only checks the schema at start and, when files are
