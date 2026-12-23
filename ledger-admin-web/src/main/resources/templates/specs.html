@@ -106,7 +106,7 @@
               <span th:if="${s.priority() != null}" class="badge" th:data-state="${s.priority()}" th:text="${s.priority()}">P1</span>
               <span th:if="${s.priority() == null}" class="muted" th:text="#{common.noneValue}">—</span>
             </td>
-            <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><a th:href="@{/specs/detail(id=${s.id()})}" th:text="${s.id()}">ID</a></td>
+            <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><a class="code" th:href="@{/specs/detail(id=${s.id()})}" th:text="${s.id()}">ID</a></td>
             <td th:replace="~{fragments :: milestoneCell(names=${s.milestones()}, path='/specs', project=${choice.selected()})}"></td>
             <td class="cell-owner col-p2" role="cell"><span class="cell-label" th:text="#{common.owner}">Owner</span><span th:text="${s.ownerActorId() != null} ? ${@sessionNames.label(s.ownerActorId())} : #{common.noneValue}">owner</span></td>
             <td th:replace="~{fragments :: dateCellLabeled(${s.updatedAt()}, #{col.updated})}">t</td>

@@ -29,6 +29,7 @@ for a client is stated in the release notes ([1.0.0](release-notes/1.0.0.md), [1
 | [Practical workflows](workflows.md) | Coordinate multiple agents, review evidence independently, and make release decisions. |
 | [Independent review guidelines](independent-review.md) | Review work independently: set the scope, check by running, compare against the gates, give a verdict, and record it. |
 | [Architecture](architecture.md) | Understand the modules, domain model, transactions, and trust boundaries. |
+| [Indexes](database-indexes.md) | Find the purpose, the queries, and the searched columns of each database index. |
 | [MCP reference](mcp.md) | Find tool inputs, outputs, errors, and permission requirements. |
 | [Operations and incident response](operations.md) | Install, migrate, back up, recover, and diagnose service failures. |
 | [Docker and Compose](docker.md) | Build the container image and run the servers, migrations, and CLI with Compose on Linux. |

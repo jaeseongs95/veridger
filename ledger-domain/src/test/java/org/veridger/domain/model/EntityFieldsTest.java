@@ -3,9 +3,11 @@
 package org.veridger.domain.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import java.util.List;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -13,6 +15,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.DomainFixtures;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.TrustCode;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.Patch;
@@ -149,5 +153,22 @@ class EntityFieldsTest {
                 Patch.absent(), Patch.set("C1"), Patch.set(""));
         Criterion open = Criterion.open(CriterionId.of("ags:c1"), criterion, "ms-1");
         assertThat(open.criterionText()).isNull();
+    }
+
+    @Test
+    @DisplayName("an optional code or id of a control character is refused at its field, not taken for one that clears it")
+    void aControlCharacterClearsNothing() {
+        assertRefusedCharacter("category", () -> IssueFields.of(none(), none(), set("\t"), none(), none(), none(), none()));
+        assertRefusedCharacter("severity", () -> IssueFields.of(none(), none(), none(), set("\n"), none(), none(), none()));
+        assertRefusedCharacter("owner_actor_id", () -> IssueFields.of(none(), none(), none(), none(), none(), none(), set("\t")));
+        assertRefusedCharacter("parent_id", () -> SpecFields.of(none(), set("\u001F"), none(), none(), none(), none(), none(),
+                none(), none()));
+    }
+
+    private static void assertRefusedCharacter(String path, ThrowingCallable call) {
+        assertThatThrownBy(call).isInstanceOfSatisfying(ValidationException.class, failure -> {
+            assertThat(failure.issues().getFirst().path()).isEqualTo(path);
+            assertThat(failure.issues().getFirst().reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
+        });
     }
 }

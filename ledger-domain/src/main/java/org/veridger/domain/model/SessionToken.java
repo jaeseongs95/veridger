@@ -29,6 +29,8 @@ public record SessionToken(@Id Long id, AuthorId authorId, String tokenHash, Str
         return new Inconsistencies()
                 .when(expiresAt != null && !expiresAt.isAfter(issuedAt), "expires_at",
                         ValidationReason.MUST_BE_AFTER_GRANT_TIME)
+                .when(revokedAt != null && revokedAt.isBefore(issuedAt), "revoked_at",
+                        ValidationReason.MUST_BE_AFTER_GRANT_TIME)
                 .list();
     }
 

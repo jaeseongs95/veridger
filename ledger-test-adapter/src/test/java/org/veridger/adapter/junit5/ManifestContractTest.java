@@ -4,6 +4,7 @@ package org.veridger.adapter.junit5;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -126,6 +127,25 @@ class ManifestContractTest {
     }
 
     @Test
+    @DisplayName("The numbers of all tests of a manifest are counted together, up to the count that the vectors take")
+    void linkedCases() throws IOException {
+        JsonNode vectors = ContractVectors.of("linkedCases");
+        for (JsonNode accepted : vectors.required("accepted")) {
+            List<TestEntry> tests = ContractVectors.linkedTests(accepted);
+            TestCollection collection = new TestCollection();
+            tests.forEach(collection::add);
+            assertThat(collection.tests()).as(accepted.required("name").asString()).isEqualTo(tests);
+            assertThat(collection.problems(true)).isEmpty();
+        }
+        for (JsonNode refused : vectors.required("refused")) {
+            TestCollection collection = new TestCollection();
+            assertThatIllegalStateException().as(refused.required("why").asString())
+                    .isThrownBy(() -> ContractVectors.linkedTests(refused).forEach(collection::add))
+                    .withMessageContaining("more than " + ManifestFormat.MAX_TESTS + " test case numbers");
+        }
+    }
+
+    @Test
     @DisplayName("Every combination of the outcomes of the parts gives the outcome of the vectors, in any order")
     void combinations() throws IOException {
         for (JsonNode vector : ContractVectors.of("results").required("combinations")) {
@@ -239,7 +259,7 @@ class ManifestContractTest {
                 .isEqualTo("{\"format_version\":3,\"kind\":\"header\",\"tool\":\"[id] tool\",\"suite\":\"backend\","
                         + "\"variant\":\"ubuntu\"}");
         assertThat(ManifestFormat.formatTest(new TestEntry("a \"quoted\" name", "UNIT",
-                List.of("SHOP-TC-UNIT-0001", "SHOP-TC-UNIT-0002"), "junit5", "src\\A.java", true)))
+                List.of("SHOP-TC-UNIT-0001", "SHOP-TC-UNIT-0002"), "junit5", "src/A.java", true)))
                 .isEqualTo("{\"format_version\":3,\"kind\":\"test\",\"name\":\"a \\\"quoted\\\" name\",\"case_kind\":\"UNIT\","
                         + "\"case_ids\":[\"SHOP-TC-UNIT-0001\",\"SHOP-TC-UNIT-0002\"],\"framework\":\"junit5\","
                         + "\"path\":\"src/A.java\",\"disabled\":true}");

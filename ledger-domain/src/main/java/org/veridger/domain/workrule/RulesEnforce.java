@@ -44,11 +44,11 @@ public enum RulesEnforce implements Token {
 
     /**
      * Resolves a stored {@code rules_enforce} value strictly against the closed set. Absent or blank defaults to
-     * {@link #NONE}; any unknown stored value fails closed with {@code VALIDATION_FAILED} so the gate never opens on a
-     * corrupt or unrecognized value.
+     * {@link #NONE}; an unknown value and a control or format character fail closed with {@code VALIDATION_FAILED}, so the gate
+     * never opens on a corrupt or unrecognized value.
      */
     public static RulesEnforce parseStored(@Nullable String raw) {
-        if (!VisibleText.hasVisibleGlyph(raw)) {
+        if (raw == null || VisibleText.isBlank("rules_enforce", raw)) {
             return NONE;
         }
         return find(raw).orElseThrow(

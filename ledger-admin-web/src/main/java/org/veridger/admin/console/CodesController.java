@@ -5,6 +5,7 @@ package org.veridger.admin.console;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
@@ -14,6 +15,7 @@ import org.veridger.application.admin.CodeScreens;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
+import org.veridger.domain.rule.CodeAttributeSlot;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
@@ -39,8 +41,18 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 @Controller
 public class CodesController {
 
-    private static final Map<String, String> CODE_INPUTS = Map.of("confirm_impact", "confirmImpact", "code", "code",
-            "name_ko", "nameKo", "sort_order", "sortOrder", AdminHttpExceptionAdvice.TAKEN_VALUE, "code");
+    /** The inputs of the form by the wire path of the failure; an attribute column is the name of its own input. */
+    private static final Map<String, String> CODE_INPUTS = codeInputs();
+
+    private static Map<String, String> codeInputs() {
+        Map<String, String> inputs = new HashMap<>(Map.of("confirm_impact", "confirmImpact", "confirm_reactivation",
+                "confirmReactivation", "group", "group", "code", "code", "name_ko", "nameKo", "sort_order", "sortOrder",
+                "state", "state", "direction", "direction", AdminHttpExceptionAdvice.TAKEN_VALUE, "code"));
+        for (int slot = 1; slot <= CodeAttributeSlot.SLOTS; slot++) {
+            inputs.put(CodeAttributeSlot.column(slot), CodeAttributeSlot.column(slot));
+        }
+        return Map.copyOf(inputs);
+    }
 
     /**
      * The form; {@code confirmReactivation} is the checkbox that confirms making a retired code active again, and

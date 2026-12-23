@@ -55,7 +55,7 @@ public final class ResultMessage {
     }
 
     /** Whether the database cannot store {@code cp} in a text: a NUL, or half of a surrogate pair that stands alone. */
-    public static boolean unstorable(int cp) {
+    private static boolean unstorable(int cp) {
         return cp == 0 || cp >= Character.MIN_SURROGATE && cp <= Character.MAX_SURROGATE;
     }
 }

@@ -53,7 +53,7 @@
 | `ledger.admin.token` | 관리 웹 | 관리 토큰, 16자 이상(비밀): `/api` 아래 읽기 전용 JSON 엔드포인트의 bearer입니다. `ledger.admin.sign-in=token`이면 로그인 페이지의 비밀번호이기도 합니다 |
 | `ledger.admin.agent-token` | 관리 웹 | 필수: 에이전트의 bearer 토큰으로 `ledger.mcp.token`과 같은 값이어야 하고 `ledger.admin.token`과는 달라야 합니다. 관리 웹은 이 토큰을 `AGENT_TOKEN_FORBIDDEN`으로 거절합니다(비밀) |
 | `ledger.admin.allowed-hosts` | 관리 웹 | 허용하는 `Host` 값(DNS 리바인딩 방어), 기본 `127.0.0.1`과 `localhost` |
-| `ledger.admin.driver-file` | 관리 웹 | 드라이버 화면이 기록하는 드라이버 등록 파일, 기본 `/etc/veridger/jdbc-driver.yaml` |
+| `ledger.admin.driver-file` | 관리 웹 | 드라이버 화면이 기록하는 드라이버 등록 파일, 기본 `/etc/veridger/driver-state/jdbc-driver.yaml` |
 | `ledger.admin.driver-directory` | 관리 웹 | 드라이버 jar를 가져올 수 있는 유일한 디렉터리, 기본 `/etc/veridger/drivers` |
 | `ledger.admin.sign-in` | 관리 웹 | 소유자의 로그인 방식으로 `token`, `oidc`, `passkey` 중 정확히 하나이며 로그인 페이지는 그것만 제공합니다. 없으면 새 설치는 `passkey`이고, `ledger.admin.oidc.*` 설정이 있는데 선택이 없는 설치는 시작할 때 거절합니다(추측하지 않습니다) |
 | `ledger.admin.oidc.owner-email` | 관리 웹 | `ledger.admin.sign-in=oidc`일 때 소유자의 이메일 주소 하나이며 공급자가 확인한 주소여야 합니다. 공급자 자체는 `spring.security.oauth2.client.*`입니다 |
@@ -342,7 +342,7 @@ deploy\install.cmd --java "C:\Program Files\Java\jdk-25\bin\java.exe" dist <wins
 
 경로는 거부되는 문자나 재분석 지점(파일 및 모든 상위 폴더)이 없고 절대 드라이브 경로에 실제로 존재하는 `java.exe` 파일이어야 하며, `install.cmd`가 스테이징 전에 먼저 검사합니다. 기본 배치 도구는 지역화된 ACL 주체 이름을 해석하지 않으므로, 관리자만 바꿀 수 있는 위치(예: 사용자 프로필이나 누구나 쓸 수 있는 폴더가 아닌 `C:\Program Files` 아래)에 JDK를 설치하는 것은 운영자의 책임입니다.
 
-설치기는 어떤 jar도 실행하기 전에 스테이징 폴더(관리자 권한이면 `%SystemRoot%`, 아니면 `%LOCALAPPDATA%` 안)를 만들어 `icacls.exe`로 상속을 끊고 SYSTEM과 Administrators(비관리자 실행 시 현재 사용자 SID 포함)만 허용하도록 보호합니다(`mkdir`와 `icacls.exe` 사이에 좁은 창이 있습니다). 이어서 재분석 지점을 따라가지 않고 릴리스 파일(jar, 호스트 업데이터, `SHA256SUMS`와 그 서명), WinSW, JDBC 드라이버를 복사하고, 그 폴더 안에서 서명(`OpenSSH\ssh-keygen.exe`)과 WinSW 2.12.0을 포함한 모든 해시(`certutil.exe`)를 검증한 뒤 검증된 사본만 `ledger-cli.jar install`로 넘깁니다. 성공하든 실패하든 끝날 때 그 폴더를 지웁니다. 서비스는 `prepare-host`가 SYSTEM과 Administrators로 권한을 제한한 `C:\ProgramData\<name>`에서 그 사본을 씁니다.
+설치기는 어떤 jar도 실행하기 전에 스테이징 폴더(관리자 권한이면 `%SystemRoot%`, 아니면 `%LOCALAPPDATA%` 안)를 만들어 `icacls.exe`로 상속을 끊고 SYSTEM과 Administrators(비관리자 실행 시 현재 사용자 SID 포함)만 허용하도록 보호합니다(`mkdir`와 `icacls.exe` 사이에는 잠깐 상위 폴더의 권한이 적용되므로, 파일은 보호가 끝난 뒤 그 안에 새로 만든 폴더에 둡니다). 이어서 재분석 지점을 따라가지 않고 릴리스 파일(jar, 호스트 업데이터, `SHA256SUMS`와 그 서명), WinSW, JDBC 드라이버를 복사하고, 그 폴더 안에서 서명(`OpenSSH\ssh-keygen.exe`)과 WinSW 2.12.0을 포함한 모든 해시(`certutil.exe`)를 검증한 뒤 검증된 사본만 `ledger-cli.jar install`로 넘깁니다. 성공하든 실패하든 끝날 때 그 폴더를 지웁니다. 서비스는 `prepare-host`가 SYSTEM과 Administrators로 권한을 제한한 `C:\ProgramData\<name>`에서 그 사본을 씁니다.
 
 JDBC 드라이버는 사용자의 것입니다. Veridger의 서명이 이를 보증하지 않으며, 출처는 운영자가 책임집니다. 설치기는 링크나 정션인 드라이버와, 파일 이름에 글자·숫자·`. _ + -` 이외의 문자가 있는 드라이버를 거부하고, 설치하는 사본의 SHA-256을 출력합니다(`The JDBC driver <name> that is installed has SHA-256 <digest>.`). 이 값을 드라이버 배포처가 알려 주는 SHA-256과, 또는 믿을 수 있는 컴퓨터에서 배포처로부터 HTTPS로 내려받은 사본에 `Get-FileHash -Algorithm SHA256 <file>`로 구한 값과 비교합니다. 다르면 제거하고 올바른 파일로 다시 설치합니다.
 
@@ -360,7 +360,7 @@ JDBC 드라이버는 사용자의 것입니다. Veridger의 서명이 이를 보
 
 #### PostgreSQL 스키마 자동 업데이트
 
-Linux에서는 `--pg-dump=/absolute/path/to/pg_dump`를 추가하고 Windows에서는 `VERIDGER_PG_DUMP`에 `pg_dump.exe`의 절대 경로를 지정한 뒤 최신 설치기를 실행합니다. 기존 설치도 이 설정은 한 번 필요합니다. DB 서버와 메이저 버전이 같은 클라이언트와 단일 호스트 및 데이터베이스 이름이 있는 PostgreSQL JDBC URL을 사용합니다. URL에는 `sslmode`를 지정할 수 있습니다. 설치할 때 입력한 DB 소유자 자격 증명은 호스트 업데이터의 전용 디렉터리에 저장됩니다. DB 주소, 스키마 또는 소유자 자격 증명이 바뀌면 다시 설정합니다.
+최신 설치기를 `--pg-dump=<path>`와 함께 한 번 실행합니다. 값은 Linux에서는 `pg_dump`, Windows에서는 `pg_dump.exe`의 절대 경로입니다. 기존 설치도 이 설정은 한 번 필요합니다. DB 서버와 메이저 버전이 같은 클라이언트와 단일 호스트 및 데이터베이스 이름이 있는 PostgreSQL JDBC URL을 사용합니다. URL에는 `sslmode`를 지정할 수 있습니다. 설치할 때 입력한 DB 소유자 자격 증명은 호스트 업데이터의 전용 디렉터리에 저장됩니다. DB 주소, 스키마 또는 소유자 자격 증명이 바뀌면 다시 설정합니다.
 
 같은 주 버전 내에서 업데이트할 때 관리 웹은 먼저 서명된 `SHA256SUMS`에서 릴리스에 필요한 스키마 버전을 읽고, 호스트에 스키마 업데이트가 설정되지 않았는데 그 버전이 설치된 스키마보다 새로우면 업데이트를 거절합니다. 호스트는 설치본과 새 JAR의 마이그레이션을 비교합니다. 변경이 있으면 두 서비스를 중지하고, DB를 백업한 뒤 마이그레이션과 앱 계정 권한 갱신을 적용합니다. 이후 두 서비스를 시작하고 상태를 확인합니다. 백업은 Linux의 `/opt/<name>/backup-*` 또는 Windows의 `C:\ProgramData\<name>\lib\backup-*`에 남습니다.
 

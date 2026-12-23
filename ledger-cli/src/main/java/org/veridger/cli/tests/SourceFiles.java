@@ -7,11 +7,9 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.PathMatcher;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -80,7 +78,7 @@ final class SourceFiles {
     /** The files that {@code operands} name, as far as {@code --lang} and {@code --exclude} let them through. */
     Found find(List<String> operands, Path projectRoot, ApplicationArguments arguments) {
         Set<SourceScanLanguage> languages = languages(CliOptions.valueOrNull(arguments, LANG));
-        List<PathMatcher> excludes = excludes(arguments.getOptionValues(EXCLUDE));
+        List<PathGlob> excludes = excludes(arguments.getOptionValues(EXCLUDE));
         List<SourceFile> named = collect(operands, projectRoot, languages, excludes);
         if (named.isEmpty()) {
             throw new UsageException(ErrorCode.TESTS_NO_FILES, String.join(", ", operands));
@@ -153,7 +151,7 @@ final class SourceFiles {
     }
 
     private List<SourceFile> collect(List<String> operands, Path projectRoot, Set<SourceScanLanguage> languages,
-            List<PathMatcher> excludes) {
+            List<PathGlob> excludes) {
         Map<Path, SourceScanLanguage> found = new LinkedHashMap<>();
         for (String rawOperand : operands) {
             Path path = CliPaths.input(rawOperand, ErrorCode.TESTS_NO_FILES);
@@ -192,7 +190,7 @@ final class SourceFiles {
      * open folder at a time however deep it goes.
      */
     private void walkDirectory(Path dir, Path projectRoot, Set<SourceScanLanguage> languages,
-            List<PathMatcher> excludes, Map<Path, SourceScanLanguage> found, int depth) {
+            List<PathGlob> excludes, Map<Path, SourceScanLanguage> found, int depth) {
         if (depth > MAX_WALK_DEPTH) {
             throw invalid(dir, IngestProblem.UNREADABLE, null);
         }
@@ -278,13 +276,13 @@ final class SourceFiles {
         return false;
     }
 
-    private static boolean passesExcludes(Path path, Path projectRoot, List<PathMatcher> excludes) {
+    private static boolean passesExcludes(Path path, Path projectRoot, List<PathGlob> excludes) {
         if (excludes.isEmpty()) {
             return true;
         }
         Path normalized = path.toAbsolutePath().normalize();
         Path rel = normalized.startsWith(projectRoot) ? projectRoot.relativize(normalized) : normalized.getFileName();
-        for (PathMatcher matcher : excludes) {
+        for (PathGlob matcher : excludes) {
             if (matcher.matches(rel) || matcher.matches(normalized.getFileName())) {
                 return false;
             }
@@ -310,17 +308,17 @@ final class SourceFiles {
         return set;
     }
 
-    private static List<PathMatcher> excludes(@Nullable List<@Nullable String> rawValues) {
+    private static List<PathGlob> excludes(@Nullable List<@Nullable String> rawValues) {
         if (rawValues == null || rawValues.isEmpty()) {
             return List.of();
         }
-        List<PathMatcher> matchers = new ArrayList<>();
+        List<PathGlob> matchers = new ArrayList<>();
         for (String raw : rawValues) {
             if (raw == null || raw.isBlank()) {
                 throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
             }
             try {
-                matchers.add(FileSystems.getDefault().getPathMatcher("glob:" + raw.strip().replace('\\', '/')));
+                matchers.add(new PathGlob(raw.strip().replace('\\', '/')));
             } catch (IllegalArgumentException invalid) {
                 throw new UsageException(ErrorCode.INVALID_OPTION_VALUE, invalid);
             }

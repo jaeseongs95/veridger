@@ -70,11 +70,19 @@ final class RunRecorder {
         }
     }
 
-    /** A container that failed in an earlier plan and succeeds now passed on a retry, as a test does. */
-    void addSuccessAround(TestIdentifier container) {
-        Set<String> tests = failedContainers.remove(container.getUniqueId());
-        if (tests != null) {
-            tests.forEach(name -> run(name, outside(container), OUTSIDE_PART).addOutcome(Outcome.PASS, null));
+    /**
+     * A container that failed in an earlier plan and succeeds now passed on a retry, but only for the tests in {@code passed},
+     * which ran in it and passed: the others keep the failure, for nothing shows that they hold.
+     */
+    void addSuccessAround(TestIdentifier container, Set<String> passed) {
+        Set<String> failed = failedContainers.get(container.getUniqueId());
+        if (failed == null) {
+            return;
+        }
+        for (String name : passed) {
+            if (failed.remove(name)) {
+                run(name, outside(container), OUTSIDE_PART).addOutcome(Outcome.PASS, null);
+            }
         }
     }
 
@@ -93,12 +101,15 @@ final class RunRecorder {
         return collection.tests().stream().map(ManifestFormat::formatTest).toList();
     }
 
-    /** One line for each test case that has a result, in the order of the tests. */
+    /**
+     * One line for each test case that has a result, in the order of the tests. A test that the source switches off has none:
+     * the manifest says so, and the server takes no result for it.
+     */
     List<String> resultLines() {
         List<String> lines = new ArrayList<>();
         for (TestEntry test : collection.tests()) {
             Map<String, Run> runs = runsOfTest.get(test.name());
-            if (runs != null && !test.caseIds().isEmpty()) {
+            if (runs != null && !test.disabled()) {
                 CaseResult result = CaseResult.ofRuns(runs.values().stream()
                         .map(run -> new CaseResult.Part(null, run.part(), run.attempts().result())).toList());
                 test.caseIds().forEach(caseId -> lines.add(ManifestFormat.formatResult(caseId, result, null)));

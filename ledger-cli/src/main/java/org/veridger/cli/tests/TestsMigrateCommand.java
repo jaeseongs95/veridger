@@ -343,7 +343,7 @@ public class TestsMigrateCommand implements Command {
     /** The file that a plan names below {@code root}; a path that leads elsewhere is no path of a plan. */
     private static Path resolve(Path root, String path) {
         try {
-            Path file = root.resolve(PathGuards.requireSafeText(path)).normalize();
+            Path file = PathGuards.userPath(root.resolve(PathGuards.requireSafeText(path)).toString());
             if (file.startsWith(root) && !Objects.equals(file, root)) {
                 return file;
             }

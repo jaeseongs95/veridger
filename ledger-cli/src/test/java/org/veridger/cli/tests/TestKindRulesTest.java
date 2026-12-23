@@ -36,6 +36,17 @@ class TestKindRulesTest {
         assertThat(rules.kindOf(path)).isEqualTo(matches ? "UNIT" : null);
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {40, 2000})
+    @DisplayName("many whole-folder wildcards in a row on a long path that does not match are answered at once")
+    void manyFolderWildcards(int times) {
+        TestKindRules rules = new TestKindRules();
+        rules.add("**/".repeat(times) + "b=UNIT");
+
+        assertThat(rules.kindOf("a/".repeat(times) + "c")).isNull();
+        assertThat(rules.kindOf("a/".repeat(times) + "b")).isEqualTo("UNIT");
+    }
+
     @Test
     @DisplayName("the first rule that matches counts, comments and empty lines say nothing, and a path without a rule has no kind")
     void firstRuleCounts() {

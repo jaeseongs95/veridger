@@ -670,10 +670,12 @@ class PinnedDirectoryTest {
         Path root = Files.createDirectory(temp.resolve("pinned"));
         Path file = Files.writeString(root.resolve("secret"), "old");
         WindowsPinnedDirectory.Kernel32 real = Native.load("kernel32", WindowsPinnedDirectory.Kernel32.class);
+        AtomicBoolean swapped = new AtomicBoolean();
         WindowsPinnedDirectory.Kernel32 swapping = (WindowsPinnedDirectory.Kernel32) Proxy.newProxyInstance(
                 PinnedDirectoryTest.class.getClassLoader(), new Class<?>[] {WindowsPinnedDirectory.Kernel32.class},
                 (_, method, args) -> {
-                    if ("CreateFileW".equals(method.getName()) && ((Pointer) args[0]).getWideString(0).contains("..pinned-")) {
+                    if ("CreateFileW".equals(method.getName()) && ((Pointer) args[0]).getWideString(0).contains("..pinned-")
+                            && swapped.compareAndSet(false, true)) {
                         Path created = onlyNewFile(root);
                         Files.move(created, temp.resolve("first"));
                         Files.createFile(created);
@@ -749,6 +751,101 @@ class PinnedDirectoryTest {
         assertThat(fake.entries.keySet()).noneMatch(path -> path.contains(".pinned-"));
     }
 
+    @Test
+    @DisplayName("a file with any number of names but one is refused by its open handle, and no byte of it is read")
+    void windowsBoundaryAcceptsExactlyOneName() throws IOException {
+        for (int names : new int[] {0, 2, -1, Integer.MIN_VALUE}) {
+            FakeKernel32 fake = new FakeKernel32();
+            fake.addFile("item.bin", names);
+            ByteArrayOutputStream copied = new ByteArrayOutputStream();
+            String reason = names == 0 ? "deleted while it was opened" : "hard link";
+            try (PinnedDirectory pinned = WindowsPinnedDirectory.open(fake, STAGED)) {
+                for (ThrowingCallable refused : new ThrowingCallable[] {() -> pinned.copyTo("item.bin", 10, copied),
+                        () -> pinned.isRegularFile("item.bin"), () -> pinned.writeAtomic("item.bin", new byte[] {1}),
+                        () -> pinned.deleteIfExists("item.bin")}) {
+                    assertThatThrownBy(refused).as("%s names", names).isInstanceOf(FileSystemException.class)
+                            .hasMessageContaining(reason);
+                }
+            }
+            assertThat(copied.size()).isZero();
+            assertThat(fake.renames).isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("a new file that has a second name already gets no byte of the content, and one that gets it later is emptied "
+            + "before it is deleted")
+    void aNewFileWithASecondNameKeepsNoContent() throws IOException {
+        FakeKernel32 early = new FakeKernel32();
+        early.namesOfANewFile = 2;
+        AtomicBoolean written = new AtomicBoolean();
+        try (PinnedDirectory pinned = WindowsPinnedDirectory.open(early, STAGED)) {
+            assertThatThrownBy(() -> pinned.writeAtomic("item.bin", NewFileMode.PRIVATE, _ -> written.set(true)))
+                    .isInstanceOf(FileSystemException.class).hasMessageContaining("hard link");
+        }
+        assertThat(written).isFalse();
+
+        FakeKernel32 late = new FakeKernel32();
+        List<Entry> created = new ArrayList<>();
+        try (PinnedDirectory pinned = WindowsPinnedDirectory.open(late, STAGED)) {
+            assertThatThrownBy(() -> pinned.writeAtomic("item.bin", NewFileMode.PRIVATE, out -> {
+                out.write(new byte[] {7, 8, 9});
+                late.entries.forEach((path, entry) -> {
+                    if (path.contains(".pinned-")) {
+                        created.add(entry.named(2));
+                    }
+                });
+            })).isInstanceOf(FileSystemException.class).hasMessageContaining("hard link");
+        }
+        assertThat(created).singleElement().satisfies(entry -> assertThat(entry.data).isEmpty());
+        assertThat(late.entries.keySet()).noneMatch(path -> path.contains(".pinned-"));
+    }
+
+    @Test
+    @DisplayName("a folder that is asked for by a name with a tilde is accepted only when the file system tells that name as its short "
+            + "name")
+    void windowsBoundaryChecksAShortName() throws IOException {
+        Path asked = Path.of("C:\\safe\\OTHERD~1");
+        String actual = "\\\\?\\C:\\safe\\other directory";
+        for (String shortName : new String[] {"", "OTHERD~2"}) {
+            FakeKernel32 fake = new FakeKernel32();
+            fake.addDirectory("\\\\?\\C:\\safe", "\\\\?\\C:\\safe", 4);
+            fake.addDirectory("\\\\?\\C:\\safe\\OTHERD~1", actual, 5);
+            fake.shortNames.put(actual, shortName);
+            assertOpenRefused(fake, asked, "not the one the path names");
+            assertThat(fake.handles).isEmpty();
+
+            fake.shortNames.put(actual, "otherd~1");
+            try (PinnedDirectory pinned = WindowsPinnedDirectory.open(fake, asked)) {
+                pinned.verifyUnchanged();
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("a drive that leads to another place is refused, unless it is a substituted drive of exactly that folder")
+    void windowsBoundaryChecksADrive() throws IOException {
+        Path drive = Path.of("X:\\");
+        for (String device : new String[] {"\\Device\\HarddiskVolume3", "\\??\\C:\\real\\deeper", "\\??\\C:\\re"}) {
+            FakeKernel32 fake = new FakeKernel32();
+            fake.addDirectory("\\\\?\\X:\\", "\\\\?\\C:\\real", 6);
+            fake.devices.put("X:", device);
+            assertOpenRefused(fake, drive, "not the one the path names");
+
+            fake.devices.put("X:", "\\??\\C:\\Real");
+            try (PinnedDirectory pinned = WindowsPinnedDirectory.open(fake, drive)) {
+                pinned.verifyUnchanged();
+            }
+        }
+        FakeKernel32 unknown = new FakeKernel32();
+        unknown.addDirectory("\\\\?\\X:\\", "\\\\?\\C:\\real", 6);
+        assertOpenRefused(unknown, drive, "QueryDosDeviceW failed with error 2");
+        FakeKernel32 share = new FakeKernel32();
+        share.addDirectory("\\\\?\\UNC\\host\\share\\", "\\\\?\\UNC\\other\\share", 6);
+        assertOpenRefused(share, Path.of("\\\\host\\share\\"), "not the one the path names");
+        assertThat(share.handles).isEmpty();
+    }
+
     private static void suppressesTheCloseFailure(Throwable failure) {
         assertThat(failure.getSuppressed()).singleElement()
                 .satisfies(close -> assertThat(close).hasMessageContaining("CloseHandle failed with error 6"));
@@ -783,6 +880,8 @@ class PinnedDirectoryTest {
         FakeKernel32 same = new FakeKernel32();
         same.addDirectory("\\\\?\\X:\\", "\\\\?\\C:\\real", 6);
         same.addDirectory("\\\\?\\X:\\SHORTN~1", "\\\\?\\C:\\real\\short name", 7);
+        same.devices.put("X:", "\\??\\C:\\real");
+        same.shortNames.put("\\\\?\\C:\\real\\short name", "SHORTN~1");
         same.addDirectory("\\\\?\\X:\\SHORTN~1\\CASE", "\\\\?\\C:\\real\\short name\\Case", 8);
         try (PinnedDirectory pinned = WindowsPinnedDirectory.open(same, Path.of("X:\\SHORTN~1\\CASE"))) {
             pinned.verifyUnchanged();
@@ -885,6 +984,11 @@ class PinnedDirectoryTest {
         @Nullable RuntimeException readFailure;
         @Nullable Runnable beforeRename;
         int partialWriteStep = Integer.MAX_VALUE;
+        int namesOfANewFile = 1;
+        /** The short names of the folders, by their final paths. */
+        private final Map<String, String> shortNames = new HashMap<>();
+        /** The devices behind the drives. */
+        private final Map<String, String> devices = new HashMap<>();
         @Nullable Integer probeFileIndexLow;
         @Nullable Integer probeVolumeSerial;
         @Nullable Integer probeAttributes;
@@ -925,7 +1029,7 @@ class PinnedDirectoryTest {
                     return Pointer.createConstant(-1L);
                 }
                 entries.put(path, new Entry(WindowsPinnedDirectory.FILE_ATTRIBUTE_NORMAL, new byte[0], 101, 1,
-                        nextHandle.get(), path));
+                        nextHandle.get(), path).named(namesOfANewFile));
                 long id = nextHandle.getAndIncrement();
                 handles.put(id, new HandleState(path, false));
                 return Pointer.createConstant(id);
@@ -1042,11 +1146,20 @@ class PinnedDirectoryTest {
         public int SetFileInformationByHandle(Pointer hFile, int fileInformationClass, Pointer lpFileInformation,
                 int dwBufferSize) {
             HandleState state = handles.get(Pointer.nativeValue(hFile));
-            int error = fileInformationClass == WindowsPinnedDirectory.FILE_DISPOSITION_INFO
-                    ? dispose(state, lpFileInformation, dwBufferSize)
-                    : rename(state, fileInformationClass, lpFileInformation, dwBufferSize);
+            int error = switch (fileInformationClass) {
+                case WindowsPinnedDirectory.FILE_DISPOSITION_INFO -> dispose(state, lpFileInformation, dwBufferSize);
+                case WindowsPinnedDirectory.FILE_END_OF_FILE_INFO -> empty(state, lpFileInformation, dwBufferSize);
+                default -> rename(state, fileInformationClass, lpFileInformation, dwBufferSize);
+            };
             Native.setLastError(error);
             return error == 0 ? 1 : 0;
+        }
+
+        private int empty(HandleState state, Pointer endOfFile, int size) {
+            assertThat(size).isEqualTo(8);
+            assertThat(endOfFile.getLong(0)).isZero();
+            entries.get(state.key).data = new byte[0];
+            return 0;
         }
 
         private int dispose(HandleState state, Pointer disposition, int size) {
@@ -1088,7 +1201,19 @@ class PinnedDirectoryTest {
 
         @Override
         public Pointer FindFirstFileW(Pointer lpFileName, Pointer lpFindFileData) {
-            assertThat(lpFileName.getWideString(0)).isEqualTo(STAGED_FINAL + "\\*");
+            String path = lpFileName.getWideString(0);
+            String shortName = shortNames.get(path);
+            if (shortName != null) {
+                found(lpFindFileData, path.substring(path.lastIndexOf('\\') + 1));
+                byte[] text = (shortName + '\0').getBytes(StandardCharsets.UTF_16LE);
+                lpFindFileData.write(564, text, 0, text.length);
+                return Pointer.createConstant(SEARCH);
+            }
+            if (!path.endsWith("\\*")) {
+                Native.setLastError(WindowsPinnedDirectory.ERROR_FILE_NOT_FOUND);
+                return Pointer.createConstant(-1L);
+            }
+            assertThat(path).isEqualTo(STAGED_FINAL + "\\*");
             found(lpFindFileData, ".");
             parentListed = false;
             return Pointer.createConstant(SEARCH);
@@ -1117,6 +1242,20 @@ class PinnedDirectoryTest {
             assertThat(Pointer.nativeValue(hFindFile)).isEqualTo(SEARCH);
             Native.setLastError(6);
             return failFindClose ? 0 : 1;
+        }
+
+        @Override
+        public int QueryDosDeviceW(Pointer lpDeviceName, char[] lpTargetPath, int ucchMax) {
+            String device = devices.get(lpDeviceName.getWideString(0));
+            if (device == null) {
+                Native.setLastError(WindowsPinnedDirectory.ERROR_FILE_NOT_FOUND);
+                return 0;
+            }
+            assertThat(ucchMax).isEqualTo(lpTargetPath.length);
+            // the mapping in force, one that it hides, and the end of the list
+            String names = device + "\0\\Device\\Hidden\0\0";
+            names.getChars(0, names.length(), lpTargetPath, 0);
+            return names.length();
         }
 
         @Override

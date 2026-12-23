@@ -9,6 +9,14 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchOpInput.MilestoneItems;
+import org.veridger.domain.rule.CheckResult;
+import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.rule.CriterionState;
+import org.veridger.domain.rule.DeliverableTarget;
+import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.IssueStatus;
+import org.veridger.domain.rule.SpecStatus;
+import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.VerificationVerdict;
 
 /**
@@ -46,7 +54,9 @@ public sealed interface BatchOp {
         return r == null ? defaultReason : r;
     }
 
-    record Save(@JsonProperty("entity") String entity, @JsonProperty("fields") @Nullable SaveFields fields,
+    record Save(
+            @JsonProperty("entity") @Choice(from = HistoryEntity.class, only = {"ISSUE", "SPEC", "TASK", "CRITERION"}) String entity,
+            @JsonProperty("fields") @Nullable SaveFields fields,
             @JsonProperty("reason") @Nullable String reason, @JsonProperty("id") @Nullable String id,
             @JsonProperty("expected_version") @Nullable Long expectedVersion,
             @JsonProperty("milestone") @Nullable String milestone,
@@ -59,8 +69,11 @@ public sealed interface BatchOp {
         }
     }
 
-    record Transition(@JsonProperty("entity") String entity, @JsonProperty("id") String id,
-            @JsonProperty("expected_version") Long expectedVersion, @JsonProperty("to") String to,
+    record Transition(
+            @JsonProperty("entity") @Choice(from = HistoryEntity.class, only = {"ISSUE", "SPEC", "TASK", "CRITERION"}) String entity,
+            @JsonProperty("id") String id, @JsonProperty("expected_version") Long expectedVersion,
+            @JsonProperty("to") @Choice(from = {IssueStatus.class, SpecStatus.class, TaskState.class, CriterionState.class},
+                    verification = Choice.Verification.EXCLUDED) String to,
             @JsonProperty("reason") String reason, @JsonProperty("evidence_uri") String evidenceUri,
             @JsonProperty("evidence_sha256") String evidenceSha256, @JsonProperty("merged_into") String mergedInto,
             @JsonProperty("attachment_id") String attachmentId,
@@ -76,11 +89,13 @@ public sealed interface BatchOp {
         }
     }
 
-    record RecordDeliverable(@JsonProperty("target_entity") String targetEntity,
-            @JsonProperty("target_id") String targetId, @JsonProperty("kind") String kind,
+    record RecordDeliverable(@JsonProperty("target_entity") @Choice(from = DeliverableTarget.class) String targetEntity,
+            @JsonProperty("target_id") String targetId,
+            @JsonProperty("kind") @CommonCode(group = CodeGroup.DELIVERABLE_KIND) String kind,
             @JsonProperty("deliverable_ref") String deliverableRef, @JsonProperty("reason") String reason,
             @JsonProperty("location") String location, @JsonProperty("summary") String summary,
-            @JsonProperty("check_ref") String checkRef, @JsonProperty("check_result") String checkResult,
+            @JsonProperty("check_ref") String checkRef,
+            @JsonProperty("check_result") @Choice(from = CheckResult.class) String checkResult,
             @JsonProperty("checked_at") String checkedAt, @JsonProperty("mark_done") Boolean markDone,
             @JsonProperty("attachment_id") String attachmentId,
             @JsonProperty("verification_waived_reason") String verificationWaivedReason,
@@ -161,7 +176,7 @@ public sealed interface BatchOp {
     /** A single test case created or updated inside a batch ({@code ledger_test_case_save}). */
     record TestCaseSave(@JsonProperty("project_id") String projectId,
             @JsonProperty("id") @Nullable String id, @JsonProperty("expected_version") @Nullable Long expectedVersion,
-            @JsonProperty("kind") @CommonCode(group = org.veridger.domain.rule.CodeGroup.TEST_CASE_KIND) String kind, @JsonProperty("title") String title,
+            @JsonProperty("kind") @CommonCode(group = CodeGroup.TEST_CASE_KIND) String kind, @JsonProperty("title") String title,
             @JsonProperty("purpose") String purpose, @JsonProperty("preconditions") @Nullable String preconditions,
             @JsonProperty("inputs") @Nullable String inputs, @JsonProperty("steps") @Nullable String steps,
             @JsonProperty("expected_result") @Nullable String expectedResult,
@@ -195,7 +210,10 @@ public sealed interface BatchOp {
         }
     }
 
-    record Link(@JsonProperty("kind") String kind, @JsonProperty("a") String a, @JsonProperty("b") String b,
+    record Link(@JsonProperty("kind") @CommonCode(group = CodeGroup.RELATION_KIND,
+                    fixed = {"issue_task", "issue_spec", "spec_task", "criterion_task", "criterion_issue",
+                        "criterion_spec", "issue_rule", "test_case_milestone", "test_case_spec"}) String kind,
+            @JsonProperty("a") String a, @JsonProperty("b") String b,
             @JsonProperty("reason") @Nullable String reason, @JsonProperty("remove") @Nullable Boolean remove)
             implements BatchOp {
 

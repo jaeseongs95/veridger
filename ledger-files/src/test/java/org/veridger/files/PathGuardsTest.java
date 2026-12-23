@@ -13,6 +13,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
 import java.util.List;
+import java.util.stream.IntStream;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -121,6 +122,33 @@ class PathGuardsTest {
         assertThat(PathGuards.isDriveRelative("C:/abs")).isFalse();
         assertThat(PathGuards.isDriveRelative("1:foo")).isFalse();
         assertThat(PathGuards.isReservedName("")).isFalse();
+    }
+
+    @Test
+    @DisplayName("a path that starts or ends with a control character, a white space or a byte order mark is refused and never cut, "
+            + "and the same characters inside a path are left alone; a device name is refused with any text behind its dot")
+    void refusesTheSameEdgeCharactersInEveryLanguage() {
+        IntStream edges = IntStream.of(0x1680, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF);
+        edges = IntStream.concat(edges, IntStream.rangeClosed(0x00, 0x20));
+        edges = IntStream.concat(edges, IntStream.rangeClosed(0x7F, 0xA0));
+        edges = IntStream.concat(edges, IntStream.rangeClosed(0x2000, 0x200A));
+        edges.forEach(code -> {
+            String edge = Character.toString(code);
+            for (String refused : new String[] {edge + "out.ndjson", "out.ndjson" + edge}) {
+                assertThatThrownBy(() -> PathGuards.requireSafeText(refused)).as("U+%04X", code)
+                        .isInstanceOf(java.nio.file.InvalidPathException.class);
+            }
+            if (code != 0) {
+                assertThat(PathGuards.requireSafeText("a" + edge + "b")).isEqualTo("a" + edge + "b");
+            }
+        });
+        for (String accepted : new String[] {"\u200Bx", "\u180Ex", "..dir/x"}) {
+            assertThat(PathGuards.requireSafeText(accepted)).isEqualTo(accepted);
+        }
+        for (String device : new String[] {"sub/NUL.\na/out.ndjson", "sub/con .a\nb/x"}) {
+            assertThatThrownBy(() -> PathGuards.requireSafeText(device)).isInstanceOf(java.nio.file.InvalidPathException.class)
+                    .hasMessageContaining("device name");
+        }
     }
 
     @Test

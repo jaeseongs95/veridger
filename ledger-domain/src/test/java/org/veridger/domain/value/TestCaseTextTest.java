@@ -233,7 +233,8 @@ class TestCaseTextTest {
             assertThat(TestCaseText.requiredTagCode(" " + code + " ", "code")).isEqualTo(code);
         }
         for (String code : List.of("smoke", "1ST", "_A", "A-B", "A B", "로그인", "A".repeat(33))) {
-            assertThat(reasonOf(() -> TestCaseText.requiredTagCode(code, "code"))).as(code).isEqualTo(ValidationReason.MUST_MATCH);
+            assertThat(reasonOf(() -> TestCaseText.requiredTagCode(code, "code"))).as(code)
+                    .isEqualTo(ValidationReason.TEST_CASE_KIND_FORMAT);
         }
         String longest = "\uD83D\uDE80".repeat(TestCaseText.MAX_TAG_NAME);
         assertThat(TestCaseText.requiredTagName(" 느린 시험 ", "name")).isEqualTo("느린 시험");
@@ -242,5 +243,12 @@ class TestCaseTextTest {
                 .isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
         assertThat(reasonOf(() -> TestCaseText.requiredTagName("a,b", "name"))).isEqualTo(ValidationReason.MUST_MATCH);
         assertThat(reasonOf(() -> TestCaseText.requiredTagName("  ", "name"))).isEqualTo(ValidationReason.MUST_NOT_BE_BLANK);
+    }
+
+    @Test
+    @DisplayName("a test reference of a control character is refused, not taken for none")
+    void aControlCharacterIsNoMissingReference() {
+        assertThat(TestCaseText.optionalTestRef("\u00A0", "test_ref")).isNull();
+        assertThat(reasonOf(() -> TestCaseText.optionalTestRef("\t", "test_ref"))).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
     }
 }

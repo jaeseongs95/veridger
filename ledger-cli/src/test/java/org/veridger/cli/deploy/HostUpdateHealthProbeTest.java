@@ -18,6 +18,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import javax.net.ssl.SSLSession;
 import org.junit.jupiter.api.DisplayName;
@@ -100,12 +101,14 @@ class HostUpdateHealthProbeTest {
         when(client.send(any(HttpRequest.class), org.mockito.ArgumentMatchers.<HttpResponse.BodyHandler<InputStream>>any()))
                 .thenReturn(response(503, "{\"status\":\"UP\"}"))
                 .thenReturn(response(200, "{\"status\":\"DOWN\"}"))
-                .thenThrow(new IOException("refused"));
+                .thenThrow(new IOException("refused"))
+                .thenThrow(new IllegalArgumentException("For input string: \"99999999999999999999\""));
 
         try (SystemHostUpdateHealthProbe probe = new SystemHostUpdateHealthProbe(client, Duration.ofSeconds(2))) {
-            assertThat(probe.probe(8765).up()).isFalse();
-            assertThat(probe.probe(8765).up()).isFalse();
-            assertThat(probe.probe(8765).up()).isFalse();
+            for (String reason : List.of("HTTP 503", "the answer was not UP", "no answer (IOException)",
+                    "invalid answer (IllegalArgumentException)")) {
+                assertThat(probe.probe(8765)).isEqualTo(new HostUpdateHealthProbe.ProbeResult(false, reason));
+            }
         }
     }
 

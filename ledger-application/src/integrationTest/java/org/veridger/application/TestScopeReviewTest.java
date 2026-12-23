@@ -3,9 +3,13 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.apptest.Refusals.failedWith;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.IntStream;
@@ -13,8 +17,13 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.admin.MilestoneService;
+import org.veridger.application.history.Change;
 import org.veridger.application.read.TestReadService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
@@ -39,12 +48,17 @@ import org.veridger.application.write.WriteResult.TestScopeResult;
 import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.application.write.WriteResult.TestWaiverResult;
 import org.veridger.application.write.WriteResult.TransitionResult;
+import org.veridger.database.repository.TestRunRepository;
+import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.model.HistoryEntry;
+import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestWaiverKind;
 import org.veridger.domain.rule.TestWaiverState;
@@ -117,6 +131,11 @@ class TestScopeReviewTest {
     private static BatchOpInput.TestWaiver request(Scenario s, String caseId, String kind) {
         return new BatchOpInput.TestWaiver(s.projectId(), "request", null, MILESTONE, caseId, kind, null, null,
                 "known failure on the build machine");
+    }
+
+    private static BatchOpInput.TestWaiver withdraw(Scenario s, TestWaiverResult asked) {
+        return new BatchOpInput.TestWaiver(s.projectId(), "withdraw", null, null, null, null, asked.waiverId(),
+                asked.version(), Scenario.REASON);
     }
 
     private static TransitionResult review(Scenario s, String actor, String entity, String id, long version, String to) {
@@ -506,6 +525,110 @@ class TestScopeReviewTest {
         assertThat(verified.to()).isEqualTo("VERIFIED");
         TestScopeResult afterVerify = scope(s, exclude(s, task, "c::two"));
         assertThat(afterVerify.members()).isEqualTo(1);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(value = MilestoneStatus.class, names = {"CLOSED", "ARCHIVED"})
+    @DisplayName("a waiver asked for in a milestone that is closed or archived now can be neither decided by a reviewer nor taken back by its author; the waiver and the summary of the milestone stay as they are, and the owner decides it in the console")
+    void aWaiverOfAnInactiveMilestoneStays(MilestoneStatus inactive, Scenario s) {
+        enable(s);
+        sync(s, "w::one", "w::two");
+        TestWaiverResult asked = waiver(s, request(s, TestRuns.caseId(s, "w::one"), "NOT_RUN"));
+        String milestoneId = asked.milestoneId();
+        s.bean(MilestoneService.class).changeStatus(s.projectId(), milestoneId, inactive, true, TestOwners.OWNER);
+        TestRunRepository runs = s.bean(TestRunRepository.class);
+        TestWaiverRepository waivers = s.bean(TestWaiverRepository.class);
+        TestRunRepository.Summary summary = runs.summary(s.projectId(), milestoneId).orElseThrow();
+        TestWaiverRepository.Waiver stored = waivers.find(asked.waiverId()).orElseThrow();
+
+        for (String to : List.of("APPROVED", "REJECTED")) {
+            assertThatThrownBy(() -> review(s, Scenario.REVIEWER, "test_waiver", asked.waiverId(), asked.version(), to))
+                    .satisfies(failedWith(TransitionCode.MILESTONE_NOT_ACTIVE, MILESTONE, inactive.name()));
+        }
+        assertThatThrownBy(() -> waiver(s, withdraw(s, asked)))
+                .satisfies(failedWith(TransitionCode.MILESTONE_NOT_ACTIVE, MILESTONE, inactive.name()));
+
+        assertThat(waivers.find(asked.waiverId())).contains(stored);
+        assertThat(runs.summary(s.projectId(), milestoneId)).contains(summary);
+        assertThat(s.bean(ConsoleTestService.class).decideWaiver(TestOwners.OWNER, Scenario.uuid(), asked.waiverId(),
+                "REJECTED", asked.version(), Scenario.REASON).to()).isEqualTo("REJECTED");
+    }
+
+    @ParameterizedTest(name = "in a batch: {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("an open task whose test scope holds cases does not move to another project, as its scope cannot be emptied; the task, its selectors and its members stay")
+    void aTaskWithCasesInItsScopeDoesNotMove(boolean batched, Scenario s) {
+        enable(s);
+        sync(s, "m::one", "m::two");
+        String task = movableTask(s);
+        scope(s, add(s, task, null, "TAG", "m"));
+        TestRuns.publish(s, MILESTONE, "PASS", "m::one");
+        String other = projectForTests(s);
+        TestScopeRepository scopes = s.bean(TestScopeRepository.class);
+        TestScopeRepository.Owner owner = new TestScopeRepository.Owner("TASK", task);
+        List<TestScopeRepository.Selector> selectors = scopes.selectors(owner);
+
+        assertThatThrownBy(() -> move(s, task, other, batched))
+                .satisfies(refusal("project_id", ValidationReason.TEST_SCOPE_REDUCED, "1", "2", "0"));
+
+        assertThat(s.task(task).projectId().value()).isEqualTo(s.projectId());
+        assertThat(scopes.selectors(owner)).isEqualTo(selectors);
+        assertThat(scopes.members(owner)).hasSize(2);
+    }
+
+    @ParameterizedTest(name = "in a batch: {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("a task whose selectors pick no case yet moves to another project without them: each selector ends with a history row in the project it left, and the task gets a scope in a milestone of the new project")
+    void aTaskWithAnEmptyScopeMovesWithoutItsSelectors(boolean batched, Scenario s) {
+        enable(s);
+        String task = movableTask(s);
+        scope(s, add(s, task, null, "TAG", "m"));
+        scope(s, add(s, task, null, "TAG", "n"));
+        String other = projectForTests(s);
+        TestScopeRepository scopes = s.bean(TestScopeRepository.class);
+        TestScopeRepository.Owner owner = new TestScopeRepository.Owner("TASK", task);
+
+        move(s, task, other, batched);
+
+        assertThat(s.task(task).projectId().value()).isEqualTo(other);
+        assertThat(scopes.selectors(owner)).isEmpty();
+        List<HistoryEntry> ended = s.history(HistoryEntity.TEST_SCOPE, task).stream().skip(2).toList();
+        assertThat(ended).extracting(HistoryEntry::projectId).containsExactly(s.projectId(), s.projectId());
+        assertThat(ended).extracting(row -> s.changes(Objects.requireNonNull(row.id())).entries().get("selector"))
+                .containsExactly(new Change("#1 INCLUDE TAG M", null), new Change("#2 INCLUDE TAG N", null));
+
+        MilestoneService milestones = s.bean(MilestoneService.class);
+        milestones.add(other, "next", null);
+        String next = milestones.list(other, true).getFirst().id();
+        milestones.changeItemLink(other, next, HistoryEntity.TASK, task, true);
+        TestScopeResult scoped = scope(s, new BatchOpInput.TestScope(other, "task", task, "add", null, null, null, "KIND",
+                "UNIT", null, Scenario.REASON));
+        assertThat(scoped.milestoneId()).isEqualTo(next);
+        assertThat(scoped.selectorNo()).isEqualTo(1);
+    }
+
+    /** A task in the milestone whose id names no project, so that it can move. */
+    private static String movableTask(Scenario s) {
+        return s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task",
+                s.code() + ":MOVED", 0L, Fields.of(s.taskFields("moved work")), Scenario.REASON, MILESTONE)).id();
+    }
+
+    /** Another project with test cases, in which the author may write tasks and test scopes. */
+    private static String projectForTests(Scenario s) {
+        String other = s.otherProject();
+        TestRuns.attributeOf(s, other, "test_cases", "Y");
+        s.grant(Scenario.AUTHOR, other, "task", "test_scope");
+        return other;
+    }
+
+    private static void move(Scenario s, String task, String target, boolean batched) {
+        long version = s.task(task).version();
+        if (batched) {
+            s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.Save("task",
+                    Fields.of("project_id", target), Scenario.REASON, task, version)));
+        } else {
+            s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("task", task, version, Map.of("project_id", target)));
+        }
     }
 
     @Test

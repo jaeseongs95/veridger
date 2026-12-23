@@ -152,7 +152,7 @@ class TestCaseBulkPlanTest {
                 long before = readCases(jdbc);
                 assertThat(cases.scopeCandidatesOfMilestone(project, "ms-" + project)).hasSize(size * writes);
                 assertThat(readCases(jdbc) - before).as("rows of test_case read for %d cases", size * writes)
-                        .isLessThanOrEqualTo(4L * 2 * PlannerStatistics.LARGE_WRITE);
+                        .isLessThanOrEqualTo((long) size * writes);
             });
         }
     }
@@ -185,6 +185,33 @@ class TestCaseBulkPlanTest {
                 assertThat(cases.scopeCandidatesOfRule(project, "ms-" + project, TestPatternKind.TAG, "BULK")).hasSize(tagged);
                 assertThat(readCases(jdbc) - before).as("rows of test_case read for %d cases of the tag among %d", tagged,
                         size * writes).isLessThanOrEqualTo(2L * tagged);
+            });
+        }
+    }
+
+    @Test
+    @DisplayName("the scope candidate of one case is found by that case and not by those of the project, in the transaction that inserted the cases and their links in writes too small to refresh the statistics")
+    void theScopeCandidateOfOneCaseReadsThatCase() {
+        int size = PlannerStatistics.LARGE_WRITE / 5;
+        int writes = 10;
+        try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
+            Seed seed = new Seed(ctx);
+            TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
+            JdbcClient jdbc = ctx.bean(JdbcClient.class);
+            Project known = seed.project();
+            ctx.txVoid(() -> addLinked(ctx, known, 1, 2 * PlannerStatistics.LARGE_WRITE));
+            Project added = seed.project();
+            ctx.txVoid(() -> {
+                for (int write = 0; write < writes; write++) {
+                    addLinked(ctx, added, write * size + 1, size);
+                }
+                String project = added.id().value();
+                String wanted = added.code().value() + "-TC-UNIT-" + String.format("%06d", size * writes / 2);
+                long before = readCases(jdbc);
+                assertThat(cases.scopeCandidatesOfRule(project, "ms-" + project, TestPatternKind.CASE, wanted))
+                        .singleElement().satisfies(candidate -> assertThat(candidate.id()).isEqualTo(wanted));
+                assertThat(readCases(jdbc) - before).as("rows of test_case read for one case among %d", size * writes)
+                        .isLessThanOrEqualTo(2);
             });
         }
     }

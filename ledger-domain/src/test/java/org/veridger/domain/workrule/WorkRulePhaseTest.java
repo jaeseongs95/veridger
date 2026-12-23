@@ -45,4 +45,16 @@ class WorkRulePhaseTest {
         assertThat(WorkRulePhase.decode("BEFORE_RELEASE, , GENERAL,"))
                 .containsExactly(WorkRulePhase.GENERAL, WorkRulePhase.BEFORE_RELEASE);
     }
+
+    @Test
+    @DisplayName("a control character in the stored phases is refused, alone or as one slot of the list")
+    void aControlCharacterIsNoBlankSlot() {
+        for (String encoded : List.of("\t", "GENERAL,\t", "\u001F,GENERAL")) {
+            assertThatThrownBy(() -> WorkRulePhase.decode(encoded)).as(encoded)
+                    .isInstanceOfSatisfying(ValidationException.class, failure -> {
+                        assertThat(failure.issues().getFirst().path()).isEqualTo("phases");
+                        assertThat(failure.issues().getFirst().reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
+                    });
+        }
+    }
 }

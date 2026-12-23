@@ -17,10 +17,11 @@ const MAX_MESSAGE_CHARS = 2000;
 const MAX_PART_MESSAGE_CHARS = 500;
 const MAX_PARTS = 200;
 const MAX_ATTEMPTS = 100;
+/** The most tests of one file, and the most test case numbers that its tests link in all. */
 const MAX_TESTS = 100000;
 const MAX_CASE_IDS = 100;
 
-const LEDGER_ID_RE = /(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])/g;
+const LEDGER_ID_RE = /(?<![A-Za-z0-9])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])/g;
 /** The number of a test case, as the server issues it; the group is its kind. */
 const CASE_ID_RE = /^[A-Z][A-Z0-9_]{0,31}-TC-([A-Z][A-Z0-9_]{0,31})-[0-9]{4,18}$/;
 const KIND_RE = /^[A-Z][A-Z0-9_]{0,31}$/;
@@ -35,6 +36,10 @@ const SUITE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 /** A device name of Windows, also with an extension, a stream or trailing spaces and dots; the same names as PathGuards. */
 const RESERVED_WINDOWS_NAME_RE =
   /^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|CLOCK\$|COM[0-9\u00B9\u00B2\u00B3]|LPT[0-9\u00B9\u00B2\u00B3]) *(?:[.:].*)?$/is;
+/** White space and control characters, which a path that a person gives may not have at an edge. */
+const PATH_EDGE_CHARS = '[\\u0000-\\u0020\\u007F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]';
+const PATH_EDGE_RE = new RegExp(`^${PATH_EDGE_CHARS}|${PATH_EDGE_CHARS}$`);
+const BLANK_PATH_RE = new RegExp(`^${PATH_EDGE_CHARS}*$`);
 /** A character that embeds, overrides or isolates the direction of text, so that a name reads as another one. */
 const DIRECTION_CONTROL_RE = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
 
@@ -131,12 +136,15 @@ function visibleOrNull(text) {
   return VISIBLE_GLYPH_RE.test(text) ? stripEdges(text) : null;
 }
 
-/** One line: line breaks and tabs become spaces, characters that the field may not hold are dropped. */
+/**
+ * One line: line breaks and tabs become spaces, characters that the field may not hold are dropped, and only then is the text put
+ * in NFC, since a dropped character may have kept two others apart.
+ */
 function cleanedSingleLine(raw) {
   return String(raw)
     .replace(/\r\n|[\r\n\t]/g, ' ')
-    .normalize('NFC')
-    .replace(CONTROLLING_GLOBAL_RE, '');
+    .replace(CONTROLLING_GLOBAL_RE, '')
+    .normalize('NFC');
 }
 
 function sanitizeFramework(raw) {
@@ -271,6 +279,7 @@ function createFold() {
   return {
     attempts: 0,
     passed: false,
+    lastPassed: false,
     failed: false,
     worst: null,
     worstMessage: null,
@@ -293,7 +302,8 @@ function addAttemptToFold(fold, attempt) {
       fold.failMessage = msg;
     }
   }
-  if (outcome === 'PASS') {
+  fold.lastPassed = outcome === 'PASS';
+  if (fold.lastPassed) {
     fold.passed = true;
   } else {
     if (outcome !== 'SKIP') {
@@ -320,9 +330,10 @@ function addAttemptToFold(fold, attempt) {
   }
 }
 
+/** A pass at the end after a failure is a flaky pass; a failure that no later pass follows makes the gravest attempt count. */
 function finalizeFold(fold) {
   const tries = Math.max(1, Math.min(fold.attempts, MAX_ATTEMPTS));
-  if (fold.passed) {
+  if (fold.lastPassed || (fold.passed && !fold.failed)) {
     const flaky = fold.failed;
     const finalTries = flaky ? Math.max(2, tries) : tries;
     return {
@@ -550,22 +561,22 @@ function rejectLinksSteppedOutOf(absolute, kind) {
 
 /**
  * The absolute path of a path a person gave, a relative one below `baseFolder` (the current directory by default): refused
- * when it is blank, starts or ends with white space (which one program would cut and another keep, so that they would open two
- * files), holds a NUL or a character that changes the direction of text, is a UNC or device path, is relative to the current
+ * when it is blank, starts or ends with white space or a control character (which one program would cut and another keep, so that
+ * they would open two files), holds a NUL or a character that changes the direction of text, is a UNC or device path, is relative to the current
  * directory of a drive, or names a Windows device or an alternate data stream (a colon outside the drive) in any segment.
  * The text is checked as given, before anything resolves it. Refused on every system, so a path names the same thing
  * everywhere. Links are looked at by the caller.
  */
 function validateSafePath(rawPath, label, baseFolder) {
   const kind = label || 'path';
-  if (typeof rawPath !== 'string' || rawPath.trim().length === 0) {
+  if (typeof rawPath !== 'string' || BLANK_PATH_RE.test(rawPath)) {
     throw new Error(`${kind} must not be blank`);
   }
   if (rawPath.includes('\0')) {
     throw new Error(`${kind} must not contain NUL character`);
   }
-  if (rawPath !== rawPath.trim()) {
-    throw new Error(`${kind} must not start or end with white space`);
+  if (PATH_EDGE_RE.test(rawPath)) {
+    throw new Error(`${kind} must not start or end with white space or a control character`);
   }
   if (DIRECTION_CONTROL_RE.test(rawPath)) {
     throw new Error(`${kind} must not contain a character that changes the direction of text`);
@@ -591,7 +602,10 @@ function validateSafePath(rawPath, label, baseFolder) {
     }
   }
   const base = path.resolve(baseFolder || process.cwd());
-  rejectLinksSteppedOutOf(path.isAbsolute(rawPath) ? rawPath : `${base}${path.sep}${rawPath}`, kind);
+  const absolute = path.isAbsolute(rawPath) ? rawPath : `${base}${path.sep}${rawPath}`;
+  // a path of Windows that starts at the root names no drive: it is on the drive of the base, not on the current one
+  const { root } = path.parse(absolute);
+  rejectLinksSteppedOutOf(path.resolve(base, root) + absolute.slice(root.length), kind);
   const resolved = path.resolve(base, rawPath);
   const parsed = path.parse(resolved);
   if (parsed.root.startsWith('\\\\') || parsed.root.startsWith('//')) {
@@ -606,6 +620,16 @@ function validateSafePath(rawPath, label, baseFolder) {
     if (seg.includes(':')) {
       throw new Error(`alternate data streams are not permitted in ${kind}: ${seg}`);
     }
+  }
+  return resolved;
+}
+
+/** The absolute path of the folder of a project that a person or a runner gave: a folder that is there and not reached by a link. */
+function validateProjectRoot(rawPath) {
+  const resolved = validateSafePath(rawPath, 'root path');
+  rejectLinksAlongAncestors(resolved);
+  if (lstatOrNull(resolved) === null) {
+    throw new Error(`the root path is no folder: ${rawPath}`);
   }
   return resolved;
 }
@@ -805,7 +829,8 @@ function clipUtf8(text, maxBytes) {
  * The name of a test or a part as the manifest holds it. A name is there to be read and to tell two tests apart, so whatever
  * it holds, it never costs the output file of the whole run: line breaks and tabs become spaces, characters that a name may
  * not hold are dropped, and a name of more than MAX_NAME_BYTES keeps its start and ends with `~` and the first 16 hex digits
- * of the SHA-256 of the whole, so that two long names stay two. The pytest adapter has the same rules.
+ * of the SHA-256 of the whole, so that two long names stay two; nothing is trimmed after the cut. The pytest adapter has the
+ * same rules.
  */
 function displayName(raw) {
   const name = visibleOrNull(cleanedSingleLine(raw == null ? '' : raw)) || UNNAMED_TEST;
@@ -813,10 +838,15 @@ function displayName(raw) {
     return name;
   }
   const digest = `~${crypto.createHash('sha256').update(name, 'utf8').digest('hex').slice(0, 16)}`;
-  return `${stripEdges(clipUtf8(name, MAX_NAME_BYTES - digest.length))}${digest}`;
+  return `${clipUtf8(name, MAX_NAME_BYTES - digest.length)}${digest}`;
 }
 
 function writeNdjsonAtomically(rawPath, lines) {
+  return writeTextAtomically(rawPath, `${lines.join('\n')}\n`);
+}
+
+/** Writes the text to the path that a person gave, through a new file beside it, so that no half of it is ever there. */
+function writeTextAtomically(rawPath, text) {
   const target = validateOutputPath(rawPath);
   const parent = path.dirname(target);
   rejectLinksAlongAncestors(parent);
@@ -826,12 +856,12 @@ function writeNdjsonAtomically(rawPath, lines) {
 
   const unique = `${process.pid}-${crypto.randomUUID()}`;
   const tempPath = path.join(parent, `.veridger-adapter-${unique}.tmp`);
-  const payload = lines.join('\n') + '\n';
   let tempCreated = false;
   try {
-    writeNewFile(tempPath, payload, () => {
+    writeNewFile(tempPath, text, () => {
       tempCreated = true;
     });
+    rejectLinksAlongAncestors(parent);
     rejectSymlinkOrDirectory(target);
     fs.renameSync(tempPath, target);
     return target;
@@ -851,14 +881,14 @@ function writeNdjsonAtomically(rawPath, lines) {
 }
 
 /**
- * The bytes of the plain file at `file`, at most `maxBytes`: every folder above it must be a plain folder, it is looked at
+ * The bytes of the plain file at `file`, a path as validateSafePath takes it, at most `maxBytes`: every folder above it must be a plain folder, it is looked at
  * without following a link, then opened (with O_NOFOLLOW where the system has it), and the opened file must be the one looked
  * at (same device and inode). O_NOFOLLOW says nothing of the folders above the file and does not exist on every system, so the
  * folders and the file are looked at again while the file is open, before any of its bytes is given: a file or a folder swapped
  * for a link or another one since an earlier check is refused. A missing file throws an error whose code is ENOENT.
  */
 function readPlainFileSync(file, maxBytes) {
-  const target = path.resolve(file);
+  const target = validateSafePath(file, 'file path');
   const folder = path.dirname(target);
   rejectLinksAlongAncestors(folder);
   const before = fs.lstatSync(target, { bigint: true });
@@ -918,7 +948,7 @@ class TestCollection {
 
   /** `ofKind`: a problem of a kind alone, which says nothing against the results. */
   addProblem(text, ofKind = false) {
-    this._problems.set(text, ofKind);
+    this._problems.set(text, ofKind && this._problems.get(text) !== false);
   }
 
   /**
@@ -955,6 +985,9 @@ class TestCollection {
         this.addProblem(`${shown}: the number ${caseId} is of the kind ${kindOfCaseId(caseId)}, but the file declares the kind ${kind}`,
           true);
       }
+    }
+    if (this._testOfCase.size > MAX_TESTS) {
+      throw new Error(`the tests have more than ${MAX_TESTS} test case numbers in all`);
     }
     return entry;
   }
@@ -1003,9 +1036,11 @@ module.exports = {
   formatResultLine,
   validateSafePath,
   rejectLinksAlongPath,
+  validateProjectRoot,
   validateOutputPath,
   isInsideFolder,
   readPlainFileSync,
   writeNdjsonAtomically,
+  writeTextAtomically,
   TestCollection
 };

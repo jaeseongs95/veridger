@@ -102,7 +102,14 @@ public final class TestDatabase {
     private boolean hookInstalled;
 
     public TestDatabase(TestDatabaseSettings settings) {
+        this(settings, null, null);
+    }
+
+    /** With pools that are open already; {@code null}: opened when first needed. */
+    TestDatabase(TestDatabaseSettings settings, @Nullable HikariDataSource pool, @Nullable HikariDataSource appPool) {
         this.settings = settings;
+        this.pool = pool;
+        this.appPool = appPool;
     }
 
     /** The database of this test JVM, configured by the system properties of the build. */
@@ -504,23 +511,21 @@ public final class TestDatabase {
     }
 
     /** Drops the schemas that are still there, then closes the pools: one hook, so the order is fixed. */
-    private void shutDown() {
+    void shutDown() {
         synchronized (lock) {
-            if (pool != null) {
-                for (String name : List.copyOf(schemas)) {
+            // closed in the reverse order: the pool of the owner first
+            try (HikariDataSource _ = appPool; HikariDataSource owner = pool) {
+                for (String name : owner == null ? List.<String>of() : List.copyOf(schemas)) {
                     try {
                         drop(name);
-                    } catch (IllegalStateException e) {
+                    } catch (RuntimeException e) {
                         LOG.warn("the test schema {} could not be dropped at the end of the test JVM; the next run sweeps it",
                                 name, e);
                     }
                 }
-                pool.close();
+            } finally {
+                closed = true;
             }
-            if (appPool != null) {
-                appPool.close();
-            }
-            closed = true;
         }
     }
 

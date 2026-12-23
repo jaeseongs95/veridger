@@ -16,7 +16,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -853,11 +852,10 @@ public class AttachmentStore {
     // ------------------------------------------------------------------------------------------------ details
 
     /**
-     * Moves a file to a name that is free. A name that exists is never overwritten: the move fails instead (FileAlreadyExistsException,
-     * as {@code Files.move} without {@code REPLACE_EXISTING} does). {@code ATOMIC_MOVE} alone does not say that: "if the target file
-     * exists then it is implementation specific if the existing file is replaced or this method fails", and the Windows provider and
-     * the {@code rename} of Linux both replace it. So the name is looked at first. The look and the move are two steps: a name is the
-     * random key of one file, so a second file can come to it only by a repeat of the same move, which the caller (the check of the
+     * Moves a file to a name that is free. A name that exists is never overwritten: the move fails instead (FileAlreadyExistsException).
+     * {@code ATOMIC_MOVE} is not asked for, because it replaces an existing file on Windows and on Linux. Without it Windows refuses a
+     * name that is taken in the rename itself. A POSIX system looks at the name and then renames, in two steps: a name is the random
+     * key of one file, so a second file can come to it only by a repeat of the same move, which the caller (the check of the
      * attachments, one run at a time) does not make in parallel.
      */
     private void move(Path from, Path to) {
@@ -869,7 +867,7 @@ public class AttachmentStore {
                 if (PrivateFiles.isPresent(to, LinkOption.NOFOLLOW_LINKS)) {
                     throw new FileAlreadyExistsException(to.toString());
                 }
-                Files.move(from, to, StandardCopyOption.ATOMIC_MOVE);
+                Files.move(from, to);
             }
         } catch (IOException failure) {
             throw failed(failure);

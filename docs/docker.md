@@ -49,21 +49,23 @@ Never pass secret values on command-line arguments, in `.env`, or in `JAVA_OPTS`
    ```sh
    cd deploy/docker
    cp .env.example .env
-   install -d -m 0750 config config/drivers
+   install -d -m 0755 config config/drivers
    install -d -m 0700 secrets
    ```
 
+   The containers run as UID/GID `10001` and read `config` as other users of the host, so both folders are open for reading. They hold no secret; the secrets stay in `secrets`, which is closed.
+
    Edit `.env` to set `VERIDGER_IMAGE=veridger:18.0.0` if you built locally, or pin a published digest from `ghcr.io/jaeseongs95/veridger`. Compose stops when `VERIDGER_IMAGE` is not set. The published tags `latest` and `<major>.<minor>` move only to a newer release, so pin the full version with its digest in production.
 
-   Before you use a published image, check that the release workflow of this repository built it:
+   Before you use a published image, check that the release workflow of this repository built it. The signed provenance is stored in the registry beside the image, so `--bundle-from-oci` reads it from there:
 
    ```sh
-   gh attestation verify oci://ghcr.io/jaeseongs95/veridger:18.0.0 --repo jaeseongs95/veridger
+   gh attestation verify oci://ghcr.io/jaeseongs95/veridger:18.0.0 --repo jaeseongs95/veridger --bundle-from-oci
    ```
 
-2. Place your JDBC driver JAR in `config/drivers/` (for example `config/drivers/postgresql.jar`) and verify its SHA-256 against your publisher's digest.
+2. Place your JDBC driver JAR in `config/drivers/` (for example `config/drivers/postgresql.jar`) and verify its SHA-256 against your publisher's digest. Make it readable for the containers: `chmod 0644 config/drivers/*.jar`.
 
-3. Create `config/application.yaml`, `config/mcp.yaml`, `config/admin.yaml`, and an empty `config/local.yaml` so Docker mounts regular files rather than directories, keeping `config/local.yaml` readable by container UID `10001` (for example `touch config/local.yaml && chmod 0644 config/local.yaml`, or `sudo chown root:10001 config/local.yaml && chmod 0640 config/local.yaml`). Adjust host names, ports, and accounts to match `.env` and your reverse proxy:
+3. Create `config/application.yaml`, `config/mcp.yaml`, `config/admin.yaml`, and an empty `config/local.yaml` so Docker mounts regular files rather than directories, and make them readable for container UID `10001`: `touch config/local.yaml`, then `chmod 0644 config/*.yaml`. Adjust host names, ports, and accounts to match `.env` and your reverse proxy:
 
    ```yaml
    # config/application.yaml
@@ -138,7 +140,7 @@ Never pass secret values on command-line arguments, in `.env`, or in `JAVA_OPTS`
    docker compose ps postgres
    ```
 
-2. Create the two database roles (`veridger_owner` for DDL and `veridger_app` for runtime DML) and the UTF-8, UTC schema database with your PostgreSQL administration tool, matching the passwords in `secrets/db_owner_password` and `secrets/ledger.jdbc.password`. Do not pass passwords as command-line literals.
+2. Create the two database roles (`veridger_owner` for DDL and `veridger_app` for runtime DML) with your PostgreSQL administration tool, and make `veridger_owner` the owner of the UTF-8, UTC database `veridger` that Compose created; `setup` stops with `SCHEMA_DATABASE_NOT_OWNED` otherwise. Match the passwords in `secrets/db_owner_password` and `secrets/ledger.jdbc.password`. Do not pass passwords as command-line literals.
 
 3. Register the JDBC driver JAR into the `veridger-driver-state` volume:
 
@@ -236,7 +238,7 @@ To roll back a failed update that did not apply irreversible schema changes, res
 | `migrate`, `mcp-server`, or `admin-web` cannot read `/run/secrets/*` | On standalone Docker Compose on Linux, confirm host secret files are owned by UID/GID `10001:10001` with mode `0400` and parent directories allow traversal. |
 | Container stops with `ARTIFACT_KEY_MISSING` | Confirm `config/local.yaml` sets `ledger.attachments.active-key-id` and the matching 32-byte key file exists in `veridger-keys`. |
 | MCP server stops with `OAUTH_KEY_STORAGE_UNSAFE` | Confirm `/var/lib/veridger/oauth-keys` is a regular directory (no symbolic links) owned by `10001:10001` with mode `0700`. |
-| `driver-register` fails or servers report missing driver | Confirm the JAR is in `config/drivers/` and `veridger-driver-state` is mounted read-write on `admin-web` and `cli`. |
+| `driver-register` fails or servers report missing driver | Confirm that the JAR is in `config/drivers/`, that `config` and `config/drivers` have mode `0755` and the JAR has mode `0644`, and that `veridger-driver-state` is mounted read-write on `admin-web` and `cli`. |
 | Cannot connect to `127.0.0.1:8765` or `8865` from the host | Confirm Compose runs on a native Linux host with `network_mode: host`, because both servers bind strictly to `127.0.0.1`. |
 | `config/local.yaml` appears as a directory | Stop the stack, remove the auto-created empty directory, create a regular file with `touch config/local.yaml`, and start again. |
 | `VERIDGER_CLI_STDIN_FILE` rejected by entrypoint | Mount the file directly under `/run/secrets/` as a readable regular file (not a symbolic link). |

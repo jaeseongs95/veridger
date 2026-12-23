@@ -7,7 +7,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileAttribute;
@@ -36,6 +35,7 @@ import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.model.OAuthSigningKey;
 import org.veridger.files.FileProtection;
 import org.veridger.files.NewFile;
+import org.veridger.files.PathGuards;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.PrivateFolder;
@@ -193,30 +193,25 @@ public class OAuthKeyStore {
     }
 
     private static void rejectLinksAndNonDirectoryTarget(Path directory) throws IOException {
-        Path absolute = directory.toAbsolutePath().normalize();
-        Path current = absolute.getRoot();
-        int count = absolute.getNameCount();
-        for (int i = 0; i < count; i++) {
-            current = current == null ? absolute.getName(i) : current.resolve(absolute.getName(i));
-            boolean isTarget = i == count - 1;
-            BasicFileAttributes attrs = readAttributesIfPresent(current);
-            if (attrs == null) {
-                break;
-            }
-            if (attrs.isSymbolicLink() || attrs.isOther()) {
-                throw unsafe(isTarget ? "oauth key directory must not be a symbolic link"
-                        : "oauth key directory must not traverse a symbolic link");
-            }
-            if (isTarget && !attrs.isDirectory()) {
+        try {
+            PathGuards.requireNoLinkAncestors(directory);
+        } catch (PathGuards.LinkException link) {
+            throw unsafe("oauth key directory must not traverse a symbolic link", link);
+        }
+        try {
+            Optional<BasicFileAttributes> existing = PathGuards.readPlainIfPresent(directory);
+            if (existing.isPresent() && !existing.orElseThrow().isDirectory()) {
                 throw unsafe("oauth key path is not a directory");
             }
+        } catch (PathGuards.LinkException link) {
+            throw unsafe("oauth key directory must not be a symbolic link", link);
         }
     }
 
     private static void verifySettledDirectory(Path directory) throws IOException {
         BasicFileAttributes attrs = Files.readAttributes(directory, BasicFileAttributes.class,
                 LinkOption.NOFOLLOW_LINKS);
-        if (attrs.isSymbolicLink() || attrs.isOther()) {
+        if (PathGuards.isLinkOrReparse(attrs)) {
             throw unsafe("oauth key directory must not be a symbolic link");
         }
         if (!attrs.isDirectory()) {
@@ -224,14 +219,6 @@ public class OAuthKeyStore {
         }
         if (!Objects.equals(directory.toRealPath(LinkOption.NOFOLLOW_LINKS), directory.toRealPath())) {
             throw unsafe("oauth key directory must not traverse a symbolic link");
-        }
-    }
-
-    private static @Nullable BasicFileAttributes readAttributesIfPresent(Path path) throws IOException {
-        try {
-            return Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-        } catch (NoSuchFileException missing) {
-            return null;
         }
     }
 
@@ -260,7 +247,7 @@ public class OAuthKeyStore {
         try {
             BasicFileAttributes attrs = Files.readAttributes(file, BasicFileAttributes.class,
                     LinkOption.NOFOLLOW_LINKS);
-            if (attrs.isSymbolicLink() || attrs.isOther()) {
+            if (PathGuards.isLinkOrReparse(attrs)) {
                 throw unsafe("oauth key file must not be a symbolic link");
             }
             if (!attrs.isRegularFile()) {

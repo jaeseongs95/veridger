@@ -170,10 +170,13 @@
         <div class="form-grid">
           <div class="form-field">
             <label for="group" th:text="#{codes.group}">Group</label>
-            <select id="group" name="group" required>
+            <select id="group" name="group" required
+                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('group')} ? 'true'"
+                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('group')} ? 'group-error'">
               <option th:each="g : ${groups}" th:value="${g.token()}" th:text="${@labels.codeGroup(g.token())}"
                       th:selected="${codeForm != null and codeForm.group() == g}">Issue category</option>
             </select>
+            <p th:replace="~{fragments :: inputError('group', 'group-error')}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="code" th:text="#{codes.code}">Code</label>
@@ -210,19 +213,25 @@
           </div>
           <div class="form-field">
             <label for="state" th:text="#{common.state}">State</label>
-            <select id="state" name="state">
+            <select id="state" name="state"
+                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('state')} ? 'true'"
+                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('state')} ? 'state-error'">
               <option th:each="s : ${states}" th:value="${s.token()}" th:text="${@labels.codeState(s.token())}"
                       th:selected="${codeForm != null and codeForm.state() == s}">Active</option>
             </select>
+            <p th:replace="~{fragments :: inputError('state', 'state-error')}">Not valid.</p>
           </div>
           <div id="direction-field" class="form-field form-field-full">
             <label for="direction" th:text="#{codes.direction}">Direction</label>
-            <select id="direction" name="direction" aria-describedby="direction-help">
+            <select id="direction" name="direction"
+                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('direction')} ? 'true'"
+                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('direction')} ? 'direction-help direction-error' : 'direction-help'">
               <option value="" th:text="#{codes.direction.keep}">keep (CANONICAL for a new code)</option>
               <option th:each="d : ${directions}" th:value="${d.token()}" th:text="${@labels.codeDirection(d.token())}"
                       th:selected="${codeForm != null and codeForm.direction() == d}">CANONICAL</option>
             </select>
             <p id="direction-help" class="hint" th:text="#{codes.direction.help}">Only for the group RELATION_KIND.</p>
+            <p th:replace="~{fragments :: inputError('direction', 'direction-error')}">Not valid.</p>
           </div>
           <fieldset id="code-attributes-field" class="form-field form-field-full" data-code-attributes>
             <legend th:text="#{codes.attributes}">Attributes</legend>
@@ -232,7 +241,8 @@
                th:hidden="${!(editingRecovery and codeForm.group() != null and operationalGroups.contains(codeForm.group().token()))}"
                th:text="#{codes.affectedProjectsNotice(${recoveryAffected})}">Projects currently using this code: 0</p>
             <div class="form-grid">
-              <div class="form-field" th:each="f : ${attributeSlots}" data-code-slot>
+              <div class="form-field" th:each="f : ${attributeSlots}" data-code-slot
+                   th:with="slotErr=${fieldErrors != null and fieldErrors.containsKey(f.column())}">
                 <label for="atrb" th:for="${'atrb-' + f.slot()}">
                   <span data-slot-default th:text="${f.column()}">atrb01</span>
                   <span th:each="e : ${f.byGroup()}" data-slot-label hidden
@@ -241,7 +251,11 @@
                 </label>
                 <input id="atrb" th:id="${'atrb-' + f.slot()}" name="atrb" type="text" maxlength="200" autocomplete="off"
                        th:attr="data-slot-column=${f.column()}"
+                       th:aria-invalid="${slotErr} ? 'true'"
+                       th:aria-describedby="${slotErr} ? ${'atrb-' + f.slot() + '-error'}"
                        th:value="${codeForm != null and codeForm.attribute(f.slot()) != null} ? ${codeForm.attribute(f.slot())} : ''">
+                <p th:if="${slotErr}" id="atrb-error" th:id="${'atrb-' + f.slot() + '-error'}" class="field-error"
+                   th:text="${fieldErrors.get(f.column())}">Not valid.</p>
               </div>
             </div>
           </fieldset>
@@ -258,15 +272,18 @@
                      th:aria-describedby="${impactErr} ? 'impact-confirm-summary confirm-impact-error' : 'impact-confirm-summary'">
               <span th:text="#{codes.confirmImpact}">I confirm changing this operational attribute and understand the impact on existing projects.</span>
             </label>
-            <p th:if="${impactErr}" id="confirm-impact-error" class="field-error" role="alert"
+            <p th:if="${impactErr}" id="confirm-impact-error" class="field-error"
                th:text="${fieldErrors.get('confirmImpact')}">Confirmation is required.</p>
           </div>
           <div id="reactivation-field" class="form-field form-field-full alert">
             <label class="check">
               <input id="confirmReactivation" type="checkbox" name="confirmReactivation" value="yes"
-                     th:checked="${codeForm != null and codeForm.confirmReactivation() != null}">
+                     th:checked="${codeForm != null and codeForm.confirmReactivation() != null}"
+                     th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('confirmReactivation')} ? 'true'"
+                     th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('confirmReactivation')} ? 'confirm-reactivation-error'">
               <span th:text="#{codes.confirmReactivation}">I confirm that a retired code becomes active again.</span>
             </label>
+            <p th:replace="~{fragments :: inputError('confirmReactivation', 'confirm-reactivation-error')}">Not valid.</p>
           </div>
         </div>
         <div class="modal-footer">

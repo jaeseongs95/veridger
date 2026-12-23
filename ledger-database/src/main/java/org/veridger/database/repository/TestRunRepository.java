@@ -10,7 +10,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -107,32 +109,37 @@ public class TestRunRepository {
     private static final String COUNTED_NON_CI_RUN = "%s AND u.source <> '%s'"
             .formatted(COUNTED_RUN, TestRunSource.CI.name());
 
-    /** How many of the newest counted runs of the milestone the first read of the flaky window looks into for each case. */
+    /**
+     * How many of the newest counted runs of the milestone the first read of the flaky window looks into for each case, and how many
+     * results of its own a case may have for them to be read instead of the runs behind the newest ones.
+     */
     static final int RECENT_RUNS = 50;
 
     /**
-     * The newest results of each case among the {@link #RECENT_RUNS} newest counted runs: at most that many probes of the results
-     * for a case, whatever the number of runs. The result of a run is a scalar subquery, so it is probed by its key, run by run.
+     * The newest results of each case, found from the newest counted runs backwards until the window is full. The result of a run is
+     * a lookup limited to its one row: the limit keeps the planner from reading all the results of the case for it.
      */
-    private static final String FLAKY_RECENT_RUNS = "SELECT u.id, u.publish_seq FROM test_run u "
+    private static final String FLAKY_RUNS = "SELECT u.id, u.publish_seq FROM test_run u "
             + "WHERE u.project_id = :project AND u.milestone_id = :milestone AND %s ORDER BY u.publish_seq DESC";
-    private static final String FLAKY_RECENT_PREFIX = "SELECT tcm.case_id, w.flaky_flag FROM test_case_milestone tcm "
+    private static final String FLAKY_RUN_RESULT = "SELECT r.flaky_flag FROM test_result r "
+            + "WHERE r.run_id = n.id AND r.case_id = tcm.case_id ORDER BY r.case_id";
+    private static final String FLAKY_LINKED_PREFIX = "SELECT tcm.case_id, w.flaky_flag FROM test_case_milestone tcm "
             + "CROSS JOIN LATERAL (";
-    private static final String FLAKY_RECENT_PROBE_PREFIX = "SELECT p.flaky_flag FROM (SELECT n.publish_seq, "
-            + "(SELECT r.flaky_flag FROM test_result r WHERE r.run_id = n.id AND r.case_id = tcm.case_id) AS flaky_flag FROM (";
-    private static final String FLAKY_RECENT_PROBE_SUFFIX = ") n) p WHERE p.flaky_flag IS NOT NULL ORDER BY p.publish_seq DESC";
-    private static final String FLAKY_RECENT_SUFFIX = ") w WHERE tcm.project_id = :project AND tcm.milestone_id = :milestone "
+    private static final String FLAKY_LINKED_SUFFIX = ") w WHERE tcm.project_id = :project AND tcm.milestone_id = :milestone "
             + "AND tcm.case_id IN (:ids)";
 
-    /** The newest results of each case read from the results of the case itself, so its cost is the number of those results. */
-    private static final String FLAKY_OWN_BASE = "SELECT o.case_id, o.flaky_flag FROM (SELECT r.case_id, r.flaky_flag, "
-            + "ROW_NUMBER() OVER (PARTITION BY r.case_id ORDER BY u.publish_seq DESC) AS recency "
-            + "FROM test_case_milestone tcm JOIN test_result r ON r.case_id = tcm.case_id "
-            + "JOIN test_run u ON u.id = r.run_id AND u.project_id = tcm.project_id AND u.milestone_id = tcm.milestone_id "
-            + "WHERE tcm.project_id = :project AND tcm.milestone_id = :milestone AND tcm.case_id IN (:ids) "
-            + "AND %s) o WHERE o.recency <= :window";
-    private static final String FLAKY_OWN_RESULTS = FLAKY_OWN_BASE.formatted(COUNTED_RUN);
-    private static final String FLAKY_OWN_RESULTS_WITHOUT_CI = FLAKY_OWN_BASE.formatted(COUNTED_NON_CI_RUN);
+    /**
+     * The results of each case itself, at most as many as the limit, each with the publication of its run, or 0 when the run does
+     * not count. The run is looked up by its id alone and the rest is a condition on its value: as conditions of their own they make
+     * the planner read all the runs of the milestone for each result while the table has no statistics of them.
+     */
+    private static final String FLAKY_OWN_PREFIX = "SELECT tcm.case_id, o.flaky_flag, (SELECT CASE WHEN "
+            + "u.project_id = tcm.project_id AND u.milestone_id = tcm.milestone_id AND %s THEN u.publish_seq ELSE 0 END "
+            + "FROM test_run u WHERE u.id = o.run_id) AS publish_seq FROM test_case_milestone tcm CROSS JOIN LATERAL (";
+    private static final String FLAKY_OWN_RESULTS = "SELECT r.run_id, r.flaky_flag FROM test_result r "
+            + "WHERE r.case_id = tcm.case_id ORDER BY r.run_id DESC";
+    private static final String FLAKY_OWN_SUFFIX = ") o WHERE tcm.project_id = :project AND tcm.milestone_id = :milestone "
+            + "AND tcm.case_id IN (:ids)";
 
     private static final int BATCH = 1000;
 
@@ -717,8 +724,9 @@ public class TestRunRepository {
 
     /**
      * Variant of {@link #flakyInWindow} excluding CI runs when {@code includeCi} is {@code false}. The newest runs of the milestone
-     * answer the cases that take part in most of them; a case that had fewer than {@code window} results there is read again from its
-     * own results. No case walks the runs it took no part in beyond the {@link #RECENT_RUNS} newest ones.
+     * answer the cases that take part in most of them. A case that had fewer than {@code window} results there is read again: from
+     * its own results when it has at most {@link #RECENT_RUNS} of them, else from the runs backwards until its window is full. So
+     * neither a case with few results walks all the runs, nor one with a long history reads all of it.
      */
     public Map<String, Integer> flakyInWindow(String project, String milestone, Collection<String> caseIds, int window,
             boolean includeCi) {
@@ -726,31 +734,67 @@ public class TestRunRepository {
             return Map.of();
         }
         String counted = includeCi ? COUNTED_RUN : COUNTED_NON_CI_RUN;
-        String probe = sqlBuilder.wrapLateralLimit(FLAKY_RECENT_PROBE_PREFIX, FLAKY_RECENT_RUNS.formatted(counted),
-                ":recent_runs", FLAKY_RECENT_PROBE_SUFFIX);
-        String recentSql = sqlBuilder.wrapLateralLimit(FLAKY_RECENT_PREFIX, probe, ":window", FLAKY_RECENT_SUFFIX);
-        String ownSql = includeCi ? FLAKY_OWN_RESULTS : FLAKY_OWN_RESULTS_WITHOUT_CI;
+        String fromRuns = flagsFromRunsSql(counted);
+        String own = sqlBuilder.wrapLateralLimit(FLAKY_OWN_PREFIX.formatted(counted), FLAKY_OWN_RESULTS, ":own_results",
+                FLAKY_OWN_SUFFIX);
         Map<String, Integer> out = new HashMap<>();
         for (List<String> chunk : InLists.chunks(caseIds)) {
-            Map<String, List<Integer>> recent = flakyFlags(jdbc.sql(recentSql).param("recent_runs", RECENT_RUNS),
-                    project, milestone, chunk, window);
+            Map<String, List<Integer>> flags = flagsFromRuns(fromRuns, RECENT_RUNS, project, milestone, chunk, window);
             List<String> unfilled = chunk.stream()
-                    .filter(id -> recent.getOrDefault(id, List.of()).size() < window).toList();
+                    .filter(id -> flags.getOrDefault(id, List.of()).size() < window).toList();
             if (!unfilled.isEmpty()) {
-                recent.putAll(flakyFlags(jdbc.sql(ownSql), project, milestone, unfilled, window));
+                List<String> longHistory = new ArrayList<>();
+                ownResults(own, project, milestone, unfilled).forEach((id, results) -> {
+                    if (results.size() > RECENT_RUNS) {
+                        longHistory.add(id);
+                    } else {
+                        flags.put(id, newest(results, window));
+                    }
+                });
+                if (!longHistory.isEmpty()) {
+                    flags.putAll(flagsFromRuns(fromRuns, Integer.MAX_VALUE, project, milestone, longHistory, window));
+                }
             }
-            recent.forEach((id, flags) -> out.put(id, flags.stream().mapToInt(Integer::intValue).sum()));
+            flags.forEach((id, found) -> {
+                if (!found.isEmpty()) {
+                    out.put(id, found.stream().mapToInt(Integer::intValue).sum());
+                }
+            });
         }
         return out;
     }
 
-    /** The flaky flags of the newest results of each case, at most {@code window} of them; a case without a result has no entry. */
-    private static Map<String, List<Integer>> flakyFlags(JdbcClient.StatementSpec spec, String project, String milestone,
+    private String flagsFromRunsSql(String counted) {
+        String results = sqlBuilder.wrapLateralLimit("SELECT p.flaky_flag FROM (", FLAKY_RUNS.formatted(counted), ":runs",
+                ") n CROSS JOIN LATERAL (" + sqlBuilder.applyLimit(FLAKY_RUN_RESULT, "1") + ") p ORDER BY n.publish_seq DESC");
+        return sqlBuilder.wrapLateralLimit(FLAKY_LINKED_PREFIX, results, ":window", FLAKY_LINKED_SUFFIX);
+    }
+
+    /** The flaky flags of the newest results of each case in the {@code runs} newest runs; a case without a result has no entry. */
+    private Map<String, List<Integer>> flagsFromRuns(String sql, int runs, String project, String milestone,
             List<String> caseIds, int window) {
-        return spec.param("project", project).param("milestone", milestone).param("ids", caseIds).param("window", window)
+        return jdbc.sql(sql).param("runs", runs).param("project", project).param("milestone", milestone)
+                .param("ids", caseIds).param("window", window)
                 .query((rs, _) -> Map.entry(rs.getString(1), rs.getInt(2))).list().stream()
                 .collect(Collectors.groupingBy(Map.Entry::getKey, HashMap::new,
                         Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
+    }
+
+    /** A result of a case with the publication of its run, 0 when the run does not count. */
+    private record OwnResult(String caseId, int flaky, long publishSeq) {
+    }
+
+    /** The results of each case itself, one more than {@link #RECENT_RUNS} at most: so many tell that there may be others. */
+    private Map<String, List<OwnResult>> ownResults(String sql, String project, String milestone, List<String> caseIds) {
+        return jdbc.sql(sql).param("own_results", RECENT_RUNS + 1).param("project", project).param("milestone", milestone)
+                .param("ids", caseIds)
+                .query((rs, _) -> new OwnResult(rs.getString(1), rs.getInt(2), rs.getLong(3))).list().stream()
+                .collect(Collectors.groupingBy(OwnResult::caseId));
+    }
+
+    private static List<Integer> newest(List<OwnResult> results, int window) {
+        return results.stream().filter(r -> r.publishSeq() > 0)
+                .sorted(Comparator.comparingLong(OwnResult::publishSeq).reversed()).limit(window).map(OwnResult::flaky).toList();
     }
 
     // ---- eager milestone summary & sequence

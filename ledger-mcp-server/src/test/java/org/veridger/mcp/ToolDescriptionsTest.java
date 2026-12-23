@@ -5,6 +5,7 @@ package org.veridger.mcp;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonSubTypes;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.AnnotatedElement;
@@ -59,6 +60,7 @@ import org.veridger.mcp.support.ToolNames;
 import org.veridger.mcp.tool.AttachmentOutputs;
 import org.veridger.mcp.tool.BatchOp;
 import org.veridger.mcp.tool.Choice;
+import org.veridger.mcp.tool.CommonCode;
 import org.veridger.mcp.tool.ReadOutputs;
 
 /**
@@ -930,5 +932,33 @@ class ToolDescriptionsTest {
         assertThat(ko("tool.ledger_projects")).contains("test_gate는 이슈·작업 완료에 비어 있지 않고 충족된 테스트 범위가 필요한지");
         assertThat(en("param.tests_waived_reason")).contains("an issue or task whose test scope is missing, empty or unmet");
         assertThat(ko("param.tests_waived_reason")).contains("테스트 범위가 없거나 비었거나 충족되지 않은 이슈·작업");
+    }
+
+    @Test
+    @DisplayName("an operation of a batch declares the same closed set or code group for an argument as the tool that does it alone")
+    void aBatchOperationHasTheChoicesOfItsTool() {
+        Map<String, Method> tools = toolMethods();
+        Set<String> compared = new TreeSet<>();
+        for (JsonSubTypes.Type op : BatchOp.class.getAnnotation(JsonSubTypes.class).value()) {
+            Method tool = tools.get("ledger_" + op.name());
+            if (tool == null) {
+                continue;
+            }
+            Map<String, Parameter> parameters = Arrays.stream(tool.getParameters())
+                    .collect(Collectors.toMap(Parameter::getName, parameter -> parameter));
+            for (RecordComponent component : op.value().getRecordComponents()) {
+                String name = component.getAccessor().getAnnotation(JsonProperty.class).value();
+                Parameter parameter = parameters.get(name);
+                if (parameter != null) {
+                    String place = op.name() + "." + name;
+                    assertThat(component.getAnnotation(Choice.class)).as(place).isEqualTo(parameter.getAnnotation(Choice.class));
+                    assertThat(component.getAnnotation(CommonCode.class)).as(place)
+                            .isEqualTo(parameter.getAnnotation(CommonCode.class));
+                    compared.add(place);
+                }
+            }
+        }
+        assertThat(compared).contains("transition.entity", "transition.to", "record_deliverable.target_entity",
+                "record_deliverable.kind", "record_deliverable.check_result", "link.kind", "test_case_save.kind");
     }
 }

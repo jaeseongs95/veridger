@@ -3,6 +3,7 @@
 package org.veridger.cli.deploy;
 
 import java.nio.file.Path;
+import java.util.OptionalInt;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.veridger.cli.ErrorCode;
@@ -55,7 +56,27 @@ public final class DeployForms {
     static final String NAME = "[a-z](?:[a-z0-9-]{0,21}[a-z0-9])?";
     static final String SCHEMA = SchemaProperties.NAME_PATTERN;
 
+    /** At most nine digits, as in the scripts, so that every one of them is an int. */
+    private static final Pattern POSITIVE_NUMBER = Pattern.compile("[1-9][0-9]{0,8}");
+
     private DeployForms() {
+    }
+
+    /**
+     * The number that an option names: decimal digits without a sign, a blank or a leading zero, as the scripts in {@code deploy/}
+     * take it. Zero, any other text and a number with more than nine digits are none.
+     */
+    static OptionalInt positiveNumber(String value) {
+        return POSITIVE_NUMBER.matcher(value).matches() ? OptionalInt.of(Integer.parseInt(value)) : OptionalInt.empty();
+    }
+
+    /**
+     * The port that an option names, in the form of {@link #positiveNumber}; the range that a command allows is its own.
+     *
+     * @throws UsageException INVALID_DEPLOY_VALUE naming the option, never the value
+     */
+    public static int requirePort(String value, String option) {
+        return positiveNumber(value).orElseThrow(() -> new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, option));
     }
 
     /**

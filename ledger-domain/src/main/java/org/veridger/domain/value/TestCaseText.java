@@ -96,16 +96,9 @@ public final class TestCaseText {
         return value == null ? null : Tokens.parse(field, value, TestCasePriority.values());
     }
 
-    /**
-     * The code of a tag that is made now: the form of a {@code TEST_CASE_KIND} code, under the one policy of human-entered text
-     * ({@link VisibleText#text}).
-     */
+    /** The code of a tag that is made now: the form and the refusals of a {@code TEST_CASE_KIND} code ({@link #requiredKindCode}). */
     public static String requiredTagCode(@Nullable String raw, String field) {
-        String code = Objects.requireNonNull(checkSingleLine(raw, field, MAX_TAG_NAME, true));
-        if (!KIND_CODE_PATTERN.matcher(code).matches()) {
-            throw ValidationException.invalid(field, ValidationReason.MUST_MATCH, KIND_CODE_PATTERN.pattern());
-        }
-        return code;
+        return requiredKindCode(raw, field);
     }
 
     /**
@@ -144,10 +137,7 @@ public final class TestCaseText {
 
     /** Validates an optional automated runner reference ({@code test_ref}); blank returns {@code null}. */
     public static @Nullable TestCaseKey optionalTestRef(@Nullable String raw, String field) {
-        if (!VisibleText.hasVisibleGlyph(raw)) {
-            return null;
-        }
-        return TestCaseKey.of(raw, field);
+        return VisibleText.isBlank(field, raw) ? null : TestCaseKey.of(raw, field);
     }
 
     /** Synthetic unique {@code test_ref_key} for a manual case whose {@code test_ref} is {@code null}. */

@@ -3,7 +3,6 @@
 package org.veridger.hook.install;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -43,12 +42,22 @@ class SystemHookAutostartProcessTest {
     }
 
     @Test
-    @DisplayName("a command that succeeds without reading its input is a failure")
-    void unreadInputOfASuccessIsAFailure() throws Exception {
-        List<String> command = child(SucceedsUnread.class);
+    @DisplayName("a command that ends without reading a large input leaves nothing behind that still waits to give it")
+    void unreadInputIsNotWaitedFor() throws Exception {
+        SmokeResult result = SystemHookAutostart.runSmokeCommand(
+                child(SucceedsUnread.class), "x".repeat(4 * 1024 * 1024), LONG);
 
-        assertThatThrownBy(() -> SystemHookAutostart.runSmokeCommand(command, "x".repeat(4 * 1024 * 1024), LONG))
-                .isInstanceOf(IOException.class);
+        assertThat(result.exitCode()).isZero();
+        assertThat(result.stdout()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("a command gets the whole input and then its end")
+    void givesTheWholeInput() throws Exception {
+        SmokeResult result = SystemHookAutostart.runSmokeCommand(child(Counts.class), "é".repeat(1024 * 1024), LONG);
+
+        assertThat(result.exitCode()).isZero();
+        assertThat(result.stdout()).isEqualTo("2097152");
     }
 
     @Test
@@ -125,6 +134,12 @@ class SystemHookAutostartProcessTest {
     static final class SucceedsUnread {
         static void main() throws IOException {
             System.in.close();
+        }
+    }
+
+    static final class Counts {
+        static void main() throws IOException {
+            System.out.print(System.in.readAllBytes().length);
         }
     }
 

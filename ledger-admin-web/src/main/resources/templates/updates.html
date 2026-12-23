@@ -62,7 +62,7 @@
   </section>
 
   <section class="card" aria-labelledby="update-queue-title"
-           th:attr="data-update-status-url=@{/updates/status},data-update-state=${update.queueStatus().state().name()},data-update-version=${update.currentVersion()},data-update-restarting=#{updates.poll.restarting}">
+           th:attr="data-update-status-url=@{/updates/status},data-update-state=${update.queueStatus().state().name()},data-update-version=${update.currentVersion()},data-update-restarting=#{updates.poll.restarting},data-update-poll-failed=#{updates.poll.failed('{0}')}">
     <div class="card-header">
       <h2 id="update-queue-title" th:text="#{updates.section.hostUpdater}">Host updater status</h2>
       <span class="badge"

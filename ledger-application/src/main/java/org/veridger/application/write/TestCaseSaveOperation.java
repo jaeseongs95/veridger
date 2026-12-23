@@ -50,6 +50,7 @@ import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TestCaseId;
 import org.veridger.domain.value.TestCaseText;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Creates or updates a single project-owned test case ({@code ledger_test_case_save},
@@ -119,11 +120,13 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
     @Override
     protected Prepared<TestCaseSaveResult> prepare(TestCaseSaveCommand c) {
         ProjectId project = ProjectId.of(c.projectId());
-        String id = c.isCreate() ? null : Objects.requireNonNull(c.id()).strip();
+        String id = VisibleText.text("id", c.id(), false, true);
+        // version 0 is how a caller may say that it creates a case: the same call as one without a version
+        Long version = id == null && Objects.equals(c.expectedVersion(), 0L) ? null : c.expectedVersion();
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty()
                 .text("project_id", project.value())
                 .text("id", id)
-                .text("expected_version", c.expectedVersion() == null ? null : c.expectedVersion().toString())
+                .text("expected_version", version == null ? null : version.toString())
                 .text("kind", c.kind())
                 .text("title", c.title())
                 .text("purpose", c.purpose())
@@ -163,10 +166,10 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
     }
 
     private TestCaseSaveResult create(WriteContext ctx, ProjectId project, TestCaseSaveCommand c) {
-        if (c.expectedVersion() != null) {
+        if (c.expectedVersion() != null && c.expectedVersion() != 0) {
             throw ValidationException.invalid("expected_version", ValidationReason.EXISTS_ONLY_FOR, "edit");
         }
-        if (c.state() != null && !c.state().isBlank()) {
+        if (!VisibleText.isBlank("state", c.state())) {
             throw ValidationException.invalid("state", ValidationReason.EXISTS_ONLY_FOR, "edit");
         }
         String kind = requireActiveKind(c.kind());
@@ -268,7 +271,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         TestCaseRepository.Case existing = cases.findCase(project.value(), caseId)
                 .orElseThrow(() -> Rows.notFound("test_case", caseId));
         long expectedVersion = Objects.requireNonNull(c.expectedVersion());
-        if (c.kind() != null && !c.kind().isBlank()
+        if (!VisibleText.isBlank("kind", c.kind())
                 && !Objects.equals(existing.kindCode(), TestCaseText.requiredKindCode(c.kind(), "kind"))) {
             throw ValidationException.invalid("kind", ValidationReason.NOT_AN_EDITABLE_FIELD_OF, "test_case");
         }
@@ -295,7 +298,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         List<TestTagRepository.Tag> tags = tagCodes == null ? tagsBefore
                 : testTags.forCase(project.value(), tagCodes, tagsBefore);
         boolean tagsChanged = !Objects.equals(TestTags.codes(tagsBefore), TestTags.codes(tags));
-        TestCaseState state = c.state() == null || c.state().isBlank() ? existing.state()
+        TestCaseState state = VisibleText.isBlank("state", c.state()) ? existing.state()
                 : TestCaseState.parse("state", c.state());
 
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);

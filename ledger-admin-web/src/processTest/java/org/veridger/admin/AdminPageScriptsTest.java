@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -964,6 +965,7 @@ class AdminPageScriptsTest {
             + "group fixed and still sends them; a refused new attribute stays free")
     void aRefusedEditOfASystemAttributeStaysLocked() throws Exception {
         String editor = """
+                <style>* { transition: none !important; }</style>
                 <main id="main">
                 <dialog id="modal-attr-def" class="modal-dialog" data-open-on-load="true">
                   <h2 id="modal-attr-def-title" data-title-add="Add" data-title-edit="Edit">Add</h2>
@@ -984,6 +986,11 @@ class AdminPageScriptsTest {
                   name: document.getElementById("attr-def-name").readOnly,
                   type: document.getElementById("attr-def-type").disabled,
                   group: document.getElementById("attr-def-codeGroup").disabled,
+                  looks: ["light", "dark"].flatMap((theme) => {
+                    document.documentElement.dataset.theme = theme;
+                    return [...form.querySelectorAll("input:not([type=hidden]), select")].map((field) => {
+                      const style = getComputedStyle(field);
+                      return [theme, field.id, style.backgroundColor, style.borderTopStyle].join(" "); }); }),
                   types: new FormData(form).getAll("type"), groups: new FormData(form).getAll("codeGroup") });
                 """;
         JsonNode edited = run(page(editor.formatted("edit", "<span data-attr-def-system hidden></span>"), false), scenario,
@@ -998,6 +1005,8 @@ class AdminPageScriptsTest {
 
         JsonNode added = run(page(editor.formatted("add", ""), false), scenario, "1280,900");
         assertThat(added.get("title").asString()).isEqualTo("Add");
+        assertThat(texts(edited.get("looks"))).as("a fixed field looks different from one that can be changed, light and dark")
+                .hasSize(6).doesNotContainAnyElementsOf(texts(added.get("looks")));
         assertThat(added.get("name").asBoolean() || added.get("type").asBoolean() || added.get("group").asBoolean())
                 .as("a new attribute is free").isFalse();
         assertThat(texts(added.get("types"))).containsExactly("CODE");
@@ -1241,7 +1250,7 @@ class AdminPageScriptsTest {
     }
 
     @Test
-    @DisplayName("the current item of a row of links keeps its look under the pointer")
+    @DisplayName("the current item of a row of links and the selected row of a grid keep their look under the pointer")
     void theCurrentItemKeepsItsLookUnderThePointer() throws Exception {
         String body = """
                 <style>* { transition: none !important; }</style>
@@ -1251,6 +1260,9 @@ class AdminPageScriptsTest {
                 <nav class="version-kinds"><a class="button secondary" id="kind" aria-current="page" href="#">Kind</a></nav>
                 <a class="count-pill" id="pill" aria-current="true" href="#">Granted 3</a>
                 <a class="button secondary" id="other" href="#">Other</a>
+                <div class="veridger-grid tabulator"><div class="tabulator-table">
+                  <div class="tabulator-row" id="row" data-vg-selected>Selected row</div>
+                  <div class="tabulator-row" id="other-row">Other row</div></div></div>
                 </main>
                 """;
         String scenario = """
@@ -1265,7 +1277,7 @@ class AdminPageScriptsTest {
                 const look = (id) => { const s = getComputedStyle(document.getElementById(id));
                   return [s.backgroundColor, s.color, s.borderTopColor, s.boxShadow].join(" | "); };
                 const results = {};
-                for (const id of ["tab", "view", "kind", "pill", "other"]) {
+                for (const id of ["tab", "view", "kind", "pill", "row", "other", "other-row"]) {
                   const before = look(id);
                   document.getElementById(id).classList.add("is-hovered");
                   results[id] = { before, hovered: look(id) };
@@ -1274,46 +1286,77 @@ class AdminPageScriptsTest {
                 """;
         JsonNode result = run(page(body, false), scenario, "1280,900");
 
-        for (String id : List.of("tab", "view", "kind", "pill")) {
+        for (String id : List.of("tab", "view", "kind", "pill", "row")) {
             assertThat(result.at("/" + id + "/hovered").asString()).as(id)
                     .isEqualTo(result.at("/" + id + "/before").asString());
         }
-        assertThat(result.at("/other/hovered").asString()).as("another link answers to the pointer")
-                .isNotEqualTo(result.at("/other/before").asString());
+        for (String id : List.of("other", "other-row")) {
+            assertThat(result.at("/" + id + "/hovered").asString()).as("%s answers to the pointer", id)
+                    .isNotEqualTo(result.at("/" + id + "/before").asString());
+        }
     }
 
     @Test
-    @DisplayName("in the forced colors of a high contrast theme, where backgrounds and shadows are gone, a selected chip, the "
-            + "steps of the setup, a chosen scope, a failed check and an inactive project still look different from the others")
+    @DisplayName("in the forced colors of a high contrast theme, where backgrounds and shadows are gone, every chosen, current, "
+            + "failed, inactive or fixed item still looks different from the others, on a wide page and in the cards of a phone")
     void statesStayVisibleInForcedColors() throws Exception {
         String body = """
                 <main id="main">
-                <a class="count-chip" id="chip" href="#">Open 3</a><a class="count-chip" id="chip-selected" aria-current="true" href="#">Open 3</a>
+                <a class="count-chip" id="chip" href="#">Open 3</a><a class="count-chip" id="chip-marked" aria-current="true" href="#">Open 3</a>
+                <a class="count-pill" id="pill" href="#">Granted</a><a class="count-pill" id="pill-marked" aria-current="true" href="#">Granted</a>
+                <button type="button" class="filter-pill" id="filter" aria-pressed="false">All</button>
+                <button type="button" class="filter-pill" id="filter-marked" aria-pressed="true">All</button>
+                <a class="tab-btn" id="tab" href="#">Tab</a><a class="tab-btn" id="tab-marked" aria-current="page" href="#">Tab</a>
+                <div class="view-switch"><a class="button secondary btn-sm" id="view" href="#">View</a>
+                  <a class="button secondary btn-sm" id="view-marked" aria-current="page" href="#">View</a></div>
+                <nav class="version-kinds"><a class="button secondary" id="kind" href="#">Kind</a>
+                  <a class="button secondary" id="kind-marked" aria-current="page" href="#">Kind</a></nav>
+                <div class="rollup-card" id="rollup"><a class="rollup-card-link" href="#">1.0</a></div>
+                <div class="rollup-card" id="rollup-marked"><a class="rollup-card-link" aria-current="page" href="#">1.0</a></div>
+                <span class="toggle-track" id="track"><span class="toggle-thumb" id="thumb"></span></span>
+                <span class="toggle-track is-on" id="track-marked"><span class="toggle-thumb" id="thumb-marked"></span></span>
+                <progress class="gate-progress" id="progress" max="4" value="2"></progress>
+                <input id="field" value="a"><input id="field-marked" value="a" readonly>
                 <ol class="stepper"><li class="step-done" id="step-done"><span class="step-num">1</span>Done</li>
                   <li class="step-active" id="step-active"><span class="step-num">2</span>Now</li>
                   <li id="step-next"><span class="step-num">3</span>Next</li></ol>
                 <label class="scope-chip" id="scope"><input type="checkbox">Read</label>
-                <label class="scope-chip" id="scope-checked"><input type="checkbox" checked>Read</label>
-                <table class="verification-items"><tbody><tr id="check"><td>1</td></tr><tr class="item-failed" id="check-failed"><td>2</td></tr></tbody></table>
-                <table><tbody><tr id="project"><td>P1</td></tr><tr class="project-row-inactive" id="project-inactive"><td>P2</td></tr></tbody></table>
+                <label class="scope-chip" id="scope-marked"><input type="checkbox" checked>Read</label>
+                <div class="table-wrap"><table class="adaptive-table verification-items"><tbody><tr id="check"><td>1</td></tr>
+                  <tr class="item-failed" id="check-marked"><td>2</td></tr></tbody></table></div>
+                <div class="table-wrap"><table class="adaptive-table"><tbody><tr id="project"><td>P1</td></tr>
+                  <tr class="project-row-inactive" id="project-marked"><td>P2</td></tr></tbody></table></div>
+                <div class="table-wrap"><table class="session-table"><tbody><tr class="session-row" id="session"><td>S1</td></tr>
+                  <tr class="session-row is-selected" id="session-marked"><td>S2</td></tr></tbody></table></div>
+                <div class="veridger-grid tabulator"><div class="tabulator-table"><div class="tabulator-row" id="row">R1</div>
+                  <div class="tabulator-row" id="row-marked" data-vg-selected>R2</div></div></div>
                 </main>
                 """;
         String scenario = """
-                const look = (id) => { const s = getComputedStyle(document.getElementById(id));
-                  return [s.outlineStyle, s.outlineWidth, s.borderTopStyle, s.borderTopWidth, s.borderTopColor].join(" "); };
+                const look = (el) => { const s = getComputedStyle(el);
+                  return [s.outlineStyle, s.outlineWidth, s.borderTopStyle, s.borderTopWidth, s.borderTopColor, s.backgroundColor].join(" "); };
+                const progress = getComputedStyle(document.getElementById("progress"));
                 window.t.done({ forced: matchMedia("(forced-colors: active)").matches,
-                  looks: [...document.querySelectorAll("#main [id]")].map((el) => [el.id, look(el.id)]) });
+                  cards: getComputedStyle(document.getElementById("project")).display !== "table-row",
+                  progress: [progress.forcedColorAdjust, progress.borderTopStyle].join(" "),
+                  looks: [...document.querySelectorAll("#main [id]")].map((el) => [el.id, look(el)]) });
                 """;
-        JsonNode result = run(page(body, false), scenario, "1280,900", List.of("--force-high-contrast"));
+        for (String windowSize : List.of("1280,900", "390,844")) {
+            JsonNode result = run(page(body, false), scenario, windowSize, List.of("--force-high-contrast"));
 
-        assertThat(result.get("forced").asBoolean()).as("the browser draws in forced colors").isTrue();
-        Map<String, String> looks = new HashMap<>();
-        result.get("looks").forEach(entry -> looks.put(entry.get(0).asString(), entry.get(1).asString()));
-        assertThat(looks.get("chip-selected")).isNotEqualTo(looks.get("chip"));
-        assertThat(List.of(looks.get("step-done"), looks.get("step-active"), looks.get("step-next"))).doesNotHaveDuplicates();
-        assertThat(looks.get("scope-checked")).isNotEqualTo(looks.get("scope"));
-        assertThat(looks.get("check-failed")).isNotEqualTo(looks.get("check"));
-        assertThat(looks.get("project-inactive")).isNotEqualTo(looks.get("project"));
+            assertThat(result.get("forced").asBoolean()).as("the browser draws in forced colors").isTrue();
+            assertThat(result.get("cards").asBoolean()).as("the rows are cards at %s", windowSize)
+                    .isEqualTo(windowSize.startsWith("390"));
+            Map<String, String> looks = new HashMap<>();
+            result.get("looks").forEach(entry -> looks.put(entry.get(0).asString(), entry.get(1).asString()));
+            List<String> alike = looks.keySet().stream().filter(id -> id.endsWith("-marked")).sorted()
+                    .filter(id -> Objects.equals(looks.get(id), looks.get(id.replace("-marked", "")))).toList();
+            assertThat(alike).as("items that look like the others at %s", windowSize).isEmpty();
+            assertThat(List.of(looks.get("step-done"), looks.get("step-active"), looks.get("step-next")))
+                    .doesNotHaveDuplicates();
+            assertThat(result.get("progress").asString()).as("a gate keeps the colors of its bar and has an edge")
+                    .isEqualTo("none solid");
+        }
     }
 
     @Test
@@ -1454,14 +1497,16 @@ class AdminPageScriptsTest {
     }
 
     @Test
-    @DisplayName("on a touch screen the links that look like buttons, the ids that are links and the page links are at least "
-            + "44px in both directions, however short their text is")
+    @DisplayName("the links that look like buttons, the ids that are links and the page links are at least 24px in both "
+            + "directions, and 44px on a touch screen, however short their text is")
     void shortLinksAreLargeEnoughToTouch() throws Exception {
         String body = """
                 <main id="main">
                 <p><a class="button" href="#">A</a> <a class="button secondary btn-sm" href="#">B</a> <a class="code" href="#">T1</a></p>
                 <details><summary class="button secondary">C</summary><p>More</p></details>
                 <table class="history-table"><tbody><tr><td class="cell-target"><a class="code" href="#">I1</a></td></tr></tbody></table>
+                <table class="criteria-table"><tbody><tr><td class="cell-id"><a class="code criterion-id-link" href="#">1</a></td></tr></tbody></table>
+                <span class="oauth-id-row"><input type="checkbox" aria-label="Select"><a class="code" href="#"><code>a</code></a></span>
                 <nav class="pager"><a rel="prev" href="#">‹</a><a rel="next" href="#">›</a></nav>
                 </main>
                 """;
@@ -1470,19 +1515,25 @@ class AdminPageScriptsTest {
                   sizes: [...document.querySelectorAll("#main a, #main summary")].map((el) => { const box = el.getBoundingClientRect();
                     return [el.textContent, Math.min(box.width, box.height)]; }) });
                 """;
-        JsonNode result = run(page(body, false), scenario, "1280,900",
+        JsonNode touch = run(page(body, false), scenario, "1280,900",
                 List.of("--touch-events=enabled", "--blink-settings=primaryPointerType=2,availablePointerTypes=2"));
+        JsonNode desktop = run(page(body, false), scenario, "1280,900");
 
-        assertThat(result.get("coarse").asBoolean()).as("the pointer is a finger").isTrue();
-        assertThat(result.get("sizes").size()).isEqualTo(7);
-        result.get("sizes").forEach(size -> assertThat(size.get(1).asDouble()).as(size.get(0).asString())
-                .isGreaterThanOrEqualTo(43.9));
+        assertThat(touch.get("coarse").asBoolean()).as("the pointer is a finger").isTrue();
+        assertThat(desktop.get("coarse").asBoolean()).as("the pointer of a desktop").isFalse();
+        for (JsonNode result : List.of(touch, desktop)) {
+            assertThat(result.get("sizes").size()).isEqualTo(9);
+            double least = result.get("coarse").asBoolean() ? 43.9 : 23.9;
+            result.get("sizes").forEach(size -> assertThat(size.get(1).asDouble()).as(size.get(0).asString())
+                    .isGreaterThanOrEqualTo(least));
+        }
     }
 
     @Test
     @DisplayName("the text of the real combinations of the pages (current links, badges, alerts, buttons, muted text on a "
-            + "selected row, an inactive project, the steps of the setup, the sidebar) has a contrast of at least 4.5:1 on what "
-            + "is drawn under it, light and dark, faded elements included; the thumb of a switch has 3:1 on its track")
+            + "selected row, an inactive project, the steps of the setup, the sidebar, the head of the overview, a fixed field) has "
+            + "a contrast of at least 4.5:1 on what is drawn under it, light and dark, faded elements included; the thumb of a "
+            + "switch has 3:1 on its track, and the track on the page")
     void theTextOfThePagesHasEnoughContrast() throws Exception {
         String body = """
                 <style>* { transition: none !important; }</style>
@@ -1510,12 +1561,18 @@ class AdminPageScriptsTest {
                     <li id="step-next"><span class="step-num" id="num-next">3</span>Next</li></ol>
                   <div class="form-field form-field-muted"><label id="muted-label">Direction</label></div>
                   <label class="scope-chip is-removing"><span class="scope-chip-title" id="scope-removing">Read</span></label>
-                  <span class="toggle-track"><span class="toggle-thumb" id="thumb-off"></span></span>
-                  <span class="toggle-track is-on"><span class="toggle-thumb" id="thumb-on"></span></span>
+                  <span class="toggle-track" id="track-off"><span class="toggle-thumb" id="thumb-off"></span></span>
+                  <span class="toggle-track is-on" id="track-on"><span class="toggle-thumb" id="thumb-on"></span></span>
+                  <input id="field-fixed" value="kinds" readonly><select id="choice-fixed" disabled><option>Code</option></select>
                 </section>
+                <div class="page-header overview-workspace"><h1 id="overview-title">Overview</h1><p class="hint" id="overview-hint">All projects</p>
+                  <span class="mcp-pill" id="overview-mcp">MCP server</span></div>
+                <div class="veridger-grid tabulator"><div class="tabulator-table"><div class="tabulator-row" data-vg-selected>
+                  <span id="grid-selected">Alpha</span><span class="muted" id="grid-selected-muted">2 scopes</span></div></div></div>
                 <table class="session-table"><tbody><tr class="session-row is-selected"><td><span class="muted" id="session-muted">host:alpha</span></td></tr></tbody></table>
                 <table><tbody><tr class="project-row-inactive"><td id="project-inactive">Archived</td>
-                  <td><span class="muted" id="project-inactive-muted">2 sessions</span></td></tr></tbody></table>
+                  <td><span class="muted" id="project-inactive-muted">2 sessions</span> <code id="project-inactive-code">DEMO</code>
+                  <span class="badge badge-INACTIVE" id="project-inactive-badge">Inactive</span></td></tr></tbody></table>
                 <table class="verification-items"><tbody><tr class="item-failed"><td id="failed">Acknowledgment missing</td></tr></tbody></table>
                 </main>
                 """;
@@ -1531,23 +1588,27 @@ class AdminPageScriptsTest {
                 const over = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a),
                   b: top.b * top.a + under.b * (1 - top.a), a: 1 });
                 // the element and what is around it, from the page down: an opacity fades an element with all that is in it
-                const drawn = (el, own) => {
+                // (a gradient is drawn as its first or as its last color)
+                const ground = (style, end) => {
+                  const stops = style.backgroundImage.match(/rgba?\\([^)]+\\)/g);
+                  return parse(stops ? stops.at(end) : style.backgroundColor); };
+                const drawn = (el, end, own) => {
                   const path = [];
                   for (let node = el; node; node = node.parentElement) { path.unshift(getComputedStyle(node)); }
                   const draw = (i, backdrop) => {
                     if (i === path.length) { return own ? over(own, backdrop) : backdrop; }
-                    const inside = draw(i + 1, over(parse(path[i].backgroundColor), backdrop));
+                    const inside = draw(i + 1, over(ground(path[i], end), backdrop));
                     return over({ ...inside, a: Number(path[i].opacity) }, backdrop);
                   };
                   return draw(0, { r: 255, g: 255, b: 255, a: 1 });
                 };
                 const luminance = (c) => [c.r, c.g, c.b].map((v) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); })
                   .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
-                const contrast = (el) => {
-                  const shape = el.matches(".toggle-thumb");
-                  const a = luminance(shape ? drawn(el) : drawn(el, parse(getComputedStyle(el).color)));
-                  const b = luminance(drawn(shape ? el.parentElement : el));
-                  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
+                const contrast = (el) => Math.min(...[0, -1].map((end) => {
+                  const shape = el.matches(".toggle-thumb, .toggle-track");
+                  const a = luminance(shape ? drawn(el, end) : drawn(el, end, parse(getComputedStyle(el).color)));
+                  const b = luminance(drawn(shape ? el.parentElement : el, end));
+                  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }));
                 const ids = [...document.querySelectorAll("[id]")].map((el) => el.id).filter((id) => id !== "results" && id !== "main" && id !== "ui-toast");
                 const ratios = [];
                 for (const theme of ["light", "dark"]) {
@@ -1562,12 +1623,12 @@ class AdminPageScriptsTest {
 
         List<String> low = new ArrayList<>();
         result.get("ratios").forEach(entry -> {
-            double least = entry.get("name").asString().contains("thumb") ? 3.0 : 4.5;
+            double least = entry.get("name").asString().matches(".* (thumb|track)-.*") ? 3.0 : 4.5;
             if (entry.get("ratio").asDouble() < least) {
                 low.add(entry.get("name").asString() + " = " + entry.get("ratio").asDouble());
             }
         });
-        assertThat(result.get("ratios").size()).as("every combination in both themes").isEqualTo(2 * 39);
+        assertThat(result.get("ratios").size()).as("every combination in both themes").isEqualTo(2 * 50);
         assertThat(low).isEmpty();
         JsonNode badges = result.get("badges");
         assertThat(List.of(badges.get("badge-open"), badges.get("badge-verified"), badges.get("badge-blocked")))

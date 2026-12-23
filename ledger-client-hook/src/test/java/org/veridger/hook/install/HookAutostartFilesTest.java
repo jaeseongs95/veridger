@@ -24,16 +24,14 @@ class HookAutostartFilesTest {
     Path temp;
 
     @Test
-    @DisplayName("escapes systemd command words and XML text and rejects control breaks")
-    void escapesWordsAndXml() {
-        assertThat(HookAutostartFiles.systemdWord("/opt/a\\b\"c%d$e/java"))
-                .isEqualTo("\"/opt/a\\\\b\\\"c%%d$$e/java\"");
-        assertThat(HookAutostartFiles.xmlText("/opt/a&b<c>d\"e'f/java"))
-                .isEqualTo("/opt/a&amp;b&lt;c&gt;d&quot;e&apos;f/java");
-        assertThatThrownBy(() -> HookAutostartFiles.systemdWord("a\nb"))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> HookAutostartFiles.xmlText("a\rb"))
-                .isInstanceOf(IllegalArgumentException.class);
+    @DisplayName("neither the systemd unit nor the launchd property list is written with a control character or half a character")
+    void refusesCharactersThatBreakTheFile() {
+        for (String jar : List.of("/opt/a\nb.jar", "/opt/a\u0001b.jar", "/opt/a\u007Fb.jar", "/opt/a\uD800b.jar", "/opt/a\uFFFEb.jar")) {
+            assertThatThrownBy(() -> HookAutostartFiles.renderSystemdUnit("/usr/bin/java", List.of(), jar))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("a value of a service file");
+            assertThatThrownBy(() -> HookAutostartFiles.renderLaunchdPlist(HookAutostartFiles.AUTOSTART_LABEL, "/usr/bin/java",
+                    List.of(), jar)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("a value of a service file");
+        }
     }
 
     @Test

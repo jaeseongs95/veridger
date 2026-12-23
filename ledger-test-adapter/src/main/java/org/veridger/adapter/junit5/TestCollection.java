@@ -66,7 +66,8 @@ public final class TestCollection {
     /**
      * Adds a test, or one more run of a test that is known, and answers the test as it is kept.
      *
-     * @throws IllegalStateException when the test is new and the collection holds the most tests already
+     * @throws IllegalStateException when the test is new and the collection holds the most tests already, or when its tests link
+     *                               more numbers in all than one manifest may
      */
     public TestEntry add(TestEntry found) {
         TestEntry known = tests.get(found.name());
@@ -99,6 +100,9 @@ public final class TestCollection {
                 addProblem("the number " + caseId + " is on two tests, and a test case belongs to one: " + other + " and "
                         + test.name());
             }
+        }
+        if (testOfCase.size() > ManifestFormat.MAX_TESTS) {
+            throw new IllegalStateException("the tests have more than " + ManifestFormat.MAX_TESTS + " test case numbers in all");
         }
     }
 

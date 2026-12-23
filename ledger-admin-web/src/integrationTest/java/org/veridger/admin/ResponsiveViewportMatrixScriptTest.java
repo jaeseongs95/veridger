@@ -36,6 +36,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTestInfrastructure;
 import org.veridger.admin.support.AdminTestSettings;
+import org.veridger.admin.support.AttachmentStorageInitializer;
 import org.veridger.admin.support.DevToolsBrowser;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
@@ -96,12 +97,14 @@ import tools.jackson.databind.JsonNode;
  * Automated real-browser verification across fourteen responsive viewports (Compact 360/390/412, Medium 768/820,
  * Expanded 1024, Desktop 1280x720, 1280x800, 1366x768, 1440x900, 1536x864, 1920x930, 1920x1080, 2560x1440) and every
  * admin screen: horizontal overflow, non-matrix table scroll, text cut off in table cells, desktop sidebar/topbar
- * alignment, coarse-pointer 44px touch targets, 16px form inputs, first-fold detail visibility, drawer/bottom-nav
- * transitions, full-screen compact dialogs, top-layer toasts, dirty-close & IME guards, 200% text zoom, focus
- * non-obscuration, dark-theme first paint, strict CSP violation detection, and Tabulator v6 interactive behavior.
+ * alignment, coarse-pointer 44px touch targets, 24px id and button links on a desktop, 16px form inputs, first-fold
+ * detail visibility, drawer/bottom-nav transitions, full-screen compact dialogs, top-layer toasts, dirty-close & IME
+ * guards, 200% text zoom, focus non-obscuration, dark-theme first paint, strict CSP violation detection, and Tabulator
+ * v6 interactive behavior.
  */
 @VeridgerKind("INT")
-@ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
+@ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class,
+    AttachmentStorageInitializer.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY,
             AdminTestSettings.INSECURE_COOKIE, AdminTestSettings.NO_GLOBAL_CAP, AdminTestSettings.QUIET_BANNER,
@@ -117,15 +120,17 @@ class ResponsiveViewportMatrixScriptTest {
     private record Viewport(String name, int width, int height, boolean mobile) {
     }
 
+    private static final Viewport PHONE = new Viewport("390x844", 390, 844, true);
+    private static final Viewport LAPTOP = new Viewport("1280x800", 1280, 800, false);
     private static final List<Viewport> VIEWPORTS = List.of(
             new Viewport("360x780", 360, 780, true),
-            new Viewport("390x844", 390, 844, true),
+            PHONE,
             new Viewport("412x915", 412, 915, true),
             new Viewport("768x1024", 768, 1024, false),
             new Viewport("820x1180", 820, 1180, false),
             new Viewport("1024x768", 1024, 768, false),
             new Viewport("1280x720", 1280, 720, false),
-            new Viewport("1280x800", 1280, 800, false),
+            LAPTOP,
             new Viewport("1366x768", 1366, 768, false),
             new Viewport("1440x900", 1440, 900, false),
             new Viewport("1536x864", 1536, 864, false),
@@ -252,29 +257,29 @@ class ResponsiveViewportMatrixScriptTest {
                 }
               }
 
-              // Coarse pointer touch targets >= 44px
-              if (mobile) {
-                if (!window.matchMedia("(pointer: coarse)").matches) {
-                  problems.push("coarse-emulation-inactive");
-                }
-                const controls = document.querySelectorAll(
-                    "button, a.button, .btn, summary, summary.button, a.code, .history-table .cell-target > a, "
-                    + ".pager a[rel], .nav-list a, .bottom-nav-item, [data-filter-chip], .rollup-chip, "
-                    + "input:not([type=hidden]):not([type=checkbox]):not([type=radio]), select, textarea");
-                for (const el of controls) {
-                  if (el.closest(".sr-only, [hidden], dialog:not([open]), .sidebar[data-open='false']")) continue;
-                  const closedDetails = el.closest("details:not([open])");
-                  if (closedDetails && !(el.tagName === "SUMMARY" && el.parentElement === closedDetails)) continue;
-                  const style = getComputedStyle(el);
-                  if (style.display === "none" || style.visibility === "hidden") continue;
-                  const rect = el.getBoundingClientRect();
-                  if (rect.width === 0 || rect.height === 0) continue;
-                  if (rect.height < 43.5 || rect.width < 43.5) {
-                    const desc = el.tagName.toLowerCase() + (el.id ? "#" + el.id : "")
-                        + (el.className && typeof el.className === "string"
-                            ? "." + el.className.trim().split(/\\s+/).slice(0, 2).join(".") : "");
-                    problems.push("touch-target-small: " + desc + " " + Math.round(rect.width) + "x" + Math.round(rect.height));
-                  }
+              // Coarse pointer touch targets >= 44px; links that are an id or look like a button >= 24px on a desktop
+              if (mobile && !window.matchMedia("(pointer: coarse)").matches) {
+                problems.push("coarse-emulation-inactive");
+              }
+              const least = mobile ? 44 : 24;
+              const links = "a.button, summary.button, a.code, .cell-id > a, .oauth-id-row > a, "
+                  + ".history-table .cell-target > a, .pager a[rel]";
+              const controls = document.querySelectorAll(!mobile ? links : links
+                  + ", button, .btn, summary, .nav-list a, .bottom-nav-item, [data-filter-chip], .rollup-chip, "
+                  + "input:not([type=hidden]):not([type=checkbox]):not([type=radio]), select, textarea");
+              for (const el of controls) {
+                if (el.closest(".sr-only, [hidden], dialog:not([open])")) continue;
+                const closedDetails = el.closest("details:not([open])");
+                if (closedDetails && !(el.tagName === "SUMMARY" && el.parentElement === closedDetails)) continue;
+                const style = getComputedStyle(el);
+                if (style.display === "none" || style.visibility === "hidden") continue;
+                const rect = el.getBoundingClientRect();
+                if (rect.width === 0 || rect.height === 0) continue;
+                if (rect.height < least - 0.5 || rect.width < least - 0.5) {
+                  const desc = el.tagName.toLowerCase() + (el.id ? "#" + el.id : "")
+                      + (el.className && typeof el.className === "string"
+                          ? "." + el.className.trim().split(/\\s+/).slice(0, 2).join(".") : "");
+                  problems.push("target-small: " + desc + " " + Math.round(rect.width) + "x" + Math.round(rect.height));
                 }
               }
 
@@ -425,10 +430,21 @@ class ResponsiveViewportMatrixScriptTest {
 
     private static final String CONTRAST_SCRIPT = """
             ((theme) => {
+              const problems = [];
+              const seen = new Set();
+              const pushProblem = (msg) => {
+                if (problems.length < 20 && !seen.has(msg)) {
+                  seen.add(msg);
+                  problems.push(msg);
+                }
+              };
               const parseColor = (raw) => {
                 if (!raw) return null;
                 const m = raw.match(/rgba?\\(\\s*([\\d.]+)[,\\s]+([\\d.]+)[,\\s]+([\\d.]+)(?:[,/\\s]+([\\d.]+))?\\s*\\)/i);
-                if (!m) return null;
+                if (!m) {
+                  pushProblem("unknown color: " + raw);
+                  return null;
+                }
                 return { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]), a: m[4] === undefined ? 1 : Number(m[4]) };
               };
               const composite = (src, dst) => {
@@ -493,14 +509,6 @@ class ResponsiveViewportMatrixScriptTest {
               const describe = (el) => el.tagName.toLowerCase() + (el.id ? "#" + el.id : "")
                 + (typeof el.className === "string" && el.className.trim()
                   ? "." + el.className.trim().split(/\\s+/).slice(0, 3).join(".") : "");
-              const problems = [];
-              const seen = new Set();
-              const pushProblem = (msg) => {
-                if (problems.length < 20 && !seen.has(msg)) {
-                  seen.add(msg);
-                  problems.push(msg);
-                }
-              };
               const isHiddenByClosedDetails = (el) => {
                 for (let cur = el.closest("details:not([open])"); cur; cur = cur.parentElement?.closest("details:not([open])") || null) {
                   const summary = cur.querySelector(":scope > summary");
@@ -518,7 +526,7 @@ class ResponsiveViewportMatrixScriptTest {
                 const el = node.parentElement;
                 if (!el || checkedTextEls.has(el)) continue;
                 checkedTextEls.add(el);
-                if (el.closest(".sr-only, [hidden], dialog:not([open]), .sidebar[data-open='false'], script, style, template, option, :disabled, [aria-disabled='true']")) continue;
+                if (el.closest(".sr-only, [hidden], dialog:not([open]), script, style, template, option, :disabled, [aria-disabled='true']")) continue;
                 if (isHiddenByClosedDetails(el)) continue;
                 const cs = getComputedStyle(el);
                 if (cs.display === "none" || cs.visibility === "hidden") continue;
@@ -583,19 +591,26 @@ class ResponsiveViewportMatrixScriptTest {
               }
               for (const field of document.querySelectorAll("input, select, textarea")) {
                 if (field.type === "hidden" || field.type === "checkbox" || field.type === "radio") continue;
-                if (field.disabled || field.getAttribute("aria-disabled") === "true") continue;
                 if (field.closest(".sr-only, [hidden], dialog:not([open]), details:not([open])")) continue;
                 const cs = getComputedStyle(field);
                 if (cs.display === "none" || cs.visibility === "hidden") continue;
                 const rect = field.getBoundingClientRect();
                 if (rect.width <= 0 || rect.height <= 0) continue;
+                const typed = parseColor(cs.color);
+                const shown = effectiveOpacity(field);
+                for (const bg of typed ? effectiveBackgrounds(field) : []) {
+                  const r = ratio(composite({ ...typed, a: typed.a * shown }, bg), bg);
+                  if (r < 4.49) {
+                    pushProblem(theme + " field-text-contrast: " + describe(field) + " ratio=" + r.toFixed(2) + " (< 4.5)");
+                  }
+                }
                 if (parseFloat(cs.borderTopWidth) > 0 && cs.borderTopStyle !== "none") {
                   const border = parseColor(cs.borderTopColor);
                   if (border && border.a > 0) {
                     const parentBgs = effectiveBackgrounds(field.parentElement);
                     let minBorder = Infinity;
                     for (const pbg of parentBgs) {
-                      minBorder = Math.min(minBorder, ratio(composite(border, pbg), pbg));
+                      minBorder = Math.min(minBorder, ratio(composite({ ...border, a: border.a * shown }, pbg), pbg));
                     }
                     if (minBorder < 2.99) {
                       pushProblem(theme + " control-border-contrast: " + describe(field)
@@ -674,8 +689,9 @@ class ResponsiveViewportMatrixScriptTest {
     @DisplayName("the sign-in page passes the fourteen-viewport checks for a visitor who is not signed in")
     void theSignInPagePassesTheViewportMatrix(@TempDir Path work) throws Exception {
         try (DevToolsBrowser browser = DevToolsBrowser.start(work, 1440, 900)) {
-            assertAll(step(browser, "/login",
-                    () -> auditScreen(browser, "http://127.0.0.1:" + port, "/login", false, false)));
+            String base = "http://127.0.0.1:" + port;
+            assertAll(step(browser, "/login", () -> auditScreen(browser, base, "/login", false, false)),
+                    step(browser, "/login with its folds open", () -> verifyExpandedDetailsNoClipping(browser, base, List.of("/login"))));
         }
     }
 
@@ -803,7 +819,8 @@ class ResponsiveViewportMatrixScriptTest {
             //      decision of a waiver request with the mouse, 80+ char unbroken title wrapping at 390px/200% zoom, and
             //      a <select> changed with the keyboard, which keeps its value and the typed values without reloading
             steps.add(step(browser, "active link of the sidebar", () -> verifySpaActiveNavScrollVisibility(browser, base)));
-            steps.add(step(browser, "expanded details", () -> verifyExpandedDetailsNoClipping(browser, base, data)));
+            steps.add(step(browser, "expanded details",
+                    () -> verifyExpandedDetailsNoClipping(browser, base, pagesWithDetails(data))));
             steps.add(step(browser, "waiver decision", () -> verifyWaiverDecision(browser, base, data)));
             steps.add(step(browser, "long unbroken title", () -> verifyLongUnbrokenTitleWrapping(browser, base, data)));
             steps.add(step(browser, "select changed with the keyboard", () -> {
@@ -849,46 +866,56 @@ class ResponsiveViewportMatrixScriptTest {
 
     @Test
     @DisplayName("the lists of a project with hundreds of records of mixed lengths and languages stay readable: full first pages "
-            + "with a next page, no overflow and no text cut off, on a phone, a laptop and a wide screen")
+            + "with a next page, no overflow and no text cut off, on a phone, a laptop, a wide screen and at a zoom of 200%, in "
+            + "English and in Korean")
     void listsOfAProjectOfRealisticSizeStayReadable(@TempDir Path work) throws Exception {
         Seeded project = seedProjectOfRealisticSize();
         String base = "http://127.0.0.1:" + port;
         String query = "?project=" + project.project();
         try (DevToolsBrowser browser = DevToolsBrowser.start(work, 1440, 900)) {
             signInAsOwner(browser, base);
-            List<String> failures = new ArrayList<>();
-            for (Viewport vp : List.of(new Viewport("390x844", 390, 844, true), new Viewport("1280x800", 1280, 800, false),
-                    new Viewport("1920x930", 1920, 930, false))) {
-                browser.setViewport(vp.width(), vp.height(), vp.mobile());
-                for (String list : List.of("/issues", "/specs", "/tasks", "/criteria", "/history", "/tests")) {
-                    browser.open(base + list + query);
-                    String label = list + " @ " + vp.name();
-                    JsonNode size = browser.evaluate("""
-                            ({ rows: Math.max(document.querySelectorAll(".table-wrap tbody tr").length,
-                                 document.querySelectorAll(".table-wrap .tabulator-table > .tabulator-row").length),
-                               next: Boolean(document.querySelector('.pager a[rel="next"]')) })""");
-                    assertThat(size.path("rows").asInt()).as("%s: rows of the first page", label).isGreaterThanOrEqualTo(50);
-                    assertThat(size.path("next").asBoolean()).as("%s: a next page", label).isTrue();
-                    if ("/issues".equals(list) && !vp.mobile()) {
-                        List<Integer> widths = new ArrayList<>();
-                        browser.evaluate("[...document.querySelectorAll('.tabulator-col')].map((col) => col.offsetWidth)")
-                                .forEach(width -> widths.add(width.asInt()));
-                        assertThat(widths.getFirst()).as("%s: the title is the widest column of %s", label, widths)
-                                .isGreaterThan(Collections.max(widths.subList(1, widths.size())));
-                    }
-                    for (JsonNode problem : browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), false, false))) {
-                        failures.add(label + ": " + problem.asString());
-                    }
+            auditFullLists(browser, base, query, List.of(PHONE, LAPTOP, new Viewport("1920x930", 1920, 930, false),
+                    new Viewport("640x400 (200% zoom)", 640, 400, false)));
+        }
+        try (DevToolsBrowser browser = DevToolsBrowser.start(work.resolve("ko"), 1440, 900, "ko-KR", "ko-KR,ko;q=0.9,en;q=0.5")) {
+            signInAsOwner(browser, base);
+            auditFullLists(browser, base, query, List.of(PHONE, LAPTOP));
+            assertThat(browser.evaluate("document.documentElement.lang").asString()).as("the language").isEqualTo("ko");
+        }
+    }
+
+    private static void auditFullLists(DevToolsBrowser browser, String base, String query, List<Viewport> viewports) {
+        List<String> failures = new ArrayList<>();
+        for (Viewport vp : viewports) {
+            browser.setViewport(vp.width(), vp.height(), vp.mobile());
+            for (String list : List.of("/issues", "/specs", "/tasks", "/criteria", "/history", "/tests")) {
+                browser.open(base + list + query);
+                String label = list + " @ " + vp.name();
+                JsonNode size = browser.evaluate("""
+                        ({ rows: Math.max(document.querySelectorAll(".table-wrap tbody tr").length,
+                             document.querySelectorAll(".table-wrap .tabulator-table > .tabulator-row").length),
+                           next: Boolean(document.querySelector('.pager a[rel="next"]')) })""");
+                assertThat(size.path("rows").asInt()).as("%s: rows of the first page", label).isGreaterThanOrEqualTo(50);
+                assertThat(size.path("next").asBoolean()).as("%s: a next page", label).isTrue();
+                if ("/issues".equals(list) && vp.width() >= LAPTOP.width()) {
+                    List<Integer> widths = new ArrayList<>();
+                    browser.evaluate("[...document.querySelectorAll('.tabulator-col')].map((col) => col.offsetWidth)")
+                            .forEach(width -> widths.add(width.asInt()));
+                    assertThat(widths.getFirst()).as("%s: the title is the widest column of %s", label, widths)
+                            .isGreaterThan(Collections.max(widths.subList(1, widths.size())));
                 }
-                browser.open(base + "/" + query);
-                for (JsonNode problem : browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), false, true))) {
-                    failures.add("/ @ " + vp.name() + ": " + problem.asString());
+                for (JsonNode problem : browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), false, false))) {
+                    failures.add(label + ": " + problem.asString());
                 }
             }
-            assertThat(failures).as("layout of the lists of a full project").isEmpty();
-            assertThat(browser.runtimeExceptions()).as("runtime exceptions").isEmpty();
-            assertThat(browser.consoleErrors()).as("console errors").isEmpty();
+            browser.open(base + "/" + query);
+            for (JsonNode problem : browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), false, true))) {
+                failures.add("/ @ " + vp.name() + ": " + problem.asString());
+            }
         }
+        assertThat(failures).as("layout of the lists of a full project").isEmpty();
+        assertThat(browser.runtimeExceptions()).as("runtime exceptions").isEmpty();
+        assertThat(browser.consoleErrors()).as("console errors").isEmpty();
     }
 
     /** A project with more records of each kind than a page holds, whose titles have the lengths and languages of real ones. */
@@ -1796,7 +1823,7 @@ class ResponsiveViewportMatrixScriptTest {
         assertThat(at1200.path("toggleHidden").asBoolean()).as("1200px menu toggle hidden").isTrue();
         assertThat(at1200.path("sidebarVisible").asBoolean()).as("1200px fixed sidebar visible").isTrue();
         assertThat(at1200.path("sidebarWidth").asInt()).as("1200px fixed sidebar width").isEqualTo(248);
-        assertThat(at1200.path("navGroupGap").asDouble()).as("sidebar nav group spacing").isGreaterThanOrEqualTo(12.0);
+        assertThat(at1200.path("navGroupGap").asDouble()).as("sidebar nav group spacing").isGreaterThanOrEqualTo(14.0);
         assertThat(at1200.path("groupLabelGap").asDouble()).as("sidebar group label bottom spacing").isGreaterThanOrEqualTo(4.0);
         assertThat(at1200.path("navItemGap").asDouble()).as("sidebar sibling item spacing").isGreaterThanOrEqualTo(1.0);
     }
@@ -1820,6 +1847,12 @@ class ResponsiveViewportMatrixScriptTest {
         for (String path : paths) {
             browser.open(base + path);
             auditContrastThemes(browser, path, failures);
+            if (path.startsWith("/?")) {
+                browser.evaluate("document.querySelector('#sidebar .nav-list a').style.color = 'rgb(60, 60, 60)'");
+                endTransitions(browser);
+                assertThat(browser.evaluate(CONTRAST_SCRIPT.formatted(quoted("light")))).as("the sidebar is checked, too")
+                        .anyMatch(problem -> problem.asString().contains("fg=rgb(60,60,60)"));
+            }
             if (path.startsWith("/grants?")) {
                 assertThat(browser.evaluate("document.querySelectorAll('.tabulator-row[data-vg-selected]').length").asInt())
                         .as("the selected row whose contrast is checked").isPositive();
@@ -1835,30 +1868,43 @@ class ResponsiveViewportMatrixScriptTest {
                 }
             }
         }
+        browser.open(base + "/project-attributes?project=" + data.project().project());
+        browser.evaluate("document.querySelector('[data-attr-def-action=\"edit\"][data-system=\"true\"]').click()");
+        assertThat(browser.evaluate("document.querySelectorAll('#attr-def-form :is(input[readonly], select:disabled)').length").asInt())
+                .as("the fixed fields whose contrast is checked").isEqualTo(3);
+        auditContrastThemes(browser, "/project-attributes [editor of a system attribute]", failures);
         assertThat(failures).as("rendered light/dark WCAG contrast checks").isEmpty();
     }
 
     private void auditContrastThemes(DevToolsBrowser browser, String path, List<String> failures) {
         for (String theme : List.of("light", "dark")) {
-            browser.evaluate("""
-                    ((theme) => {
-                      document.documentElement.setAttribute("data-theme", theme);
-                      // the end of a transition starts that of a child that inherits the color, so none may be left
-                      const running = () => {
-                        void document.documentElement.offsetHeight;
-                        return document.getAnimations({ subtree: true }).filter((anim) => anim instanceof CSSTransition);
-                      };
-                      for (let left = running(); left.length > 0; left = running()) {
-                        left.forEach((anim) => anim.finish());
-                      }
-                      return true;
-                    })(%s)""".formatted(quoted(theme)));
-            browser.settle();
+            showTheme(browser, theme);
             for (JsonNode problem : browser.evaluate(CONTRAST_SCRIPT.formatted(quoted(theme)))) {
                 failures.add(path + ": " + problem.asString());
             }
         }
-        browser.evaluate("document.documentElement.setAttribute('data-theme', 'light')");
+        showTheme(browser, "light");
+    }
+
+    private static void showTheme(DevToolsBrowser browser, String theme) {
+        browser.evaluate("document.documentElement.setAttribute('data-theme', %s)".formatted(quoted(theme)));
+        endTransitions(browser);
+    }
+
+    /** Leaves the page with its final colors after a change of its style. */
+    private static void endTransitions(DevToolsBrowser browser) {
+        browser.evaluate("""
+                (() => {
+                  // the end of a transition starts that of a child that inherits the color, so none may be left
+                  const running = () => {
+                    void document.documentElement.offsetHeight;
+                    return document.getAnimations({ subtree: true }).filter((anim) => anim instanceof CSSTransition);
+                  };
+                  for (let left = running(); left.length > 0; left = running()) {
+                    left.forEach((anim) => anim.finish());
+                  }
+                  return true;
+                })()""");
         browser.settle();
     }
 
@@ -1891,10 +1937,24 @@ class ResponsiveViewportMatrixScriptTest {
         assertThat(result.path("ok").asBoolean()).as("SPA navigated to /updates").isTrue();
         assertThat(result.path("visible").asBoolean())
                 .as("SPA active sidebar link visible at 1280x720 (%s)", result).isTrue();
+
+        browser.open(base + "/updates");
+        assertThat(browser.evaluate("""
+                (() => {
+                  const link = document.querySelector('#sidebar a[aria-current="page"]').getBoundingClientRect();
+                  return link.height > 0 && link.top >= 0 && link.bottom <= window.innerHeight;
+                })()""").asBoolean()).as("the active link is visible when the page is opened at 1280x720").isTrue();
     }
 
-    private void verifyExpandedDetailsNoClipping(DevToolsBrowser browser, String base, SeededData data) {
-        List<String> paths = List.of(
+    private List<String> pagesWithDetails(SeededData data) {
+        String attachment = seeds.attachment("run.log", "text/plain",
+                ("{\"line\":\"" + "a1b2c3d4".repeat(60) + "\"}\n").getBytes(StandardCharsets.UTF_8));
+        return List.of(
+                "/attachments/" + attachment + "/details",
+                "/specs/detail?id=" + encode(data.specId()),
+                "/tasks/detail?id=" + encode(data.taskId()),
+                "/criteria/detail?id=" + encode(data.criterionId()),
+                "/adrs/" + encode(data.adrId()),
                 "/projects/" + encode(data.project().project()) + "/rules?tab=rules",
                 "/rule-sets/" + encode(data.sharedRuleSetCode()),
                 "/issues/" + encode(data.issueId()),
@@ -1910,50 +1970,62 @@ class ResponsiveViewportMatrixScriptTest {
                 "/oauth",
                 "/oauth?tab=keys",
                 data.consentPath());
+    }
+
+    /** Opens every fold of the pages on a laptop and on a phone, in the normal size of the text and in twice that size. */
+    private static void verifyExpandedDetailsNoClipping(DevToolsBrowser browser, String base, List<String> paths) {
+        String script = CUT_TEXT + """
+                (() => {
+                  const problems = [];
+                  const main = document.querySelector("main");
+                  const mr = main ? main.getBoundingClientRect() : null;
+                  for (const d of document.querySelectorAll("details.disclosure")) {
+                    d.open = true;
+                  }
+                  void document.documentElement.offsetHeight;
+                  if (document.documentElement.scrollWidth > window.innerWidth + 1) {
+                    problems.push("doc-overflow=" + document.documentElement.scrollWidth + ">" + window.innerWidth);
+                  }
+                  for (const d of document.querySelectorAll("details.disclosure")) {
+                    if (d.scrollWidth > d.clientWidth + 1) {
+                      problems.push("details-overflow=" + d.scrollWidth + ">" + d.clientWidth);
+                    }
+                    const dr = d.getBoundingClientRect();
+                    if (mr && dr.width > 0 && dr.right > mr.right + 2) {
+                      problems.push("details-outside-main=" + Math.round(dr.right) + ">" + Math.round(mr.right));
+                    }
+                  }
+                  for (const value of document.querySelectorAll(".facts > dd")) {
+                    if (value.checkVisibility() && value.clientWidth < parseFloat(getComputedStyle(value).fontSize)) {
+                      problems.push("no room for a value: " + value.previousElementSibling.textContent.trim() + " " + value.clientWidth);
+                    }
+                  }
+                  // every fold of the page, one at a time: some open over the page and would cover each other
+                  for (const d of document.querySelectorAll("details")) {
+                    const wasOpen = d.open;
+                    d.open = true;
+                    const name = d.querySelector("summary").textContent.trim().replace(/\\s+/g, " ").slice(0, 40);
+                    if (document.documentElement.scrollWidth > window.innerWidth + 1) {
+                      problems.push("fold-overflow: " + name + " " + document.documentElement.scrollWidth);
+                    }
+                    for (const text of cutText(d, window.innerWidth)) {
+                      problems.push("fold-text-cut: " + name + ": " + text);
+                    }
+                    d.open = wasOpen;
+                  }
+                  return problems;
+                })()""";
         List<String> failures = new ArrayList<>();
         for (String path : paths) {
-            for (Viewport vp : List.of(new Viewport("1280x800", 1280, 800, false),
-                    new Viewport("390x844", 390, 844, true))) {
+            for (Viewport vp : List.of(LAPTOP, PHONE)) {
                 browser.setViewport(vp.width(), vp.height(), vp.mobile());
                 browser.open(base + path);
-                JsonNode issues = browser.evaluate(CUT_TEXT + """
-                        (() => {
-                          const problems = [];
-                          const main = document.querySelector("main");
-                          const mr = main ? main.getBoundingClientRect() : null;
-                          for (const d of document.querySelectorAll("details.disclosure")) {
-                            d.open = true;
-                          }
-                          void document.documentElement.offsetHeight;
-                          if (document.documentElement.scrollWidth > window.innerWidth + 1) {
-                            problems.push("doc-overflow=" + document.documentElement.scrollWidth + ">" + window.innerWidth);
-                          }
-                          for (const d of document.querySelectorAll("details.disclosure")) {
-                            if (d.scrollWidth > d.clientWidth + 1) {
-                              problems.push("details-overflow=" + d.scrollWidth + ">" + d.clientWidth);
-                            }
-                            const dr = d.getBoundingClientRect();
-                            if (mr && dr.width > 0 && dr.right > mr.right + 2) {
-                              problems.push("details-outside-main=" + Math.round(dr.right) + ">" + Math.round(mr.right));
-                            }
-                          }
-                          // every fold of the page, one at a time: some open over the page and would cover each other
-                          for (const d of document.querySelectorAll("details")) {
-                            const wasOpen = d.open;
-                            d.open = true;
-                            const name = d.querySelector("summary").textContent.trim().replace(/\\s+/g, " ").slice(0, 40);
-                            if (document.documentElement.scrollWidth > window.innerWidth + 1) {
-                              problems.push("fold-overflow: " + name + " " + document.documentElement.scrollWidth);
-                            }
-                            for (const text of cutText(d, window.innerWidth)) {
-                              problems.push("fold-text-cut: " + name + ": " + text);
-                            }
-                            d.open = wasOpen;
-                          }
-                          return problems;
-                        })()""");
-                for (JsonNode p : issues) {
-                    failures.add(path + " @ " + vp.name() + ": " + p.asString());
+                for (String size : List.of("100%", "200%")) {
+                    browser.evaluate("document.documentElement.style.fontSize = " + quoted(size));
+                    browser.settle();
+                    for (JsonNode problem : browser.evaluate(script)) {
+                        failures.add(path + " @ " + vp.name() + ", text at " + size + ": " + problem.asString());
+                    }
                 }
             }
         }
@@ -2308,6 +2380,22 @@ class ResponsiveViewportMatrixScriptTest {
         assertThat(result.path("chipCount").asInt()).as("active filter chips rendered").isGreaterThanOrEqualTo(1);
         assertThat(result.path("chipHeight").asDouble()).as("filter chip height on a touch screen").isGreaterThanOrEqualTo(43.5);
         assertThat(result.path("imePreventedSubmit").asBoolean()).as("IME Enter prevented search submit").isTrue();
+
+        // every label of these pages is wide enough by itself, so the least width shows only on a label of one letter
+        int added = browser.evaluate("""
+                (() => {
+                  const row = document.createElement("div");
+                  const link = Object.assign(document.createElement("a"), { className: "button", href: "#", textContent: "i" });
+                  const details = document.createElement("details");
+                  details.append(Object.assign(document.createElement("summary"), { className: "button", textContent: "i" }));
+                  row.append(Object.assign(document.createElement("button"), { type: "button", textContent: "i" }), link, details);
+                  document.querySelector("main").append(row);
+                  return row.children.length;
+                })()""").asInt();
+        assertThat(added).as("controls with a label of one letter").isEqualTo(3);
+        List<String> small = new ArrayList<>();
+        browser.evaluate(AUDIT_SCRIPT.formatted(true, false, false)).forEach(problem -> small.add(problem.asString()));
+        assertThat(small).as("a control with a label of one letter on a touch screen").noneMatch(problem -> problem.startsWith("target-small"));
     }
 
     private void verify200PercentZoom(DevToolsBrowser browser, String base, SeededData data) {

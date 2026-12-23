@@ -33,11 +33,11 @@ class DeployScriptGuardTest {
 
     private static final Map<String, Integer> MAX_LINES = Map.of(
             "deploy/install.sh", 330,
-            "deploy/install.cmd", 330,
+            "deploy/install.cmd", 355,
             "deploy/veridger-updater.sh", 120,
             "deploy/veridger-updater.cmd", 200,
             "deploy/install-hook.sh", 295,
-            "deploy/install-hook.cmd", 280);
+            "deploy/install-hook.cmd", 320);
 
     private static final List<Pattern> FORBIDDEN_ENGINES = List.of(
             Pattern.compile("powershell", Pattern.CASE_INSENSITIVE),
@@ -58,8 +58,11 @@ class DeployScriptGuardTest {
             Pattern.compile("\\bWave [0-9]+\\b"),
             Pattern.compile("\\bSEC-[0-9]+\\b"));
 
+    private static final Pattern COMMENT = Pattern.compile("\\s*(?:#|::|@?rem(?:\\s|$))", Pattern.CASE_INSENSITIVE);
+
     private static final Pattern SH_PINNED_KEY = Pattern.compile(
             "(?m)^RELEASE_SIGNING_KEY='(ssh-ed25519 [A-Za-z0-9+/=]+ veridger-release-signing)'$");
+    private static final Pattern PRODUCT_VERSION = Pattern.compile("(?m)^version = \"([^\"]+)\"$");
     private static final Pattern SH_VERSION = Pattern.compile("(?m)^VERSION=(v[0-9]+\\.[0-9]+\\.[0-9]+)$");
     private static final Pattern INSTALL_CMD_VERSION = Pattern.compile(
             "(?m)^if \"%VI_VER%\"==\"\" set \"VI_VER=(v[0-9]+\\.[0-9]+\\.[0-9]+)\"$");
@@ -148,7 +151,7 @@ class DeployScriptGuardTest {
     }
 
     @Test
-    @DisplayName("all six deploy scripts agree with release-publish.yml on pinned signing key and version markers")
+    @DisplayName("all six deploy scripts agree with release-publish.yml on the pinned signing key and the version markers, and name the version of the build")
     void scriptsMatchReleasePublishWorkflow() {
         String workflow = Repository.read(".github/workflows/release-publish.yml");
         assertThat(workflow)
@@ -183,15 +186,46 @@ class DeployScriptGuardTest {
         assertThat(installCmdVer.find()).isTrue();
         assertThat(hookCmdVer.find()).isTrue();
         String tag = installShVer.group(1);
+        Matcher product = PRODUCT_VERSION.matcher(Repository.read("build.gradle.kts"));
+        assertThat(product.find()).as("version in build.gradle.kts").isTrue();
+        assertThat(tag).isEqualTo("v" + product.group(1));
         assertThat(hookShVer.group(1)).isEqualTo(tag);
         assertThat(installCmdVer.group(1)).isEqualTo(tag);
         assertThat(hookCmdVer.group(1)).isEqualTo(tag);
     }
 
+    @Test
+    @DisplayName("a comment is no command line, however a batch file or a shell script writes it")
+    void commentsAreNoCommandLines() {
+        assertThat(withoutComments("""
+                rem a
+                  rem b
+                REM c
+                @rem d
+                :: e
+                  # f
+                rem
+                echo remark
+                :label
+                """)).isEqualTo("echo remark\n:label");
+    }
+
+    @Test
+    @DisplayName("the Windows checks say that their runner is thrown away, so the tests of the Windows scripts run with its administrator rights and cannot be skipped")
+    void theWindowsChecksRunTheTestsOfTheScripts() {
+        String workflow = Repository.read(".github/workflows/repository-checks.yml");
+        assertThat(workflow.substring(workflow.indexOf("\n  windows-group:"), workflow.indexOf("\n  licenses:")))
+                .contains("tasks: \":ledger-cli:processTest\"", "\n          VERIDGER_DISPOSABLE_HOST: \"true\"\n");
+        assertThat(Repository.read("ledger-cli/src/processTest/java/org/veridger/cli/deploy/DeployScriptSandbox.java"))
+                .contains("DISPOSABLE_HOST = \"VERIDGER_DISPOSABLE_HOST\"", "\"true\".equals(System.getenv(DISPOSABLE_HOST))");
+    }
+
     /** The text of a script without its comments: a check that only a comment names is not made. */
     private static String commandLines(String script) {
-        return Repository.read(script).lines()
-                .filter(line -> !line.startsWith("rem ") && !line.stripLeading().startsWith("#"))
-                .collect(Collectors.joining("\n"));
+        return withoutComments(Repository.read(script));
+    }
+
+    private static String withoutComments(String text) {
+        return text.lines().filter(line -> !COMMENT.matcher(line).lookingAt()).collect(Collectors.joining("\n"));
     }
 }

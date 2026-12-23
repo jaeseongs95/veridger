@@ -187,8 +187,8 @@ public class CommonCodeService {
     }
 
     private static CodeState stateOf(CodeCommand command) {
-        return VisibleText.hasVisibleGlyph(command.state())
-                ? Tokens.parse("state", command.state(), CodeState.values()) : CodeState.ACTIVE;
+        return VisibleText.isBlank("state", command.state()) ? CodeState.ACTIVE
+                : Tokens.parse("state", command.state(), CodeState.values());
     }
 
     /** The code the command names; a kind of test cases is part of their ids, so its form is narrower than that of other codes. */
@@ -320,7 +320,7 @@ public class CommonCodeService {
 
     /** The direction the command names, or {@code current} when it names none (CANONICAL for a code that is new). */
     private static CodeDirection directionOf(CodeCommand command, CodeDirection current) {
-        if (!VisibleText.hasVisibleGlyph(command.direction())) {
+        if (VisibleText.isBlank("direction", command.direction())) {
             return current;
         }
         return Tokens.parse("direction", command.direction(), CodeDirection.values());

@@ -79,6 +79,12 @@ tasks.withType<Test>().configureEach {
     jvmArgs("--enable-native-access=ALL-UNNAMED")
 }
 
+// the documented table of the indexes is compared with the schema files
+tasks.named<Test>("repositoryScanTest") {
+    inputs.files(fileTree("../docs") { include("database-indexes*.md") })
+        .withPropertyName("indexDocuments").withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 // The mutations are made in the logic of the driver, the schema migration, the JDBC configuration and the time conversion; the
 // repositories are mostly SQL text, which the integration tests prove against the database and a mutation of Java code does not
 // reach. PIT is set up only when a pitest task is asked for.

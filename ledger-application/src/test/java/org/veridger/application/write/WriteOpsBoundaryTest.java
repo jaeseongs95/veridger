@@ -268,9 +268,7 @@ class WriteOpsBoundaryTest {
         LinkCommand linkCmd = new LinkCommand("op-l", "issue_rule", issueId.value(), "CORE-R-0001",
                 "linking issue to work rule", false);
         assertThatThrownBy(() -> linkOp.prepare(linkCmd).execute().apply(ctx))
-                .isInstanceOf(ValidationException.class)
-                .satisfies(ex -> assertThat(((ValidationException) ex).issues().getFirst().reason())
-                        .isEqualTo(ValidationReason.WORK_RULE_NOT_APPLICABLE));
+                .satisfies(refusal("b", ValidationReason.WORK_RULE_NOT_APPLICABLE, "CORE-R-0001"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1064")
@@ -307,9 +305,7 @@ class WriteOpsBoundaryTest {
                 List.of(new RecordVerificationCommand.ItemInput("rule check", null, null, null, "NA", "CORE-R-0001")),
                 "PASS", "verified boundary check", null, null, List.of());
         assertThatThrownBy(() -> op.prepare(naMissingActual))
-                .isInstanceOf(ValidationException.class)
-                .satisfies(ex -> assertThat(((ValidationException) ex).issues().getFirst().reason())
-                        .isEqualTo(ValidationReason.WORK_RULE_NA_REASON_REQUIRED));
+                .satisfies(refusal("items[0].actual", ValidationReason.WORK_RULE_NA_REASON_REQUIRED, "CORE-R-0001"));
 
         // 2. Mixed items (blank ruleId + active ruleId) when project head rev == 0 -> WORK_RULE_NOT_APPLICABLE
         when(ackGate.loadHead(P1)).thenReturn(new HeadSnapshot("P1", 0L, null, RulesEnforce.NONE, 0));
@@ -324,9 +320,7 @@ class WriteOpsBoundaryTest {
                                 "CORE-R-0001")),
                 "PASS", "verified boundary check", null, null, List.of());
         assertThatThrownBy(() -> op.prepare(mixedInapplicable).execute().apply(ctxRev0))
-                .isInstanceOf(ValidationException.class)
-                .satisfies(ex -> assertThat(((ValidationException) ex).issues().getFirst().reason())
-                        .isEqualTo(ValidationReason.WORK_RULE_NOT_APPLICABLE));
+                .satisfies(refusal("items[1].rule_id", ValidationReason.WORK_RULE_NOT_APPLICABLE, "CORE-R-0001"));
 
         // 3. Mixed items (blank ruleId + applicable ruleId) when project head rev > 0 stamps rule version
         when(ackGate.loadHead(P1)).thenReturn(new HeadSnapshot("P1", 2L, null, RulesEnforce.CHECK, 1));

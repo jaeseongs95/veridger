@@ -95,7 +95,8 @@ class RunRecorder {
 
   /**
    * Records that a test ran, or was skipped, under these titles; answers its entry. A test that the source does not show (its
-   * title is computed) is known by its titles and has no number.
+   * title is computed) is known by its titles and has no number. `disabled`: the runner did not run it. A runner says the same of
+   * a test that decides to skip, or that a filter leaves out, so a test is off only when its source says so too.
    */
   addTest(rawFile, titles, disabled) {
     const known = this.declared(rawFile, titles);
@@ -105,7 +106,7 @@ class RunRecorder {
       name: known ? known.name : discover.testName(file, titles.map((title) => title.trim())),
       caseIds: known ? known.caseIds : [],
       path: manifest.sanitizePath(file),
-      disabled
+      disabled: disabled && (known === null || known.disabled)
     }, rawFile, titles);
   }
 
@@ -150,7 +151,8 @@ class RunRecorder {
         }
       }
     }
-    const failed = Array.from(new Set(reached)).filter((entry) => !entry.disabled);
+    const isSkipped = ({ runs }) => runs.length > 0 && runs.every(({ outcome }) => outcome === 'SKIP');
+    const failed = Array.from(new Set(reached)).filter((entry) => !entry.disabled && !isSkipped(this._runs.get(entry)));
     for (const entry of failed) {
       this._runs.get(entry).runs.push({
         part: OUTSIDE_PART,
@@ -167,9 +169,25 @@ class RunRecorder {
     }
   }
 
-  /** Whether a run failed so far. */
-  get hasFailed() {
+  /**
+   * Records that the run as a whole failed or was stopped, around every test, when no result says so yet: it never ends as a run
+   * in which everything passed.
+   */
+  addRunFailure(message) {
+    if (!this._hasFailed()) {
+      this.addFailureAround(null, [], { message });
+    }
+  }
+
+  _hasFailed() {
     return Array.from(this._runs.values()).some(({ runs }) => runs.some(({ outcome }) => outcome === 'FAIL' || outcome === 'ERROR'));
+  }
+
+  /** Whether the source declares a test in the suite with these titles. */
+  declaresTestsIn(rawFile, titles) {
+    const source = this.sourceOf(rawFile);
+    return source !== null && source.tests.some((declared) => declared.titles.length > titles.length
+      && titles.every((title, k) => title.trim() === declared.titles[k]));
   }
 
   /** Records every test that the source declares in a suite as skipped, for a runner that reports the suite alone. */
@@ -187,9 +205,9 @@ class RunRecorder {
     return this._collection.tests;
   }
 
-  /** The result of every case, in the order of the tests: `[case id, result]`. */
+  /** The result of every case, in the order of the tests: `[case id, result]`. A test that is off is in the manifest alone. */
   get results() {
-    return Array.from(this._runs).filter(([, { runs }]) => runs.length > 0)
+    return Array.from(this._runs).filter(([entry, { runs }]) => !entry.disabled && runs.length > 0)
       .flatMap(([entry, { runs }]) => entry.caseIds.map((caseId) => [caseId, manifest.resultOfRuns(runs)]));
   }
 

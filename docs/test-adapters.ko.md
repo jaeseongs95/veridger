@@ -95,13 +95,13 @@ java -jar ledger-cli.jar tests-upload plan build/veridger/results.ndjson
 - **variant.** `ubuntu`와 `windows`처럼 같은 시험을 여러 환경에서 돌릴 때의 환경 이름입니다. 선택 사항이며 결과에 쓰입니다.
 - suite와 variant의 이름은 ASCII 영문자, 숫자, `.`, `_`, `-`로 64자까지이며 영문자나 숫자로 시작합니다.
 - **이름.** 시험의 이름은 사람에게 보여 주고, 번호가 같은 두 시험을 구분하는 데 씁니다. 이름으로 테스트케이스를 찾지 않으므로 시험 이름은 자유롭게 바꿔도 됩니다.
-- **disabled.** 소스에서 끈 시험에는 `"disabled":true`가 붙습니다. 실행 중에 건너뛰기로 한 시험은 활성으로 남고 결과가 `SKIP`입니다.
+- **disabled.** 소스에서 끈 시험은 매니페스트에 `"disabled":true`로 적고 결과 파일에는 적지 않습니다. 꺼진 테스트케이스의 결과가 있으면 서버가 그 파일을 거부하기 때문입니다. 실행 중에 건너뛰기로 한 시험은 활성으로 남고 결과가 `SKIP`입니다.
 - **결과.** 테스트케이스의 결과는 부분 가운데 가장 나쁜 것입니다. `ERROR`, `FAIL`, `PASS` 순이고, 모든 부분을 건너뛰었으면 `SKIP`입니다. 부분은 실패한 것부터 200개까지 적고, 전체 수는 `part_count`에 적습니다.
-- **재시도.** 실패한 뒤 다시 시도해 통과한 시험은 `"flaky":true`와 시도 횟수 `attempts`가 붙은 `PASS`입니다. 매개변수화한 시험에서 실패한 값은 재시도가 아니므로 실패로 남습니다.
-- **시험 밖의 실패.** 훅, 클래스, 파일의 실패는 그것이 감싸는 번호 있는 시험 모두의 `ERROR`이며, `(outside the test)`라는 부분으로 적습니다. 그런 시험이 없으면 어댑터가 경고합니다.
+- **재시도.** 실패한 뒤 다시 시도해 통과한 시험은 `"flaky":true`와 시도 횟수 `attempts`가 붙은 `PASS`입니다. 통과한 뒤의 시도가 실패하면 실패입니다. 매개변수화한 시험에서 실패한 값은 재시도가 아니므로 실패로 남습니다.
+- **시험 밖의 실패.** 훅, 클래스, 파일, 폴더의 `conftest.py`에서 난 실패는 그것이 감싸는 번호 있는 시험 모두의 `ERROR`이며, `(outside the test)`라는 부분으로 적습니다. 그런 시험이 없으면 어댑터가 경고합니다. JUnit을 같은 JVM에서 다시 실행하면 거기서 실제로 실행되어 통과한 시험만 이 오류에서 벗어나고, 실행되지 않은 시험은 그대로 오류입니다.
 - **글.** 메시지는 내용이 있는 첫 줄만 2,000자(부분은 500자)까지 남깁니다. 스택 트레이스와 시험의 출력은 쓰지 않으며, 메시지 속 장부 ID는 `[id]`로 바꿉니다.
 - **프로젝트.** 파일에는 프로젝트를 적지 않습니다. 동기화하거나 올릴 때 지정합니다.
-- **쓰기.** 파일은 대상 옆에 먼저 쓴 뒤 바꿔 넣으므로 쓰다 만 파일이 남지 않습니다. 링크, UNC 경로, Windows 장치 이름은 출력 대상으로 받지 않습니다.
+- **쓰기.** 파일은 대상 옆에 먼저 쓴 뒤 바꿔 넣으므로 쓰다 만 파일이 남지 않습니다. 링크, UNC 경로, Windows 장치 이름은 출력 대상으로 받지 않습니다. 공백이나 제어 문자로 시작하거나 끝나는 경로도 거부합니다.
 
 모든 생산자가 함께 따르는 규칙은 `adapters/contract/manifest-vectors.json`에 데이터로 한 번만 적혀 있으며, 모든 생산자와 서버를 이 파일로 시험합니다.
 
@@ -185,7 +185,7 @@ class CartTest {
 
 ### Maven
 
-`adapters/maven/veridger-profile.xml`에는 프로젝트에 복사할 프로파일 두 개가 있습니다. `veridger-tests`는 실행용, `veridger-discover`는 목록 수집용입니다. 먼저 어댑터를 로컬 저장소에 설치합니다.
+`adapters/maven/veridger-profile.xml`에는 프로젝트에 복사할 프로파일이 있습니다. `veridger-tests`는 실행용, `veridger-discover`는 목록 수집용이고, 나머지 두 개는 명령줄의 태그를 위해 Maven이 알아서 켭니다. 모두 복사합니다. 먼저 어댑터를 로컬 저장소에 설치합니다.
 
 ```sh
 mvn install:install-file -Dfile=path/to/ledger-test-adapter.jar \
@@ -193,16 +193,17 @@ mvn install:install-file -Dfile=path/to/ledger-test-adapter.jar \
   -Dversion=18.0.0 -Dpackaging=jar
 
 mvn test -Pveridger-tests
-mvn test-compile exec:java@veridger-discover -Pveridger-tests,veridger-discover
+mvn test-compile exec:java@veridger-discover -Pveridger-discover
 ```
 
 - 프로파일이 어댑터를 시험 의존성으로 추가합니다. 소스에서 어노테이션을 쓰면 프로파일 없는 빌드에도 그 의존성이 필요합니다.
 - suite와 variant는 `-Dveridger.suite=<name>`과 `-Dveridger.variant=<name>`으로 정합니다.
-- 태그는 `-Dgroups=<tags>`와 `-DexcludedGroups=<tags>`로 거릅니다. 프로파일이 둘 다 Surefire와 목록 수집에 넘기므로 두 결과가 일치합니다. 직접 쓴 Surefire 설정의 `groups`와 `excludedGroups`는 실행 `default-test`의 것까지 이 값으로 바뀝니다. id가 다른 실행은 자기 값을 유지하므로, 그 실행을 위해 같은 값으로 목록 수집을 한 번 더 합니다.
-- `veridger-discover`는 `junit-platform-launcher`를 버전 없이 추가합니다. JUnit BOM(`org.junit:junit-bom`)을 가져오거나 그 아티팩트의 버전을 관리합니다.
+- 태그는 `-Dgroups=<tags>`와 `-DexcludedGroups=<tags>`로 거릅니다. 각각 직접 쓴 Surefire 설정의 `groups`나 `excludedGroups`를 실행 `default-test`의 것까지 바꾸며, 주지 않은 것은 직접 쓴 값이 그대로 남습니다. 태그용 프로파일은 속성을 주면 `veridger-tests` 없는 빌드에서도 켜집니다.
+- 목록 수집은 `default-test`의 태그를 읽으므로 그 실행이 돌리는 시험을 적습니다. id가 다른 실행은 자기 태그를 유지합니다. 그 실행을 위해 같은 태그와 별도의 파일(`-Dveridger.manifest.out=<file>`)로 목록 수집을 한 번 더 합니다. 파일을 따로 지정하지 않으면 첫 매니페스트를 덮어씁니다.
+- 목록 수집은 빌드에 선언된 JUnit에 맞는 JUnit Platform launcher를 씁니다. 빌드에 launcher가 선언되지 않았으면 Maven이 가져오므로 JUnit BOM도 버전 지정도 필요 없습니다.
 - 프로파일은 JVM 하나를 재사용해 시험을 실행합니다. 그래야 `rerunFailingTestsCount`의 재시도를 한 시험의 시도로 셉니다.
 
-래퍼 스크립트 `adapters/maven/veridger-maven.sh`와 `adapters/maven/veridger-maven.ps1`은 설정을 넣어 Maven을 실행합니다. 지정한 파일을 먼저 지우고, Maven이 그 파일을 쓰지 않고 끝나면 실패합니다. 그래서 이전 실행의 파일이 이번 실행의 파일로 통과하지 않습니다. 어댑터는 추가하지 않으므로 `--` 뒤에 프로파일을 지정합니다.
+래퍼 스크립트 `adapters/maven/veridger-maven.sh`와 `adapters/maven/veridger-maven.ps1`은 설정을 넣어 Maven을 실행합니다. 지정한 파일을 먼저 지우고, Maven이 그 파일을 쓰지 않고 끝나면 실패합니다. 그래서 이전 실행의 파일이 이번 실행의 파일로 통과하지 않습니다. 링크나 정션 아래의 경로는 거부하고 아무것도 지우지 않습니다. 어댑터는 추가하지 않으므로 `--` 뒤에 프로파일을 지정합니다.
 
 ```sh
 sh adapters/maven/veridger-maven.sh \
@@ -245,6 +246,7 @@ java -cp path/to/ledger-test-adapter.jar \
 - `--mode=results`는 파일마다 별도의 실행으로 봅니다. 한 파일에서 실패하고 다른 파일에서 통과한 테스트케이스는 실패이며 flaky가 아닙니다.
 - suite가 다른 파일을 합치려면 출력의 `--suite`를 지정해야 합니다.
 - variant가 다른 파일은 합칠 수 있습니다. 이때 부분마다 자기 variant를 적고 헤더에는 적지 않습니다.
+- 값은 그대로 옮기고, 메시지, 경로, 프레임워크 이름 속 장부 ID만 `[id]`로 바꿉니다. 합친 결과가 서버가 읽는 길이보다 길면 거부합니다.
 
 ## JavaScript와 TypeScript
 
@@ -274,6 +276,8 @@ test('refuses a guest', veridgerCase(['SHOP-TC-UNIT-0002', 'SHOP-TC-UNIT-0007'],
 - 시험과 그 하위 시험(`t.test`) 양쪽에 번호를 붙일 수 없습니다. 번호가 있는 시험의 하위 시험은 그 결과의 부분입니다.
 - 시험의 이름은 파일 경로, 감싸는 `describe` 블록의 제목, 자기 제목입니다. 예: `src/cart.test.js > Cart > adds an item`.
 - `skip`, `todo`, `xit`, `xtest`, `xdescribe`는 시험을 끕니다. `node:test`의 옵션에서는 `skip`이나 `todo`에 적은 값이 `false`, `undefined`, 빈 글이 아니면 마찬가지로 끕니다.
+- 시험 본문 밖에서 두 이름을 다른 방식으로 쓰면 파일과 줄을 알리며 거부합니다. 옵션의 계산된 키는 `['skip']`처럼 문자열 하나로 적어야 합니다.
+- 실패한 시험이 없는데도 실행이 실패했거나 중단되면 리포터가 그 시험들을 `ERROR`로 기록합니다. 통과한 뒤의 시도가 실패하면 실패입니다.
 
 ### 설정
 
@@ -422,6 +426,8 @@ PYTHONPATH=adapters/pytest pytest -p veridger_pytest \
   --veridger-results=veridger/pytest-results.ndjson \
   pkg/test_cart.py
 ```
+
+pytest-xdist를 쓰면 `-n`이 있든 없든 결과가 같고, 작업 프로세스를 멎게 한 시험은 `ERROR`로 기록합니다(pytest-xdist 3.9.0으로 확인).
 
 `--collect-only`를 추가하면 시험을 실행하지 않고 매니페스트만 씁니다.
 

@@ -3,7 +3,7 @@
 // The attention card of the overview: a kind chip narrows the attention list in place (no page navigation) with the rows the
 // server answers; a request that fails says so above the list. The address keeps the chosen kind.
 
-import { isSafeInternalHref, showToast } from "./dom.js";
+import { isSafeInternalHref } from "./dom.js";
 import { replaceAttentionRows } from "./grid.js";
 
 const isPlainClick = (event) => !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0);
@@ -44,7 +44,6 @@ export function connectAttention(signal) {
 
   function showAttentionError() {
     const msg = document.getElementById("navigation-status")?.dataset.loadFailed || "Could not load the page.";
-    showToast(msg);
     clearAttentionError();
     const banner = document.createElement("p");
     banner.className = "alert alert-danger";
@@ -133,13 +132,18 @@ export function connectAttention(signal) {
       }
       const data = await resp.json();
       if (superseded()) { return; }
-      if (!replaceAttentionRows(tableWrap, data.items || [])) {
+      const shown = await replaceAttentionRows(tableWrap, data.items || []);
+      if (signal.aborted) { return; }
+      if (!shown) {
         showAttentionError();
         return;
       }
+      // the rows are in the grid now, so the chips and the address follow them even when another kind was asked for meanwhile
+      if (localSeq === requestSeq) { clearAttentionError(); }
       showResult(data);
     } catch (err) {
-      if ((err && err.name === "AbortError") || superseded()) { return; }
+      // only a request that a later one or the end of the page aborted has nothing to tell
+      if (localCtrl.signal.aborted && err?.name === "AbortError") { return; }
       console.error("Failed to load attention drilldown", err);
       showAttentionError();
     } finally {

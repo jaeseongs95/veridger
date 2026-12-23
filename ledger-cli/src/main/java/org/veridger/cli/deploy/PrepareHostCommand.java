@@ -13,6 +13,7 @@ import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.CliOptions;
 import org.veridger.cli.CliOutput;
+import org.veridger.cli.CliPaths;
 import org.veridger.cli.Command;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -93,8 +94,8 @@ public class PrepareHostCommand implements Command {
         DeployLayout layout = parameters.layout();
         ServicePlatform platform = platforms.of(layout.platform());
         files.requireReachable(platform, input.root(), layout);
-        Path jars = Path.of(CliOptions.required(arguments, JARS));
-        Path driver = Path.of(CliOptions.required(arguments, DRIVER_JAR));
+        Path jars = CliPaths.given(CliOptions.required(arguments, JARS), ErrorCode.INVALID_OPTION_VALUE);
+        Path driver = CliPaths.given(CliOptions.required(arguments, DRIVER_JAR), ErrorCode.INVALID_OPTION_VALUE);
         List<Path> wrappers = platforms.capability(layout.platform(), ServiceWrappers.class)
                 .map(wrapping -> wrapping.wrappers(arguments)).orElseGet(() -> noWrapper(arguments));
         List<Path> sources = new ArrayList<>(List.of(jars.resolve(DeployLayout.CLI_JAR),

@@ -3,6 +3,7 @@
 package org.veridger.admin.web;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -14,6 +15,7 @@ import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LedgerException;
+import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -93,12 +95,12 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * As {@link #recoverHtml(HttpServletRequest, String, Supplier)} for a form that marks its failed inputs. A
-     * validation failure whose paths are all in {@code inputs} (the wire path of the failure to the name of the input)
-     * is not shown as the path and the pattern of the failure: the page gets {@code fieldErrors} (input name to a
-     * sentence for a person, in the order of the failures), {@code firstErrorField} (the input to focus) and a banner
-     * that points at the marked inputs. A failure with another path, or of another kind, keeps the banner of the failure.
-     * A value that is taken already has no path; its input is the one named for {@link #TAKEN_VALUE}.
+     * As {@link #recoverHtml(HttpServletRequest, String, Supplier)} for a form that marks its failed inputs. For a validation
+     * failure with a path in {@code inputs} (the wire path of the failure to the name of the input) the page gets
+     * {@code fieldErrors} (input name to a sentence for a person, in the order of the failures), {@code firstErrorField} (the
+     * input to focus) and a banner that points at the marked inputs. The banner names what is wrong with every other path
+     * itself ({@link AdminProblems#unmarkedMessage}), here as for a form that marks no input. A value that is taken already
+     * has no path; its input is the one named for {@link #TAKEN_VALUE}.
      */
     public static void recoverHtml(HttpServletRequest request, String view,
             Supplier<Map<String, @Nullable Object>> model, Map<String, String> inputs) {
@@ -185,10 +187,7 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
                 Map<String, @Nullable Object> page = new LinkedHashMap<>(model.get());
                 page.put("formErrorDetail", problem.getDetail());
                 page.put("formErrorCode", code);
-                if (inputs != null) {
-                    Locale locale = locales.resolveLocale(request);
-                    markInputs(page, inputSentences(failure, problem, locale), inputs, locale);
-                }
+                explain(page, failure, problem, inputs == null ? Map.of() : inputs, locales.resolveLocale(request));
                 return new ModelAndView(view, page, HttpStatus.valueOf(status));
             }
             return new ModelAndView(ERROR_VIEW, errorModel(status, code, problem.getDetail(), traceId),
@@ -225,23 +224,29 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
                 ? Map.of(TAKEN_VALUE, detail) : Map.of();
     }
 
-    /** Puts the sentences of the failed inputs on the page when every path of the failure is an input of the form. */
-    private void markInputs(Map<String, @Nullable Object> model, Map<String, String> sentences,
+    /** Puts the sentences of the failed inputs on the page: next to the inputs of the form, and in its banner for the others. */
+    private void explain(Map<String, @Nullable Object> model, LedgerException failure, ProblemDetail problem,
             Map<String, String> inputs, Locale locale) {
-        if (sentences.isEmpty()) {
-            return;
-        }
         Map<String, String> byInput = new LinkedHashMap<>();
-        for (Map.Entry<String, String> entry : sentences.entrySet()) {
-            String mapped = resolveInputName(entry.getKey(), inputs);
-            if (mapped == null) {
-                return;
+        inputSentences(failure, problem, locale).forEach((path, sentence) -> {
+            String input = resolveInputName(path, inputs);
+            if (input != null) {
+                byInput.putIfAbsent(input, sentence);
             }
-            byInput.putIfAbsent(mapped, entry.getValue());
+        });
+        List<String> banner = new ArrayList<>();
+        if (!byInput.isEmpty()) {
+            model.put("fieldErrors", byInput);
+            model.put("firstErrorField", byInput.keySet().iterator().next());
+            banner.add(problems.formSummary(locale));
         }
-        model.put("fieldErrors", byInput);
-        model.put("firstErrorField", byInput.keySet().iterator().next());
-        model.put("formErrorDetail", problems.formSummary(locale));
+        if (failure instanceof ValidationException invalid && invalid.code() == ValidationCode.VALIDATION_FAILED) {
+            banner.add(problems.unmarkedMessage(invalid, path -> resolveInputName(path, inputs) != null, locale));
+        }
+        String text = String.join(" ", banner).strip();
+        if (!text.isEmpty()) {
+            model.put("formErrorDetail", text);
+        }
     }
 
     private static @Nullable String resolveInputName(String path, Map<String, String> inputs) {

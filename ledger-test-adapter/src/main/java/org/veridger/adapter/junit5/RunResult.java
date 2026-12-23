@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
  * @param flaky      whether a failure was followed by a pass of the same run
  * @param attempts   how often it was tried; 0 for a failure around the test, which is no try of it
  * @param durationMs how long the tries took in all, when it is known
- * @param message    the first line of the failure or of the reason of the skip, cleaned
+ * @param message    the failure or the reason of the skip: its first line, cleaned, of a run, and the text as it stands of a file
  */
 record RunResult(Outcome outcome, boolean flaky, int attempts, @Nullable Long durationMs, @Nullable String message) {
 
@@ -26,6 +26,12 @@ record RunResult(Outcome outcome, boolean flaky, int attempts, @Nullable Long du
         boolean isFailure() {
             return this == FAIL || this == ERROR;
         }
+    }
+
+    /** This result as the one of a part, whose message is shorter than the one of a whole test. */
+    RunResult ofPart() {
+        return message == null ? this : new RunResult(outcome, flaky, attempts, durationMs,
+                ManifestText.clip(message, ManifestFormat.MAX_PART_MESSAGE_CHARS));
     }
 
     /** Whether this result weighs more than {@code other}: the outcome decides, then whether a pass needed a retry. */

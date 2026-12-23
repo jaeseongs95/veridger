@@ -21,7 +21,7 @@ public final class Deprecations {
 
     /** The deprecations of this release. {@code tests-migrate} only brings the sources of 17.x over, so it goes with 18.x. */
     public static final Deprecations PRODUCT = new Deprecations(List.of(new Deprecation(Kind.CLI_COMMAND, "tests-migrate",
-            "18.0.0", "the numbers and kinds that the sources state themselves (docs/test-adapters.md)")));
+            "18.0.0", "@VeridgerCase, @VeridgerKind (docs/test-adapters.md)")));
 
     private final List<Deprecation> entries;
 

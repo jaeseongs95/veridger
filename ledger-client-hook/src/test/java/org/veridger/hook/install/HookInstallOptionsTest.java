@@ -13,6 +13,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.FieldSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.attestation.ProductVersion;
 import org.veridger.hook.Client;
 
 @VeridgerKind("UNIT")
@@ -23,7 +24,7 @@ class HookInstallOptionsTest {
     void defaultsAndLocalTag() {
         HookInstallOptions options = HookInstallOptions.parse(List.of("--jars=/opt/jars"));
         assertThat(options.help()).isFalse();
-        assertThat(options.version()).isEqualTo(HookInstallOptions.DEFAULT_VERSION);
+        assertThat(options.version()).isEqualTo("v" + ProductVersion.current().text());
         assertThat(options.versionGiven()).isFalse();
         assertThat(options.installTag()).isEqualTo("local");
         assertThat(options.repo()).isEqualTo(HookInstallOptions.DEFAULT_REPO);
@@ -142,6 +143,14 @@ class HookInstallOptionsTest {
                 .isInstanceOf(HookInstallException.class).hasMessageContaining("invalid --version");
         assertThatThrownBy(() -> HookInstallOptions.parse(List.of("--release-tag=" + tag)))
                 .isInstanceOf(HookInstallException.class).hasMessageContaining("invalid --release-tag");
+    }
+
+    @ParameterizedTest
+    @FieldSource("org.veridger.release.ReleaseOptionVectors#INVALID_PATHS")
+    @DisplayName("refuses every path that the other entry points refuse")
+    void refusesInvalidPaths(String path) {
+        assertThatThrownBy(() -> HookInstallOptions.parse(List.of("--jars=" + path)))
+                .isInstanceOf(HookInstallException.class).hasMessageContaining("invalid path for --jars");
     }
 
     @ParameterizedTest

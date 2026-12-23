@@ -54,6 +54,7 @@ class NodeTestCollector {
     this._recorder = recorder;
     /** the open tests and suites of each file */
     this._stacks = new Map();
+    this._hasFailed = false;
   }
 
   processEvent(event) {
@@ -85,8 +86,16 @@ class NodeTestCollector {
     }
   }
 
+  /** Ends the run: a failure that reached no test is one of the whole run. */
+  finish() {
+    if (this._hasFailed) {
+      this._recorder.addRunFailure('the run failed outside its tests');
+    }
+  }
+
   _finish(type, data, file, titles, frame) {
     const attempt = attemptOf(type, data);
+    this._hasFailed = this._hasFailed || (type === 'test:fail' && attempt.outcome !== 'SKIP');
     const error = (data.details || {}).error;
     const isHookFailure = type === 'test:fail' && Boolean(error) && error.failureType === 'hookFailed';
     // a failure that a child explains is recorded there
@@ -100,7 +109,8 @@ class NodeTestCollector {
     }
     const testTitles = this._titlesOfTest(file, titles);
     const hasChildren = Boolean(frame) && frame.hasChildren;
-    if (testTitles === null && (hasChildren || (data.details || {}).type === 'suite')) {
+    // a suite whose hook failed may end before a test in it has started, and older versions of Node.js do not call it a suite
+    if (testTitles === null && (hasChildren || (data.details || {}).type === 'suite' || this._recorder.declaresTestsIn(file, titles))) {
       if (attempt.outcome === 'SKIP') {
         this._recorder.addSkippedSuite(file, titles, attempt.message);
       } else if (!isExplained) {
@@ -138,6 +148,7 @@ function collectNodeTestEvents(events, options) {
   for (const event of events) {
     collector.processEvent(event);
   }
+  collector.finish();
   return recorder;
 }
 
@@ -156,6 +167,7 @@ async function* veridgerNodeReporter(source) {
     }
   }
   if (isEnabled) {
+    collector.finish();
     writeRun(recorder, settings);
     yield '';
   }

@@ -3,6 +3,7 @@
 package org.veridger.adapter.junit5;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import java.io.IOException;
 import java.io.StringWriter;
@@ -15,12 +16,18 @@ import java.util.Objects;
 import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import javax.tools.JavaCompiler;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.HostShells;
 
 /**
  * The Maven profiles and wrappers of adapters/maven with a real Maven, its real Surefire and exec plugins and the packaged adapter
@@ -31,8 +38,24 @@ import org.junit.jupiter.api.io.TempDir;
 @VeridgerKind("CLI")
 class MavenProfileProcessTest {
 
-    /** The version of JUnit of the fixture project; its files are in maven-test-repository.txt. */
+    /** The versions of JUnit of the fixture project; their files are in maven-test-repository.txt. */
     private static final String JUNIT = "6.0.3";
+    private static final String JUNIT_5 = "5.9.3";
+    /** Surefire of a project whose default execution has tags of its own, beside an execution that writes files of its own. */
+    private static final String TWO_EXECUTIONS = """
+            <executions>
+              <execution><id>default-test</id><configuration><groups>slow</groups></configuration></execution>
+              <execution><id>slow-tests</id><phase>test</phase><goals><goal>test</goal></goals><configuration>
+                <groups>slow</groups>
+                <!-- Files of its own: the ones that the wrapper names belong to default-test. -->
+                <promoteUserPropertiesToSystemProperties>false</promoteUserPropertiesToSystemProperties>
+                <systemPropertyVariables>
+                  <veridger.manifest.out>${project.build.directory}/slow-manifest.ndjson</veridger.manifest.out>
+                  <veridger.results.out>${project.build.directory}/slow-results.ndjson</veridger.results.out>
+                </systemPropertyVariables>
+              </configuration></execution>
+            </executions>
+            """;
     private static final Pattern ADAPTER_VERSION = Pattern.compile("<veridger\\.adapter\\.version>([^<]+)<");
     private static final Pattern CASE_ID = Pattern.compile("SHOP-TC-UNIT-[0-9]{4}");
     /** The numbers of the tests {@code fast} and {@code fastAtTheSecondTry} of the fixture, and of {@code slow}. */
@@ -45,7 +68,7 @@ class MavenProfileProcessTest {
     @Test
     @DisplayName("veridger-tests runs a project without a JUnit BOM: the groups property wins over the groups of default-test, an execution with another id keeps its own, and a rerun is one flaky result of two attempts")
     void theTestProfileRunsTheTagsThatItIsGiven() throws Exception {
-        Path project = fixture("");
+        Path project = fixture(JUNIT, "", TWO_EXECUTIONS);
         Path manifest = tmp.resolve("manifest.ndjson");
         Path results = tmp.resolve("results.ndjson");
 
@@ -64,20 +87,15 @@ class MavenProfileProcessTest {
     }
 
     @Test
-    @DisplayName("veridger-discover lists the cases that the run of the same tags executes")
+    @DisplayName("without tags on the command line the tags of the project's own Surefire configuration stay, in the run and in the discovery")
     void theDiscoveryListsWhatTheRunExecutes() throws Exception {
-        Path project = fixture("""
-                <dependencyManagement><dependencies><dependency>
-                  <groupId>org.junit</groupId><artifactId>junit-bom</artifactId><version>%s</version>
-                  <type>pom</type><scope>import</scope>
-                </dependency></dependencies></dependencyManagement>
-                """.formatted(JUNIT));
+        Path project = fixture(JUNIT, "", "<configuration><excludedGroups>slow</excludedGroups></configuration>");
         Path manifest = tmp.resolve("manifest.ndjson");
         Path results = tmp.resolve("results.ndjson");
 
         // The discovery runs after the tests and replaces the manifest that the run of the tests wrote.
         MavenWrapper.Run run = run(MavenWrapper.POWERSHELL, project, manifest, results, "exec:java@veridger-discover",
-                "-Pveridger-tests,veridger-discover", "-Dgroups=fast", "-Dsurefire.rerunFailingTestsCount=1");
+                "-Pveridger-tests,veridger-discover", "-Dsurefire.rerunFailingTestsCount=1");
 
         assertThat(run.exit()).as("exit of the wrapper:%n%s", run.output()).isZero();
         assertThat(Files.readString(manifest, StandardCharsets.UTF_8)).as("the manifest is the one of the discovery")
@@ -86,18 +104,58 @@ class MavenProfileProcessTest {
         assertThat(caseIds(results)).containsExactlyInAnyOrderElementsOf(caseIds(manifest));
     }
 
-    private MavenWrapper.Run run(MavenWrapper wrapper, Path project, Path manifest, Path results, String... arguments)
-            throws IOException, InterruptedException {
-        Path maven = folder("veridger.maven.home").resolve("bin").resolve(wrapper.startsBatchFiles() ? "mvn.cmd" : "mvn");
-        assertThat(maven).as("the Maven distribution").isRegularFile();
-        // The home folder is relative to the project, for a path with a space would split MAVEN_OPTS.
-        Map<String, String> settings = Map.of("JAVA_HOME", System.getProperty("java.home"), "MAVEN_SKIP_RC", "1",
-                "MAVEN_OPTS", "-Duser.home=home", "MAVEN_ARGS", "");
-        return wrapper.run(project, tmp.resolve("wrapper.out"), maven, manifest, results, settings, arguments);
+    /** Projects without the JUnit BOM: with JUnit 6, with JUnit 5, and with a launcher that the project declares itself. */
+    static Stream<Arguments> projects() {
+        return Stream.of(arguments(JUNIT, ""), arguments(JUNIT_5, ""), arguments(JUNIT, """
+                <dependency>
+                  <groupId>org.junit.platform</groupId><artifactId>junit-platform-launcher</artifactId><version>%s</version>
+                  <scope>test</scope>
+                </dependency>
+                """.formatted(JUNIT)));
     }
 
-    /** A project with compiled tests, the profiles of the adapter, and the options that keep Maven in the folder of the test. */
-    private Path fixture(String dependencyManagement) throws IOException {
+    @ParameterizedTest(name = "JUnit {0} {1}")
+    @MethodSource("projects")
+    @DisplayName("veridger-discover needs no other profile, no JUnit BOM and no launcher of the project, and takes the tags of the command line")
+    void theDiscoveryStandsAlone(String junit, String launcher) throws Exception {
+        Path project = fixture(junit, launcher, TWO_EXECUTIONS);
+        Path console = tmp.resolve("maven.out");
+        ProcessBuilder builder = new ProcessBuilder(maven(HostShells.hasCmdExe()).toString(), "exec:java@veridger-discover",
+                "-Pveridger-discover", "-DexcludedGroups=slow", "-Dgroups=fast")
+                .directory(project.toFile()).redirectErrorStream(true).redirectOutput(console.toFile());
+        ChildEnvironment.putAll(builder.environment(), settings());
+
+        int exit = builder.start().waitFor();
+
+        assertThat(exit).as("exit of Maven:%n%s", Files.readString(console, MavenWrapper.POWERSHELL.outputCharset())).isZero();
+        assertThat(caseIds(project.resolve("target/veridger/manifest.ndjson"))).containsExactlyInAnyOrder(FAST);
+    }
+
+    private MavenWrapper.Run run(MavenWrapper wrapper, Path project, Path manifest, Path results, String... arguments)
+            throws IOException, InterruptedException {
+        return wrapper.run(project, tmp.resolve("wrapper.out"), maven(wrapper.startsBatchFiles()), manifest, results, settings(),
+                arguments);
+    }
+
+    private static Path maven(boolean batchFile) {
+        Path maven = folder("veridger.maven.home").resolve("bin").resolve(batchFile ? "mvn.cmd" : "mvn");
+        assertThat(maven).as("the Maven distribution").isRegularFile();
+        return maven;
+    }
+
+    private static Map<String, String> settings() {
+        // The home folder is relative to the project, for a path with a space would split MAVEN_OPTS.
+        return Map.of("JAVA_HOME", System.getProperty("java.home"), "MAVEN_SKIP_RC", "1",
+                "MAVEN_OPTS", "-Duser.home=home", "MAVEN_ARGS", "");
+    }
+
+    /**
+     * A project with compiled tests, the profiles of the adapter, and the options that keep Maven in the folder of the test.
+     *
+     * @param dependencies the dependencies beside JUnit
+     * @param surefire     what the project says of its Surefire plugin
+     */
+    private Path fixture(String junit, String dependencies, String surefire) throws IOException {
         Path project = Files.createDirectory(tmp.resolve("project"));
         String profiles = Files.readString(Path.of(System.getProperty("veridger.repo.root"), "adapters/maven/veridger-profile.xml"),
                 StandardCharsets.UTF_8);
@@ -105,10 +163,9 @@ class MavenProfileProcessTest {
                 <project>
                 <modelVersion>4.0.0</modelVersion>
                 <groupId>p</groupId><artifactId>fixture</artifactId><version>1</version>
-                %s
                 <dependencies><dependency>
                   <groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>%s</version><scope>test</scope>
-                </dependency></dependencies>
+                </dependency>%s</dependencies>
                 <build><plugins>
                   <!-- The test compiles the classes itself: the compiler and resources plugins stay out of the repository. -->
                   <plugin><artifactId>maven-resources-plugin</artifactId><executions>
@@ -119,22 +176,11 @@ class MavenProfileProcessTest {
                     <execution><id>default-compile</id><phase>none</phase></execution>
                     <execution><id>default-testCompile</id><phase>none</phase></execution>
                   </executions></plugin>
-                  <plugin><artifactId>maven-surefire-plugin</artifactId><executions>
-                    <execution><id>default-test</id><configuration><groups>slow</groups></configuration></execution>
-                    <execution><id>slow-tests</id><phase>test</phase><goals><goal>test</goal></goals><configuration>
-                      <groups>slow</groups>
-                      <!-- Files of its own: the ones that the wrapper names belong to default-test. -->
-                      <promoteUserPropertiesToSystemProperties>false</promoteUserPropertiesToSystemProperties>
-                      <systemPropertyVariables>
-                        <veridger.manifest.out>${project.build.directory}/slow-manifest.ndjson</veridger.manifest.out>
-                        <veridger.results.out>${project.build.directory}/slow-results.ndjson</veridger.results.out>
-                      </systemPropertyVariables>
-                    </configuration></execution>
-                  </executions></plugin>
+                  <plugin><artifactId>maven-surefire-plugin</artifactId>%s</plugin>
                 </plugins></build>
                 %s
                 </project>
-                """.formatted(dependencyManagement, JUNIT, profiles.substring(profiles.indexOf("<profiles>"))));
+                """.formatted(junit, dependencies, surefire, profiles.substring(profiles.indexOf("<profiles>"))));
         Path source = project.resolve("src/test/java/p/TaggedTest.java");
         write(source, """
                 package p;

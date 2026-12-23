@@ -8,7 +8,7 @@ import org.jspecify.annotations.Nullable;
 
 /** Injectable loopback probe for a service {@code /healthz} endpoint. */
 @FunctionalInterface
-public interface HostUpdateHealthProbe {
+public interface HostUpdateHealthProbe extends AutoCloseable {
 
     Pattern UP_STATUS = Pattern.compile("\"status\"\\s*:\\s*\"UP\"");
 
@@ -30,6 +30,11 @@ public interface HostUpdateHealthProbe {
 
     /** Probes {@code http://127.0.0.1:<port>/healthz} once without following redirects. */
     ProbeResult probe(int port) throws InterruptedException;
+
+    /** Ends what the probe holds; a probe without anything of its own has nothing to end. */
+    @Override
+    default void close() {
+    }
 
     /** Returns {@code true} when a 200 OK {@code /healthz} body declares {@code "status":"UP"}. */
     static boolean isUpBody(@Nullable String body) {

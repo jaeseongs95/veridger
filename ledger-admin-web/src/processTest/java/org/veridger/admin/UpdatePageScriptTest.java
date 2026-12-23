@@ -12,6 +12,8 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.HeadlessBrowser;
@@ -294,6 +296,59 @@ class UpdatePageScriptTest {
             assertThat(result.get("status").asInt()).isEqualTo(statusCode);
             assertThat(result.get("calls").asInt()).as("status %d stopped after first poll", statusCode).isEqualTo(1);
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"400,Not read (HTTP 400).", "404,Not read (HTTP 404).", "429,Not read (HTTP 429).", "500,Server is restarting..."})
+    @DisplayName("/updates live polling asks less and less often after every refused answer and says why, and goes back to its "
+            + "pace and its text with the next good answer")
+    void livePollingBacksOffFromEveryRefusedAnswer(int status, String told, @TempDir Path dir) throws Exception {
+        String html = """
+                <!DOCTYPE html>
+                <html lang="en">
+                <head><meta charset="UTF-8"><title>Updates</title></head>
+                <body>
+                <div id="navigation-status" hidden></div>
+                <main id="main">
+                  <section class="card" data-update-status-url="updates/status" data-update-state="STAGING"
+                           data-update-version="15.0.2" data-update-restarting="Server is restarting..."
+                           data-update-poll-failed="Not read (HTTP {0}).">
+                    <div class="alert alert-info" data-update-progress><p>Downloading and verifying...</p></div>
+                  </section>
+                </main>
+                <pre id="upd-results"></pre>
+                <script src="js/before.js"></script>
+                <script type="module" src="js/admin/main.js"></script>
+                </body>
+                </html>
+                """;
+        String before = """
+                "use strict";
+                const upd = { errors: [], delays: [], texts: [] };
+                window.addEventListener("error", (e) => upd.errors.push(String(e.message)));
+                window.addEventListener("unhandledrejection", (e) => upd.errors.push(String(e.reason)));
+                const realSetTimeout = window.setTimeout.bind(window);
+                window.setTimeout = (fn, delay, ...args) => {
+                  if (delay < 1000) { return realSetTimeout(fn, delay, ...args); }
+                  upd.delays.push(delay);
+                  upd.texts.push(document.querySelector("[data-update-progress] p").textContent);
+                  if (upd.delays.length === 8) {
+                    document.getElementById("upd-results").textContent = JSON.stringify(upd);
+                    return 0;
+                  }
+                  return realSetTimeout(fn, 0, ...args);
+                };
+                window.fetch = async () => upd.delays.length === 6
+                  ? { ok: true, status: 200, json: async () => ({ state: "STAGING", currentVersion: "15.0.2" }) }
+                  : { ok: false, status: %d, json: async () => ({}) };
+                """.formatted(status);
+
+        JsonNode result = runBrowserScenario(dir, html, before, "");
+        assertThat(result.get("errors").size()).as("%s", result.get("errors")).isZero();
+        assertThat(result.get("delays").valueStream().map(JsonNode::asInt)).as("the pace of the poll")
+                .containsExactly(2000, 2000, 4000, 8000, 15000, 15000, 2000, 2000);
+        assertThat(result.get("texts").valueStream().map(JsonNode::asString))
+                .containsExactly("Downloading and verifying...", told, told, told, told, told, "Downloading and verifying...", told);
     }
 
     private static JsonNode runBrowserScenario(Path dir, String html, String beforeJs, String scenarioJs) throws Exception {

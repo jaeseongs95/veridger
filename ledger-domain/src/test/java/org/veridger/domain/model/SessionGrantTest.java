@@ -67,6 +67,21 @@ class SessionGrantTest {
                 .isEqualTo(NOW.plusSeconds(1));
     }
 
+    @Test
+    @DisplayName("a grant and a token are not revoked before they were given; at the same time is kept")
+    void nothingIsRevokedBeforeItWasGiven() {
+        for (Instant revoked : new Instant[] {NOW.minusSeconds(1), NOW}) {
+            SessionGrant grant = new SessionGrant(7L, SESSION, PROJECT, Scope.ISSUE_CREATE, AuthorId.OWNER, NOW, null, revoked, null, null,
+                    "revoked:7");
+            SessionToken token = new SessionToken(7L, SESSION, "hash", "prefix", AuthorId.OWNER, NOW, null, revoked, null, null);
+            ValidationReason[] expected = revoked.equals(NOW) ? new ValidationReason[0]
+                    : new ValidationReason[] {ValidationReason.MUST_BE_AFTER_GRANT_TIME};
+
+            assertThat(grant.inconsistencies()).extracting(ValidationIssue::reason).containsExactly(expected);
+            assertThat(token.inconsistencies()).extracting(ValidationIssue::reason).containsExactly(expected);
+        }
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5897")
     @Test
     @DisplayName("a note longer than a grant note is refused")

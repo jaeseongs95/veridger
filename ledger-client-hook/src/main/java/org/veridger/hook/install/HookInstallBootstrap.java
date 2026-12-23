@@ -6,6 +6,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -13,6 +14,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.veridger.files.PathGuards;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -22,6 +26,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public final class HookInstallBootstrap {
 
+    private static final Logger LOG = LoggerFactory.getLogger(HookInstallBootstrap.class);
     private static final Duration RESIDENT_CONTROL_TIMEOUT = Duration.ofSeconds(60);
     private static final List<String> POSIX_SEARCH_DIRS = List.of("/usr/bin", "/bin", "/usr/local/bin");
     private static final List<String> USER_HOME_KEYS = List.of("HOME", "USERPROFILE", "user.home");
@@ -133,18 +138,30 @@ public final class HookInstallBootstrap {
         return Files.isRegularFile(powerShell) && Files.isExecutable(powerShell);
     }
 
-    private static List<Path> splitPathEntries(String rawPath) {
+    /**
+     * The folders that {@code PATH} names. An entry that is quoted, not absolute or no path that a command would take is left out:
+     * the variable belongs to the user, and one bad entry of it must not stop the installation.
+     */
+    static List<Path> splitPathEntries(String rawPath) {
         if (rawPath.isBlank()) {
             return List.of();
         }
         List<Path> entries = new ArrayList<>();
         for (String piece : PATH_SPLIT.split(rawPath)) {
-            String trimmed = piece.strip();
-            if (!trimmed.isEmpty()) {
-                entries.add(Path.of(trimmed));
+            if (piece.indexOf('"') < 0) {
+                usableEntry(piece.strip()).ifPresent(entries::add);
             }
         }
         return List.copyOf(entries);
+    }
+
+    private static Optional<Path> usableEntry(String entry) {
+        try {
+            return Optional.of(PathGuards.userPath(entry)).filter(Path::isAbsolute);
+        } catch (InvalidPathException unusable) {
+            LOG.debug("an entry of PATH is left out", unusable);
+            return Optional.empty();
+        }
     }
 
     private static String valueOf(Map<String, String> values, String key) {

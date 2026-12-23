@@ -264,7 +264,7 @@
      th:text="#{rules.publish.conflictHint}">
     Drafts changed after the preview was opened. Review the updated preview below before publishing again.
   </p>
-  <p th:if="${preview.limitExceeded()}" class="alert alert-danger" role="alert"
+  <p th:if="${preview.limitExceeded()}" class="alert alert-danger"
      th:text="#{rules.publish.limitExceeded(${#strings.listJoin(preview.exceededProjects(), ', ')})}">
     Size or rule count limit exceeded.
   </p>

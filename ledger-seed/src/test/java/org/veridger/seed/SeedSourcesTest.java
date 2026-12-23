@@ -155,6 +155,7 @@ class SeedSourcesTest {
                 Arguments.of("instance-name=demo\u202F", 1, "white space"),
                 Arguments.of("instance-name=" + Character.toString(0x3164), 1, "white space"),
                 Arguments.of("instance-name=" + Character.toString(0x2800), 1, "white space"),
+                Arguments.of("instance-name=demo" + Character.toString(0x034F), 1, "white space"),
                 Arguments.of("instance-name=\u0301", 1, "white space"),
                 Arguments.of("instance-name=\u200Bdemo", 1, "control character"),
                 Arguments.of("instance-name=de\u202Emo", 1, "control character"),

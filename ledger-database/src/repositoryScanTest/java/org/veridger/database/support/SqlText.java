@@ -18,9 +18,12 @@ public record SqlText(String name, String raw) {
     private static final Pattern BLOCK_COMMENT = Pattern.compile("/\\*.*?\\*/", Pattern.DOTALL);
     private static final Pattern LITERAL = Pattern.compile("'(?:[^']|'')*'");
 
-    /** The groups of bans of the catalogue. */
+    /**
+     * The groups of bans of the catalogue. {@code UNUSED_STANDARD_SYNTAX} is in the SQL standard: it is banned because the project
+     * has decided to do without it, not because it belongs to one vendor.
+     */
     public enum Group {
-        VENDOR_SYNTAX, DDL_OBJECT, SESSION_STATEMENT, TIME_FUNCTION
+        VENDOR_SYNTAX, UNUSED_STANDARD_SYNTAX, DDL_OBJECT, SESSION_STATEMENT, TIME_FUNCTION
     }
 
     /** One banned construct with the pattern that finds it (ANSI-001 to ANSI-003, ANSI-012, ANSI-014). */
@@ -33,20 +36,20 @@ public record SqlText(String name, String raw) {
         CAST_OPERATOR(Group.VENDOR_SYNTAX, "::"),
         RETURNING(Group.VENDOR_SYNTAX, "\\bRETURNING\\b"),
         ON_CONFLICT(Group.VENDOR_SYNTAX, "\\bON\\s+CONFLICT\\b"),
-        MERGE(Group.VENDOR_SYNTAX, "\\bMERGE\\b"),
+        MERGE(Group.UNUSED_STANDARD_SYNTAX, "\\bMERGE\\b"),
         ON_DUPLICATE_KEY(Group.VENDOR_SYNTAX, "\\bON\\s+DUPLICATE\\s+KEY\\b"),
         FOR_UPDATE_OR_SHARE(Group.VENDOR_SYNTAX, "\\bFOR\\s+(UPDATE|SHARE)\\b"),
-        WITH_RECURSIVE(Group.VENDOR_SYNTAX, "\\bWITH\\s+RECURSIVE\\b"),
+        WITH_RECURSIVE(Group.UNUSED_STANDARD_SYNTAX, "\\bWITH\\s+RECURSIVE\\b"),
         JSON_FUNCTION(Group.VENDOR_SYNTAX, "\\bJSONB?\\b|\\bJSON_\\w+"),
         ARRAY_FUNCTION(Group.VENDOR_SYNTAX, "\\b(UNNEST|ARRAY_AGG|STRING_AGG)\\b"),
         NOW_FUNCTION(Group.VENDOR_SYNTAX, "\\bNOW\\s*\\("),
         UUID_FUNCTION(Group.VENDOR_SYNTAX, "\\bGEN_RANDOM_UUID\\b"),
         ADVISORY_LOCK(Group.VENDOR_SYNTAX, "\\bPG_ADVISORY\\w*"),
         SEQUENCE_CALL(Group.VENDOR_SYNTAX, "\\b(NEXTVAL|CURRVAL)\\b|\\bNEXT\\s+VALUE\\s+FOR\\b"),
-        NULLS_NOT_DISTINCT(Group.VENDOR_SYNTAX, "\\bNULLS\\s+NOT\\s+DISTINCT\\b"),
-        ROW_VALUE_COMPARISON(Group.VENDOR_SYNTAX, "\\(\\s*[\\w.]+\\s*,\\s*[\\w.]+\\s*\\)\\s*(<=|>=|<|>|=)\\s*\\("),
+        NULLS_NOT_DISTINCT(Group.UNUSED_STANDARD_SYNTAX, "\\bNULLS\\s+NOT\\s+DISTINCT\\b"),
+        ROW_VALUE_COMPARISON(Group.UNUSED_STANDARD_SYNTAX, "\\(\\s*[\\w.]+\\s*,\\s*[\\w.]+\\s*\\)\\s*(<=|>=|<|>|=)\\s*\\("),
         PARTIAL_INDEX(Group.VENDOR_SYNTAX, "\\bCREATE\\s+(UNIQUE\\s+)?INDEX\\b[^;]*\\bWHERE\\b"),
-        TIMESTAMP_LITERAL(Group.VENDOR_SYNTAX, "\\b(?:TIMESTAMP|DATE|TIME)\\s*''"),
+        TIMESTAMP_LITERAL(Group.UNUSED_STANDARD_SYNTAX, "\\b(?:TIMESTAMP|DATE|TIME)\\s*''"),
         SELECT_WITHOUT_FROM(Group.VENDOR_SYNTAX, "(?s)\\bSELECT\\b(?:(?!\\bFROM\\b|\\bSELECT\\b|;).)*?\\bWHERE\\b"),
         TRIGGER(Group.DDL_OBJECT, "\\bCREATE\\s+(OR\\s+REPLACE\\s+)?TRIGGER\\b"),
         PROCEDURE(Group.DDL_OBJECT, "\\bCREATE\\s+(OR\\s+REPLACE\\s+)?PROCEDURE\\b"),

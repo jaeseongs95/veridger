@@ -141,6 +141,7 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
         if (w.version() != expectedVersion) {
             throw Rows.versionConflict("test_waiver", w.id(), expectedVersion, w.version());
         }
+        milestones.requireAccepting(project.value(), List.of(w.milestoneId()));
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         if (!waivers.decide(w.id(), w.version(), new TestWaiverRepository.Decision(TestWaiverState.WITHDRAWN, ctx.author().value(), now,
                 Objects.requireNonNull(r.reason())))) {

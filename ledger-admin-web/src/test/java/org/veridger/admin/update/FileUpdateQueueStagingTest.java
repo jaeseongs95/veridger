@@ -25,6 +25,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.release.SemVer;
+import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.files.FaultFileSystem;
 import org.veridger.testing.files.FaultFileSystem.Operation;
 
@@ -50,7 +51,7 @@ class FileUpdateQueueStagingTest {
         jar = Files.writeString(temp.resolve(JAR), "jar-content");
     }
 
-    private static void stage(Path directory, Path source) throws IOException {
+    private static FileUpdateQueue queue(Path directory) {
         LedgerAdminProperties properties = new LedgerAdminProperties("admin-token-0123456789", "agent-token-0123456789",
                 List.of("localhost"), DataSize.ofKilobytes(64), directory.resolve("jdbc-driver.yaml"),
                 directory.resolve("drivers"),
@@ -60,7 +61,11 @@ class FileUpdateQueueStagingTest {
                 new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"),
                 new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com",
                         List.of("api.github.com"), directory, Duration.ofSeconds(5), "4.3.0", null));
-        new FileUpdateQueue(properties).stageAndRequest(RELEASE, Map.of(JAR, source), Map.of(JAR, "a".repeat(64)),
+        return new FileUpdateQueue(properties);
+    }
+
+    private static void stage(Path directory, Path source) throws IOException {
+        queue(directory).stageAndRequest(RELEASE, Map.of(JAR, source), Map.of(JAR, "a".repeat(64)),
                 "# veridger-release v4.3.1\n", "owner", Instant.parse("2026-11-27T00:00:00Z"));
     }
 
@@ -82,6 +87,21 @@ class FileUpdateQueueStagingTest {
 
         assertThat(foreign).hasContent(FOREIGN);
         assertStaged();
+    }
+
+    @Test
+    @DisplayName("an update directory whose path steps back over a directory link is refused: its state is unknown, and nothing is staged")
+    void aStepBackOverALinkIsRefused() throws IOException {
+        Path outside = Files.createDirectories(temp.resolve("outside").resolve("deep"));
+        Path link = temp.resolve("link");
+        DirectoryLinks.createDirectoryLink(link, outside);
+        Path steppingBack = link.resolve("..").resolve("update");
+
+        assertThat(queue(steppingBack).readStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
+        assertThatThrownBy(() -> stage(steppingBack, jar)).isInstanceOf(IOException.class).hasMessageContaining("ancestor");
+
+        assertThat(updates).isEmptyDirectory();
+        assertThat(outside.resolveSibling("update")).doesNotExist();
     }
 
     @Test

@@ -3,7 +3,6 @@
 package org.veridger.database.repository;
 
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
@@ -38,6 +37,7 @@ import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestPatternKind;
+import org.veridger.domain.validation.HasVisibleText;
 import org.veridger.domain.validation.Inconsistencies;
 import org.veridger.domain.validation.SelfConsistent;
 
@@ -51,8 +51,8 @@ import org.veridger.domain.validation.SelfConsistent;
 public class TestCaseRepository {
 
     /** One test case of a project's catalog. */
-    public record Case(String id, String projectId, @NotBlank String kindCode, @Positive long kindSeq,
-            @Positive long caseNo, @NotBlank String title, @NotBlank String purpose, @Nullable String preconditions,
+    public record Case(String id, String projectId, @HasVisibleText String kindCode, @Positive long kindSeq,
+            @Positive long caseNo, @HasVisibleText String title, @HasVisibleText String purpose, @Nullable String preconditions,
             @Nullable String inputs, @Nullable String steps,
             @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
             @Nullable TestCasePriority priority, @Nullable String testRef, @Nullable String testRefHash,
@@ -441,16 +441,19 @@ public class TestCaseRepository {
     public List<ScopeCandidate> scopeCandidatesOfRule(String project, String milestoneId, TestPatternKind kind,
             String pattern) {
         return switch (kind) {
-            case CASE -> candidates(jdbc.sql(CANDIDATE_LINKS + " AND m.case_id = :pattern" + CANDIDATE_CASES
-                    + " AND c.id = :pattern").param("pattern", pattern), project, milestoneId);
+            case CASE -> candidatesAmong(project, milestoneId, List.of(pattern));
             case KIND -> candidates(jdbc.sql(CANDIDATE_LINKS + CANDIDATE_CASES + " AND c.kind_code = :pattern")
                     .param("pattern", pattern), project, milestoneId);
             case TAG -> InLists.chunks(jdbc.sql("SELECT case_id FROM test_case_tag WHERE project_id = :project "
                     + "AND tag_code = :pattern ORDER BY case_id").param("project", project).param("pattern", pattern)
                     .query((rs, _) -> rs.getString(1)).list(), 2).stream()
-                    .flatMap(chunk -> candidates(jdbc.sql(CANDIDATE_LINKS + " AND m.case_id IN (:ids)" + CANDIDATES_BY_ID)
-                            .param("ids", chunk), project, milestoneId).stream()).toList();
+                    .flatMap(chunk -> candidatesAmong(project, milestoneId, chunk).stream()).toList();
         };
+    }
+
+    private List<ScopeCandidate> candidatesAmong(String project, String milestoneId, List<String> ids) {
+        return candidates(jdbc.sql(CANDIDATE_LINKS + " AND m.case_id IN (:ids)" + CANDIDATES_BY_ID).param("ids", ids),
+                project, milestoneId);
     }
 
     private static List<ScopeCandidate> candidates(JdbcClient.StatementSpec sql, String project, String milestoneId) {

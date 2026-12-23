@@ -5,6 +5,7 @@ package org.veridger.domain.model;
 import jakarta.validation.constraints.Positive;
 import java.text.Normalizer;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
@@ -60,8 +61,19 @@ public record GrantPreset(
         name = checkedName(name);
         description = checkedDescription(description);
         // Canonicalize order to Scope.assignable() order and deduplicate
-        Set<Scope> present = scopes.isEmpty() ? EnumSet.noneOf(Scope.class) : EnumSet.copyOf(scopes);
+        Set<Scope> present = present(scopes);
         scopes = Scope.assignable().stream().filter(present::contains).toList();
+    }
+
+    private static Set<Scope> present(Collection<? extends @Nullable Scope> given) {
+        Set<Scope> present = EnumSet.noneOf(Scope.class);
+        for (Scope scope : given) {
+            if (scope == null) {
+                throw ValidationException.invalid("scopes", ValidationReason.REQUIRED);
+            }
+            present.add(scope);
+        }
+        return present;
     }
 
     /** The name of a preset as it is stored, under the one policy of human-entered text ({@link VisibleText#text}). */

@@ -6,14 +6,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
-import java.nio.file.FileSystems;
 import java.nio.file.FileVisitOption;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.PathMatcher;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
@@ -22,6 +20,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.TreeSet;
 import org.veridger.application.tests.ingest.TestFileInput;
+import org.veridger.cli.CliPaths;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.PlainFile;
 import org.veridger.cli.UsageException;
@@ -86,19 +85,15 @@ public final class TestFileSet {
     }
 
     private static Path single(String operand) {
-        Path path = parse(operand, operand).toAbsolutePath();
+        Path path = CliPaths.input(operand, ErrorCode.TESTS_NO_FILES);
         try {
-            Path parent = path.getParent();
-            if (parent != null) {
-                PathGuards.requirePlainDirectories(parent, true);
-            }
             if (!PathGuards.requireNotLink(path).isRegularFile()) {
                 throw new UsageException(ErrorCode.TESTS_NO_FILES, operand);
             }
         } catch (IOException refused) {
             throw new UsageException(ErrorCode.TESTS_NO_FILES, refused, operand);
         }
-        return path.normalize();
+        return path;
     }
 
     private static List<Path> glob(String operand) {
@@ -117,7 +112,12 @@ public final class TestFileSet {
         // the separator stays at the end: without it "/" would be no path and "C:/" the current folder of the drive
         String base = fixed == 0 ? "." : String.join("/", Arrays.copyOfRange(parts, 0, fixed)) + "/";
         String pattern = String.join("/", Arrays.copyOfRange(parts, fixed, parts.length));
-        Path root = parse(base, operand).toAbsolutePath().normalize();
+        Path root;
+        try {
+            root = PathGuards.userPath(base).toAbsolutePath();
+        } catch (InvalidPathException refused) {
+            throw new UsageException(ErrorCode.TESTS_NO_FILES, refused, operand);
+        }
         try {
             PathGuards.requirePlainDirectories(root, true);
         } catch (NoSuchFileException missing) {
@@ -125,9 +125,9 @@ public final class TestFileSet {
         } catch (IOException refused) {
             throw new UsageException(ErrorCode.TESTS_NO_FILES, refused, operand);
         }
-        PathMatcher matcher;
+        PathGlob matcher;
         try {
-            matcher = FileSystems.getDefault().getPathMatcher("glob:" + pattern);
+            matcher = new PathGlob(pattern);
         } catch (IllegalArgumentException invalid) {
             throw new UsageException(ErrorCode.TESTS_NO_FILES, invalid, operand);
         }
@@ -137,13 +137,13 @@ public final class TestFileSet {
             Files.walkFileTree(root, EnumSet.noneOf(FileVisitOption.class), depth, new SimpleFileVisitor<>() {
                 @Override
                 public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attributes) {
-                    return attributes.isSymbolicLink() || attributes.isOther() ? FileVisitResult.SKIP_SUBTREE
-                            : FileVisitResult.CONTINUE;
+                    return PathGuards.isLinkOrReparse(attributes) ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
                 }
 
                 @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
-                    if (attributes.isRegularFile() && !attributes.isOther() && matcher.matches(root.relativize(file))) {
+                    if (attributes.isRegularFile() && !PathGuards.isLinkOrReparse(attributes)
+                            && matcher.matches(root.relativize(file))) {
                         found.add(file);
                     }
                     return found.size() > MAX_FILES ? FileVisitResult.TERMINATE : FileVisitResult.CONTINUE;
@@ -153,14 +153,5 @@ public final class TestFileSet {
             throw new UsageException(ErrorCode.TESTS_NO_FILES, unreadable, operand);
         }
         return found;
-    }
-
-    /** The path of {@code raw}, all or the first part of {@code operand}, which a refusal names as it was given. */
-    private static Path parse(String raw, String operand) {
-        try {
-            return PathGuards.userPath(raw);
-        } catch (InvalidPathException invalid) {
-            throw new UsageException(ErrorCode.TESTS_NO_FILES, invalid, operand);
-        }
     }
 }

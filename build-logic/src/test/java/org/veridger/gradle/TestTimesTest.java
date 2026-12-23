@@ -6,12 +6,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import javax.xml.stream.XMLStreamException;
+import javax.xml.stream.XMLStreamReader;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -95,6 +98,20 @@ class TestTimesTest {
         assertThatThrownBy(() -> TestTimes.read(repository)).hasMessageContaining("TEST-x.xml");
         Files.writeString(broken, "<testsuite name=\"x\"/>");
         assertThatThrownBy(() -> TestTimes.read(repository)).hasMessageContaining("tests").hasMessageContaining("TEST-x.xml");
+    }
+
+    @Test
+    @DisplayName("when a result file cannot be read and its reader cannot be closed either, the failure to read is thrown with that of the close attached")
+    void aFailedCloseDoesNotHideTheFailureToRead() {
+        XMLStreamException unreadable = new XMLStreamException("unreadable");
+        XMLStreamException notClosed = new XMLStreamException("not closed");
+        XMLStreamReader reader = (XMLStreamReader) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[] {XMLStreamReader.class}, (_, method, _) -> {
+                    throw "close".equals(method.getName()) ? notClosed : unreadable;
+                });
+
+        assertThatThrownBy(() -> TestTimes.readClass("m", "test", Path.of("TEST-x.xml"), reader)).isSameAs(unreadable);
+        assertThat(unreadable.getSuppressed()).containsExactly(notClosed);
     }
 
     @Test

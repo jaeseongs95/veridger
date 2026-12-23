@@ -4,6 +4,7 @@ package org.veridger.files;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.Serial;
 import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.file.FileSystemException;
@@ -14,7 +15,6 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -39,7 +39,7 @@ public final class PathGuards {
     private static final Pattern RESERVED_NAME = Pattern.compile(
             "^(?:CON|PRN|AUX|NUL|CONIN\\$|CONOUT\\$|CLOCK\\$|COM[0-9\\u00B9\\u00B2\\u00B3]|LPT[0-9\\u00B9\\u00B2\\u00B3])"
                     + " *(?:[.:].*)?$",
-            Pattern.CASE_INSENSITIVE);
+            Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
 
     /** A drive of Windows as the first segment of a path ({@code C:}); a colon anywhere else names a data stream. */
     private static final Pattern DRIVE = Pattern.compile("^[A-Za-z]:$");
@@ -50,7 +50,26 @@ public final class PathGuards {
     /** A character that embeds, overrides or isolates the direction of text, so that a name reads as another one. */
     private static final Pattern DIRECTION_CONTROL = Pattern.compile("[\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]");
 
+    /**
+     * A control character, a white space or a byte order mark at the start or the end of a path. Every program that takes a path
+     * refuses this same set, whatever its language takes for white space.
+     */
+    private static final String EDGE_CHARACTER =
+            "[\\x00-\\x20\\x7F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]";
+    private static final Pattern EDGE = Pattern.compile("\\A" + EDGE_CHARACTER + "|" + EDGE_CHARACTER + "\\z");
+
     private PathGuards() {
+    }
+
+    /** The refusal of a symbolic link or a reparse point, for a caller that has to tell it from a failure to look. */
+    public static final class LinkException extends FileSystemException {
+
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        LinkException(Path link) {
+            super(link.toString(), null, "symbolic link or reparse point");
+        }
     }
 
     /**
@@ -82,8 +101,8 @@ public final class PathGuards {
 
     /**
      * Checks the text of a path (or of a pattern of paths, which is no path of the host) that a person gave, and gives it back:
-     * refused ({@link InvalidPathException}) when it is blank, starts or ends with white space (which one program would cut
-     * and another keep), holds a NUL or a character that changes the direction of text, is
+     * refused ({@link InvalidPathException}) when it is blank, starts or ends with white space or a control character (which one
+     * program would cut and another keep), holds a NUL or a character that changes the direction of text, is
      * a UNC or device path (two leading separators in any mix of {@code /} and {@code \\}, or the prefix {@code \??\}), is
      * relative to the current directory of a drive ({@code C:foo}), or names a device ({@link #RESERVED_NAME}) or an alternate
      * data stream (a colon anywhere but in the drive of the first segment, {@code file.txt:stream}) in any segment.
@@ -98,8 +117,8 @@ public final class PathGuards {
         if (hasDirectionControl(raw)) {
             throw new InvalidPathException(raw, "text direction control");
         }
-        if (!Objects.equals(raw, raw.strip())) {
-            throw new InvalidPathException(raw, "white space at the start or the end");
+        if (EDGE.matcher(raw).find()) {
+            throw new InvalidPathException(raw, "white space or a control character at the start or the end");
         }
         if (isUncOrDevicePrefix(raw) || OBJECT_MANAGER_PREFIX.matcher(raw).find()) {
             throw new InvalidPathException(raw, "UNC or device path");
@@ -227,11 +246,11 @@ public final class PathGuards {
         return attributes.isSymbolicLink() || attributes.isOther();
     }
 
-    /** Reads attributes without following links and refuses symbolic links or reparse points. */
+    /** Reads attributes without following links and refuses symbolic links or reparse points ({@link LinkException}). */
     public static BasicFileAttributes requireNotLink(Path path) throws IOException {
         BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
         if (isLinkOrReparse(attributes)) {
-            throw new FileSystemException(path.toString(), null, "symbolic link or reparse point");
+            throw new LinkException(path);
         }
         return attributes;
     }

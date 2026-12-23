@@ -21,6 +21,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.TestCaseId;
 import org.veridger.domain.value.TestCaseKey;
 import org.veridger.domain.value.TestCaseText;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * The tests of one suite as a sync gives them, checked as far as they can be without the ledger: every name stands once, every
@@ -41,7 +42,7 @@ record SuiteTests(String suite, List<SuiteTest> tests) {
 
     /** Checks the tests of a call; {@code max} is how many there may be. */
     static SuiteTests of(@Nullable String suite, @Nullable List<TestSyncCommand.@Nullable TestInput> input, int max) {
-        if (suite == null || suite.isBlank()) {
+        if (suite == null || VisibleText.isBlank("suite", suite)) {
             throw ValidationException.invalid("suite", ValidationReason.REQUIRED);
         }
         if (TestNames.isInvalidLabel(suite)) {
@@ -77,13 +78,7 @@ record SuiteTests(String suite, List<SuiteTest> tests) {
         if (input.name() == null || input.name().isBlank()) {
             throw ValidationException.invalid(path + ".name", ValidationReason.REQUIRED);
         }
-        String kind = input.caseKind();
-        if (kind == null) {
-            throw ValidationException.invalid(path + ".case_kind", ValidationReason.REQUIRED);
-        }
-        if (!TestCaseText.KIND_CODE_PATTERN.matcher(kind).matches()) {
-            throw ValidationException.invalid(path + ".case_kind", ValidationReason.TEST_CASE_KIND_FORMAT);
-        }
+        String kind = TestCaseText.requiredKindCode(input.caseKind(), path + ".case_kind");
         return new SuiteTest(TestNames.clean(input.name()), kind,
                 caseIds(path + ".case_ids", kind, input.caseIds() == null ? List.of() : input.caseIds()),
                 TestCaseText.optionalSingleLine(TestCaseKey.withoutLedgerIds(input.framework()), path + ".framework",

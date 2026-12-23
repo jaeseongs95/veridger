@@ -25,17 +25,17 @@ public record IssueFields(Patch<ProjectId> projectId, Patch<String> title, Patch
     public static IssueFields of(Patch<String> projectId, Patch<String> title, Patch<String> category,
             Patch<String> severity, Patch<String> symptom, Patch<String> rootCause, Patch<String> ownerActorId) {
         return new IssueFields(projectId.map(ProjectId::of), title.map(TextRule.TITLE::required),
-                category.map(IssueFields::code), severity.map(IssueFields::code),
+                category.map(raw -> code("category", raw)), severity.map(raw -> code("severity", raw)),
                 symptom.map(TextRule.SYMPTOM::givenOrEmpty), rootCause.map(TextRule.ROOT_CAUSE::givenOrEmpty),
                 ownerActorId.map(IssueFields::author));
     }
 
-    static @Nullable CodeValue code(@Nullable String raw) {
-        return VisibleText.hasVisibleGlyph(raw) ? CodeValue.of(raw) : null;
+    static @Nullable CodeValue code(String field, @Nullable String raw) {
+        return VisibleText.isBlank(field, raw) ? null : CodeValue.of(raw);
     }
 
     static @Nullable AuthorId author(@Nullable String raw) {
-        return VisibleText.hasVisibleGlyph(raw) ? AuthorId.of(raw) : null;
+        return VisibleText.isBlank("owner_actor_id", raw) ? null : AuthorId.of(raw);
     }
 
     @Override

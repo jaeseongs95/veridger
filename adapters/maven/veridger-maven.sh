@@ -13,7 +13,8 @@
 # suites. --variant names the environment of the run when the same tests run in several ones, such as ubuntu and windows.
 # The wrapper only passes the settings: the adapter must be on the Maven test class path, for example with the
 # veridger-tests profile (pass -Pveridger-tests after --). It deletes the named files before Maven runs and fails when
-# Maven ends without writing them, so a file of an earlier run never passes for this one.
+# Maven ends without writing them, so a file of an earlier run never passes for this one. A path below a link is refused
+# before anything is deleted, as the adapter refuses to write there.
 
 set -eu
 
@@ -70,9 +71,24 @@ if [ -z "$MANIFEST_OUT" ] && [ -z "$RESULTS_OUT" ]; then
   exit 2
 fi
 
+# Refuses a path with a link among the folders above its end: what is deleted would be a file behind the link.
+refuse_link_above() {
+  above="$1"
+  while [ "${above%/*}" != "$above" ]; do
+    above="${above%/*}"
+    if [ -n "$above" ] && [ -L "$above" ]; then
+      echo "veridger-maven: the output path goes through a link: $above" >&2
+      exit 2
+    fi
+  done
+}
+
 # Deletes the file of an earlier run (a link is removed, never followed); a directory in its place is refused.
 clear_output() {
   if [ -n "$1" ]; then
+    refuse_link_above "$1"
+    # a shell on Windows takes a backslash as a separator too
+    refuse_link_above "$(printf '%s\n' "$1" | tr '\\' '/')"
     if [ -d "$1" ] && [ ! -L "$1" ]; then
       echo "veridger-maven: the output path is a directory: $1" >&2
       exit 2

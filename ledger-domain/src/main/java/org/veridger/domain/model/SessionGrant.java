@@ -43,6 +43,8 @@ public record SessionGrant(@Id Long id, AuthorId authorId, ProjectId projectId, 
         return new Inconsistencies()
                 .when(expiresAt != null && !expiresAt.isAfter(grantedAt), "expires_at",
                         ValidationReason.MUST_BE_AFTER_GRANT_TIME)
+                .when(revokedAt != null && revokedAt.isBefore(grantedAt), "revoked_at",
+                        ValidationReason.MUST_BE_AFTER_GRANT_TIME)
                 .list();
     }
 

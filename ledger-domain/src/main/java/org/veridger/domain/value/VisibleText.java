@@ -63,6 +63,16 @@ public final class VisibleText {
     }
 
     /**
+     * Whether a caller left the one-line value {@code field} out: it is missing or has no visible glyph. It is {@link #text} that
+     * decides, so a control or format character is refused and never taken for a blank.
+     *
+     * @throws ValidationException CONTAINS_CONTROL_CHAR naming the first character the value may not hold
+     */
+    public static boolean isBlank(String field, @Nullable String raw) {
+        return text(field, raw, false, true) == null;
+    }
+
+    /**
      * The text made to fit a field instead of refused, for a text the ledger did not get from its author's hand (a row of an
      * older version, a scanned source): a field of one line turns CR, LF and TAB into spaces, the characters the field may not
      * hold are dropped, the rest is put in Unicode NFC and loses its invisible edges, and only then is it cut to {@code max}
@@ -104,10 +114,13 @@ public final class VisibleText {
      * holds a character no one-line field may hold is returned as it is, so that it names no token instead of being cleaned.
      */
     public static String token(@Nullable String raw) {
-        if (!hasVisibleGlyph(raw)) {
+        if (raw == null) {
             return "";
         }
-        return firstDisallowed(raw, false) < 0 ? stripEdges(raw) : raw;
+        if (firstDisallowed(raw, false) >= 0) {
+            return raw;
+        }
+        return hasVisibleGlyph(raw) ? stripEdges(raw) : "";
     }
 
     /** Whether {@code cp} is an invisible whitespace or blank-filler character trimmed at text boundaries. */

@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.model.ProjectAttrValue;
 import org.veridger.domain.model.ProjectAttributes;
@@ -65,5 +66,19 @@ class RulesEnforceTest {
                 List.of(ProjectAttrValue.ofCode(ProjectAttrDef.RULES_ENFORCE, CodeGroup.RULES_ENFORCEMENT,
                         CodeValue.of("UNKNOWN"), false)));
         assertThatThrownBy(invalidAttrs::rulesEnforce).isInstanceOf(ValidationException.class);
+    }
+
+    @Test
+    @DisplayName("a stored value of a control character is refused, not read as no enforcement; one of invisible characters is none")
+    void aControlCharacterIsNoBlankValue() {
+        assertThat(RulesEnforce.parseStored("\u00A0")).isEqualTo(RulesEnforce.NONE);
+        for (String raw : List.of("\t", "\u000B", "\u001F", "\u202E", "\tCHECK")) {
+            assertThatThrownBy(() -> RulesEnforce.parseStored(raw)).as(raw)
+                    .isInstanceOfSatisfying(ValidationException.class, failure -> {
+                        assertThat(failure.issues().getFirst().path()).isEqualTo("rules_enforce");
+                        assertThat(failure.issues().getFirst().reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
+                    });
+            assertThat(RulesEnforce.find(raw)).isEmpty();
+        }
     }
 }

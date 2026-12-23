@@ -115,7 +115,7 @@ class LoginTest {
         assertThat(element(html, "<div class=\"alert alert-success notice\" role=\"status\">", "</div>"))
                 .contains("The passkey is registered.", "Go to sign in");
         assertThat(html).contains("<li class=\"step-done\"><span class=\"step-num\">2</span>")
-                .contains("<li class=\"step-active\"><span class=\"step-num\">3</span>");
+                .contains("<li class=\"step-active\" aria-current=\"step\"><span class=\"step-num\">3</span>");
         String loggedOutHtml = browser.perform(browser.get("/login?logout").accept(MediaType.TEXT_HTML))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(element(loggedOutHtml, "<p class=\"alert alert-success notice\" role=\"status\">", "</p>"))

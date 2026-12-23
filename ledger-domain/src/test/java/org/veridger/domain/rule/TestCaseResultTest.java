@@ -165,4 +165,11 @@ class TestCaseResultTest {
         assertThatIllegalArgumentException().as("a failed part of a passed case")
                 .isThrownBy(() -> new TestCaseResult(TestOutcome.PASS, false, 1, null, null, 1, failed));
     }
+
+    @Test
+    @DisplayName("parts whose names differ only in a lone half of a surrogate pair have different keys")
+    void theKeysOfPartsTellLoneSurrogatesApart() {
+        List<String> names = List.of("\uD800", "\uD801", "\uDC00", "?", "\uFFFD");
+        assertThat(names.stream().map(name -> part(null, name, TestOutcome.PASS).key()).distinct()).hasSameSizeAs(names);
+    }
 }

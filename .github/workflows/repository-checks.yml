@@ -389,6 +389,9 @@ jobs:
           FORKS: ${{ matrix.forks || '2' }}
           # The tests of the pytest adapter fail, and are not skipped, when no Python with pytest is there.
           VERIDGER_REQUIRE_PYTEST: "true"
+          # The runner has administrator rights and is thrown away after the job, so the tests of the Windows scripts may run with
+          # them (the scripts then stage in the Windows folder); with this variable those tests fail, and are not skipped.
+          VERIDGER_DISPOSABLE_HOST: "true"
         run: |
           $testTmp = "$env:RUNNER_TEMP\ledger-tmp"
           New-Item -ItemType Directory -Force -Path $testTmp | Out-Null

@@ -44,6 +44,7 @@ import org.veridger.cli.UsageException;
 import org.veridger.cli.deploy.HostCommands;
 import org.veridger.cli.deploy.HostCommands.CommandResult;
 import org.veridger.cli.deploy.HostCommands.CommandSpec;
+import org.veridger.cli.deploy.HostUpdateHealthProbe;
 import org.veridger.cli.secret.SecretInput;
 import org.veridger.cli.support.RecordingOutput;
 import org.veridger.cli.support.SwappedFile;
@@ -52,6 +53,7 @@ import org.veridger.files.FileModes;
 import org.veridger.files.NewFile;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.PosixAccess;
+import org.veridger.files.ServiceFileText;
 import org.veridger.testing.DirectoryLinks;
 
 @VeridgerKind("UNIT")
@@ -76,17 +78,12 @@ class InstallPlatformAndMetadataTest {
         String pathUnit = SystemInstallPlatform.formatSystemdPathUnit(plan);
 
         assertThat(service).contains("TimeoutStartSec=7h")
-                .contains("--name=acme " + SystemInstallPlatform.systemdQuote("--lib=" + plan.lib())
-                        + " " + SystemInstallPlatform.systemdQuote("--etc=" + plan.etc())
+                .contains("--name=acme " + ServiceFileText.systemdWord("--lib=" + plan.lib())
+                        + " " + ServiceFileText.systemdWord("--etc=" + plan.etc())
                         + " --mcp-port=9765 --admin-port=9865 --repo=jaeseongs95/veridger")
                 .contains("\"--java=/opt/jdk%%25/bin/java\"");
         assertThat(pathUnit).contains("PathExists=/etc/acme/update/request.properties")
                 .contains("Unit=acme-updater.service");
-        assertThat(SystemInstallPlatform.systemdQuote("a\\b\"c%d$e")).isEqualTo("\"a\\\\b\\\"c%%d$$e\"");
-        for (String control : List.of("a\nExecStart=/bin/x", "a\rb", "a\u0000b", "a\u0085b")) {
-            assertThatThrownBy(() -> SystemInstallPlatform.systemdQuote(control))
-                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("control character");
-        }
     }
 
     @Test
@@ -187,6 +184,117 @@ class InstallPlatformAndMetadataTest {
         assertThat(Files.exists(plan.lib().resolve("veridger-updater.cmd"))).isTrue();
     }
 
+    @Test
+    @DisplayName("a folder that the updater script would refuse at run time is refused before the task is registered")
+    void refusesAFolderThatTheUpdaterScriptRefuses() throws IOException {
+        Path updater = createFile(tempDir.resolve("veridger-updater.cmd"), "@echo off\n");
+        createFile(tempDir.resolve("sys32").resolve("schtasks.exe"), "schtasks");
+        List<CommandSpec> calls = new ArrayList<>();
+        SystemInstallPlatform platform = windowsPlatform(spec -> {
+            calls.add(spec);
+            return ok("");
+        });
+        // the characters of this list that a folder of Windows can have too
+        for (String character : List.of("&", "^", "%", "!", ";", "`", "'")) {
+            Path root = Files.createDirectory(tempDir.resolve("a" + character + "b"));
+            InstallPlan plan = windowsPlan(root);
+
+            assertThatThrownBy(() -> platform.installUpdater(plan, updater)).as(character)
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageStartingWith("the updater script refuses the --lib path " + windowsForm(plan.lib()));
+        }
+        assertThat(calls).isEmpty();
+    }
+
+    @Test
+    @DisplayName("updater metadata that the file system refuses to write is a failure with its cause: a folder in the place of a file, a file in the place of the folder")
+    void reportsMetadataThatCannotBeWritten() throws IOException {
+        InstallPlan plan = windowsPlan();
+        SystemInstallPlatform platform = windowsPlatform(_ -> ok(""));
+        for (String name : List.of(".updater-java", ".installed-version")) {
+            Path taken = Files.createDirectories(plan.lib().resolve(name));
+            createFile(taken.resolve("kept"), "kept");
+            assertMetadataFails(platform, plan);
+            assertThat(taken.resolve("kept")).hasContent("kept");
+            Files.delete(taken.resolve("kept"));
+            Files.delete(taken);
+        }
+        Files.delete(plan.lib().resolve(".updater-java"));
+        Files.delete(plan.lib());
+        createFile(plan.lib(), "a file");
+        assertMetadataFails(platform, plan);
+        assertThat(plan.lib()).hasContent("a file");
+    }
+
+    private static void assertMetadataFails(SystemInstallPlatform platform, InstallPlan plan) {
+        assertThatThrownBy(() -> platform.writeUpdaterMetadata(plan, "18.0.0")).isInstanceOf(IOException.class)
+                .hasMessage("failed to write updater metadata (.updater-java / .installed-version)")
+                .cause().isInstanceOf(IOException.class);
+    }
+
+    @Test
+    @DisplayName("a service that ran before is registered again under its account and started; a step that fails or hangs is reported and nothing is started")
+    void restoresWindowsServicesStepByStep() throws IOException, InterruptedException {
+        InstallPlan plan = windowsPlan();
+        String wrapper = createFile(plan.lib().resolve("acme.exe"), "wrapper").toString();
+        String sc = tempDir.resolve("sys32").resolve("sc.exe").toString();
+        List<String> config = List.of(sc, "config", "acme", "obj=", plan.serviceAccount());
+        List<List<String>> calls = new ArrayList<>();
+        windowsPlatform(spec -> {
+            calls.add(spec.arguments());
+            return failed(spec.arguments().contains("uninstall") ? 1 : 0);
+        }).restoreServices(plan, Set.of("acme"));
+        assertThat(calls).containsExactly(List.of(wrapper, "uninstall"), List.of(wrapper, "install"), config,
+                List.of(wrapper, "start"));
+
+        for (String step : List.of("install", "config")) {
+            String name = "install".equals(step) ? "acme.exe install" : "sc.exe config acme";
+            assertRestoreStops(plan, step, new CommandResult(5, "access denied", "", false), name + " failed (exit 5):\naccess denied");
+            assertRestoreStops(plan, step, new CommandResult(-1, "", "", true), name + " timed out");
+        }
+    }
+
+    private void assertRestoreStops(InstallPlan plan, String step, CommandResult result, String message) throws IOException {
+        List<String> started = new ArrayList<>();
+        SystemInstallPlatform platform = windowsPlatform(spec -> {
+            if (spec.arguments().contains("start")) {
+                started.add(spec.arguments().getFirst());
+            }
+            return spec.arguments().contains(step) ? result : ok("");
+        });
+        assertThatThrownBy(() -> platform.restoreServices(plan, Set.of("acme"))).isInstanceOf(IOException.class).hasMessage(message);
+        assertThat(started).isEmpty();
+    }
+
+    @Test
+    @DisplayName("a Linux restore that systemd refuses to reload is reported before a service is started")
+    void reportsAFailedReloadOfARestore() throws IOException {
+        InstallPlan plan = linuxPlan();
+        List<String> steps = new ArrayList<>();
+        SystemInstallPlatform platform = linuxPlatform(spec -> {
+            steps.add(spec.arguments().get(1));
+            return new CommandResult(1, "", "Access denied\n", false);
+        });
+
+        assertThatThrownBy(() -> platform.restoreServices(plan, Set.of("acme"))).isInstanceOf(IOException.class)
+                .hasMessage("systemctl daemon-reload (restore) failed (exit 1):\nAccess denied");
+        assertThat(steps).containsExactly("daemon-reload");
+    }
+
+    @Test
+    @DisplayName("a command of the installation that fails tells why with the end of its error output, and never with its standard output, which can hold a new token")
+    void tellsWhyACommandFailed() throws IOException {
+        InstallPlan plan = windowsPlan();
+        String log = "line\n".repeat(StepOutput.MAX_LINES) + "\nDATABASE_VERSION_TOO_OLD: the server is PostgreSQL 16\u001B[0m\r\n";
+        HostCommands commands = _ -> new CommandResult(1, "token: vdt_secret", log, false);
+        SystemInstallStepRunner runner = new SystemInstallStepRunner(commands, windowsPlatform(commands),
+                () -> new ByteArrayInputStream(new byte[0]));
+
+        assertThatThrownBy(() -> runner.tokenGenerateMcp(plan)).isInstanceOf(IOException.class)
+                .hasMessage("token-generate ledger.mcp.token failed (exit 1):\n" + "line\n".repeat(StepOutput.MAX_LINES - 1)
+                        + "DATABASE_VERSION_TOO_OLD: the server is PostgreSQL 16 [0m");
+    }
+
     private static String windowsForm(Path path) {
         return path.toString().replace('/', '\\');
     }
@@ -194,16 +302,7 @@ class InstallPlatformAndMetadataTest {
     @Test
     @DisplayName("escapes XML special characters in Windows updater task XML and removes temp XML on failure")
     void escapesXmlAndCleansUpTaskXmlOnFailure() throws Exception {
-        assertThat(SystemInstallPlatform.xmlEscape("a&b<c>d\"e'f"))
-                .isEqualTo("a&amp;b&lt;c&gt;d&quot;e&apos;f");
-        assertThatThrownBy(() -> SystemInstallPlatform.xmlEscape("bad\nvalue"))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> SystemInstallPlatform.xmlEscape("bad\u0000value"))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> SystemInstallPlatform.xmlEscape("bad\uD800value"))
-                .isInstanceOf(IllegalArgumentException.class);
-
-        Path root = Files.createDirectory(tempDir.resolve("dir&name'1"));
+        Path root = Files.createDirectory(tempDir.resolve("root"));
         Path jars = Files.createDirectory(tempDir.resolve("jars"));
         Path winsw = createFile(tempDir.resolve("winsw.exe"), "w");
         Path driver = createFile(tempDir.resolve("pg.jar"), "drv");
@@ -233,11 +332,11 @@ class InstallPlatformAndMetadataTest {
 
         assertThatThrownBy(() -> platform.installUpdater(plan, updater))
                 .isInstanceOf(IOException.class)
-                .hasMessageContaining("exit 5");
+                .hasMessage("schtasks.exe /create VeridgerUpdater-acme failed (exit 5):\naccess denied");
         assertThat(seenTaskXmlFiles).singleElement().satisfies(xmlFile -> assertThat(Files.exists(xmlFile)).isFalse());
         byte[] xmlBytes = capturedXmlBytes.getFirst();
         String rawXml = StandardCharsets.UTF_16LE.decode(ByteBuffer.wrap(xmlBytes, 2, xmlBytes.length - 2)).toString();
-        assertThat(rawXml).contains("dir&amp;name&apos;1");
+        assertThat(rawXml).contains("&quot;--lib=");
         Document doc = parseSecureXml(xmlBytes);
         assertThat(elementText(doc, "ExecutionTimeLimit")).isEqualTo("PT7H");
         assertThat(elementText(doc, "Command"))
@@ -463,14 +562,17 @@ class InstallPlatformAndMetadataTest {
     }
 
     private InstallPlan windowsPlan() throws IOException {
+        return windowsPlan(Files.createDirectories(tempDir.resolve("root")));
+    }
+
+    private InstallPlan windowsPlan(Path root) throws IOException {
         Path winsw = createFile(tempDir.resolve("winsw.exe"), "w");
         return InstallOptions.buildPlan(new InstallOptions(
                 "acme", InstallPlatform.Kind.WINDOWS, "C:/ProgramData/acme",
                 "C:/Java/bin/java.exe", Files.createDirectories(tempDir.resolve("jars")), winsw,
                 createFile(tempDir.resolve("pg.jar"), "drv"), "org.postgresql.Driver",
                 "ledger_owner", "ledger_app", "jdbc:postgresql://127.0.0.1:5432/acme", null,
-                9123, 9223, null, null, null, "jaeseongs95/veridger", null, null, null,
-                Files.createDirectories(tempDir.resolve("root")), false, true));
+                9123, 9223, null, null, null, "jaeseongs95/veridger", null, null, null, root, false, true));
     }
 
     private InstallPlan linuxPlan() throws IOException {
@@ -553,7 +655,7 @@ class InstallPlatformAndMetadataTest {
         SystemInstallPlatform platform = new SystemInstallPlatform(
                 InstallPlatform.Kind.WINDOWS, commands, tempDir.resolve("sys32"), List.of());
         SystemInstallStepRunner runner = new SystemInstallStepRunner(
-                commands, platform, _ -> fakeSecret, _ -> true,
+                commands, platform, _ -> fakeSecret, () -> _ -> new HostUpdateHealthProbe.ProbeResult(true, "UP"),
                 Clock.fixed(Instant.parse("2026-12-21T00:00:00Z"), ZoneOffset.UTC),
                 Duration.ofSeconds(5));
 
@@ -597,30 +699,46 @@ class InstallPlatformAndMetadataTest {
         SystemInstallPlatform platform = new SystemInstallPlatform(
                 InstallPlatform.Kind.WINDOWS, _ -> new CommandResult(0, "", "", false),
                 tempDir.resolve("sys32"), List.of());
-        AtomicInteger probes = new AtomicInteger();
+        List<Integer> probed = new ArrayList<>();
+        AtomicInteger opened = new AtomicInteger();
+        AtomicInteger closed = new AtomicInteger();
         SystemInstallStepRunner healthy = new SystemInstallStepRunner(
                 _ -> new CommandResult(0, "", "", false),
                 platform,
                 _ -> _ -> new char[0],
-                _ -> {
-                    probes.incrementAndGet();
-                    return true;
+                () -> {
+                    opened.incrementAndGet();
+                    return new HostUpdateHealthProbe() {
+                        @Override
+                        public ProbeResult probe(int port) {
+                            probed.add(port);
+                            return new ProbeResult(probed.size() > 1, "HTTP 503");
+                        }
+
+                        @Override
+                        public void close() {
+                            closed.incrementAndGet();
+                        }
+                    };
                 },
                 Clock.fixed(Instant.parse("2026-12-21T00:00:00Z"), ZoneOffset.UTC),
                 Duration.ofSeconds(10));
         healthy.verifyHealth(plan);
-        assertThat(probes.get()).isEqualTo(2);
+        assertThat(probed).containsExactly(9123, 9123, 9223);
+        assertThat(opened).as("one probe serves every question").hasValue(1);
+        assertThat(closed).hasValue(1);
 
         SystemInstallStepRunner timedOut = new SystemInstallStepRunner(
                 _ -> new CommandResult(0, "", "", false),
                 platform,
                 _ -> _ -> new char[0],
-                _ -> false,
+                () -> _ -> new HostUpdateHealthProbe.ProbeResult(false, "no answer (ConnectException)"),
                 Clock.fixed(Instant.parse("2026-12-21T00:00:00Z"), ZoneOffset.UTC),
                 Duration.ZERO);
         assertThatThrownBy(() -> timedOut.verifyHealth(plan))
                 .isInstanceOf(IOException.class)
-                .hasMessageContaining("did not report UP before timeout");
+                .hasMessage("MCP server at http://127.0.0.1:9123/healthz did not report UP before timeout: "
+                        + "no answer (ConnectException)");
     }
 
     @Test

@@ -73,7 +73,7 @@ class PagesTest {
         String list = page(browser, "/tasks?project=" + project.project());
 
         for (String[] row : new String[][] {{odd, "odd id task"}, {longId, "long id task"}}) {
-            Matcher link = Pattern.compile("<a href=\"([^\"]+)\"[^>]*>" + Pattern.quote(row[0]) + "</a>").matcher(list);
+            Matcher link = Pattern.compile("<a [^>]*href=\"([^\"]+)\"[^>]*>" + Pattern.quote(row[0]) + "</a>").matcher(list);
             assertThat(link.find()).as("the list links the task %s", row[0]).isTrue();
             String id = org.springframework.web.util.UriUtils.decode(Objects.requireNonNull(org.springframework.web.util.UriComponentsBuilder
                     .fromUriString(link.group(1).replace("&amp;", "&")).build().getQueryParams().getFirst("id")),

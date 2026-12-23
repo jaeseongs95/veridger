@@ -13,6 +13,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.failedWith;
 import static org.veridger.apptest.Refusals.refusal;
 
 import java.io.ByteArrayInputStream;
@@ -27,7 +28,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentKeys;
@@ -136,15 +137,13 @@ class TestIngestPipelineBoundaryTest {
         // Sequence == chunks - 1 with DIFFERENT sha -> ARTIFACT_CHUNK_CONFLICT.
         String otherSha = Sha256.ofText("other").hex();
         assertThatThrownBy(() -> steps.plan(AUTHOR, "ing-1", 0, 10, Sha256.of(otherSha)))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_CHUNK_CONFLICT));
+                .satisfies(failedWith(ConflictCode.ARTIFACT_CHUNK_CONFLICT, "1"));
 
         // insertChunk race returns false -> ARTIFACT_CHUNK_CONFLICT.
         when(ingests.insertChunk(eq("ing-1"), any(), any())).thenReturn(false);
         assertThatThrownBy(() -> steps.record(AUTHOR, "ing-1", 1, 10, Sha256.of(otherSha),
                 new TestIngestStore.Stored("0".repeat(32), "k1")))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_CHUNK_CONFLICT));
+                .satisfies(failedWith(ConflictCode.ARTIFACT_CHUNK_CONFLICT, "2"));
 
         // writable rejects non-OPEN run.
         when(runs.run("ACME-TR-0001")).thenReturn(Optional.of(sealedRun));
@@ -185,8 +184,7 @@ class TestIngestPipelineBoundaryTest {
         when(ingests.find("ing-m")).thenReturn(Optional.of(ciManifest));
         when(ingests.received("ing-m")).thenReturn(new TestIngestRepository.Received(10, 1, sha));
         assertThatThrownBy(() -> steps.startManifestAsCi(CI_CALLER, ProjectId.of("P1"), "ing-m"))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_INCOMPLETE));
+                .satisfies(failedWith(ConflictCode.ARTIFACT_INCOMPLETE, "ing-m"));
         when(ingests.received("ing-m")).thenReturn(new TestIngestRepository.Received(50, 1, sha));
         ManifestStart mStart = steps.startManifestAsCi(CI_CALLER, ProjectId.of("P1"), "ing-m");
         assertThat(mStart.file().id()).isEqualTo("ing-m");
@@ -265,21 +263,18 @@ class TestIngestPipelineBoundaryTest {
         when(runs.shardsOf("ACME-TR-0001")).thenReturn(List.of(s1));
         steps.writeShard(openStart, s1, List.of());
         assertThatThrownBy(() -> steps.writeShard(openStart, s1Diff, List.of()))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION));
+                .satisfies(failedWith(ConflictCode.CONCURRENT_MODIFICATION, "test_run", "ACME-TR-0001"));
         // seal on SEALED: matching counts -> no-op; mismatched expectedShards or shards count -> CONCURRENT_MODIFICATION.
         when(runs.shards("ACME-TR-0001")).thenReturn(1);
         steps.seal(openStart, 1);
         assertThatThrownBy(() -> steps.seal(openStart, 2))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION));
+                .satisfies(failedWith(ConflictCode.CONCURRENT_MODIFICATION, "test_run", "ACME-TR-0001"));
 
         // seal on OPEN: wrong shard count -> CONCURRENT_MODIFICATION; move returns false -> IllegalStateException.
         when(runs.run("ACME-TR-0001")).thenReturn(Optional.of(openRun));
         when(runs.shards("ACME-TR-0001")).thenReturn(0);
         assertThatThrownBy(() -> steps.seal(openStart, 1))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION));
+                .satisfies(failedWith(ConflictCode.CONCURRENT_MODIFICATION, "test_run", "ACME-TR-0001"));
         when(runs.shards("ACME-TR-0001")).thenReturn(1);
         when(runs.move(openRun, TestRunState.SEALED, 1)).thenReturn(false);
         assertThatThrownBy(() -> steps.seal(openStart, 1))
@@ -336,15 +331,11 @@ class TestIngestPipelineBoundaryTest {
                 new TestResultsCommand.UploadInput(10L, Sha256.ofText("x").hex(), "MANIFEST_NDJSON"), "ing-1", null, "r");
         for (TestSyncCommand bad : List.of(badNullId, badWithTests, badWithUpload)) {
             assertThatThrownBy(() -> manifestSvc.sync("actor", bad))
-                    .isInstanceOfSatisfying(ValidationException.class, e -> {
-                        assertThat(e.issues().getFirst().path()).isEqualTo("tests");
-                        assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_EXACTLY_ONE_OF);
-                    });
+                    .satisfies(refusal("tests", ValidationReason.MUST_BE_EXACTLY_ONE_OF,
+                            "tests, upload", "ingest_id"));
             assertThatThrownBy(() -> manifestSvc.syncAsCi(CI_CALLER, bad))
-                    .isInstanceOfSatisfying(ValidationException.class, e -> {
-                        assertThat(e.issues().getFirst().path()).isEqualTo("tests");
-                        assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_EXACTLY_ONE_OF);
-                    });
+                    .satisfies(refusal("tests", ValidationReason.MUST_BE_EXACTLY_ONE_OF,
+                            "tests, upload", "ingest_id"));
         }
 
         byte[] validManifest = (HEADER + TEST_LINE + "{\"format_version\":3,\"kind\":\"test\",\"case_kind\":\"UNIT\","
@@ -376,10 +367,8 @@ class TestIngestPipelineBoundaryTest {
         when(steps.chunks("ing-xml")).thenReturn(List.of());
         when(store.open(any())).thenAnswer(_ -> new ByteArrayInputStream(xmlBytes));
         assertThatThrownBy(() -> manifestSvc.syncAsCi(CI_CALLER, fromFile("ing-xml")))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_FILE_INVALID);
-                    assertThat(e.issues().getFirst().reasonArgs()).containsExactly(IngestProblem.WRONG_FORMAT.name(), "1");
-                });
+                .satisfies(refusal("ingest_id", ValidationReason.TEST_FILE_INVALID,
+                        IngestProblem.WRONG_FORMAT.name(), "1"));
         verify(steps).failManifest(xmlStart, IngestProblem.WRONG_FORMAT, 1L);
 
         // Empty header-only manifest -> failManifest(NO_CASES) + TEST_FILE_INVALID.
@@ -392,10 +381,8 @@ class TestIngestPipelineBoundaryTest {
         when(steps.chunks("ing-empty")).thenReturn(List.of());
         when(store.open(any())).thenAnswer(_ -> new ByteArrayInputStream(emptyManifest));
         assertThatThrownBy(() -> manifestSvc.syncAsCi(CI_CALLER, fromFile("ing-empty")))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_FILE_INVALID);
-                    assertThat(e.issues().getFirst().reasonArgs()).containsExactly(IngestProblem.NO_CASES.name(), "1");
-                });
+                .satisfies(refusal("ingest_id", ValidationReason.TEST_FILE_INVALID,
+                        IngestProblem.NO_CASES.name(), "1"));
         verify(steps).failManifest(emptyStart, IngestProblem.NO_CASES, 1L);
     }
 
@@ -415,15 +402,11 @@ class TestIngestPipelineBoundaryTest {
                 new TestResultsCommand.UploadInput(10L, Sha256.ofText("x").hex(), "TEST_NDJSON"), "ing-1", "r");
         for (TestResultsCommand bad : List.of(badResNull, badResBoth, badResUp)) {
             assertThatThrownBy(() -> ingestSvc.publish("actor", bad))
-                    .isInstanceOfSatisfying(ValidationException.class, e -> {
-                        assertThat(e.issues().getFirst().path()).isEqualTo("ingest_id");
-                        assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_EXACTLY_ONE_OF);
-                    });
+                    .satisfies(refusal("ingest_id", ValidationReason.MUST_BE_EXACTLY_ONE_OF,
+                            "results, upload", "ingest_id"));
             assertThatThrownBy(() -> ingestSvc.publishAsCi(CI_CALLER, bad))
-                    .isInstanceOfSatisfying(ValidationException.class, e -> {
-                        assertThat(e.issues().getFirst().path()).isEqualTo("ingest_id");
-                        assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_EXACTLY_ONE_OF);
-                    });
+                    .satisfies(refusal("ingest_id", ValidationReason.MUST_BE_EXACTLY_ONE_OF,
+                            "results, upload", "ingest_id"));
         }
 
         // publishAsCi when start.read() == true skips read/write and calls publisher.resultsAsCi directly.
@@ -449,10 +432,8 @@ class TestIngestPipelineBoundaryTest {
         when(store.open(any())).thenAnswer(_ -> new ByteArrayInputStream(emptyManifest));
         assertThatThrownBy(() -> ingestSvc.publish("actor",
                 new TestResultsCommand("op", "P1", "M1", null, null, null, null, null, "ing-x", "r")))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_FILE_INVALID);
-                    assertThat(e.issues().getFirst().reasonArgs()).containsExactly(IngestProblem.WRONG_FORMAT.name(), "1");
-                });
+                .satisfies(refusal("ingest_id", ValidationReason.TEST_FILE_INVALID,
+                        IngestProblem.WRONG_FORMAT.name(), "1"));
         verify(steps).fail(xmlStart, IngestProblem.WRONG_FORMAT, 1L);
 
         byte[] xmlBytes = "<testsuite/>".getBytes(StandardCharsets.UTF_8);
@@ -472,11 +453,8 @@ class TestIngestPipelineBoundaryTest {
             when(store.open(any())).thenAnswer(_ -> new ByteArrayInputStream(bad.bytes()));
             assertThatThrownBy(() -> ingestSvc.publish("actor",
                     new TestResultsCommand("op", "P1", "M1", null, null, null, null, null, bad.id(), "r")))
-                    .isInstanceOfSatisfying(ValidationException.class, e -> {
-                        assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_FILE_INVALID);
-                        assertThat(e.issues().getFirst().reasonArgs()).containsExactly(bad.expected().name(),
-                                Long.toString(bad.expectedLine()));
-                    });
+                    .satisfies(refusal("ingest_id", ValidationReason.TEST_FILE_INVALID,
+                        bad.expected().name(), Long.toString(bad.expectedLine())));
             verify(steps).fail(st, bad.expected(), bad.expectedLine());
         }
     }
@@ -505,8 +483,7 @@ class TestIngestPipelineBoundaryTest {
         assertThatThrownBy(() -> flow.receive(AUTHOR, "ing-1", 0, chunk, "not-hex"))
                 .satisfies(refusal("chunkSha256", ValidationReason.MUST_BE_LOWER_CASE_HEX, "64"));
         assertThatThrownBy(() -> flow.receive(AUTHOR, "ing-1", 0, chunk, Sha256.ofText("wrong").hex()))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.CHUNK_HASH_MISMATCH));
+                .satisfies(failedWith(ConflictCode.CHUNK_HASH_MISMATCH));
 
         when(steps.plan(AUTHOR, "ing-1", 0, chunk.length, Sha256.of(chunkSha), null)).thenReturn(p0);
         TestIngestStore.Stored storedChunk = new TestIngestStore.Stored("a".repeat(32), "k1");
@@ -519,66 +496,83 @@ class TestIngestPipelineBoundaryTest {
         when(steps.record(AUTHOR, "ing-1", 0, chunk.length, Sha256.of(chunkSha), storedChunk, null))
                 .thenThrow(new ConflictException(ConflictCode.ARTIFACT_CHUNK_CONFLICT, List.of("1")));
         assertThatThrownBy(() -> flow.receive(AUTHOR, "ing-1", 0, chunk, chunkSha))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_CHUNK_CONFLICT));
+                .satisfies(failedWith(ConflictCode.ARTIFACT_CHUNK_CONFLICT, "1"));
         verify(store, times(2)).remove("a".repeat(32));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5836")
     @Test
-    void testIngestReaperRoomFlowsAndChunkStoreCoverGuards() throws Exception {
+    void theReaperPurgesNoFileThatIsNotDueAnyMore() {
         TestIngestSteps steps = mock(TestIngestSteps.class);
         TestIngestStore store = mock(TestIngestStore.class);
-        TestSyncService publisher = mock(TestSyncService.class);
-        TestIngestRepository.Ingest mIngest = ingest("ing-m", null, TestIngestFormat.MANIFEST_NDJSON,
-                TestIngestState.STAGED, 10, Sha256.ofText("m").hex(), CI_AUTHOR.value(), NOW.plusSeconds(60));
-
+        TestIngestRepository.Ingest due = ingest("ing-m", null, TestIngestFormat.MANIFEST_NDJSON, TestIngestState.STAGED, 10,
+                Sha256.ofText("m").hex(), CI_AUTHOR.value(), NOW.plusSeconds(60));
         TestIngestReaper reaper = new TestIngestReaper(steps, store, TestIngestProperties.defaults(), CLOCK);
-        when(steps.due(NOW, TestIngestReaper.BATCH)).thenReturn(List.of(mIngest));
+        when(steps.due(NOW, TestIngestReaper.BATCH)).thenReturn(List.of(due));
         when(steps.fence("ing-m", NOW)).thenReturn(false);
         when(store.list()).thenReturn(List.of());
+
         assertThat(reaper.reap()).isZero();
+
         verify(steps, never()).purge("ing-m");
+    }
 
-        TestIngestRepository roomIngests = mock(TestIngestRepository.class);
-        UploadStagingRepository gateRow = mock(UploadStagingRepository.class);
-        TestIngestRoom room = new TestIngestRoom(roomIngests, gateRow, TestIngestProperties.defaults(), CLOCK);
-        when(roomIngests.stagedInProject("P1", NOW)).thenReturn(0);
-        when(roomIngests.stagedByAuthor(AUTHOR.value(), NOW)).thenReturn(4);
+    @Test
+    void theRoomRefusesAnAuthorWithTooManyStagedFiles() {
+        TestIngestRepository ingests = mock(TestIngestRepository.class);
+        TestIngestRoom room = new TestIngestRoom(ingests, mock(UploadStagingRepository.class),
+                TestIngestProperties.defaults(), CLOCK);
+        when(ingests.stagedInProject("P1", NOW)).thenReturn(0);
+        when(ingests.stagedByAuthor(AUTHOR.value(), NOW)).thenReturn(TestIngestProperties.defaults().stagedPerAuthor());
+
         assertThatThrownBy(() -> room.require("P1", AUTHOR.value(), 10))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_LIMIT));
+                .satisfies(failedWith(ConflictCode.ARTIFACT_LIMIT, "test_ingest_author"));
+    }
 
-        var emptyBeans = new org.springframework.beans.factory.support.StaticListableBeanFactory();
-        ObjectProvider<TestManifestService> noManifest = emptyBeans.getBeanProvider(TestManifestService.class);
-        TestSyncFlow syncFlow = new TestSyncFlow(publisher, noManifest);
-        TestSyncResult expectedSync = mock(TestSyncResult.class);
-        TestSyncCommand badWithUpload = new TestSyncCommand("op", "P1", "M1", null, null, null, null, null,
+    @Test
+    void aSyncOfAStagedFileIsRefusedWithoutAStoreAndAnUploadIsNot() {
+        TestSyncService publisher = mock(TestSyncService.class);
+        TestSyncFlow flow = new TestSyncFlow(publisher,
+                new StaticListableBeanFactory().getBeanProvider(TestManifestService.class));
+        TestSyncResult expected = mock(TestSyncResult.class);
+        TestSyncCommand withUpload = new TestSyncCommand("op", "P1", "M1", null, null, null, null, null,
                 new TestResultsCommand.UploadInput(10L, Sha256.ofText("x").hex(), "MANIFEST_NDJSON"), "ing-1", null, "r");
-        when(publisher.sync("a", badWithUpload)).thenReturn(expectedSync);
-        assertThat(syncFlow.sync("a", badWithUpload)).isSameAs(expectedSync);
-        assertThatThrownBy(() -> syncFlow.sync("a", fromFile("ing-m")))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_INGEST_OFF));
+        when(publisher.sync("a", withUpload)).thenReturn(expected);
 
-        ObjectProvider<TestIngestService> noIngest = emptyBeans.getBeanProvider(TestIngestService.class);
-        TestResultsFlow resultsFlow = new TestResultsFlow(publisher, noIngest);
-        TestResultsResult expectedRes = mock(TestResultsResult.class);
-        TestResultsCommand badResUp = new TestResultsCommand("op", "P1", "M1", null, null, null, null,
+        assertThat(flow.sync("a", withUpload)).isSameAs(expected);
+        assertThatThrownBy(() -> flow.sync("a", fromFile("ing-m")))
+                .satisfies(refusal("ingest_id", ValidationReason.TEST_INGEST_OFF));
+    }
+
+    @Test
+    void resultsOfAStagedFileAreRefusedWithoutAStoreAndAnUploadIsNot() {
+        TestSyncService publisher = mock(TestSyncService.class);
+        TestResultsFlow flow = new TestResultsFlow(publisher,
+                new StaticListableBeanFactory().getBeanProvider(TestIngestService.class));
+        TestResultsResult expected = mock(TestResultsResult.class);
+        TestResultsCommand withUpload = new TestResultsCommand("op", "P1", "M1", null, null, null, null,
                 new TestResultsCommand.UploadInput(10L, Sha256.ofText("x").hex(), "TEST_NDJSON"), "ing-1", "r");
-        when(publisher.results("a", badResUp)).thenReturn(expectedRes);
-        assertThat(resultsFlow.record("a", badResUp)).isSameAs(expectedRes);
+        when(publisher.results("a", withUpload)).thenReturn(expected);
 
-        AttachmentStore attStore = mock(AttachmentStore.class);
-        AttachmentStore subStore = mock(AttachmentStore.class);
-        when(attStore.folder(TestIngestStore.FOLDER)).thenReturn(subStore);
+        assertThat(flow.record("a", withUpload)).isSameAs(expected);
+        assertThatThrownBy(() -> flow.record("a",
+                new TestResultsCommand("op", "P1", "M1", null, null, null, null, null, "ing-r", "r")))
+                .satisfies(refusal("ingest_id", ValidationReason.TEST_INGEST_OFF));
+    }
+
+    @Test
+    void theStoreReadsTheChunksOfAFileAsOneStream() throws Exception {
+        AttachmentStore attachments = mock(AttachmentStore.class);
+        AttachmentStore folder = mock(AttachmentStore.class);
+        when(attachments.folder(TestIngestStore.FOLDER)).thenReturn(folder);
         doAnswer(inv -> {
             OutputStream out = inv.getArgument(2);
             out.write(new byte[] { 'A', 'B' });
             return null;
-        }).when(subStore).stream(eq(StorageKey.of("b".repeat(32))), eq("k1"), any());
-        TestIngestStore realIngestStore = new TestIngestStore(attStore, mock(AttachmentKeys.class), mock(StorageKeys.class));
-        try (InputStream in = realIngestStore.open(List.of(new TestIngestStore.Stored("b".repeat(32), "k1")))) {
+        }).when(folder).stream(eq(StorageKey.of("b".repeat(32))), eq("k1"), any());
+        TestIngestStore store = new TestIngestStore(attachments, mock(AttachmentKeys.class), mock(StorageKeys.class));
+
+        try (InputStream in = store.open(List.of(new TestIngestStore.Stored("b".repeat(32), "k1")))) {
             assertThat(in.read(new byte[4], 0, 0)).isZero();
             assertThat(in.read()).isEqualTo('A');
             assertThat(in.read()).isEqualTo('B');

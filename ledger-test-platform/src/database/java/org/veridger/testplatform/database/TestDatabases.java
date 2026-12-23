@@ -65,7 +65,6 @@ public final class TestDatabases {
 
     private static final Logger LOG = LoggerFactory.getLogger(TestDatabases.class);
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
-    private static final TestDatabases SHARED = new TestDatabases(DatabaseSettings.fromSystemProperties());
 
     private final DatabaseSettings settings;
     private final Pattern clonePattern;
@@ -83,7 +82,13 @@ public final class TestDatabases {
     private boolean hookInstalled;
 
     public TestDatabases(DatabaseSettings settings) {
+        this(settings, null);
+    }
+
+    /** With a pool of the owner account that is open already; {@code null}: opened when first needed. */
+    TestDatabases(DatabaseSettings settings, @Nullable HikariDataSource admin) {
         this.settings = settings;
+        this.admin = admin;
         String base = Pattern.quote(settings.baseDatabase());
         this.clonePattern = Pattern.compile(base + "_c(\\d{14})_[0-9a-f]{8}");
         this.templatePattern = Pattern.compile(base + "_tpl_[0-9a-f]{12}");
@@ -91,9 +96,15 @@ public final class TestDatabases {
         this.buildPattern = Pattern.compile(base + "_(?:tpb|tpw\\d{1,4})_[0-9a-f]{12}");
     }
 
+    /** Made when it is first asked for: a small test has no settings of a test instance. */
+    private static final class Shared {
+
+        private static final TestDatabases DATABASES = new TestDatabases(DatabaseSettings.fromSystemProperties());
+    }
+
     /** The databases of this test JVM, configured by the system properties of the build. */
     public static TestDatabases shared() {
-        return SHARED;
+        return Shared.DATABASES;
     }
 
     public DatabaseSettings settings() {
@@ -540,7 +551,7 @@ public final class TestDatabases {
         private final String otherTemplate;
         private final String currentTemplate;
 
-        private SweepFixture(TestDatabases isolated, String baseName, String oldCopy, String youngCopy,
+        SweepFixture(TestDatabases isolated, String baseName, String oldCopy, String youngCopy,
                 String otherTemplate, String currentTemplate) {
             this.isolated = isolated;
             this.baseName = baseName;
@@ -573,22 +584,12 @@ public final class TestDatabases {
         /** Closes the pool of the isolated databases and drops every database of the fixture, also when one of them fails. */
         @Override
         public void close() {
-            isolated.shutDown();
-            RuntimeException failure = null;
+            List<Runnable> steps = new ArrayList<>();
+            steps.add(isolated::shutDown);
             for (String name : List.of(oldCopy, youngCopy, otherTemplate, currentTemplate, baseName)) {
-                try {
-                    dropDatabase(name);
-                } catch (RuntimeException e) {
-                    if (failure == null) {
-                        failure = e;
-                    } else {
-                        failure.addSuppressed(e);
-                    }
-                }
+                steps.add(() -> dropDatabase(name));
             }
-            if (failure != null) {
-                throw failure;
-            }
+            Closing.runAll(steps);
         }
     }
 
@@ -704,22 +705,22 @@ public final class TestDatabases {
     }
 
     /** Drops the copies that are still there, then closes the pool: one hook, so the order is fixed. Done once. */
-    private void shutDown() {
+    void shutDown() {
         synchronized (lock) {
             if (closed) {
                 return;
             }
-            for (String name : List.copyOf(open)) {
-                try {
-                    dropDatabase(name);
-                } catch (IllegalStateException e) {
-                    LOG.warn("the test database {} could not be dropped at the end of the test JVM; a later run sweeps it", name, e);
+            try (HikariDataSource _ = admin) {
+                for (String name : List.copyOf(open)) {
+                    try {
+                        dropDatabase(name);
+                    } catch (RuntimeException e) {
+                        LOG.warn("the test database {} could not be dropped at the end of the test JVM; a later run sweeps it", name, e);
+                    }
                 }
+            } finally {
+                closed = true;
             }
-            if (admin != null) {
-                admin.close();
-            }
-            closed = true;
         }
     }
 }

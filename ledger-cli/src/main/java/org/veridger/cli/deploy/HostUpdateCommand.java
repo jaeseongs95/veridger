@@ -15,6 +15,7 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
@@ -180,15 +181,15 @@ public final class HostUpdateCommand implements Command {
                     String name = CliOptions.required(arguments, NAME);
                     Path lib = CliPaths.given(CliOptions.required(arguments, LIB), ErrorCode.INVALID_OPTION_VALUE);
                     Path etc = CliPaths.given(CliOptions.required(arguments, ETC), ErrorCode.INVALID_OPTION_VALUE);
-                    int mcpPort = positiveInt(CliOptions.required(arguments, MCP_PORT));
-                    int adminPort = positiveInt(CliOptions.required(arguments, ADMIN_PORT));
+                    int mcpPort = positiveNumber(CliOptions.required(arguments, MCP_PORT));
+                    int adminPort = positiveNumber(CliOptions.required(arguments, ADMIN_PORT));
                     String repo = CliOptions.required(arguments, REPO);
                     Duration healthCeiling = CliOptions.value(arguments, HEALTH_CEILING)
-                            .map(raw -> Duration.ofSeconds(positiveInt(raw)))
+                            .map(raw -> Duration.ofSeconds(positiveNumber(raw)))
                             .orElse(HostUpdateApplyOptions.DEFAULT_HEALTH_CEILING);
                     String rawJava = CliOptions.valueOrNull(arguments, JAVA);
                     Path javaExe = rawJava == null ? null : CliPaths.given(rawJava, ErrorCode.INVALID_OPTION_VALUE);
-                    HostUpdateApplyOptions options = new HostUpdateApplyOptions(
+                    HostUpdateApplyOptions options = applyOptions(
                             name, lib, etc, mcpPort, adminPort, repo, healthCeiling, javaExe);
                     HostUpdateApplyResult result = HostUpdateApplyService.apply(options, output);
                     if (!result.succeeded()) {
@@ -207,15 +208,17 @@ public final class HostUpdateCommand implements Command {
         }
     }
 
-    private static int positiveInt(String raw) {
+    private static int positiveNumber(String raw) {
+        return DeployForms.positiveNumber(raw).orElseThrow(() -> new UsageException(ErrorCode.INVALID_OPTION_VALUE));
+    }
+
+    /** The options of {@code apply}; a value that they refuse is a mistake of the command line, not a failed update. */
+    private static HostUpdateApplyOptions applyOptions(String name, Path lib, Path etc, int mcpPort, int adminPort, String repo,
+            Duration healthCeiling, @Nullable Path javaExecutable) {
         try {
-            int value = Integer.parseInt(raw);
-            if (value <= 0) {
-                throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
-            }
-            return value;
-        } catch (NumberFormatException invalid) {
-            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE, invalid);
+            return new HostUpdateApplyOptions(name, lib, etc, mcpPort, adminPort, repo, healthCeiling, javaExecutable);
+        } catch (IllegalArgumentException refused) {
+            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE, refused);
         }
     }
 

@@ -11,6 +11,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -238,8 +239,11 @@ public class CiUploadClient {
             if (raw.length > MAX_OIDC_TOKEN_BYTES) {
                 throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
             }
-            String text = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(raw)).toString().strip();
+            // a new decoder reports a byte that is no UTF-8 instead of replacing it
+            String text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(raw)).toString().strip();
             return text.isEmpty() ? null : text;
+        } catch (CharacterCodingException notUtf8) {
+            throw new FailureException(ErrorCode.INVALID_ENCODING, notUtf8);
         } catch (IOException unreadable) {
             throw new FailureException(ErrorCode.IO_FAILED, unreadable, file.toString(),
                     unreadable.getClass().getSimpleName());

@@ -14,7 +14,7 @@ import org.veridger.domain.error.ValidationReason;
 public record ImportedActorId(String value) implements ActorId {
 
     public ImportedActorId(@Nullable String value) {
-        if (!VisibleText.hasVisibleGlyph(value) || value.length() > 200) {
+        if (!VisibleText.hasVisibleGlyph(value) || value.codePointCount(0, value.length()) > 200) {
             throw ValidationException.invalid("actor_id", ValidationReason.IMPORTED_ACTOR_ID_LENGTH, "1", "200");
         }
         this.value = value;

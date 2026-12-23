@@ -37,27 +37,35 @@ class SqlRulesTest {
     private static final String DML_GRANTS_PATH = "ledger-database/src/main/resources/db-templates/dml-grants.sql";
     private static final String SCHEMA_HISTORY_REPO =
             "ledger-database/src/main/java/org/veridger/database/repository/SchemaHistoryRepository.java";
-    /** A table name with an optional schema; the group is the name without the schema. */
-    private static final String TABLE = "(?:[a-z_]\\w*+ ?\\. ?)?([a-z_]\\w*+)";
-    /** The end of a literal that goes on with an expression the scan cannot read; the group is the expression. */
-    private static final String EXPRESSION = "\" ?\\+ ?([\\w.]+)";
+    /**
+     * A table name with an optional schema; the group is the name without the schema. It is no whole name when the text goes on
+     * with a format mark, or when its literal is joined to an expression.
+     */
+    private static final String TABLE = "(?:[a-z_]\\w*+ ?\\. ?)?([a-z_]\\w*+)(?![%{$]| ?\\.|\" ?\\+)";
+    /** What stands where a table is expected and is no name that the scan can read; the group is the expression. */
+    private static final String UNREADABLE = "(?:\\w*+\" ?\\+ ?)?([\\w.]+(?![\\w.%{$])|\\S+)";
     // The patterns below read the text that sqlText makes: one space for any white space, no comments.
+    /** In lower case, "update" is also a word of messages and a name in Java: there a table name or a SET must follow it. */
     private static final Pattern MUTATING_VERB = Pattern.compile(
-            "(?i)\\b((?<!\\bfor )(?<!\\bkey )update|delete from|merge into|truncate(?: table)?) (?:only )?(?:\\( ?)?"
-                    + "(?:" + TABLE + "|" + EXPRESSION + ")");
-    private static final Pattern INSERT = Pattern.compile("(?i)\\binsert into (?:" + TABLE + "|" + EXPRESSION + ")");
+            "(?i)\\b((?<!\\bfor )(?<!\\bkey )(?:(?-i:UPDATE)|update(?= [a-z_]|[^;]*\\bset ))|delete from|merge into"
+                    + "|truncate(?: table)?)(?= )");
+    private static final Pattern TARGET = Pattern.compile(
+            "(?i)\\G ?(?:only\\b ?)?(?:\\( ?)?(?:" + TABLE + "|" + UNREADABLE + ")");
+    private static final Pattern NEXT_TARGET = Pattern.compile("\\G ?\\*? ?\\)? ?,");
+    private static final Pattern INSERT = Pattern.compile("(?i)\\binsert into (?:" + TABLE + "|" + UNREADABLE + ")");
     private static final Pattern CONFLICT_UPDATE = Pattern.compile("(?i)\\bon conflict\\b.*?\\bdo update\\b");
     /** The first argument of a call; the declaration of the method, whose first word is a type, is no call. */
     private static final Pattern GENERATE_UPSERT_CALL = Pattern.compile(
             "(?i)\\bgenerateUpsert ?\\( ?(?:\"" + TABLE + "\" ?,|(?!String )([^,]+),)");
     private static final Pattern STRING_CONSTANT = Pattern.compile(
             "\\b(?:static\\s+final|final\\s+static)\\s+String\\s+(\\w+)\\s*=\\s*\"([^\"]*)\"\\s*;");
+    private static final Pattern JAVA_ESCAPE = Pattern.compile("(?s)\\\\(?:u+([0-9a-fA-F]{4})|[0-7]{1,3}|.)");
     private static final Pattern LITERAL = Pattern.compile("\"[^\"]*\"");
     /** A literal, or a name that is neither qualified, called nor assigned. */
     private static final Pattern LITERAL_OR_NAME = Pattern.compile(
             "\"[^\"]*\"|(?<![\\w.])[A-Za-z_]\\w*+(?!\\s*\\()(?!\\s*=[^=])");
     private static final Pattern CONCATENATION = Pattern.compile("\"\\s*\\+\\s*\"");
-    private static final Pattern SQL_TEXT_OR_COMMENT = Pattern.compile("(?s)'[^']*'|/\\*.*?\\*/|--[^\\n]*");
+    private static final Pattern SQL_TEXT_OR_COMMENT = Pattern.compile("(?s)'[^']*'|/\\*.*?\\*/|--[^\\n\\r]*");
     private static final Pattern NOT_ON_TABLES = Pattern.compile("^(?:schema|sequence|database|function|all) ");
     private static final Pattern COMMENTS = Pattern.compile("/\\*[\\s\\S]*?\\*/|//[^\\n]*");
     private static final Pattern INCLUDE_CALL = Pattern.compile("\\binclude\\s*\\(([^)]*)\\)");
@@ -161,7 +169,9 @@ class SqlRulesTest {
         if (lexeme.startsWith("'")) {
             return lexeme.replace('"', ' ');
         }
-        return "\"" + lexeme.replace("\\n", "\n").replace("\\\"", "").replace("\"", "") + "\"";
+        String text = JAVA_ESCAPE.matcher(lexeme).replaceAll(escape -> Matcher.quoteReplacement(escape.group(1) == null
+                ? escape.group().translateEscapes() : Character.toString(Integer.parseInt(escape.group(1), 16))));
+        return "\"" + text.replace("\"", "") + "\"";
     }
 
     private static String joinLiterals(String text) {
@@ -184,15 +194,23 @@ class SqlRulesTest {
         Matcher matcher = MUTATING_VERB.matcher(text);
         while (matcher.find()) {
             String verb = matcher.group(1).split(" ")[0].toUpperCase(Locale.ROOT);
-            addForbidden(mutated, verb, matcher.group(2), matcher.group(3), appendOnlyTables);
-        }
-        for (String statement : text.split(";")) {
-            // an INSERT reaches to the next one of the same statement
-            for (String insert : statement.split("(?i)(?=\\binsert into )")) {
-                Matcher into = INSERT.matcher(insert);
-                if (into.find() && CONFLICT_UPDATE.matcher(insert).find()) {
-                    addForbidden(mutated, "UPSERT", into.group(1), into.group(2), appendOnlyTables);
+            Matcher target = TARGET.matcher(text);
+            Matcher next = NEXT_TARGET.matcher(text);
+            int at = matcher.end();
+            while (target.find(at)) {
+                addForbidden(mutated, verb, target.group(1), target.group(2), appendOnlyTables);
+                // only TRUNCATE takes a list of tables
+                if (!"TRUNCATE".equals(verb) || !next.find(target.end())) {
+                    break;
                 }
+                at = next.end();
+            }
+        }
+        // an INSERT reaches to the next one: its conflict clause may be appended by a later statement of the code
+        for (String insert : text.split("(?i)(?=\\binsert into )")) {
+            Matcher into = INSERT.matcher(insert);
+            if (into.find() && CONFLICT_UPDATE.matcher(insert).find()) {
+                addForbidden(mutated, "UPSERT", into.group(1), into.group(2), appendOnlyTables);
             }
         }
         Matcher upsert = GENERATE_UPSERT_CALL.matcher(text);
@@ -328,6 +346,49 @@ class SqlRulesTest {
     }
 
     @Test
+    @DisplayName("Negative control: a table of a list, behind any white space of Java, or in a clause appended later is found")
+    void aTableIsFoundWhereverTheStatementHidesIt() {
+        Set<String> appendOnly = Set.of("history");
+
+        assertThat(List.of("TRUNCATE task, history", "TRUNCATE TABLE task, history", "TRUNCATE ONLY task, ledger.history",
+                "TRUNCATE task *, ONLY (issue), history CASCADE"))
+                .allSatisfy(source -> assertThat(findAppendOnlyMutations(source, appendOnly))
+                        .containsExactly(new Mutation("TRUNCATE", "history")));
+        assertThat(List.of("sql(\"DELETE\\tFROM\\thistory\")", "sql(\"DELETE\\r\\nFROM\\r\\nhistory\")",
+                "sql(\"DELETE\\fFROM\\fhistory\")", "sql(\"DELETE\\40FROM\\shistory\")", "sql(\"DELETE\\u0020FROM history\")",
+                "sql(\"DELETE -- why\\r FROM history\")"))
+                .allSatisfy(source -> assertThat(findAppendOnlyMutations(source, appendOnly))
+                        .containsExactly(new Mutation("DELETE", "history")));
+        assertThat(findAppendOnlyMutations("sql(\"UPDATE\\thistory SET x=1\")", appendOnly))
+                .containsExactly(new Mutation("UPDATE", "history"));
+        assertThat(findAppendOnlyMutations("StringBuilder sb = new StringBuilder(\"INSERT INTO history (id) VALUES (1)\"); "
+                + "sb.append(\" ON CONFLICT (id) DO UPDATE SET x = 1\");", appendOnly))
+                .containsExactly(new Mutation("UPSERT", "history"));
+    }
+
+    @Test
+    @DisplayName("Negative control: a table that arrives through formatting, concatenation or an append is a violation, because the scan cannot read it")
+    void aTableThatCannotBeReadIsAViolation() {
+        assertThat(List.of("sql(\"DELETE FROM %s WHERE id = 1\".formatted(\"history\"))",
+                "sql(String.format(\"DELETE FROM %s\", \"history\"))",
+                "sql(\"DELETE FROM ledger.%s\".formatted(table))",
+                "sql(\"DELETE FROM his%s\".formatted(\"tory\"))",
+                "sql(\"DELETE FROM \" + (flag ? \"task\" : \"history\"))",
+                "sql(\"DELETE FROM \" + (\"history\"))",
+                "String q = \"DELETE FROM ONLY \" + (\"history\");",
+                "sql(\"DELETE FROM his\" + end)",
+                "sql(\"DELETE FROM ledger.\" + table)",
+                "sb.append(\"DELETE FROM \").append(table);"))
+                .allSatisfy(source -> assertThat(findAppendOnlyMutations(source, Set.of("history")))
+                        .singleElement().extracting(Mutation::verb).isEqualTo("DELETE"));
+        assertThat(List.of("sql(\"UPDATE \").append(table)", "sql(\"update %s set x = 1\".formatted(table))"))
+                .allSatisfy(source -> assertThat(findAppendOnlyMutations(source, Set.of("history")))
+                        .singleElement().extracting(Mutation::verb).isEqualTo("UPDATE"));
+        assertThat(findAppendOnlyMutations("sql(\"TRUNCATE task, \" + table)", Set.of("history")))
+                .containsExactly(new Mutation("TRUNCATE", "table"));
+    }
+
+    @Test
     @DisplayName("Text that changes no append-only table is not taken for a mutation: a comment, a row lock, an insert alone, another table and the declaration of the upsert")
     void otherTextIsNoMutation() {
         Set<String> appendOnly = Set.of("history", "test_result");
@@ -337,6 +398,7 @@ class SqlRulesTest {
                 "sql(\"INSERT INTO history (id) VALUES (1)\"); sql(\"INSERT INTO task (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET n = 1\")",
                 "sql(\"INSERT INTO history (id) VALUES (1) ON CONFLICT (id) DO NOTHING\")",
                 "static final String T = \"task\"; void f() { sql(\"DELETE FROM ONLY \" + T); b.generateUpsert(T, C, K, U); }",
+                "LOG.info(\"staged the update {} of {}\", update + 1, name);",
                 "public String generateUpsert(String table, List<String> columns) { return null; }"))
                 .allSatisfy(source -> assertThat(findAppendOnlyMutations(source, appendOnly)).isEmpty());
     }

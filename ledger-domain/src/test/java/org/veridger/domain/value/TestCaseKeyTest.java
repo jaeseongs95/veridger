@@ -78,7 +78,7 @@ class TestCaseKeyTest {
             assertThat(reasonOf(() -> TestCaseKey.of(bad, "k"))).as(bad).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
         }
         for (String bad : List.of("VDG-T-0001 passes", "covers PG_LEDGER-S-12", "x(VDG-TC-000001)",
-                "x(VDG-TC-UNIT-0001)", "VDG-VER-3")) {
+                "x(VDG-TC-UNIT-0001)", "VDG-VER-3", "test_ACME-I-0001")) {
             assertThat(reasonOf(() -> TestCaseKey.of(bad, "k"))).as(bad).isEqualTo(ValidationReason.TEST_KEY_LEDGER_ID);
         }
         assertThat(TestCaseKey.of("aVDG-T-0001", "k").value()).isEqualTo("aVDG-T-0001");
@@ -87,5 +87,8 @@ class TestCaseKeyTest {
         assertThat(TestCaseKey.namesLedgerId("see APP-TC-SEC-0042")).isTrue();
         assertThat(TestCaseKey.withoutLedgerIds("covers APP-TC-SEC-0042 and VDG-TC-000001"))
                 .isEqualTo("covers [id] and [id]");
+        assertThat(TestCaseKey.withoutLedgerIds("test_ACME-I-0001, test-ACME-I-0001 and testACME-I-0001"))
+                .as("an underscore is a boundary as a hyphen is, a letter is none")
+                .isEqualTo("test_[id], test-[id] and testACME-I-0001");
     }
 }

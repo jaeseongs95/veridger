@@ -16,6 +16,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileAttribute;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Assumptions;
@@ -99,18 +103,30 @@ class PinnedDirectoryLinkTest {
         }
     }
 
+    /** A folder outside the pinned one, with a file that no operation may change. */
+    private record Outside(Path folder, Path secret) {
+
+        static Outside in(Path temp) throws IOException {
+            Path folder = Files.createDirectory(temp.resolve("outside"));
+            return new Outside(folder, Files.writeString(folder.resolve("secret.txt"), "keep"));
+        }
+
+        /** A junction to the folder and a second name of the file, each made at {@code target}. */
+        List<LinkMaker> linksAt(Path target) {
+            return List.of(() -> DirectoryLinks.createDirectoryLink(target, folder), () -> Files.createLink(target, secret));
+        }
+    }
+
     @Test
     @DisplayName("a junction or a hard link that takes the name of the target right before the rename is refused: it stays, what it "
             + "names is unchanged, and no temporary file is left")
     void aTargetThatAppearsBeforeTheRenameIsRefused(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(WindowsPinnedDirectory.isSupported(), WIN32_ONLY);
-        Path outside = Files.createDirectory(temp.resolve("outside"));
-        Path secret = Files.writeString(outside.resolve("secret.txt"), "keep");
+        Outside outside = Outside.in(temp);
         Path root = Files.createDirectory(temp.resolve("pinned"));
         Path target = root.resolve("target.txt");
 
-        for (LinkMaker maker : new LinkMaker[] {() -> DirectoryLinks.createDirectoryLink(target, outside),
-                () -> Files.createLink(target, secret)}) {
+        for (LinkMaker maker : outside.linksAt(target)) {
             BooleanSupplier linkFirst = () -> {
                 if (!Files.exists(target)) {
                     maker.makeUnchecked();
@@ -122,9 +138,96 @@ class PinnedDirectoryLinkTest {
                         .hasMessageContaining("link");
                 assertThat(pinned.listNames()).containsExactly("target.txt");
             }
-            assertThat(secret).hasContent("keep");
+            assertThat(outside.secret()).hasContent("keep");
             Files.delete(target);
         }
+    }
+
+    @Test
+    @DisplayName("a protected file that gets a hard link before its first byte is refused before the content is asked for; one that "
+            + "gets it while it is written leaves nothing in the other name, and nobody can read it meanwhile")
+    void aLinkToANewFileKeepsNoContent(@TempDir Path temp) throws IOException {
+        Assumptions.assumeTrue(WindowsPinnedDirectory.isSupported(), WIN32_ONLY);
+        Path root = Files.createDirectory(temp.resolve("pinned"));
+        NewFile secret = NewFile.ownerOnly(root);
+        NewFile.Protection own = Objects.requireNonNull(secret.protection());
+        Path early = temp.resolve("early.txt");
+        NewFile linkedEarly = secret.protectedBy(new NewFile.Protection() {
+            @Override
+            public FileAttribute<?>[] fileAttributes() {
+                return own.fileAttributes();
+            }
+
+            @Override
+            public void settle(Path created) throws IOException {
+                own.settle(created);
+                Files.createLink(early, created);
+            }
+        });
+        Path late = temp.resolve("late.txt");
+        AtomicBoolean asked = new AtomicBoolean();
+        try (PinnedDirectory pinned = PinnedDirectory.open(root)) {
+            assertThatThrownBy(() -> pinned.writeAtomic("secret.txt", linkedEarly, _ -> asked.set(true)))
+                    .isInstanceOf(FileSystemException.class).hasMessageContaining("hard link");
+            assertThat(asked).isFalse();
+            assertThat(early).isEmptyFile();
+
+            assertThatThrownBy(() -> pinned.writeAtomic("secret.txt", secret, out -> {
+                out.write(bytes("secret"));
+                Files.createLink(late, root.resolve(pinned.listNames().getFirst()));
+                assertThatThrownBy(() -> Files.readAllBytes(late)).isInstanceOf(FileSystemException.class);
+            })).isInstanceOf(FileSystemException.class).hasMessageContaining("hard link");
+            assertThat(late).isEmptyFile();
+            assertThat(pinned.listNames()).isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("a target that is swapped for a junction or a hard link right before it is replaced is never followed: what the "
+            + "link leads to is unchanged")
+    void aSwappedTargetIsNeverFollowed(@TempDir Path temp) throws IOException {
+        Assumptions.assumeTrue(WindowsPinnedDirectory.isSupported(), WIN32_ONLY);
+        Outside outside = Outside.in(temp);
+        Path root = Files.createDirectory(temp.resolve("pinned"));
+        Path target = root.resolve("target.txt");
+        for (LinkMaker maker : outside.linksAt(target)) {
+            Files.writeString(target, "old");
+            LinkMaker swap = () -> {
+                Files.delete(target);
+                maker.make();
+            };
+            AtomicBoolean swapped = new AtomicBoolean();
+            BooleanSupplier swapFirst = () -> {
+                if (swapped.compareAndSet(false, true)) {
+                    swap.makeUnchecked();
+                }
+                return false;
+            };
+            try (PinnedDirectory pinned = WindowsPinnedDirectory.open(kernel("SetFileInformationByHandle", swapFirst), root)) {
+                pinned.writeAtomic("target.txt", bytes("new"));
+                assertThat(pinned.listNames()).containsExactly("target.txt");
+            }
+            assertThat(swapped).isTrue();
+            assertThat(target).hasContent("new");
+            assertThat(outside.secret()).hasContent("keep");
+            Files.delete(target);
+        }
+    }
+
+    @Test
+    @DisplayName("a file that is moved cannot be deleted or renamed by anybody else until it has its new name")
+    void aFileThatIsMovedIsHeld(@TempDir Path temp) throws IOException {
+        Assumptions.assumeTrue(WindowsPinnedDirectory.isSupported(), WIN32_ONLY);
+        Path source = Files.writeString(temp.resolve("source.txt"), "data");
+        BooleanSupplier deleteFirst = () -> {
+            assertThatThrownBy(() -> Files.delete(source)).isInstanceOf(FileSystemException.class);
+            return false;
+        };
+        try (PinnedDirectory pinned = WindowsPinnedDirectory.open(kernel("SetFileInformationByHandle", deleteFirst), temp)) {
+            pinned.moveWithin("source.txt", "moved.txt");
+            assertThat(pinned.listNames()).containsExactly("moved.txt");
+        }
+        assertThat(temp.resolve("moved.txt")).hasContent("data");
     }
 
     @Test

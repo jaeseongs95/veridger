@@ -165,7 +165,7 @@ class AttestationGateTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8099")
     @ParameterizedTest
-    @ValueSource(strings = {"", " ", "   ", "\t"})
+    @ValueSource(strings = {"", " ", "   "})
     @DisplayName("OPK-023: blank batch operationKey is refused VALIDATION_FAILED after attestation")
     void blankBatchKeyRefused(String operationKey, Scenario s) {
         assertBatchKeyRefused(s, operationKey);
@@ -178,14 +178,24 @@ class AttestationGateTest {
         assertBatchKeyRefused(s, "k".repeat(129));
     }
 
+    @Test
+    @DisplayName("OPK-023: a batch operationKey with a control character is refused VALIDATION_FAILED, which names the character")
+    void controlCharacterInBatchKeyRefused(Scenario s) {
+        assertBatchKeyRefused(s, "\t", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009");
+    }
+
     private static void assertBatchKeyRefused(Scenario s, String operationKey) {
+        assertBatchKeyRefused(s, operationKey, ValidationReason.MUST_BE_CHARS_RANGE, "1", "128");
+    }
+
+    private static void assertBatchKeyRefused(Scenario s, String operationKey, ValidationReason reason, String... reasonArgs) {
         String author = s.actorWith("issue");
         LedgerException failure = Expect.failure(() -> s.bean(BatchService.class).batch(author, operationKey, oneSave(s)),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(failure.args()).containsExactly("operationKey");
         assertThat(Expect.firstIssue(failure).path()).isEqualTo("operationKey");
-        assertThat(Expect.firstIssue(failure).reason()).isEqualTo(ValidationReason.MUST_BE_CHARS_RANGE);
-        assertThat(Expect.firstIssue(failure).reasonArgs()).containsExactly("1", "128");
+        assertThat(Expect.firstIssue(failure).reason()).isEqualTo(reason);
+        assertThat(Expect.firstIssue(failure).reasonArgs()).containsExactly(reasonArgs);
         assertThat(writtenBy(s, author)).isZero();
     }
 

@@ -9,7 +9,6 @@ import javax.sql.DataSource;
 import org.veridger.database.repository.HistoryMilestoneFillRepository;
 import org.veridger.database.repository.MigrationDataCheckRepository;
 import org.veridger.database.repository.MigrationDataCheckRepository.Conflict;
-import org.veridger.database.repository.MigrationDataCheckRepository.Refusal;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
 import org.veridger.database.repository.SchemaHistoryRepository.Row;
@@ -81,8 +80,7 @@ public class SchemaFileApplier {
      * @param attempt   the number of this attempt of the version (1 for the first, then one more than the highest recorded)
      * @param appliedAt the time of the row
      * @throws InfrastructureException SCHEMA_DATA_CONFLICT when a data check of the file finds rows; the transaction is rolled
-     *         back, claim included. SCHEMA_UPGRADE_UNFINISHED, in the same way, when the rows are those of an upgrade that an
-     *         earlier release did not finish
+     *         back, claim included
      * @throws org.springframework.dao.DataAccessException when a statement fails, or when the key of the attempt is taken by
      *         another runner (a {@code DuplicateKeyException}); the transaction is rolled back
      */
@@ -112,12 +110,6 @@ public class SchemaFileApplier {
         }
         String checks = String.join(", ", conflicts.stream().map(c -> c.check() + "=" + c.rows()).toList());
         long rows = conflicts.stream().mapToLong(Conflict::rows).sum();
-        if (conflicts.stream().anyMatch(c -> c.refusal() == Refusal.UPGRADE_UNFINISHED)) {
-            LOG.warn("V{} {} not applied: the upgrade of an earlier release is not finished: {}", file.version(),
-                    file.fileName(), checks);
-            throw new InfrastructureException(InfrastructureCode.SCHEMA_UPGRADE_UNFINISHED,
-                    List.of(String.valueOf(rows), UpgradePath.CURRENT.minimumRelease()));
-        }
         LOG.warn("V{} {} not applied: data checks found rows it would drop or orphan: {}", file.version(), file.fileName(),
                 checks);
         throw new InfrastructureException(InfrastructureCode.SCHEMA_DATA_CONFLICT,

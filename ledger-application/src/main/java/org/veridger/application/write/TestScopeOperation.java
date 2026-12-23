@@ -194,21 +194,7 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
         List<String> lost = present.stream().filter(id -> !selected.contains(id)).toList();
         int before = scopes.memberCount(owner);
         int members = before + gained.size() - lost.size();
-        if (before > 0 && !scoping.openOwners(List.of(owner)).isEmpty()) {
-            long unmet = 0;
-            if (!lost.isEmpty()) {
-                Map<String, TestStanding> standing = testGate
-                        .returnedAt(HistoryEntity.valueOf(owner.entity()), owner.id())
-                        .map(since -> standings.ofScope(project.value(), milestone.id(), lost, since))
-                        .orElseGet(() -> standings.ofScope(project.value(), milestone.id(), lost, null));
-                unmet = lost.stream()
-                        .filter(id -> !standing.getOrDefault(id, TestStanding.NOT_RUN).satisfied()).count();
-            }
-            if (unmet > 0 || members == 0) {
-                throw ValidationException.invalid("selector", ValidationReason.TEST_SCOPE_REDUCED, Long.toString(unmet),
-                        Integer.toString(before), Integer.toString(members));
-            }
-        }
+        requireNotReduced("selector", project.value(), milestone.id(), owner, before, members, lost);
 
         if (change.adds()) {
             scopes.insertSelector(touched);
@@ -227,6 +213,56 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
         return new TestScopeResult(WriteStatus.COMMITTED, project.value(),
                 HistoryEntity.valueOf(owner.entity()).token(), owner.id(), milestone.id(), change.action().token(),
                 touched.selectorNo(), members, lost.size(), historyId, ctx.author().value(), ctx.login());
+    }
+
+    /**
+     * Refuses at {@code path} a change that takes {@code lost} out of the scope of open work and leaves {@code members} of the
+     * {@code before} cases, when a lost case is not met yet or no case stays.
+     */
+    private void requireNotReduced(String path, String project, String milestoneId, TestScopeRepository.Owner owner, int before,
+            int members, List<String> lost) {
+        if (before == 0 || scoping.openOwners(List.of(owner)).isEmpty()) {
+            return;
+        }
+        long unmet = 0;
+        if (!lost.isEmpty()) {
+            Map<String, TestStanding> standing = testGate
+                    .returnedAt(HistoryEntity.valueOf(owner.entity()), owner.id())
+                    .map(since -> standings.ofScope(project, milestoneId, lost, since))
+                    .orElseGet(() -> standings.ofScope(project, milestoneId, lost, null));
+            unmet = lost.stream()
+                    .filter(id -> !standing.getOrDefault(id, TestStanding.NOT_RUN).satisfied()).count();
+        }
+        if (unmet > 0 || members == 0) {
+            throw ValidationException.invalid(path, ValidationReason.TEST_SCOPE_REDUCED, Long.toString(unmet),
+                    Integer.toString(before), Integer.toString(members));
+        }
+    }
+
+    /**
+     * Ends the test scope of a task that moves to another project: its selectors and members are of a milestone of the project
+     * it leaves. A move is refused where emptying the scope is. Each selector is one history row in the project it leaves. The
+     * caller holds the rows of both projects.
+     */
+    void endMoved(WriteContext ctx, TaskId task) {
+        TestScopeRepository.Owner owner = new TestScopeRepository.Owner(HistoryEntity.TASK.name(), task.value());
+        List<TestScopeRepository.Selector> selectors = scopes.selectors(owner);
+        if (selectors.isEmpty()) {
+            return;
+        }
+        // the selectors of one owner all read the same milestone
+        String project = selectors.getFirst().projectId();
+        TestMilestones.Milestone milestone = milestones.milestone(project, selectors.getFirst().milestoneId(), null);
+        List<String> members = List.copyOf(scopes.members(owner));
+        requireNotReduced("project_id", project, milestone.id(), owner, members.size(), 0, members);
+        scopes.changeMembers(owner, project, milestone.id(), List.of(), members);
+        for (TestScopeRepository.Selector selector : selectors) {
+            scopes.deleteSelector(owner, selector.selectorNo());
+            ChangeSet changes = ChangeSet.empty().with("milestone", milestone.name(), null)
+                    .with("selector", describe(selector), null);
+            ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_SCOPE, owner.id(), HistoryOp.EDIT, changes)
+                    .withOwner(owner.id()).withProject(project).ofMilestone(milestone.id()));
+        }
     }
 
     /** How a selector reads in the history: its number, mode, kind and pattern. */

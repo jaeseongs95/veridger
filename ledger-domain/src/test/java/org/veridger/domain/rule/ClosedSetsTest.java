@@ -171,7 +171,7 @@ class ClosedSetsTest {
         assertThatThrownBy(() -> CodeAttributes.of(tooLongCodeAttr))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {
                     assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
-                    assertThat(e.getCause()).isInstanceOf(ValidationException.class);
+                    assertThat(e.issues().getFirst().path()).isEqualTo("atrb01");
                 });
 
         ProjectAttrDef textDef = new ProjectAttrDef("notes", "메모", "Notes", AttributeFormat.TEXT, null,

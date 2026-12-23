@@ -48,7 +48,8 @@ function syncRulesEnforceInfo(set) {
   const guard = info.querySelector("[data-rules-check-guard]");
   if (guard) { guard.hidden = verifyRequired; }
   const summary = info.querySelector("[data-rules-enforce-summary]");
-  if (summary && info.dataset.msgPattern) {
+  // without the version of the page the sentence that the server wrote stays
+  if (summary && info.dataset.msgPattern && info.dataset.minHook) {
     summary.textContent = info.dataset.msgPattern
       .replace("{0}", info.dataset.minHook)
       .replace("{1}", unacked);

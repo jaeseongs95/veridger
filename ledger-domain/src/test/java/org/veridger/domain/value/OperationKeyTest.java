@@ -42,6 +42,10 @@ class OperationKeyTest {
             assertThat(OperationKey.find(bad)).isEmpty();
             assertThat(new OperationKey(bad).value()).isEqualTo(bad);
         }
+        for (String bad : List.of("\t\n", "\u202E" + "k".repeat(200))) {
+            assertThat(onlyIssue(Expect.invalid(() -> OperationKey.parse(bad))).reason())
+                    .as("the character comes before the blank and the length").isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
+        }
         assertThat(OperationKey.parse(" key ").value()).isEqualTo(" key ");
     }
 
@@ -52,7 +56,7 @@ class OperationKeyTest {
         ValidationIssue required = onlyIssue(Expect.invalid(() -> OperationKey.parse(null)));
         assertThat(required.path()).isEqualTo("operationKey");
         assertThat(required.reason()).isEqualTo(ValidationReason.REQUIRED);
-        for (String bad : List.of("", " ", "   ", "\t\n", "k".repeat(129), "k".repeat(1000))) {
+        for (String bad : List.of("", " ", "   ", "k".repeat(129), "k".repeat(1000), "\uD83D\uDE00".repeat(129))) {
             ValidationIssue issue = onlyIssue(Expect.invalid(() -> OperationKey.parse(bad)));
             assertThat(issue.path()).as("path of '%s'", bad).isEqualTo("operationKey");
             assertThat(issue.reason()).isEqualTo(ValidationReason.MUST_BE_CHARS_RANGE);
@@ -62,7 +66,7 @@ class OperationKeyTest {
         }
         assertThat(OperationKey.find(null)).isEmpty();
         assertThat(OperationKey.find("k".repeat(128))).hasValue(OperationKey.parse("k".repeat(128)));
-        for (String ok : List.of("k", "k".repeat(128), "not-a-uuid", "1-1-1-1-1", "한글 키 01",
+        for (String ok : List.of("k", "k".repeat(128), "\uD83D\uDE00".repeat(128), "not-a-uuid", "1-1-1-1-1", "한글 키 01",
                 UUID.randomUUID().toString())) {
             assertThat(OperationKey.parse(ok).value()).isEqualTo(ok);
             assertThat(OperationKey.parse(ok)).hasToString(ok);

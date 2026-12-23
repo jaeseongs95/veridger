@@ -15,6 +15,7 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.veridger.files.PathGuards;
 import org.veridger.files.PinnedDirectory;
+import org.veridger.files.ServiceFileText;
 import org.veridger.hook.install.HookAutostart.AutostartEntry;
 import org.veridger.hook.install.HookAutostart.SchedulerKind;
 
@@ -59,38 +60,6 @@ public final class HookAutostartFiles {
         return homeDir.resolve("Library").resolve("LaunchAgents").resolve(label + ".plist");
     }
 
-    /**
-     * Quotes one word for a {@code systemd.service(5)} command line inside double quotes, escaping {@code \},
-     * {@code "}, {@code %}, and {@code $}.
-     */
-    public static String systemdWord(String value) {
-        PinnedDirs.rejectControlBreaks(value, "systemd argument");
-        String escaped = value
-                .replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("%", "%%")
-                .replace("$", "$$");
-        return "\"" + escaped + "\"";
-    }
-
-    /** Escapes text content for an XML element value. */
-    public static String xmlText(String value) {
-        PinnedDirs.rejectControlBreaks(value, "xml text");
-        StringBuilder out = new StringBuilder(value.length());
-        for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
-            switch (c) {
-                case '&' -> out.append("&amp;");
-                case '<' -> out.append("&lt;");
-                case '>' -> out.append("&gt;");
-                case '"' -> out.append("&quot;");
-                case '\'' -> out.append("&apos;");
-                default -> out.append(c);
-            }
-        }
-        return out.toString();
-    }
-
     /** Renders the {@code systemd --user} unit file starting and stopping the resident hook program. */
     public static String renderSystemdUnit(String javaExecutable, List<String> jvmFlags, String jarPath) {
         Objects.requireNonNull(javaExecutable, "javaExecutable");
@@ -102,7 +71,7 @@ public final class HookAutostartFiles {
             if (i > 0) {
                 words.append(' ');
             }
-            words.append(systemdWord(base.get(i)));
+            words.append(ServiceFileText.systemdWord(base.get(i)));
         }
         return SYSTEMD_HEADER + "\n"
                 + "[Unit]\n"
@@ -132,11 +101,11 @@ public final class HookAutostartFiles {
                 + "\"https://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n");
         out.append("<plist version=\"1.0\">\n");
         out.append("<dict>\n");
-        out.append("  <key>Label</key><string>").append(xmlText(label)).append("</string>\n");
+        out.append("  <key>Label</key><string>").append(ServiceFileText.xmlText(label)).append("</string>\n");
         out.append("  <key>ProgramArguments</key>\n");
         out.append("  <array>\n");
         for (String word : command) {
-            out.append("    <string>").append(xmlText(word)).append("</string>\n");
+            out.append("    <string>").append(ServiceFileText.xmlText(word)).append("</string>\n");
         }
         out.append("  </array>\n");
         out.append("  <key>RunAtLoad</key><true/>\n");

@@ -85,7 +85,7 @@ public class HistoryRedaction {
                 farEnds.put(id, end);
                 ids.add(end.record().id());
             } else if (row.entity() == HistoryEntity.ISSUE) {
-                List<Named> merged = texts(row, MERGED_INTO, withBefore).stream()
+                List<Named> merged = texts(row, MERGED_INTO).stream()
                         .map(issue -> new Named(HistoryEntity.ISSUE, issue)).toList();
                 merges.put(id, merged);
                 merged.forEach(issue -> ids.add(issue.id()));
@@ -107,12 +107,13 @@ public class HistoryRedaction {
                 Set<String> hidden = new HashSet<>();
                 merges.getOrDefault(id, List.of()).stream().filter(issue -> !isReadable(issue, records, projects))
                         .forEach(issue -> hidden.add(issue.id()));
-                texts(row, PROJECT_ID, withBefore).stream()
+                texts(row, PROJECT_ID).stream()
                         .filter(project -> projects.stream().noneMatch(read -> Objects.equals(read.value(), project)))
                         .forEach(hidden::add);
-                if (before != null && json.texts(before, PROJECT_ID).stream().anyMatch(hidden::contains)) {
+                JsonDocument stored = row.beforeData();
+                if (stored != null && json.texts(stored, PROJECT_ID).stream().anyMatch(hidden::contains)) {
                     // the milestone that a criterion had there is a record of that project too
-                    hidden.addAll(json.texts(before, MILESTONE_ID));
+                    hidden.addAll(json.texts(stored, MILESTONE_ID));
                 }
                 shown.put(id, new Shown(row.entityId(), without(row.changes(), hidden),
                         before == null ? null : without(before, hidden)));
@@ -134,9 +135,10 @@ public class HistoryRedaction {
                 text -> hidden.contains(text) ? HIDDEN : text);
     }
 
-    private List<String> texts(HistoryEntry row, String field, boolean withBefore) {
+    /** What the row holds in {@code field}, its {@code before_data} included, whether or not the reader gets that document. */
+    private List<String> texts(HistoryEntry row, String field) {
         List<String> texts = new ArrayList<>(json.texts(row.changes(), field));
-        if (withBefore && row.beforeData() != null) {
+        if (row.beforeData() != null) {
             texts.addAll(json.texts(row.beforeData(), field));
         }
         return texts;

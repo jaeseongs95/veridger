@@ -45,7 +45,8 @@ record CaseResult(RunResult total, int partCount, List<Part> parts) {
 
     /** The result of the runs of a test; the runs of one part are one result, as nothing tells them apart. */
     static CaseResult ofRuns(List<Part> runs) {
-        List<Part> parts = joinedByKey(runs);
+        List<Part> parts = joinedByKey(runs).stream()
+                .map(part -> new Part(part.variant(), part.name(), part.result().ofPart())).toList();
         return new CaseResult(RunResult.join(runs.stream().map(Part::result).toList()), parts.size(), kept(parts));
     }
 

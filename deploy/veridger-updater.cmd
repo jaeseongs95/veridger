@@ -6,11 +6,14 @@ rem replace the installed ledger-cli.jar (Windows locks a JAR while it runs). Th
 rem monotonic version checks, HTTPS fetch of the release files, the check of their signature with the release key that the
 rem JAR pins, SHA-256 verification, backup, optional schema migration, service restart, health polling, and rollback.
 setlocal EnableExtensions DisableDelayedExpansion
-set "__APPDIR__=" & set "ERRORLEVEL=" & set "RANDOM="
+set "__APPDIR__=" & set "CD=" & set "ERRORLEVEL=" & set "RANDOM="
 set "VU_SYSDIR=%__APPDIR__:~0,-1%"
 for %%I in ("%VU_SYSDIR%\..") do set "SystemRoot=%%~fI"
-set "windir=%SystemRoot%" & set "VU_SYS32=%SystemRoot%\System32"
-set "ComSpec=%VU_SYS32%\cmd.exe" & set "VU_FINDSTR=%VU_SYS32%\findstr.exe"
+set "windir=%SystemRoot%" & set "ComSpec=%SystemRoot%\System32\cmd.exe"
+rem A variable of the caller whose name starts like the names below would be taken for one of this script.
+for /f "delims==" %%V in ('set VU_ 2^>nul') do set "%%V="
+set "VU_SYS32=%SystemRoot%\System32"
+set "VU_FINDSTR=%VU_SYS32%\findstr.exe"
 set "VU_ICACLS=%VU_SYS32%\icacls.exe" & set "VU_WHOAMI=%VU_SYS32%\whoami.exe"
 set "JVMOPTS=-Duser.timezone=UTC"
 
@@ -23,18 +26,21 @@ set "VU_LIB=" & set "VU_ETC=" & set "VU_JAVA=" & set "VU_KEY=" & set "VU_CHK=" &
 call :make_stage || exit /b 1
 
 rem The interpreter takes everything after "rem *" as text, so this writes the arguments without acting on any of them.
+rem Only the body of a "for" is written, and a "for" replaces its own variable in the arguments: a percent sign that one line
+rem loses this way stays in the other one, which has another variable.
 set "PROMPT=A"
 > "%VU_STAGE%\arguments" (
   @echo on
   for %%b in (1) do rem * #%*#
+  for %%c in (1) do rem * #%*#
   @echo off
 )
 "%VU_FINDSTR%" /l /c:"rem * #" "%VU_STAGE%\arguments" >nul
 if not "%ERRORLEVEL%"=="0" goto :refused
 "%VU_FINDSTR%" /r "[&|<>^%%!]" "%VU_STAGE%\arguments" >nul
 if not "%ERRORLEVEL%"=="1" goto :refused
-rem A line of the interpreter holds 8191 characters, and a line below holds the arguments up to three times.
-for %%I in ("%VU_STAGE%\arguments") do if %%~zI GTR 2600 goto :refused
+rem A line of the interpreter holds 8191 characters, and a line below holds the arguments up to three times; the file has them twice.
+for %%I in ("%VU_STAGE%\arguments") do if %%~zI GTR 5200 goto :refused
 
 set "VU_RAW="
 set VU_RAW=%1
@@ -87,13 +93,13 @@ call :check_positive || (echo veridger-updater.cmd: invalid health-ceiling& goto
 call :check_repo || (echo veridger-updater.cmd: invalid repo& goto :done)
 if not defined VU_LIB set "VU_LIB=C:\ProgramData\%VU_NAME%\lib"
 if not defined VU_ETC set "VU_ETC=C:\ProgramData\%VU_NAME%\etc"
-for %%P in ("%VU_LIB%" "%VU_ETC%" "%VU_ETC%\update" "%VU_ETC%\update\request.properties" "%VU_LIB%\ledger-cli.jar" "%VU_LIB%\.updater-java") do (set "VU_CHK=%%~P" & call :check_path || goto :done)
+for %%P in ("%VU_LIB%" "%VU_ETC%" "%VU_ETC%\update" "%VU_ETC%\update\request.properties" "%VU_LIB%\ledger-cli.jar" "%VU_LIB%\.updater-java") do (set "VU_CHK=%%~P" & call :check_path "host path" || goto :done)
 if not exist "%VU_LIB%\ledger-cli.jar" (echo veridger-updater.cmd: missing ledger-cli.jar& goto :done)
 if not defined VU_JAVA if not exist "%VU_LIB%\.updater-java" (echo veridger-updater.cmd: missing .updater-java& goto :done)
 if not defined VU_JAVA for /f "usebackq delims=" %%L in ("%VU_LIB%\.updater-java") do if not defined VU_JAVA set "VU_JAVA=%%L"
 if not defined VU_JAVA (echo veridger-updater.cmd: Java path is empty& goto :done)
 set "VU_CHK=%VU_JAVA%"
-call :check_path || goto :done
+call :check_path "--java" || goto :done
 if not exist "%VU_JAVA%" (echo veridger-updater.cmd: Java executable not found& goto :done)
 copy /b /y "%VU_LIB%\ledger-cli.jar" "%VU_STAGE%\ledger-cli.jar" >nul || (echo veridger-updater.cmd: failed to copy ledger-cli.jar& goto :done)
 rem The update may replace this script while it runs, so the interpreter reads the rest of it as one block before Java starts.
@@ -102,28 +108,36 @@ setlocal EnableDelayedExpansion
 (
   "%VU_JAVA%" %JVMOPTS% -jar "%VU_STAGE%\ledger-cli.jar" host-update apply --name="%VU_NAME%" --lib="%VU_LIB%" --etc="%VU_ETC%" --mcp-port="%VU_MCP-PORT%" --admin-port="%VU_ADMIN-PORT%" --repo="%VU_REPO%" --health-ceiling="%VU_HEALTH-CEILING%" --java="%VU_JAVA%"
   set "VU_RC=!ERRORLEVEL!"
-  rmdir /s /q "%VU_STAGE%" >nul 2>&1
+  rmdir /s /q "%VU_OUTER%" >nul 2>&1
   exit /b !VU_RC!
 )
 :done
-if exist "%VU_STAGE%" rmdir /s /q "%VU_STAGE%" >nul 2>&1
+if exist "%VU_OUTER%" rmdir /s /q "%VU_OUTER%" >nul 2>&1
 exit /b %VU_RC%
 
 :make_stage
 rem Nobody else can write in either parent (the Windows folder with administrator rights, the local data of the user
-rem without them), so nobody can replace the directory between its creation and its access list.
+rem without them), so nobody can replace the outer folder. cmd.exe cannot make a folder together with its access list, so the
+rem outer one has the rights of its parent for a moment; the files go into a folder that is made inside it once it is closed.
 set "VU_ID=veridger-update-%RANDOM%-%RANDOM%-%RANDOM%" & set "VU_ACCESS="
-set "VU_STAGE=%SystemRoot%\%VU_ID%"
-mkdir "%VU_STAGE%" >nul 2>&1 && goto :protect_stage
+set "VU_CHK=%SystemRoot%"
+call :check_links "Windows folder" || exit /b 1
+set "VU_OUTER=%SystemRoot%\%VU_ID%"
+mkdir "%VU_OUTER%" >nul 2>&1 && goto :protect_stage
 if not defined LOCALAPPDATA (echo veridger-updater.cmd: LOCALAPPDATA is not set& exit /b 1)
-set "VU_STAGE=%LOCALAPPDATA%\%VU_ID%"
-mkdir "%VU_STAGE%" >nul 2>&1 || (echo veridger-updater.cmd: could not create a private directory& exit /b 1)
-for /f "tokens=2 delims=," %%S in ('"%VU_WHOAMI%" /user /fo csv /nh') do set VU_ACCESS="*%%~S:(OI)(CI)F"
-if not defined VU_ACCESS (rmdir "%VU_STAGE%" & echo veridger-updater.cmd: cannot read current user SID& exit /b 1)
+set "VU_CHK=%LOCALAPPDATA%"
+call :check_links "LOCALAPPDATA" || exit /b 1
+set "VU_OUTER=%LOCALAPPDATA%\%VU_ID%"
+mkdir "%VU_OUTER%" >nul 2>&1 || (echo veridger-updater.cmd: could not create a private directory& exit /b 1)
+rem The SID is the second quoted text; the first, the name of the user, can have a comma.
+for /f tokens^=3^ delims^=^" %%S in ('"%VU_WHOAMI%" /user /fo csv /nh') do set VU_ACCESS="*%%S:(OI)(CI)F"
+if not defined VU_ACCESS (rmdir "%VU_OUTER%" & echo veridger-updater.cmd: cannot read current user SID& exit /b 1)
 :protect_stage
-"%VU_ICACLS%" "%VU_STAGE%" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" %VU_ACCESS% >nul || (rmdir "%VU_STAGE%" & echo veridger-updater.cmd: failed to protect the private directory& exit /b 1)
+"%VU_ICACLS%" "%VU_OUTER%" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" %VU_ACCESS% >nul || (rmdir "%VU_OUTER%" & echo veridger-updater.cmd: failed to protect the private directory& exit /b 1)
+set "VU_STAGE=%VU_OUTER%\files"
+mkdir "%VU_STAGE%" || (rmdir /s /q "%VU_OUTER%" & exit /b 1)
 set "VU_CHK=%VU_STAGE%"
-call :check_path || (rmdir /s /q "%VU_STAGE%" & exit /b 1)
+call :check_path "private directory" || (rmdir /s /q "%VU_OUTER%" & exit /b 1)
 exit /b 0
 
 :check_path
@@ -134,15 +148,21 @@ set VU_CHK> "%VU_STAGE%\value" || exit /b 1
 if not "%ERRORLEVEL%"=="1" (echo veridger-updater.cmd: refused path& exit /b 1)
 set "VU_NORM=%VU_CHK:\=/%"
 if not "%VU_NORM:~1,2%"==":/" (echo veridger-updater.cmd: expected absolute drive path& exit /b 1)
-for %%I in ("%VU_CHK%") do set "VU_CUR=%%~fI"
-:ancestor_loop
-if not "%VU_CUR:~3,1%"=="" if "%VU_CUR:~-1%"=="\" set "VU_CUR=%VU_CUR:~0,-1%"
-set "VU_ATTR=" & for %%I in ("%VU_CUR%") do set "VU_ATTR=%%~aI"
-if not defined VU_ATTR set "VU_ATTR=absent"
-if not "%VU_ATTR:l=%"=="%VU_ATTR%" (echo veridger-updater.cmd: refused reparse point: "%VU_CUR%"& exit /b 1)
-for %%I in ("%VU_CUR%\..") do set "VU_NEXT=%%~fI"
-if /i "%VU_NEXT%"=="%VU_CUR%" exit /b 0
-set "VU_CUR=%VU_NEXT%" & goto :ancestor_loop
+:check_links
+rem Goes down from the drive, so a link is found also when the path steps back from it with "..".
+set "VU_REST=%VU_CHK:/=\%"
+if "%VU_REST:~0,1%"=="\" set "VU_REST=%CD:~0,2%%VU_REST%"
+if not "%VU_REST:~1,1%"==":" set "VU_REST=%CD%\%VU_REST%"
+if not "%VU_REST:~1,2%"==":\" (echo veridger-updater.cmd: "%~1" must resolve to a drive path& exit /b 1)
+set "VU_CUR=%VU_REST:~0,3%" & set "VU_REST=%VU_REST:~3%"
+:link_loop
+set "VU_KIND=" & for %%I in ("%VU_CUR%") do set "VU_KIND=%%~aI"
+if not defined VU_KIND set "VU_KIND=absent"
+if not "%VU_KIND:l=%"=="%VU_KIND%" (echo veridger-updater.cmd: "%~1" crosses a link or junction: "%VU_CUR%"& exit /b 1)
+set "VU_STEP=" & for /f "eol=\ tokens=1* delims=\" %%A in ("%VU_REST%") do (set "VU_STEP=%%A" & set "VU_REST=%%B")
+if not defined VU_STEP exit /b 0
+if not "%VU_CUR:~-1%"=="\" set "VU_CUR=%VU_CUR%\"
+set "VU_CUR=%VU_CUR%%VU_STEP%" & goto :link_loop
 
 :check_name
 set VU_NAME> "%VU_STAGE%\value" || exit /b 1
@@ -169,5 +189,7 @@ exit /b 0
 set VU_REPO> "%VU_STAGE%\value" || exit /b 1
 "%VU_FINDSTR%" /r /c:"\.\." /c:"=/" /c:"=\./" /c:"/$" /c:"/\.$" "%VU_STAGE%\value" >nul
 if not "%ERRORLEVEL%"=="1" exit /b 1
-"%VU_FINDSTR%" /r /x /c:"VU_REPO=[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-]*/[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-]*" "%VU_STAGE%\value" >nul
-exit /b %ERRORLEVEL%
+"%VU_FINDSTR%" /r /x /c:"VU_REPO=[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-]*/[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-]*" "%VU_STAGE%\value" >nul || exit /b 1
+for /f "tokens=1,2 delims=/" %%A in ("%VU_REPO%") do (set "VU_OWNER=%%A" & set "VU_PROJECT=%%B")
+if not "%VU_OWNER:~100%%VU_PROJECT:~100%"=="" exit /b 1
+exit /b 0

@@ -10,6 +10,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import java.io.IOException;
+import java.nio.charset.CharacterCodingException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -126,6 +127,24 @@ class CiUploadClientBoundaryTest {
     }
 
     @Test
+    @DisplayName("an OIDC token file with a byte that is no UTF-8 is refused, and no changed token is sent")
+    void refusesADamagedTokenFile() throws Exception {
+        Path payload = Files.writeString(tmp.resolve("results.ndjson"), "{}\n");
+        Path token = Files.write(tmp.resolve("damaged.jwt"), new byte[] {'a', '.', (byte) 0xFF, '.', 'c'});
+        CiUploadClient uploader = client(new MockEnvironment(), mock(TestUploadClient.class));
+
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.json(200, "{\"access_token\":\"vdc_ok\"}"))) {
+            assertThatThrownBy(() -> uploader.upload(new CiUploadClient.Request(payload, "TEST_NDJSON", "DEMO", null, null,
+                    null, null, false, true, token, server.url(), OPERATION_KEY)))
+                    .isInstanceOfSatisfying(FailureException.class, refused -> {
+                        assertThat(refused.code()).isEqualTo(ErrorCode.INVALID_ENCODING);
+                        assertThat(refused.getCause()).isInstanceOf(CharacterCodingException.class);
+                    });
+            assertThat(server.requests()).isEmpty();
+        }
+    }
+
+    @Test
     @DisplayName("an OIDC token file behind a link, or reached by a step back over one, is refused and never sent")
     void refusesATokenFileBehindALink() throws Exception {
         Path payload = Files.writeString(tmp.resolve("results.ndjson"), "{}\n");
@@ -226,7 +245,7 @@ class CiUploadClientBoundaryTest {
                     null, null, null, null, false, true, null, server.url(), OPERATION_KEY)))
                     .isInstanceOfSatisfying(FailureException.class, f -> {
                         assertThat(f.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
-                        assertThat(f.arguments()).contains("AnswerTooLarge");
+                        assertThat(f.arguments()).containsExactly(server.url(), "AnswerTooLarge");
                     });
 
             resultsReply.set(Reply.truncated("{\"state\":\"PUB".getBytes()));
@@ -235,6 +254,8 @@ class CiUploadClientBoundaryTest {
                     .isInstanceOfSatisfying(FailureException.class, failure -> {
                         assertThat(failure.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
                         assertThat(failure.getCause()).isInstanceOf(IOException.class);
+                        assertThat(failure.arguments()).containsExactly(server.url(),
+                                failure.getCause().getClass().getSimpleName());
                     });
         }
     }

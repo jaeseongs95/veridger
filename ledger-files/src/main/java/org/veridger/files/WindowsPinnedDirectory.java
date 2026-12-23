@@ -7,6 +7,7 @@ import com.sun.jna.Native;
 import com.sun.jna.Pointer;
 import com.sun.jna.ptr.IntByReference;
 import com.sun.jna.win32.StdCallLibrary;
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
@@ -37,13 +38,19 @@ import org.jspecify.annotations.Nullable;
  * <p>Opens the directory handle with {@code FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT} and omits
  * {@code FILE_SHARE_DELETE} so the kernel prevents renaming or deleting the pinned directory while open. The folders above it
  * are opened one by one from the root, and the final path the kernel reports for each must lie directly below the one before,
- * so a handle that was led to another place is refused. Every child path is derived from the canonical
+ * so a handle that was led to another place is refused; a drive has to be the drive that was asked for, or one that
+ * {@code subst} made for the folder that is opened. Every child path is derived from the canonical
  * {@code GetFinalPathNameByHandleW} prefix and every child handle is opened with {@code FILE_FLAG_OPEN_REPARSE_POINT}. A file
  * that has a second name (a hard link) is refused by its open handle.
  *
  * <p>Renames and deletions execute via {@code SetFileInformationByHandle} on the very handle that was checked, never by the
  * path of the source. A rename acts on the directory entry of its target: it never follows it, and the kernel refuses to put a
- * file over a directory.
+ * file over a directory. The file that is replaced is looked at right before, but not held: the kernel replaces no file of
+ * which a handle is open that forbids its deletion, not even a handle of this process. An entry that takes the place of the
+ * checked file between the look and the rename is therefore replaced as well; what it leads to is never changed.
+ *
+ * <p>No sharing mode keeps a second name (a hard link) away from an open file. A new file is therefore checked before its first
+ * byte and again before it gets its name, and one that is discarded is emptied first, so no other name of it keeps the content.
  *
  * <p>Every path is given to the kernel in its extended-length form ({@code \\?\}), so a path of 260 characters or more is
  * opened as {@link PathGuards} read it.
@@ -76,6 +83,7 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
     /** Members of {@code FILE_INFO_BY_HANDLE_CLASS}. */
     static final int FILE_RENAME_INFO = 3;
     static final int FILE_DISPOSITION_INFO = 4;
+    static final int FILE_END_OF_FILE_INFO = 6;
     static final int FILE_RENAME_INFO_EX = 22;
 
     static final int FILE_RENAME_FLAG_REPLACE_IF_EXISTS = 0x00000001;
@@ -104,12 +112,15 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
      */
     private static final int FIND_NAME_OFFSET = 11 * Integer.BYTES;
     private static final int FIND_NAME_CHARS = 260;
+    private static final int FIND_SHORT_NAME_OFFSET = FIND_NAME_OFFSET + FIND_NAME_CHARS * Character.BYTES;
     private static final int FIND_SHORT_NAME_CHARS = 14;
-    private static final int FIND_DATA_BYTES = FIND_NAME_OFFSET + (FIND_NAME_CHARS + FIND_SHORT_NAME_CHARS) * Character.BYTES;
+    private static final int FIND_DATA_BYTES = FIND_SHORT_NAME_OFFSET + FIND_SHORT_NAME_CHARS * Character.BYTES;
 
     private static final String EXTENDED = "\\\\?\\";
     private static final String EXTENDED_UNC = "\\\\?\\UNC\\";
     private static final String UNC = "\\\\";
+    /** How the object manager names the folder of a substituted drive. */
+    private static final String SUBSTITUTED = "\\??\\";
 
     private static final int SHARE_ALL = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
     /** Opens the entry itself, a directory as well as a file, and never what a reparse point names. */
@@ -149,11 +160,23 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
     }
 
     static WindowsPinnedDirectory open(Path directory) throws IOException {
+        return open(kernel(), directory, true);
+    }
+
+    /** The identity of the entry {@code file}, of a link itself and not of what it names. */
+    static Object fileKey(Path file) throws IOException {
+        try (OpenHandle opened = openHandle(kernel(), extendedPath(file.toAbsolutePath()), FILE_READ_ATTRIBUTES, SHARE_ALL,
+                OPEN_EXISTING, THE_ENTRY_ITSELF)) {
+            return opened.info().identity();
+        }
+    }
+
+    private static Kernel32 kernel() {
         Kernel32 kernel = Functions.KERNEL32;
         if (kernel == null) {
             throw new UnsupportedOperationException("Win32 kernel32 native boundary is not available on this host");
         }
-        return open(kernel, directory, true);
+        return kernel;
     }
 
     /** Package-private seam allowing deterministic unit tests with a fake {@link Kernel32} implementation. */
@@ -177,7 +200,7 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
                 FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_EXISTING, THE_ENTRY_ITSELF)) {
             ByHandleFileInformation info = opened.info();
             requirePlainDirectory(info, target);
-            String canonical = requireDirectlyBelow(above, opened.finalPath(), target);
+            String canonical = requireDirectlyBelow(kernel, above, opened.finalPath(), target);
             FileIdentity identity = info.identity();
             String openPath = extendedPath(logicalPath);
             requireSameDirectory(kernel, openPath, canonical, identity);
@@ -237,9 +260,11 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         // one handle writes the file, renames it or deletes it: no step finds the file by its path again
         try (OpenHandle temp = protection == null ? createFile(tempPath) : createProtected(tempName, protection);
                 Unfinished unfinished = new Unfinished(temp)) {
+            requirePlainFile(temp.info(), tempPath);
             if (protection != null) {
                 // the handle lets nobody rename, replace or delete the file, so its path leads to it and to nothing else
                 protection.settle(path.resolve(tempName));
+                requirePlainFile(temp.info(), tempPath);
             }
             try (ContentOutput out = new ContentOutput((bytes, offset, length) -> writeAll(temp, bytes, offset, length))) {
                 content.writeTo(out);
@@ -262,14 +287,16 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
     /**
      * Creates the file {@code name} with the attributes of {@code protection}, which {@code java.nio} hands to the system with the
      * creation, and opens it for the rest of the write. What is opened has to be the file that was created: a byte written
-     * through the first channel has to show in the size that the handle tells, and to go again with it.
+     * through the first channel has to show in the size that the handle tells, and to go again with it. The handle shares no read:
+     * nobody can have the file open to read it from before its protection is settled. It shares the write with the first channel.
      */
     private OpenHandle createProtected(String name, NewFile.Protection protection) throws IOException {
         String target = childPath(name);
-        try (Created created = new Created(path.resolve(name));
-                SeekableByteChannel channel = Files.newByteChannel(created.file, CREATE_TO_WRITE, protection.fileAttributes());
-                OpenHandle opened = openHandle(kernel, target, GENERIC_WRITE | DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                        OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_WRITE_THROUGH)) {
+        try (Created created = new Created(name);
+                SeekableByteChannel channel = Files.newByteChannel(path.resolve(name), CREATE_TO_WRITE,
+                        protection.fileAttributes());
+                OpenHandle opened = openHandle(kernel, target, GENERIC_WRITE | DELETE, FILE_SHARE_WRITE, OPEN_EXISTING,
+                        FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_WRITE_THROUGH)) {
             requireSize(opened, 0);
             channel.write(ByteBuffer.allocate(1));
             requireSize(opened, 1);
@@ -286,14 +313,14 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         }
     }
 
-    /** A new file that no handle deletes yet: deleted unless it was handed over to one. */
-    private static final class Created implements AutoCloseable {
+    /** A new, still empty file that no handle deletes yet: deleted unless it was handed over to one. */
+    private final class Created implements AutoCloseable {
 
-        private final Path file;
+        private final String name;
         private boolean handedOver;
 
-        Created(Path file) {
-            this.file = file;
+        Created(String name) {
+            this.name = name;
         }
 
         void handOver() {
@@ -303,7 +330,7 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         @Override
         public void close() throws IOException {
             if (!handedOver) {
-                Files.deleteIfExists(file);
+                deleteIfExists(name);
             }
         }
     }
@@ -316,8 +343,8 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         ensureOpen();
         verifyUnchanged();
         String source = childPath(sourceName);
-        try (OpenHandle file = requirePresent(openIfPresent(kernel, source, DELETE | FILE_READ_ATTRIBUTES, SHARE_ALL,
-                THE_ENTRY_ITSELF | FILE_FLAG_WRITE_THROUGH), sourceName)) {
+        try (OpenHandle file = requirePresent(openIfPresent(kernel, source, DELETE | FILE_READ_ATTRIBUTES,
+                FILE_SHARE_READ | FILE_SHARE_WRITE, THE_ENTRY_ITSELF | FILE_FLAG_WRITE_THROUGH), sourceName)) {
             requirePlainFile(file.info(), source);
             if (!Objects.equals(sourceName, targetName)) {
                 rename(file, childPath(targetName), existing);
@@ -373,34 +400,41 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         verifyUnchanged();
         String pattern = childPath("*");
         List<String> names = new ArrayList<>();
-        try (Memory widePattern = toWideStringMemory(pattern); Memory findData = new Memory(FIND_DATA_BYTES)) {
-            Pointer found = kernel.FindFirstFileW(widePattern, findData);
-            if (found == null || isInvalidHandle(found)) {
-                int error = Native.getLastError();
-                if (error == ERROR_FILE_NOT_FOUND) {
-                    return List.of();
+        try (Memory findData = new Memory(FIND_DATA_BYTES); Search search = search(kernel, pattern, findData)) {
+            if (search == null) {
+                return List.of();
+            }
+            do {
+                String name = foundText(findData, FIND_NAME_OFFSET, FIND_NAME_CHARS);
+                if (!".".equals(name) && !"..".equals(name)) {
+                    names.add(name);
                 }
-                throw failure("FindFirstFileW", error, pattern);
-            }
-            try (Search search = new Search(kernel, found, pattern)) {
-                do {
-                    String name = foundName(findData);
-                    if (!".".equals(name) && !"..".equals(name)) {
-                        names.add(name);
-                    }
-                } while (search.next(findData));
-            }
+            } while (search.next(findData));
         }
         Collections.sort(names);
         return List.copyOf(names);
     }
 
-    /** The name that a directory search wrote into its {@code WIN32_FIND_DATAW}, up to the NUL. */
-    private static String foundName(Memory findData) {
-        char[] name = new char[FIND_NAME_CHARS];
-        findData.getByteBuffer(FIND_NAME_OFFSET, (long) FIND_NAME_CHARS * Character.BYTES).order(ByteOrder.LITTLE_ENDIAN)
-                .asCharBuffer().get(name);
-        return Native.toString(name);
+    /** Starts a directory search, whose first entry is then in {@code findData}; {@code null} when nothing matches. */
+    private static @Nullable Search search(Kernel32 kernel, String pattern, Memory findData) throws IOException {
+        try (Memory widePattern = toWideStringMemory(pattern)) {
+            Pointer found = kernel.FindFirstFileW(widePattern, findData);
+            if (found != null && isValidHandle(found)) {
+                return new Search(kernel, found, pattern);
+            }
+            int error = Native.getLastError();
+            if (error == ERROR_FILE_NOT_FOUND) {
+                return null;
+            }
+            throw failure("FindFirstFileW", error, pattern);
+        }
+    }
+
+    /** A name that a directory search wrote into its {@code WIN32_FIND_DATAW}, up to the NUL. */
+    private static String foundText(Memory findData, int offset, int chars) {
+        char[] text = new char[chars];
+        findData.getByteBuffer(offset, (long) chars * Character.BYTES).order(ByteOrder.LITTLE_ENDIAN).asCharBuffer().get(text);
+        return Native.toString(text);
     }
 
     @Override
@@ -481,7 +515,7 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
             try (OpenHandle opened = openHandle(kernel, folder, FILE_READ_ATTRIBUTES, SHARE_ALL, OPEN_EXISTING,
                     THE_ENTRY_ITSELF)) {
                 requirePlainDirectory(opened.info(), folder);
-                above = requireDirectlyBelow(above, opened.finalPath(), folder);
+                above = requireDirectlyBelow(kernel, above, opened.finalPath(), folder);
             }
         }
         return above;
@@ -489,22 +523,54 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
 
     /**
      * Requires {@code actual}, the final path of the handle opened for {@code target}, to be the entry of that name directly
-     * below {@code above}; a root ({@code above} is {@code null}) is where the kernel says it is, as a substituted drive is.
+     * below {@code above}; a root ({@code above} is {@code null}) has to be itself, or the folder of a substituted drive.
      * The name may differ in case, and a short name ({@code PROGRA~1}) is reported as the long one.
      */
-    private static String requireDirectlyBelow(@Nullable String above, String actual, String target)
-            throws FileSystemException {
+    private static String requireDirectlyBelow(Kernel32 kernel, @Nullable String above, String actual, String target)
+            throws IOException {
+        boolean named;
         if (above == null) {
-            return actual;
+            named = sameFolder(actual, target) || isSubstituted(kernel, actual, target);
+        } else {
+            String prefix = withSeparator(above);
+            String asked = target.substring(target.lastIndexOf('\\') + 1);
+            String name = actual.startsWith(prefix) ? actual.substring(prefix.length()) : "";
+            named = !name.isEmpty() && name.indexOf('\\') < 0
+                    && (name.equalsIgnoreCase(asked) || hasShortName(kernel, actual, asked));
         }
-        String prefix = withSeparator(above);
-        String asked = target.substring(target.lastIndexOf('\\') + 1);
-        String name = actual.startsWith(prefix) ? actual.substring(prefix.length()) : "";
-        boolean sameName = name.equalsIgnoreCase(asked) || asked.indexOf('~') >= 0;
-        if (name.isEmpty() || name.indexOf('\\') >= 0 || !sameName) {
+        if (!named) {
             throw new FileSystemException(target, null, "the opened directory is not the one the path names");
         }
         return actual;
+    }
+
+    private static boolean sameFolder(String one, String other) {
+        return withSeparator(one).equalsIgnoreCase(withSeparator(other));
+    }
+
+    /** Whether the root {@code target} is a drive that {@code subst} made for the folder {@code actual}. */
+    private static boolean isSubstituted(Kernel32 kernel, String actual, String target) throws IOException {
+        if (target.startsWith(EXTENDED_UNC)) {
+            return false;
+        }
+        String drive = target.substring(EXTENDED.length(), target.length() - 1);
+        char[] device = new char[MAX_PATH_CHARS];
+        try (Memory wideDrive = toWideStringMemory(drive)) {
+            if (kernel.QueryDosDeviceW(wideDrive, device, device.length) == 0) {
+                throw failure("QueryDosDeviceW", Native.getLastError(), target);
+            }
+        }
+        // the first name is the one in force; a real drive has the name of its device
+        String name = Native.toString(device);
+        return name.startsWith(SUBSTITUTED) && sameFolder(EXTENDED + name.substring(SUBSTITUTED.length()), actual);
+    }
+
+    /** Whether the file system gave {@code folder} the short name {@code asked}. */
+    private static boolean hasShortName(Kernel32 kernel, String folder, String asked) throws IOException {
+        try (Memory findData = new Memory(FIND_DATA_BYTES); Search search = search(kernel, folder, findData)) {
+            return search != null
+                    && foundText(findData, FIND_SHORT_NAME_OFFSET, FIND_SHORT_NAME_CHARS).equalsIgnoreCase(asked);
+        }
     }
 
     /** Opens {@code openPath} again and requires it to be the plain directory with this final path and identity. */
@@ -556,9 +622,15 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         requireOnlyName(info, target);
     }
 
-    /** Requires the file to have no other name: through one, a file outside the directory would be read, moved or replaced. */
+    /**
+     * Requires the file to have exactly one name: through another one, a file outside the directory would be read, moved or
+     * replaced, and a file without a name was deleted while it was opened.
+     */
     private static void requireOnlyName(ByHandleFileInformation info, String target) throws FileSystemException {
-        if (info.links() > 1) {
+        if (info.links() == 0) {
+            throw new FileSystemException(target, null, "the file was deleted while it was opened");
+        }
+        if (info.links() != 1) {
             throw new FileSystemException(target, null, "hard link: the file has another name");
         }
     }
@@ -754,6 +826,16 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
             throw new IOException("GetFinalPathNameByHandleW exceeded maximum path length for " + target);
         }
 
+        /** Takes the content away, also from every other name of the file. */
+        void empty() throws IOException {
+            try (Memory endOfFile = new Memory(Long.BYTES)) {
+                endOfFile.setLong(0, 0);
+                if (kernel.SetFileInformationByHandle(pointer, FILE_END_OF_FILE_INFO, endOfFile, Long.BYTES) == 0) {
+                    throw failure("SetFileInformationByHandle (empty)", Native.getLastError(), target);
+                }
+            }
+        }
+
         /** The file goes when its last handle is closed. */
         void markDeleted() throws IOException {
             try (Memory disposition = new Memory(1)) {
@@ -778,7 +860,7 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         }
     }
 
-    /** The temporary file of a write: deleted by its own handle unless the write finished. */
+    /** The temporary file of a write: emptied and deleted by its own handle unless the write finished. */
     private static final class Unfinished implements AutoCloseable {
 
         private final OpenHandle temp;
@@ -795,7 +877,9 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         @Override
         public void close() throws IOException {
             if (!finished) {
-                temp.markDeleted();
+                try (Closeable _ = temp::markDeleted) {
+                    temp.empty();
+                }
             }
         }
     }
@@ -849,7 +933,7 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
             int flags) throws IOException {
         try (Memory wideTarget = toWideStringMemory(target)) {
             Pointer opened = kernel.CreateFileW(wideTarget, access, share, Pointer.NULL, disposition, flags, Pointer.NULL);
-            if (opened != null && !isInvalidHandle(opened)) {
+            if (opened != null && isValidHandle(opened)) {
                 return new OpenHandle(kernel, opened, target);
             }
             int error = Native.getLastError();
@@ -866,10 +950,10 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         return memory;
     }
 
-    private static boolean isInvalidHandle(Pointer handle) {
+    private static boolean isValidHandle(Pointer handle) {
         long address = Pointer.nativeValue(handle);
-        return address == 0L || address == -1L
-                || (Native.POINTER_SIZE == Integer.BYTES && (int) address == -1);
+        return address != 0L && address != -1L
+                && (Native.POINTER_SIZE != Integer.BYTES || (int) address != -1);
     }
 
     private static FileSystemException failure(String operation, int lastError, String target) {
@@ -942,6 +1026,8 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         int FindNextFileW(Pointer hFindFile, Pointer lpFindFileData);
 
         int FindClose(Pointer hFindFile);
+
+        int QueryDosDeviceW(Pointer lpDeviceName, char[] lpTargetPath, int ucchMax);
 
         int CloseHandle(Pointer hObject);
     }

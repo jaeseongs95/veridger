@@ -56,6 +56,7 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.TestCaseId;
 import org.veridger.domain.value.TestRunId;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Records a run of test cases for a milestone (inline results, staged file upload, or publishing a sealed ingest).
@@ -143,10 +144,11 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
             throw ValidationException.invalid("results", ValidationReason.MUST_BE_EXACTLY_ONE_OF, "results, upload",
                     "ingest_id");
         }
-        String runKey = TestSyncOperation.limited("run_key", c.runKey(), MAX_RUN_KEY);
+        String runKey = VisibleText.text("run_key", c.runKey(), false, true, MAX_RUN_KEY);
         String environment = TestSyncOperation.limited("environment", c.environment(), MAX_ENVIRONMENT);
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty().text("project_id", project.value())
-                .text("milestone_id", c.milestoneId()).text("milestone", c.milestone()).text("run_key", runKey)
+                .text("milestone_id", VisibleText.text("milestone_id", c.milestoneId(), false, true))
+                .text("milestone", VisibleText.text("milestone", c.milestone(), false, true)).text("run_key", runKey)
                 .text("environment", environment);
         if (c.upload() != null) {
             Upload upload = upload(c.upload());
@@ -451,10 +453,11 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
             if (r == null) {
                 throw ValidationException.invalid(path, ValidationReason.REQUIRED);
             }
-            if (r.caseId() == null || r.caseId().isBlank()) {
+            String number = VisibleText.text(path + ".case_id", r.caseId(), false, true);
+            if (number == null) {
                 throw ValidationException.invalid(path + ".case_id", ValidationReason.REQUIRED);
             }
-            String caseId = TestCaseId.of(r.caseId().strip()).value();
+            String caseId = TestCaseId.of(number).value();
             TestOutcome outcome = Tokens.parse(path + ".outcome", r.outcome(), TestOutcome.values());
             boolean flaky = flaky(path, r.flaky(), outcome);
             int attempts = r.attempts() == null ? (flaky ? 2 : 1) : r.attempts();
@@ -484,7 +487,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
             if (p == null) {
                 throw ValidationException.invalid(at, ValidationReason.REQUIRED);
             }
-            String variant = p.variant() == null || p.variant().isBlank() ? null : p.variant();
+            String variant = VisibleText.isBlank(at + ".variant", p.variant()) ? null : p.variant();
             if (variant != null && TestNames.isInvalidLabel(variant)) {
                 throw ValidationException.invalid(at + ".variant", ValidationReason.MUST_MATCH, TestNames.LABEL_FORMAT);
             }

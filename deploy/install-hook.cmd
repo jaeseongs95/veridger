@@ -5,11 +5,14 @@ rem would treat as more than text, resolves Java, optionally downloads release J
 rem on SHA256SUMS with the pinned key and line 1 ("# veridger-release vX.Y.Z"), stages files without following reparse
 rem points, re-verifies SHA-256 inside that directory, then hands off directly to ledger-hook-resident.jar install-hook.
 setlocal EnableExtensions DisableDelayedExpansion
-set "__APPDIR__=" & set "ERRORLEVEL=" & set "RANDOM="
+set "__APPDIR__=" & set "CD=" & set "ERRORLEVEL=" & set "RANDOM="
 set "VH_SYSDIR=%__APPDIR__:~0,-1%"
 for %%I in ("%VH_SYSDIR%\..") do set "SystemRoot=%%~fI"
-set "windir=%SystemRoot%" & set "VH_SYS32=%SystemRoot%\System32"
-set "ComSpec=%VH_SYS32%\cmd.exe" & set "VH_FINDSTR=%VH_SYS32%\findstr.exe"
+set "windir=%SystemRoot%" & set "ComSpec=%SystemRoot%\System32\cmd.exe"
+rem A variable of the caller whose name starts like the names below would be taken for one of this script.
+for /f "delims==" %%V in ('set VH_ 2^>nul') do set "%%V="
+set "VH_SYS32=%SystemRoot%\System32"
+set "VH_FINDSTR=%VH_SYS32%\findstr.exe"
 set "VH_CURL=%VH_SYS32%\curl.exe" & set "VH_CERTUTIL=%VH_SYS32%\certutil.exe"
 set "VH_ICACLS=%VH_SYS32%\icacls.exe" & set "VH_WHOAMI=%VH_SYS32%\whoami.exe"
 set "VH_WHERE=%VH_SYS32%\where.exe" & set "VH_SSHKEYGEN=%VH_SYS32%\OpenSSH\ssh-keygen.exe"
@@ -21,18 +24,21 @@ set "VH_FORWARD=" & set "VH_KEY=" & set "VH_CHK=" & set "VH_RC=1"
 call :make_stage || exit /b 1
 
 rem The interpreter takes everything after "rem *" as text, so this writes the arguments without acting on any of them.
+rem Only the body of a "for" is written, and a "for" replaces its own variable in the arguments: a percent sign that one line
+rem loses this way stays in the other one, which has another variable.
 set "PROMPT=A"
 > "%VH_STAGE%\arguments" (
   @echo on
   for %%b in (1) do rem * #%*#
+  for %%c in (1) do rem * #%*#
   @echo off
 )
 "%VH_FINDSTR%" /l /c:"rem * #" "%VH_STAGE%\arguments" >nul
 if not "%ERRORLEVEL%"=="0" goto :refused
 "%VH_FINDSTR%" /r "[&|<>^%%!]" "%VH_STAGE%\arguments" >nul
 if not "%ERRORLEVEL%"=="1" goto :refused
-rem A line of the interpreter holds 8191 characters, and a line below holds the arguments up to three times.
-for %%I in ("%VH_STAGE%\arguments") do if %%~zI GTR 2600 goto :refused
+rem A line of the interpreter holds 8191 characters, and a line below holds the arguments up to three times; the file has them twice.
+for %%I in ("%VH_STAGE%\arguments") do if %%~zI GTR 5200 goto :refused
 
 :parse
 set "VH_RAW="
@@ -108,7 +114,7 @@ if not "%VH_VER%"=="latest" call :check_tag || (echo install-hook.cmd: invalid -
 set "VH_CHK=%VH_RESOLVED_TAG%"
 if defined VH_RESOLVED_TAG call :check_tag || (echo install-hook.cmd: invalid --release-tag value& goto :done)
 if not exist "%VH_CERTUTIL%" (echo install-hook.cmd: missing "%VH_CERTUTIL%"& goto :done)
-if not defined VH_JAVA call :find_java
+if defined VH_JAVA (call :check_java || goto :done) else call :find_java
 if not defined VH_JAVA (echo install-hook.cmd: Java 25 is required& goto :done)
 set "VH_CHK=%VH_JAVA%"
 call :check_value || (echo install-hook.cmd: --java uses a refused path or character& goto :done)
@@ -120,27 +126,42 @@ if defined VH_RESOLVED_TAG set "VH_CMD_ARGS=%VH_CMD_ARGS% --release-tag="%VH_RES
 "%VH_JAVA%" -jar "%VH_STAGE%\ledger-hook-resident.jar" %VH_CMD_ARGS%%VH_FORWARD%
 set "VH_RC=%ERRORLEVEL%"
 :done
-if exist "%VH_STAGE%" rmdir /s /q "%VH_STAGE%" >nul 2>&1
+if exist "%VH_OUTER%" rmdir /s /q "%VH_OUTER%" >nul 2>&1
 exit /b %VH_RC%
 
 :make_stage
 rem Nobody else can write in either parent (the Windows folder with administrator rights, the local data of the user
-rem without them), so nobody can replace the directory between its creation and its access list.
+rem without them), so nobody can replace the outer folder. cmd.exe cannot make a folder together with its access list, so the
+rem outer one has the rights of its parent for a moment; the files go into a folder that is made inside it once it is closed.
 set "VH_NAME=veridger-hook-stage-%RANDOM%-%RANDOM%-%RANDOM%" & set "VH_ACCESS="
-set "VH_STAGE=%SystemRoot%\%VH_NAME%"
-mkdir "%VH_STAGE%" >nul 2>&1 && goto :protect_stage
+set "VH_CHK=%SystemRoot%"
+call :check_links "Windows folder" || exit /b 1
+set "VH_OUTER=%SystemRoot%\%VH_NAME%"
+mkdir "%VH_OUTER%" >nul 2>&1 && goto :protect_stage
 if not defined LOCALAPPDATA (echo install-hook.cmd: LOCALAPPDATA is not set& exit /b 1)
-set "VH_STAGE=%LOCALAPPDATA%\%VH_NAME%"
-mkdir "%VH_STAGE%" >nul 2>&1 || (echo install-hook.cmd: could not create a staging directory& exit /b 1)
-for /f "tokens=2 delims=," %%S in ('"%VH_WHOAMI%" /user /fo csv /nh') do set VH_ACCESS="*%%~S:(OI)(CI)F"
-if not defined VH_ACCESS (rmdir "%VH_STAGE%" & echo install-hook.cmd: cannot read current user SID& exit /b 1)
+set "VH_CHK=%LOCALAPPDATA%"
+call :check_links "LOCALAPPDATA" || exit /b 1
+set "VH_OUTER=%LOCALAPPDATA%\%VH_NAME%"
+mkdir "%VH_OUTER%" >nul 2>&1 || (echo install-hook.cmd: could not create a staging directory& exit /b 1)
+rem The SID is the second quoted text; the first, the name of the user, can have a comma.
+for /f tokens^=3^ delims^=^" %%S in ('"%VH_WHOAMI%" /user /fo csv /nh') do set VH_ACCESS="*%%S:(OI)(CI)F"
+if not defined VH_ACCESS (rmdir "%VH_OUTER%" & echo install-hook.cmd: cannot read current user SID& exit /b 1)
 :protect_stage
-"%VH_ICACLS%" "%VH_STAGE%" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" %VH_ACCESS% >nul || (rmdir "%VH_STAGE%" & echo install-hook.cmd: failed to protect staging directory& exit /b 1)
+"%VH_ICACLS%" "%VH_OUTER%" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" %VH_ACCESS% >nul || (rmdir "%VH_OUTER%" & echo install-hook.cmd: failed to protect the staging directory& exit /b 1)
+set "VH_STAGE=%VH_OUTER%\files"
+mkdir "%VH_STAGE%" || (rmdir /s /q "%VH_OUTER%" & exit /b 1)
 set "VH_CHK=%VH_STAGE%"
-call :check_path "staging directory" || (rmdir /s /q "%VH_STAGE%" & exit /b 1)
+call :check_path "staging directory" || (rmdir /s /q "%VH_OUTER%" & exit /b 1)
+exit /b 0
+
+:check_java
+set "VH_CHK=%VH_JAVA%"
+call :check_path "--java" || exit /b 1
+if /i "%VH_KIND:~0,1%"=="d" (echo install-hook.cmd: --java must be a file, not a directory& exit /b 1)
 exit /b 0
 
 :find_java
+rem A Java that the user set up for every program (a link of a version manager is usual there) is taken as it is.
 if defined JAVA_HOME if exist "%JAVA_HOME%\bin\java.exe" (set "VH_JAVA=%JAVA_HOME%\bin\java.exe" & exit /b 0)
 "%VH_WHERE%" $PATH:java.exe > "%VH_STAGE%\java" 2>nul
 set /p "VH_JAVA=" < "%VH_STAGE%\java"
@@ -183,8 +204,7 @@ set "VH_ALLOWED=%VH_STAGE%\allowed_signers" & set "VH_SIG_OUT=%VH_STAGE%\ssh-key
 echo veridger-release namespaces="veridger-release" %RELEASE_SIGNING_KEY%>"%VH_ALLOWED%"
 rem An exit code of ssh-keygen can be negative: every code but 0 is a failure.
 "%VH_SSHKEYGEN%" -Y verify -f "%VH_ALLOWED%" -I veridger-release -n veridger-release -s "%VH_STAGE%\SHA256SUMS.sig" < "%VH_STAGE%\SHA256SUMS" > "%VH_SIG_OUT%" 2>&1 || (type "%VH_SIG_OUT%" >&2 & echo install-hook.cmd: invalid SHA256SUMS signature& exit /b 1)
-set "VH_FIRST=" & for /f "usebackq delims=" %%L in ("%VH_STAGE%\SHA256SUMS") do if not defined VH_FIRST set "VH_FIRST=%%L"
-if not defined VH_FIRST set "VH_FIRST=empty"
+call :read_manifest || exit /b 1
 if not "%VH_FIRST:~0,20%"=="# veridger-release v" (echo install-hook.cmd: signed SHA256SUMS first line is not '# veridger-release vX.Y.Z'& exit /b 1)
 set "VH_RESOLVED_TAG=%VH_FIRST:~19%"
 set "VH_CHK=%VH_RESOLVED_TAG%"
@@ -192,21 +212,39 @@ call :check_tag || (echo install-hook.cmd: invalid release tag in SHA256SUMS& ex
 if not "%~1"=="latest" if not "%VH_RESOLVED_TAG%"=="%~1" (echo install-hook.cmd: signed SHA256SUMS belongs to %VH_RESOLVED_TAG%, not %~1& exit /b 1)
 exit /b 0
 
-:verify_staged_hash
-set "VH_TARGET=%~1" & set "VH_EXPECTED=" & set "VH_COUNT=0"
-for /f "usebackq tokens=1,2,*" %%A in ("%VH_STAGE%\SHA256SUMS") do (set "VH_CA=%%A" & set "VH_CB=%%B" & set "VH_CC=%%C" & call :match_hash_line)
-if not "%VH_COUNT%"=="1" (echo install-hook.cmd: SHA256SUMS missing unique entry for %~1& exit /b 1)
-call :compute_sha256 "%VH_STAGE%\%~1" || (echo install-hook.cmd: certutil gave no SHA-256 for %~1& exit /b 1)
-if /i not "%VH_ACTUAL%"=="%VH_EXPECTED%" (echo install-hook.cmd: SHA-256 verification failed for %~1& exit /b 1)
+:read_manifest
+rem Every line is a comment or the entry of one file, and "set" takes two names that differ only in case for one. The line numbers
+rem keep the empty lines, which "for" would leave out.
+set "VH_FIRST=empty"
+"%VH_FINDSTR%" /r /c:"[^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ._*#-]" /c:".#" /c:"[^ ]\*" "%VH_STAGE%\SHA256SUMS" >nul
+if not "%ERRORLEVEL%"=="1" (echo install-hook.cmd: SHA256SUMS has a malformed line& exit /b 1)
+"%VH_FINDSTR%" /n "^" "%VH_STAGE%\SHA256SUMS" > "%VH_STAGE%\lines"
+for /f "usebackq tokens=1* delims=:" %%A in ("%VH_STAGE%\lines") do (call :manifest_line "%%A" "%%B" || exit /b 1)
 exit /b 0
 
-:match_hash_line
-if defined VH_CC exit /b 0
-if not defined VH_CB exit /b 0
+:manifest_line
+if "%~1"=="1" set "VH_FIRST=%~2"
+set "VH_LINE=%~2" & set "VH_CA=" & set "VH_CB=" & set "VH_CC="
+if not defined VH_LINE goto :malformed_line
+if "%VH_LINE:~0,1%"=="#" exit /b 0
+for /f "tokens=1,2,*" %%A in ("%VH_LINE%") do (set "VH_CA=%%A" & set "VH_CB=%%B" & set "VH_CC=%%C")
+if not defined VH_CB goto :malformed_line
 if "%VH_CB:~0,1%"=="*" set "VH_CB=%VH_CB:~1%"
-if not "%VH_CB%"=="%VH_TARGET%" exit /b 0
-call :is_sha256 "%VH_CA%" || exit /b 0
-set "VH_EXPECTED=%VH_CA%" & set /a VH_COUNT+=1
+if not defined VH_CB goto :malformed_line
+if defined VH_CC goto :malformed_line
+call :is_sha256 "%VH_CA%" || goto :malformed_line
+if defined VH_SUM_%VH_CB% (echo install-hook.cmd: SHA256SUMS has more than one entry for %VH_CB%& exit /b 1)
+set "VH_SUM_%VH_CB%=%VH_CA%"
+exit /b 0
+:malformed_line
+echo install-hook.cmd: SHA256SUMS has a malformed line: %~1
+exit /b 1
+
+:verify_staged_hash
+if not defined VH_SUM_%~1 (echo install-hook.cmd: SHA256SUMS has no entry for %~1& exit /b 1)
+call set "VH_EXPECTED=%%VH_SUM_%~1%%"
+call :compute_sha256 "%VH_STAGE%\%~1" || (echo install-hook.cmd: certutil gave no SHA-256 for %~1& exit /b 1)
+if /i not "%VH_ACTUAL%"=="%VH_EXPECTED%" (echo install-hook.cmd: SHA-256 verification failed for %~1& exit /b 1)
 exit /b 0
 
 :compute_sha256
@@ -227,19 +265,22 @@ exit /b 0
 
 :check_path
 rem Checks the path VH_CHK, which the argument names in a message, and every folder above it; VH_KIND gets its attributes.
-call :check_value || (echo install-hook.cmd: %~1 uses a refused path or character& exit /b 1)
-for %%I in ("%VH_CHK%") do set "VH_CUR=%%~fI"
-if not "%VH_CUR:~1,2%"==":\" (echo install-hook.cmd: %~1 must resolve to a drive path& exit /b 1)
-set "VH_KIND="
-:reparse_loop
-if not "%VH_CUR:~3,1%"=="" if "%VH_CUR:~-1%"=="\" set "VH_CUR=%VH_CUR:~0,-1%"
-set "VH_ATTR=" & for %%I in ("%VH_CUR%") do set "VH_ATTR=%%~aI"
-if not defined VH_ATTR (echo install-hook.cmd: %~1 does not exist: "%VH_CUR%"& exit /b 1)
-if not "%VH_ATTR:l=%"=="%VH_ATTR%" (echo install-hook.cmd: %~1 crosses a link or junction: "%VH_CUR%"& exit /b 1)
-if not defined VH_KIND set "VH_KIND=%VH_ATTR%"
-for %%I in ("%VH_CUR%\..") do set "VH_NEXT=%%~fI"
-if /i "%VH_NEXT%"=="%VH_CUR%" exit /b 0
-set "VH_CUR=%VH_NEXT%" & goto :reparse_loop
+call :check_value || (echo install-hook.cmd: "%~1" uses a refused path or character& exit /b 1)
+:check_links
+rem Goes down from the drive, so a link is found also when the path steps back from it with "..".
+set "VH_REST=%VH_CHK:/=\%"
+if "%VH_REST:~0,1%"=="\" set "VH_REST=%CD:~0,2%%VH_REST%"
+if not "%VH_REST:~1,1%"==":" set "VH_REST=%CD%\%VH_REST%"
+if not "%VH_REST:~1,2%"==":\" (echo install-hook.cmd: "%~1" must resolve to a drive path& exit /b 1)
+set "VH_CUR=%VH_REST:~0,3%" & set "VH_REST=%VH_REST:~3%"
+:link_loop
+set "VH_KIND=" & for %%I in ("%VH_CUR%") do set "VH_KIND=%%~aI"
+if not defined VH_KIND (echo install-hook.cmd: "%~1" does not exist: "%VH_CUR%"& exit /b 1)
+if not "%VH_KIND:l=%"=="%VH_KIND%" (echo install-hook.cmd: "%~1" crosses a link or junction: "%VH_CUR%"& exit /b 1)
+set "VH_STEP=" & for /f "eol=\ tokens=1* delims=\" %%A in ("%VH_REST%") do (set "VH_STEP=%%A" & set "VH_REST=%%B")
+if not defined VH_STEP exit /b 0
+if not "%VH_CUR:~-1%"=="\" set "VH_CUR=%VH_CUR%\"
+set "VH_CUR=%VH_CUR%%VH_STEP%" & goto :link_loop
 
 :check_value
 rem Refuses special characters, a UNC path, and a path that depends on the current folder of a drive.
@@ -256,8 +297,10 @@ exit /b 0
 set VH_CHK> "%VH_STAGE%\value" || exit /b 1
 "%VH_FINDSTR%" /r /c:"\.\." /c:"=/" /c:"=\./" /c:"/$" /c:"/\.$" "%VH_STAGE%\value" >nul
 if not "%ERRORLEVEL%"=="1" exit /b 1
-"%VH_FINDSTR%" /r /x /c:"VH_CHK=[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-]*/[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-]*" "%VH_STAGE%\value" >nul
-exit /b %ERRORLEVEL%
+"%VH_FINDSTR%" /r /x /c:"VH_CHK=[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-]*/[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-]*" "%VH_STAGE%\value" >nul || exit /b 1
+for /f "tokens=1,2 delims=/" %%A in ("%VH_CHK%") do (set "VH_OWNER=%%A" & set "VH_PROJECT=%%B")
+if not "%VH_OWNER:~100%%VH_PROJECT:~100%"=="" exit /b 1
+exit /b 0
 
 :check_tag
 rem A number has no leading zero and at most nine digits: one version has one text, and it fits the Java commands.

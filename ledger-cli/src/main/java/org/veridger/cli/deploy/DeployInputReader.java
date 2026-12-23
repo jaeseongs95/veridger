@@ -18,6 +18,7 @@ import org.veridger.cli.UsageException;
 import org.veridger.cli.deploy.DeployLayout.Platform;
 import org.veridger.cli.seed.InstallDefaults;
 import org.veridger.database.schema.SchemaProperties;
+import org.veridger.files.PathGuards;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 
@@ -55,7 +56,7 @@ final class DeployInputReader {
         }
         DeployParameters parameters = parameters(values);
         try {
-            Path root = values.containsKey(DeployOptions.ROOT) ? Path.of(values.get(DeployOptions.ROOT)) : null;
+            Path root = values.containsKey(DeployOptions.ROOT) ? PathGuards.userPath(values.get(DeployOptions.ROOT)) : null;
             return new DeployInput(parameters, root);
         } catch (InvalidPathException e) {
             throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, e, DeployOptions.ROOT);
@@ -100,14 +101,7 @@ final class DeployInputReader {
     }
 
     private static int number(@Nullable String text, int fallback, String option) {
-        if (text == null) {
-            return fallback;
-        }
-        try {
-            return Integer.parseInt(text);
-        } catch (NumberFormatException e) {
-            throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, e, option);
-        }
+        return text == null ? fallback : DeployForms.requirePort(text, option);
     }
 
     /** The first wrong option in the order of the options; the message of a constraint is the name of its option. */

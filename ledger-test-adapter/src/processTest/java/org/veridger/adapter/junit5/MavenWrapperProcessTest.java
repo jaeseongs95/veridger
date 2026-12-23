@@ -12,8 +12,11 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import org.jspecify.annotations.NullUnmarked;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -21,6 +24,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.testing.DirectoryLinks;
+import org.veridger.testing.HostShells;
 
 /**
  * The Maven wrappers (adapters/maven) run with a stand-in for Maven that writes the named files or not, and ends as told: a
@@ -135,6 +139,46 @@ class MavenWrapperProcessTest {
         assertThat(manifest).hasContent(FRESH);
         assertThat(Files.isRegularFile(results, LinkOption.NOFOLLOW_LINKS)).as("results is a file, no link").isTrue();
         assertThat(results).hasContent(FRESH);
+    }
+
+    @ParameterizedTest
+    @EnumSource(MavenWrapper.class)
+    @DisplayName("an output below a link to a folder is refused before Maven runs, and the file behind the link stays")
+    void anOutputBelowALinkIsRefused(MavenWrapper wrapper) throws Exception {
+        Path folder = Files.createDirectory(tmp.resolve("kept"));
+        Path sub = Files.createDirectory(folder.resolve("sub"));
+        List<Path> kept = List.of(folder.resolve("manifest.ndjson"), sub.resolve("manifest.ndjson"),
+                tmp.resolve("manifest.ndjson"));
+        for (Path file : kept) {
+            Files.writeString(file, STALE, StandardCharsets.UTF_8);
+        }
+
+        for (Path link : links(folder)) {
+            for (Path manifest : List.of(link.resolve("manifest.ndjson"), link.resolve("sub/manifest.ndjson"),
+                    link.resolve("../manifest.ndjson"))) {
+                Run run = run(wrapper, manifest, tmp.resolve("results.ndjson"), true, 0);
+
+                assertThat(run.exit()).as("exit of the wrapper for %s:%n%s", manifest, run.output()).isNotZero();
+                assertThat(run.output()).contains("goes through a link");
+                assertThat(run.mavenRan()).isFalse();
+                assertThat(kept).allSatisfy(file -> assertThat(file).hasContent(STALE));
+            }
+        }
+    }
+
+    /** The links to a folder that this host has: a junction beside the usual one where cmd.exe makes it. */
+    private List<Path> links(Path folder) throws IOException, InterruptedException {
+        List<Path> links = new ArrayList<>(List.of(tmp.resolve("link")));
+        DirectoryLinks.createDirectoryLink(links.getFirst(), folder);
+        Optional<Path> cmdExe = HostShells.findCmdExe();
+        if (cmdExe.isPresent()) {
+            Path junction = tmp.resolve("junction");
+            Process process = new ProcessBuilder(cmdExe.get().toString(), "/d", "/c", "mklink", "/J", junction.toString(),
+                    folder.toString()).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+            assertThat(process.waitFor()).as("exit of mklink /J").isZero();
+            links.add(junction);
+        }
+        return links;
     }
 
     private Run run(MavenWrapper wrapper, Path manifest, Path results, boolean write, int exit)

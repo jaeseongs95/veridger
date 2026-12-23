@@ -6,12 +6,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Set;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,6 +24,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.PrivateFiles;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
+import org.veridger.testing.files.FaultFileSystem;
 
 /**
  * REM-010: {@code PrivateFiles.settle} (the settlement of a path the product has just created, before bytes are written) looks at
@@ -66,6 +70,33 @@ class PrivateFilesSettleTest {
         Path normal = temp.resolve("normal.bin");
         new PrivateFiles().createFile(normal);
         assertThat(Files.getPosixFilePermissions(normal)).isEqualTo(PosixFilePermissions.fromString("rw-------"));
+    }
+
+    @Test
+    @DisplayName("a new file or folder that stays readable by another account is deleted again, so the next request cannot take it for "
+            + "one that was there; a file that was there is opened as it is")
+    void anExposedNewPathIsNotLeftBehind(@TempDir Path temp) throws IOException {
+        Path file = temp.resolve("exposed.bin");
+        Path folder = temp.resolve("exposed");
+        FaultFileSystem exposing = new FaultFileSystem(FileSystems.getDefault())
+                .exposed(path -> path.equals(file) || path.equals(folder));
+        PrivateFiles files = new PrivateFiles();
+        for (ThrowingCallable refused : new ThrowingCallable[] {() -> files.createFile(exposing.wrap(file)),
+                () -> files.openReadWrite(exposing.wrap(file)).close(), () -> files.openReadWrite(exposing.wrap(file)).close(),
+                () -> files.ensureDirectory(exposing.wrap(folder))}) {
+            assertThatThrownBy(refused).isInstanceOfSatisfying(InfrastructureException.class, failure -> {
+                assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE);
+                assertThat(failure.args().getFirst()).contains("newly created path is exposed");
+            });
+            assertThat(file).doesNotExist();
+            assertThat(folder).doesNotExist();
+        }
+        assertThat(exposing.fileChannels()).hasSize(3).noneMatch(FileChannel::isOpen);
+
+        Files.writeString(file, "stored");
+        try (FileChannel channel = files.openReadWrite(exposing.wrap(file))) {
+            assertThat(channel.size()).isEqualTo(6);
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1105")

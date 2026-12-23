@@ -5,7 +5,10 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.AfterEach;
@@ -15,12 +18,15 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentStore;
+import org.veridger.application.support.AttachmentSettings;
 import org.veridger.application.support.StoreFixture;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
 import org.veridger.testing.DirectoryLinks;
+import org.veridger.testing.files.FaultFileSystem;
+import org.veridger.testing.files.FaultFileSystem.Operation;
 
 /**
  * (d): a file that is moved to a name that exists is never put over the file of that name; the move fails and both files
@@ -64,6 +70,34 @@ class AttachmentStoreMoveTest {
 
         assertThat(Files.readAllBytes(fixture.fileOf(key))).as("the file in its place is the one it was").isEqualTo(inPlace);
         assertThat(store.listQuarantined()).as("the quarantined file is still there").hasSize(1);
+    }
+
+    @Test
+    @DisplayName("a file that takes the name between the look and the move is not replaced")
+    void aMoveNeverReplacesAFileThatAppears() {
+        StorageKey key = fixture.storageKeys().next();
+        store.append(key, fixture.keyId(), 0, 0, FIRST, Sha256.ofBytes(FIRST));
+        store.quarantine(key);
+        Path place = fixture.fileOf(key);
+        FaultFileSystem racing = new FaultFileSystem(FileSystems.getDefault()).failing(Operation.MOVE, _ -> {
+            try {
+                Files.write(place, SECOND);
+            } catch (IOException failure) {
+                throw new UncheckedIOException(failure);
+            }
+            return false;
+        });
+        AttachmentStore raced = new AttachmentStore(
+                AttachmentSettings.properties(racing.wrap(fixture.properties().directory()), fixture.properties().keyDirectory(),
+                        fixture.keyId()), fixture.files(), fixture.keys(), fixture.cipher());
+
+        assertThatThrownBy(() -> raced.restore(key)).isInstanceOfSatisfying(InfrastructureException.class, failure -> {
+            assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR);
+            assertThat(failure.args()).containsExactly("FileAlreadyExistsException");
+        });
+
+        assertThat(place).hasBinaryContent(SECOND);
+        assertThat(store.listQuarantined()).hasSize(1);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0816")

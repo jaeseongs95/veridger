@@ -110,7 +110,7 @@ class MigrationDataCheckRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6526")
     @Test
-    @DisplayName("for every shipped schema file with data checks, each table that its checks read is locked before them (V57, V59, V64)")
+    @DisplayName("for every shipped schema file with data checks, each table that its checks read is locked before them (V59, V64)")
     void everyTableThatTheChecksOfAFileReadIsLocked() {
         Set<String> checked = new LinkedHashSet<>();
         for (MigrationFile file : MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION)) {
@@ -136,7 +136,6 @@ class MigrationDataCheckRepositoryTest {
             List<String> locked = lockedTables.getAllValues().stream().map(SqlBuilder.LockTable::tableName).toList();
             assertThat(locked).as(file.fileName()).containsAll(read);
         }
-        assertThat(checked).containsExactly("V57__oauth_pending_consent_state.sql", "V59__test_case_alias_project_keys.sql",
-                "V64__test_tags.sql");
+        assertThat(checked).containsExactly("V59__test_case_alias_project_keys.sql", "V64__test_tags.sql");
     }
 }

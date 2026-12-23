@@ -35,6 +35,7 @@ import org.veridger.files.PathGuards;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.PosixAccess;
 import org.veridger.files.PrivateTemp;
+import org.veridger.files.ServiceFileText;
 
 /**
  * Default {@link InstallPlatform} implementation backed solely by {@link HostCommands} and capability-aware
@@ -60,6 +61,8 @@ final class SystemInstallPlatform implements InstallPlatform {
             + "(STOPPED|START_PENDING|STOP_PENDING|RUNNING|CONTINUE_PENDING|PAUSE_PENDING|PAUSED)\\s*$");
     /** A text that a POSIX shell takes as one word as it is. */
     private static final Pattern PLAIN_SHELL_WORD = Pattern.compile("^[A-Za-z0-9_@%+=:,./-]+$");
+    /** What {@code veridger-updater.cmd} refuses in a path: characters that {@code cmd.exe} reads, and a last backslash. */
+    private static final Pattern REFUSED_BY_UPDATER_SCRIPT = Pattern.compile("[&|<>^%!*?;`'\"]|\\\\$");
     private static final String PRIVATE_DIR_MODE = "rwx------";
     private static final String SYSTEM_ROOT = "SystemRoot";
     private static final List<Path> LINUX_SYSTEM_DIRS = List.of(
@@ -223,16 +226,16 @@ final class SystemInstallPlatform implements InstallPlatform {
         CommandResult added = runTool(plan, List.of(
                 useradd.toString(), "--system", "--user-group", "--no-create-home",
                 "--shell", "/usr/sbin/nologin", plan.serviceAccount()));
-        if (added.timedOut() || (added.exitCode() != 0 && added.exitCode() != USERADD_ALREADY_EXISTS)) {
-            throw new IOException("useradd failed for service account " + plan.serviceAccount()
-                    + " (exit " + added.exitCode() + ")");
+        if (added.timedOut() || added.exitCode() != USERADD_ALREADY_EXISTS) {
+            requireSuccess(added, "useradd " + plan.serviceAccount());
         }
         Path runuser = requireTool("runuser");
         CommandResult javaCheck = runTool(plan, List.of(
                 runuser.toString(), "-u", plan.serviceAccount(), "--", plan.java(), "-version"));
         if (!javaCheck.succeeded()) {
             throw new IOException("service user " + plan.serviceAccount() + " cannot execute " + plan.java()
-                    + ": use a Java 25 runtime readable and executable by every account");
+                    + ": use a Java 25 runtime readable and executable by every account"
+                    + StepOutput.shown(javaCheck.stdout(), javaCheck.stderr()));
         }
     }
 
@@ -293,13 +296,8 @@ final class SystemInstallPlatform implements InstallPlatform {
                     plan.mcpServiceName(), plan.adminServiceName())), "systemctl restart");
             return;
         }
-        Path sc = requireWindowsTool("sc.exe");
         for (String service : List.of(plan.mcpServiceName(), plan.adminServiceName())) {
-            Path wrapper = plan.lib().resolve(service + ".exe");
-            runTool(plan, List.of(wrapper.toString(), "uninstall"));
-            requireSuccess(runTool(plan, List.of(wrapper.toString(), "install")), service + ".exe install");
-            requireSuccess(runTool(plan, List.of(sc.toString(), "config", service, "obj=", plan.serviceAccount())),
-                    "sc.exe config " + service);
+            registerWindowsService(plan, service);
         }
         for (String service : List.of(plan.mcpServiceName(), plan.adminServiceName())) {
             Path wrapper = plan.lib().resolve(service + ".exe");
@@ -315,7 +313,8 @@ final class SystemInstallPlatform implements InstallPlatform {
         }
         if (kind == Kind.LINUX) {
             Path systemctl = requireTool("systemctl");
-            runTool(plan, List.of(systemctl.toString(), "daemon-reload"));
+            requireSuccess(runTool(plan, List.of(systemctl.toString(), "daemon-reload")),
+                    "systemctl daemon-reload (restore)");
             List<String> args = new ArrayList<>();
             args.add(systemctl.toString());
             args.add("restart");
@@ -323,7 +322,6 @@ final class SystemInstallPlatform implements InstallPlatform {
             requireSuccess(runTool(plan, args), "systemctl restart (restore)");
             return;
         }
-        Path sc = requireWindowsTool("sc.exe");
         for (String service : List.of(plan.mcpServiceName(), plan.adminServiceName())) {
             if (!previouslyRunning.contains(service)) {
                 continue;
@@ -332,10 +330,22 @@ final class SystemInstallPlatform implements InstallPlatform {
             if (!InstallFiles.isPlainRegularFile(wrapper)) {
                 continue;
             }
-            runTool(plan, List.of(wrapper.toString(), "install"));
-            runTool(plan, List.of(sc.toString(), "config", service, "obj=", plan.serviceAccount()));
+            registerWindowsService(plan, service);
             requireSuccess(runTool(plan, List.of(wrapper.toString(), "start")), service + ".exe start (restore)");
         }
+    }
+
+    /**
+     * Registers the service of the wrapper beside the jars under the service account. A registration that is there is removed
+     * first, because the wrapper refuses to install twice; one that is not there makes that step fail, which says nothing.
+     */
+    private void registerWindowsService(InstallPlan plan, String service) throws IOException, InterruptedException {
+        Path sc = requireWindowsTool("sc.exe");
+        Path wrapper = plan.lib().resolve(service + ".exe");
+        runTool(plan, List.of(wrapper.toString(), "uninstall"));
+        requireSuccess(runTool(plan, List.of(wrapper.toString(), "install")), service + ".exe install");
+        requireSuccess(runTool(plan, List.of(sc.toString(), "config", service, "obj=", plan.serviceAccount())),
+                "sc.exe config " + service);
     }
 
     @Override
@@ -369,46 +379,12 @@ final class SystemInstallPlatform implements InstallPlatform {
         return PLAIN_SHELL_WORD.matcher(value).matches() ? value : "'" + value.replace("'", "'\\''") + "'";
     }
 
-    /** The value as one quoted word of a systemd unit; a control character would end the line and is refused. */
-    static String systemdQuote(String value) {
-        if (value.codePoints().anyMatch(Character::isISOControl)) {
-            throw new IllegalArgumentException("a value of a systemd unit must not contain a control character");
-        }
-        String escaped = value
-                .replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("%", "%%")
-                .replace("$", "$$");
-        return "\"" + escaped + "\"";
-    }
-
-    /** Escapes text for XML 1.0 element content and rejects disallowed control, surrogate, and non-character code points. */
-    static String xmlEscape(String value) {
-        Objects.requireNonNull(value, "value");
-        StringBuilder out = new StringBuilder(value.length());
-        for (int i = 0; i < value.length(); ) {
-            int cp = value.codePointAt(i);
-            if (cp < 0x20 || cp == 0x7F || (cp >= 0xD800 && cp <= 0xDFFF) || cp == 0xFFFE || cp == 0xFFFF) {
-                throw new IllegalArgumentException("XML value contains a disallowed control or non-character code point");
-            }
-            switch (cp) {
-                case '&' -> out.append("&amp;");
-                case '<' -> out.append("&lt;");
-                case '>' -> out.append("&gt;");
-                case '"' -> out.append("&quot;");
-                case '\'' -> out.append("&apos;");
-                default -> out.appendCodePoint(cp);
-            }
-            i += Character.charCount(cp);
-        }
-        return out.toString();
-    }
-
-    /** One quoted argument of the updater script: {@code cmd.exe} reads a {@code %} and a quotation mark also inside quotes. */
+    /** One quoted argument of the updater script, which refuses the same characters when the task runs. */
     private static String batchArgument(String name, Path value) {
         String text = value.toString().replace('/', '\\');
-        if (text.indexOf('%') >= 0 || text.indexOf('"') >= 0) {
-            throw new IllegalArgumentException("a path of the updater task must not contain a percent sign or a quotation mark");
+        if (REFUSED_BY_UPDATER_SCRIPT.matcher(text).find()) {
+            throw new IllegalArgumentException("the updater script refuses the --" + name + " path " + text
+                    + ": it must not contain any of & | < > ^ % ! * ? ; ` ' \" or end with a backslash");
         }
         return "\"--" + name + "=" + text + "\"";
     }
@@ -433,7 +409,7 @@ final class SystemInstallPlatform implements InstallPlatform {
                 "workingDirectory", workingDirectory);
         // one pass over the template, so a brace in a path is never taken for a value of the template
         return "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n" + TEMPLATE_VALUE.matcher(windowsTaskTemplate())
-                .replaceAll(name -> Matcher.quoteReplacement(xmlEscape(values.get(name.group(1)))));
+                .replaceAll(name -> Matcher.quoteReplacement(ServiceFileText.xmlText(values.get(name.group(1)))));
     }
 
     private static String windowsTaskTemplate() {
@@ -462,14 +438,14 @@ final class SystemInstallPlatform implements InstallPlatform {
                 + "[Service]\n"
                 + "Type=oneshot\n"
                 + "TimeoutStartSec=7h\n"
-                + "ExecStart=" + systemdQuote(updaterTarget.toString())
+                + "ExecStart=" + ServiceFileText.systemdWord(updaterTarget.toString())
                 + " --name=" + plan.instanceName()
-                + " " + systemdQuote("--lib=" + plan.lib())
-                + " " + systemdQuote("--etc=" + plan.etc())
+                + " " + ServiceFileText.systemdWord("--lib=" + plan.lib())
+                + " " + ServiceFileText.systemdWord("--etc=" + plan.etc())
                 + " --mcp-port=" + plan.mcpPort()
                 + " --admin-port=" + plan.adminPort()
                 + " --repo=" + plan.repo()
-                + " " + systemdQuote("--java=" + plan.java()) + "\n";
+                + " " + ServiceFileText.systemdWord("--java=" + plan.java()) + "\n";
     }
 
     static String formatSystemdPathUnit(InstallPlan plan) {
@@ -550,12 +526,8 @@ final class SystemInstallPlatform implements InstallPlatform {
         return commands.run(spec);
     }
 
+    /** The tools of the system write their errors to either output, and neither ever holds a secret. */
     private static void requireSuccess(CommandResult result, String step) throws IOException {
-        if (result.timedOut()) {
-            throw new IOException(step + " timed out");
-        }
-        if (result.exitCode() != 0) {
-            throw new IOException(step + " failed (exit " + result.exitCode() + ")");
-        }
+        StepOutput.requireSuccess(result, step, result.stdout(), result.stderr());
     }
 }

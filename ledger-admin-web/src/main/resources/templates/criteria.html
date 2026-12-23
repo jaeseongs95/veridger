@@ -134,7 +134,7 @@
                  th:href="@{/criteria(project=${choice.selected()},milestone=${c.milestone()},archived=${filter.showsArchived() ? true : null})}"
                  th:title="${c.milestone()}" th:text="${c.milestone()}">v1.0</a>
             </td>
-            <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><a class="criterion-id-link" th:href="@{/criteria/detail(id=${c.id()})}"
+            <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><a class="code criterion-id-link" th:href="@{/criteria/detail(id=${c.id()})}"
                                    th:title="${c.id()}" th:text="${c.id()}">ID</a></td>
             <td class="col-p2" role="cell">
               <span class="cell-label" th:text="#{criteria.linkedWork}">Linked work</span>

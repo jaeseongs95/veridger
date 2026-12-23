@@ -205,6 +205,26 @@ class MarkdownSecurityTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"&#x200B;", "&zwnj;", "&zwj;", "&lrm;", "&rlm;", "&shy;", "&#xFEFF;", "&#x2060;"})
+    @DisplayName("an invisible character written as an entity is no name: the task is named as one without text, an image falls "
+            + "back to its title, and in a word the character leaves no trace")
+    void anInvisibleCharacterWrittenAsAnEntityIsNoName(String entity) {
+        try {
+            LocaleContextHolder.setLocale(Locale.ENGLISH);
+            assertThat(markdown.render("- [ ] " + entity)).contains("aria-label=\"Open task\"");
+            assertThat(markdown.render("- [ ] ![" + entity + "](https://example.test/a.png)"))
+                    .contains("aria-label=\"Open task\"");
+            assertThat(markdown.render("- [ ] ![" + entity + "](https://example.test/a.png \"Fallback\")"))
+                    .contains("aria-label=\"Fallback\"");
+            assertThat(markdown.render("- [ ] a" + entity + "b")).contains("aria-label=\"ab\"");
+            LocaleContextHolder.setLocale(Locale.KOREAN);
+            assertThat(markdown.render("- [ ] " + entity)).contains("aria-label=\"열린 작업\"");
+        } finally {
+            LocaleContextHolder.resetLocaleContext();
+        }
+    }
+
     @Test
     @DisplayName("the alternative text of an image over two lines keeps the space between them")
     void theLinesOfAnAlternativeTextStayApart() {

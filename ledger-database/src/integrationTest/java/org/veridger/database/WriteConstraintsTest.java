@@ -19,6 +19,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.ObjIntConsumer;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -260,7 +261,7 @@ class WriteConstraintsTest {
     }
 
     static Stream<Wrong> wrongWrites() {
-        return Stream.of(aggregates(), records(), administration(), tests(), workRules()).flatMap(List::stream);
+        return Stream.of(aggregates(), records(), administration(), tests(), invisibleTexts(), workRules()).flatMap(List::stream);
     }
 
     /** What Spring Data writes. */
@@ -522,6 +523,20 @@ class WriteConstraintsTest {
                                 null, 0, -1, 0, 0, 0, 0, "x", "user:owner", T))),
                 wrong("waiver: a decision decides", "state", TestWaiverRepository.class, r -> r.decide("w", 0,
                         new TestWaiverRepository.Decision(TestWaiverState.REQUESTED, "user:owner", T, "x"))));
+    }
+
+    /** Texts of a test case that show nothing: spaces that do not break, blank fillers, joiners and format characters. */
+    private static List<Wrong> invisibleTexts() {
+        return IntStream.of(0x00A0, 0x2007, 0x202F, 0x3164, 0x115F, 0x1160, 0xFFA0, 0x2800, 0x034F, 0xFE0F, 0x17B4, 0x200B, 0x202E)
+                .boxed().flatMap(cp -> {
+                    String text = Character.toString(cp);
+                    String shown = " of U+%04X".formatted(cp);
+                    return Stream.of(
+                            testCaseWrong("test case: kind" + shown, "kind_code", testCase(text, 1, 1, "x", "x", null, "k", 0)),
+                            testCaseWrong("test case: title" + shown, "title", testCase("FUN", 1, 1, text, "x", null, "k", 0)),
+                            testCaseWrong("test case: purpose" + shown, "purpose",
+                                    testCase("FUN", 1, 1, "x", text, null, "k", 0)));
+                }).toList();
     }
 
     private static Wrong testCaseWrong(String rule, String path, TestCaseRepository.Case wrong) {

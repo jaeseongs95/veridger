@@ -12,10 +12,11 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
 import org.jspecify.annotations.Nullable;
 import org.veridger.files.PathGuards;
+import org.veridger.files.PinnedDirectory;
 
 /**
- * What tells one plain regular file from another one, and from a later state of itself: the key of the file system (none on
- * Windows), the times of its creation and last change, and its size. A file that is read more than once, or read after it was
+ * What tells one plain regular file from another one, and from a later state of itself: its key
+ * ({@link PinnedDirectory#fileKey}), the times of its creation and last change, and its size. A file that is read more than once, or read after it was
  * checked, is opened through the first look at it ({@link #open}), so a file swapped in between never gives its bytes.
  */
 public record PlainFile(@Nullable Object fileKey, FileTime createdAt, FileTime changedAt, long size) {
@@ -30,7 +31,7 @@ public record PlainFile(@Nullable Object fileKey, FileTime createdAt, FileTime c
         if (!attributes.isRegularFile()) {
             throw new FileSystemException(file.toString(), null, "not a regular file");
         }
-        return new PlainFile(attributes.fileKey(), attributes.creationTime(), attributes.lastModifiedTime(),
+        return new PlainFile(PinnedDirectory.fileKey(file, attributes), attributes.creationTime(), attributes.lastModifiedTime(),
                 attributes.size());
     }
 

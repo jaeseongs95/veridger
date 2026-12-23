@@ -27,6 +27,7 @@ import veridger_pytest as vp
 _SDK_MODULE = "veridger_sdk"
 _CASE = "veridger_case"
 _KIND = "veridger_kind"
+_OPTIONS = ("--root", "--files0-from", "--out")
 
 
 class _OldMark:
@@ -182,7 +183,7 @@ class _FileReader(vd.FileDiscovery):
         elif isinstance(value, ast.List):
             inside = places.start(value) + 1
             holder["edits"] = [places.edit(inside, inside, f"{mark}, " if value.elts else mark)]
-        elif vd.is_mark(vd.named_mark(value, self.reader.aliases)):
+        elif vd.is_mark(self.reader.named_mark(value)):
             start, end = places.start(value), places.end(value)
             holder["edits"] = [places.edit(start, start, f"[{mark}, "), places.edit(end, end, "]")]
         else:
@@ -275,14 +276,26 @@ def _read_file(path: Path, root: Path) -> dict[str, Any]:
         raise vd.DiscoveryError(f"{rel}:{broken.lineno or 0}: Python cannot parse it ({broken.msg})") from broken
 
 
+def _options(argv: list[str]) -> dict[str, str]:
+    given = {}
+    for arg in argv:
+        name, _, value = arg.partition("=")
+        if name not in _OPTIONS:
+            raise vd.DiscoveryError(f"unknown option: {arg!r}")
+        given[name] = value
+    for name in _OPTIONS:
+        if not given.get(name):
+            raise vd.DiscoveryError(f"{name}=<path> is required")
+    return given
+
+
 def main() -> int:
-    given = dict(arg.split("=", 1) for arg in sys.argv[1:])
     try:
+        given = _options(sys.argv[1:])
         root = vd.checked_root(given["--root"])
         files = [vd.checked_path(name, "test file") for name in vd.nul_separated_list(given["--files0-from"])]
         sources = [_read_file(path, root) for path in files]
-        with open(given["--out"], "x", encoding="utf-8") as out:
-            json.dump(sources, out)
+        vp.write_ndjson_atomically(given["--out"], [json.dumps(sources)])
     except (OSError, RuntimeError, ValueError) as refused:
         sys.stderr.write(f"veridger-migrate: {refused}\n")
         return 2

@@ -9,6 +9,8 @@ plugins {
 
 dependencies {
     implementation(project(":ledger-attestation"))
+    // the one rule of the characters of a text field (VisibleText)
+    implementation(project(":ledger-domain"))
 
     // The tests by size (src/test: small, src/repositoryScanTest: the architecture and source rules) use the main part of the test
     // platform (the rules, @VeridgerCase).

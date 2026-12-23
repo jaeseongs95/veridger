@@ -16,17 +16,20 @@ import java.nio.file.Path;
 import java.security.KeyPair;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.TreeSet;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Assumptions;
 import org.veridger.release.TestSshSignatures;
@@ -34,10 +37,14 @@ import org.veridger.testing.HostShells;
 
 /**
  * Runs copies of the scripts in {@code deploy/} so that a run touches nothing outside a folder of the test and installs nothing:
- * the copy downloads from a closed port of this machine and pins the release key of the test, the JARs are a program that prints
- * its arguments, every folder variable of the environment names a folder of the test, no Java is on the PATH, and a Windows
- * script does not run with administrator rights, with which it would stage in the Windows folder. Each run also checks that the
- * script left no folder of its own behind and that no argument ran as a command.
+ * the copy downloads with a stand-in for curl that takes the files from {@link #served} (and names a closed port of this machine)
+ * and pins the release key of the test, the JARs are a program that prints its arguments, every folder variable of the environment
+ * names a folder of the test, and no Java is on the PATH. Each run also checks that the script left no folder of its own behind and
+ * that no argument ran as a command.
+ *
+ * <p>With administrator rights a Windows script stages in the Windows folder. That only happens on a host that is thrown away
+ * afterward, which the variable {@value #DISPOSABLE_HOST} says; elsewhere the tests of the Windows scripts are skipped with such
+ * rights. With the variable they are never skipped.
  */
 final class DeployScriptSandbox {
 
@@ -50,6 +57,7 @@ final class DeployScriptSandbox {
     /** A command that a test puts into an argument: it writes the file that {@link #run} looks for. */
     static final String MARKER_COMMAND = "echo x>marker";
 
+    private static final String DISPOSABLE_HOST = "VERIDGER_DISPOSABLE_HOST";
     private static final String ARGUMENT = "ARG=";
     private static final String FAKE_JAR_SOURCE = """
             import java.nio.file.*;
@@ -79,9 +87,17 @@ final class DeployScriptSandbox {
             }
             """;
     private static final Pattern PINNED_KEY = Pattern.compile("ssh-ed25519 \\S+ veridger-release-signing");
+    /** The start of the name of the private folder of a Windows script. */
+    private static final Pattern STAGE_NAME = Pattern.compile("=(veridger-[a-z-]+-)%RANDOM%");
+    private static final Pattern WINDOWS_CURL = Pattern.compile("\"%V[IH]_CURL%\" -");
+    private static final Pattern WINDOWS_WHOAMI = Pattern.compile("%V[IHU]_SYS32%\\\\whoami\\.exe");
+    private static final Pattern URL = Pattern.compile("https://[^\\s\"]+");
     /** What a Windows program needs to start at all. */
     private static final List<String> WINDOWS_VARIABLES =
             List.of("SystemRoot", "SystemDrive", "ComSpec", "PATHEXT", "ProgramData");
+
+    /** The code page in which cmd.exe reads a batch file. */
+    private static final Charset NATIVE = Charset.forName(System.getProperty("native.encoding"));
 
     /** The two forms of every script. */
     enum Shell {
@@ -107,6 +123,10 @@ final class DeployScriptSandbox {
     private final Path local;
     private final Path temporary;
     private final Path fakeJar;
+    private final Path served;
+    private final Path requests;
+    /** Tells the private folders of this sandbox from those of a test that runs at the same time. */
+    private final String id = UUID.randomUUID().toString().substring(0, 8);
     private final KeyPair releaseKey = TestSshSignatures.newKey();
 
     DeployScriptSandbox(Path directory) throws IOException {
@@ -114,6 +134,8 @@ final class DeployScriptSandbox {
         work = Files.createDirectories(root.resolve("work folder"));
         local = Files.createDirectories(root.resolve("local (x86)"));
         temporary = Files.createDirectories(root.resolve("temporary"));
+        served = Files.createDirectories(root.resolve("served"));
+        requests = root.resolve("requests");
         fakeJar = root.resolve("fake.jar");
         buildFakeJar();
     }
@@ -126,12 +148,32 @@ final class DeployScriptSandbox {
         return fakeJar;
     }
 
-    /** The folder in which a script without administrator rights makes its private folder: on Windows, or elsewhere. */
+    /** The folder of the test in which a script makes its private folder, unless it {@linkplain #stagesInWindowsFolder does not}. */
     Path stagingParent(Shell shell) {
         return switch (shell) {
             case CMD -> local;
             case SH -> temporary;
         };
+    }
+
+    /** Whether this process has the administrator rights with which a script makes its private folder in the Windows folder. */
+    static boolean stagesInWindowsFolder(Shell shell) {
+        return shell == Shell.CMD && Files.isWritable(Path.of(System.getenv("SystemRoot")));
+    }
+
+    /** The folder with the files that a download finds, by their names. */
+    Path served() {
+        return served;
+    }
+
+    /** The command line of each download so far. */
+    List<String> requests() throws IOException {
+        return Files.exists(requests) ? Files.readAllLines(requests, StandardCharsets.ISO_8859_1) : List.of();
+    }
+
+    /** The addresses of the downloads so far. */
+    List<String> requestedUrls() throws IOException {
+        return requests().stream().flatMap(line -> URL.matcher(line).results()).map(MatchResult::group).toList();
     }
 
     KeyPair releaseKey() {
@@ -155,15 +197,61 @@ final class DeployScriptSandbox {
         assertThat(text).doesNotContain("github.com", "TMPDIR=/tmp");
         String key = TestSshSignatures.authorizedKey(releaseKey);
         assertThat(PINNED_KEY.matcher(text).results().count()).as("pinned keys in %s", source).isEqualTo(1);
+        text = switch (shell) {
+            case CMD -> {
+                assertThat(STAGE_NAME.matcher(text).results().count()).as("private folders of %s", source).isEqualTo(1);
+                yield WINDOWS_CURL.matcher(STAGE_NAME.matcher(text).replaceFirst("=$1" + id + "-%RANDOM%"))
+                        .replaceAll(Matcher.quoteReplacement("call \"" + fakeCurl(shell) + "\" -"));
+            }
+            case SH -> text.replace("\nPATH=/usr/local/sbin:", "\nPATH='" + fakeCurl(shell).getParent() + "':/usr/local/sbin:");
+        };
         Path copy = Files.createDirectories(root.resolve("script " + name)).resolve(name + shell.extension);
         Files.writeString(copy, PINNED_KEY.matcher(text).replaceFirst(Matcher.quoteReplacement(key)), StandardCharsets.US_ASCII);
         return copy;
     }
 
+    /** Lets the copied Windows script take the user of this process for one whose name has a comma. */
+    void nameUserWithComma(Path script) throws IOException {
+        Path whoami = Files.writeString(root.resolve("whoami.cmd"), "@for /f tokens^=3^ delims^=^\" %%S in "
+                + "('%SystemRoot%\\System32\\whoami.exe /user /fo csv /nh') do @echo \"DOMAIN\\Doe, John\",\"%%S\"\r\n");
+        String text = Files.readString(script, StandardCharsets.US_ASCII);
+        assertThat(WINDOWS_WHOAMI.matcher(text).results().count()).as("whoami in %s", script).isEqualTo(1);
+        Files.writeString(script, WINDOWS_WHOAMI.matcher(text).replaceFirst(Matcher.quoteReplacement(whoami.toString())),
+                NATIVE);
+    }
+
+    /** A stand-in for curl that writes its command line down and copies the file of {@link #served} with the name in the address. */
+    private Path fakeCurl(Shell shell) throws IOException {
+        Path tools = Files.createDirectories(root.resolve("tools"));
+        return switch (shell) {
+            case CMD -> Files.writeString(tools.resolve("curl.cmd"), """
+                    @echo off
+                    echo %%*>>"%s"
+                    :next
+                    if "%%~1"=="" exit /b 2
+                    if "%%~2"=="-o" goto :copy
+                    shift
+                    goto :next
+                    :copy
+                    if not exist "%s\\%%~nx1" exit /b 22
+                    copy /b "%s\\%%~nx1" "%%~3" >nul
+                    """.formatted(requests, served, served).replace("\n", "\r\n"), NATIVE);
+            case SH -> {
+                Path curl = Files.writeString(tools.resolve("curl"), """
+                        #!/bin/sh
+                        printf '%%s\\n' "$*" >> '%s'
+                        while [ "$2" != -o ]; do shift; done
+                        cp '%s'/"${1##*/}" "$3" || exit 22
+                        """.formatted(requests, served));
+                assertThat(curl.toFile().setExecutable(true)).isTrue();
+                yield curl;
+            }
+        };
+    }
+
     /** Runs the script with the arguments as they are and with the given variables besides those of the sandbox. */
     Result run(Shell shell, Path script, Collection<String> arguments, Map<String, String> variables) throws Exception {
         Path marker = work.resolve("marker");
-        TreeSet<String> before = foldersOfTheMachine();
         Path outputFile = Files.createTempFile(root, "output", ".txt");
         ProcessBuilder builder = new ProcessBuilder(switch (shell) {
             case CMD -> List.of(HostShells.findCmdExe().orElseThrow().toString(), "/d", "/c", caller(script, arguments).toString());
@@ -177,7 +265,7 @@ final class DeployScriptSandbox {
                 environment.put(name, value);
             }
         }
-        environment.put("PATH", shell == Shell.SH ? "/usr/bin:/bin" : root.resolve("absent").toString());
+        environment.put("PATH", shell == Shell.SH ? fakeCurl(shell).getParent() + ":/usr/bin:/bin" : root.resolve("absent").toString());
         environment.put("JAVA_HOME", root.resolve("absent").toString());
         environment.put("LOCALAPPDATA", local.toString());
         for (String name : List.of("HOME", "USERPROFILE", "APPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME")) {
@@ -197,13 +285,14 @@ final class DeployScriptSandbox {
         }
         // The tests look for ASCII only; a message of Windows is in the code page of the machine.
         String output = Files.readString(outputFile, StandardCharsets.ISO_8859_1);
+        List<Path> left = removeFoldersOfTheMachine();
         assertThat(ended).as("%s ended in time: %s", arguments, output).isTrue();
         assertThat(marker).as("no part of %s ran as a command", arguments).doesNotExist();
         assertThat(entries(local, "*")).as("private folders left by %s: %s", arguments, output).isEmpty();
         // The JVM keeps its own performance data here.
         assertThat(entries(temporary, "*")).as("temporary folders left by %s: %s", arguments, output)
                 .allMatch(name -> name.startsWith("hsperfdata"));
-        assertThat(foldersOfTheMachine()).as("folders outside the sandbox").isEqualTo(before);
+        assertThat(left).as("folders left outside the sandbox by %s: %s", arguments, output).isEmpty();
         return new Result(process.exitValue(), output);
     }
 
@@ -226,7 +315,7 @@ final class DeployScriptSandbox {
         Path caller = root.resolve("caller.cmd");
         // This writer puts a question mark for a character that the code page of the machine does not have.
         try (Writer out = new OutputStreamWriter(
-                Files.newOutputStream(caller), Charset.forName(System.getProperty("native.encoding")))) {
+                Files.newOutputStream(caller), NATIVE)) {
             out.append(line).append("\r\n");
         }
         return caller;
@@ -252,21 +341,33 @@ final class DeployScriptSandbox {
     private static void requireShell(Shell shell) {
         switch (shell) {
             case CMD -> {
-                Assumptions.assumeTrue(HostShells.hasCmdExe(), "needs cmd.exe");
-                Assumptions.assumeFalse(Files.isWritable(Path.of(System.getenv("SystemRoot"))),
-                        "does not run with administrator rights");
+                if ("true".equals(System.getenv(DISPOSABLE_HOST))) {
+                    assertThat(HostShells.hasCmdExe()).as("%s promises cmd.exe", DISPOSABLE_HOST).isTrue();
+                } else {
+                    Assumptions.assumeTrue(HostShells.hasCmdExe(), "needs cmd.exe");
+                    Assumptions.assumeFalse(stagesInWindowsFolder(shell), "does not run with administrator rights");
+                }
             }
             case SH -> Assumptions.assumeTrue(HostShells.hasPosixShell(), "needs /bin/sh");
         }
     }
 
-    /** The folders with a name of the scripts in the places of this machine where a script could make one. */
-    private static TreeSet<String> foldersOfTheMachine() throws IOException {
-        TreeSet<String> folders = new TreeSet<>();
+    /** Removes the private folders of the scripts of this sandbox from the places of this machine, and returns them. */
+    private List<Path> removeFoldersOfTheMachine() throws IOException {
+        List<Path> folders = new ArrayList<>();
         for (String variable : List.of("SystemRoot", "ProgramData", "LOCALAPPDATA")) {
             String place = System.getenv(variable);
             if (place != null) {
-                entries(Path.of(place), "veridger-*").forEach(name -> folders.add(variable + "/" + name));
+                entries(Path.of(place), "veridger-*-" + id + "-*").forEach(name -> folders.add(Path.of(place, name)));
+            }
+        }
+        for (Path folder : folders) {
+            List<Path> tree;
+            try (Stream<Path> walk = Files.walk(folder)) {
+                tree = walk.sorted(Comparator.reverseOrder()).toList();
+            }
+            for (Path entry : tree) {
+                Files.delete(entry);
             }
         }
         return folders;

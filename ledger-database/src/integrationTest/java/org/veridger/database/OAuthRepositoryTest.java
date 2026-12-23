@@ -25,6 +25,7 @@ import org.veridger.database.repository.OAuthTokenRepository;
 import org.veridger.database.repository.OAuthTokenRepository.PruneResult;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
+import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.model.OAuthAuthCode;
 import org.veridger.domain.model.OAuthRefreshToken;
 import org.veridger.domain.model.OAuthSigningKey;
@@ -80,6 +81,19 @@ class OAuthRepositoryTest {
                 START.plusSeconds(60)))).isTrue();
         assertThat(signingKeys.findVerifyingOrdered()).extracting(OAuthSigningKey::keyId).doesNotContain(kid);
         assertThat(signingKeys.findAllOrdered()).extracting(OAuthSigningKey::keyId).contains(kid);
+    }
+
+    @Test
+    @DisplayName("a client that is revoked before it was created contradicts itself; one that is revoked at that time does not")
+    void aClientIsNotRevokedBeforeItWasCreated() {
+        assertThat(revokedClient(START.minusNanos(1000)).inconsistencies()).extracting(ValidationIssue::path)
+                .containsExactly("revoked_at");
+        assertThat(revokedClient(START).inconsistencies()).isEmpty();
+    }
+
+    private static ClientRow revokedClient(Instant revokedAt) {
+        return new ClientRow("cid-revoked", null, "Remote MCP", JsonDocument.of("[\"http://127.0.0.1:8080/cb\"]"),
+                OAuthRegistrationKind.MANUAL, OAuthClientAuthMethod.NONE, START, "passkey:owner", revokedAt, "passkey:owner");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0158")

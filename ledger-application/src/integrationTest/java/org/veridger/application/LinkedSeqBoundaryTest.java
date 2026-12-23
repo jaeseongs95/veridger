@@ -15,6 +15,7 @@ import org.veridger.application.ci.CiCaller;
 import org.veridger.application.ci.CiTokenService;
 import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.AttentionService.AttentionQuery;
+import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
@@ -27,6 +28,7 @@ import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
+import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.testing.TestOwners;
 
@@ -95,17 +97,20 @@ class LinkedSeqBoundaryTest {
                     assertThat(u.standing()).isEqualTo(TestStanding.NOT_RUN);
                 });
 
-        // a sync disables b::two (met, so the scope may lose it), it fails after the completion in the newest run while
-        // disabled, and a sync enables it again: the failure is at the start of the link, so the task is not in the queue
+        // a sync disables b::two (met, so the scope may lose it), which takes no result while it is off, and enables it again
         sync(s, Map.of("b::two", true));
-        publish(s, "FAIL", "b::two");
+        assertThat(Expect.firstIssue(Expect.failure(() -> TestRuns.publish(s, MILESTONE, "FAIL", "b::two"),
+                ValidationCode.VALIDATION_FAILED)).path()).isEqualTo("results[0]");
         sync(s, Map.of("b::two", false));
-        assertThat(linkedSeq(s, two)).isEqualTo(stateSeq(s, two));
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_scope_member WHERE project_id = ? AND owner_id = ? AND case_id = ?").param(s.projectId()).param(task).param(two).query(Long.class).single()).as("the case is a member of the scope again").isEqualTo(1);
         assertThat(queue(s)).isEmpty();
-        // a failure published after the start of the link puts it there
+        // a failure published after the start of the link puts the task into the queue
         publish(s, "FAIL", "b::two");
         assertThat(queue(s)).containsExactly(task);
+        // 17.x took a result of a disabled case, so a stored link may start at a failure: that one does not count
+        assertThat(s.ctx().jdbc().sql("UPDATE test_case_milestone SET linked_seq = ? WHERE project_id = ? AND case_id = ?")
+                .param(stateSeq(s, two)).param(s.projectId()).param(two).update()).isEqualTo(1);
+        assertThat(queue(s)).isEmpty();
     }
 
     @Test

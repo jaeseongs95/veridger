@@ -232,18 +232,21 @@ class TableWordWrapScriptTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7886")
     @Test
-    @DisplayName("at 390 x 844 the adaptive tables of the admin lists keep their words whole as stacked row cards without sideways scrolling")
-    void tablesScrollOnAPhone() throws Exception {
+    @DisplayName("at 390 x 844, and at 640 x 400 (a laptop at a zoom of 200%), the adaptive tables of the admin lists keep their words whole without sideways scrolling")
+    void tablesFitAPhoneAndAZoomedLaptop() throws Exception {
         Seeded project = project();
         List<String> failures = new ArrayList<>();
         for (String page : List.of("/criteria?project=" + project.project(), "/history?project=" + project.project(),
                 "/issues?project=" + project.project())) {
-            JsonNode result = run(page, 390, 844);
-            texts(result.get("split")).forEach(word -> failures.add(page + ": cut word '" + word + "'"));
-            if (result.get("pageWider").asBoolean() || result.get("framesWider").asInt() > 0) {
-                failures.add(page + ": wider than the screen");
+            for (int[] size : List.of(new int[] {390, 844}, new int[] {640, 400})) {
+                JsonNode result = run(page, size[0], size[1]);
+                String where = page + " at " + size[0];
+                texts(result.get("split")).forEach(word -> failures.add(where + ": cut word '" + word + "'"));
+                if (result.get("pageWider").asBoolean() || result.get("framesWider").asInt() > 0) {
+                    failures.add(where + ": wider than the screen");
+                }
+                texts(result.get("scrolling")).forEach(table -> failures.add(where + ": scrolls sideways (" + table + ")"));
             }
-            texts(result.get("scrolling")).forEach(table -> failures.add(page + ": scrolls sideways on a phone (" + table + ")"));
         }
         assertThat(failures).isEmpty();
     }

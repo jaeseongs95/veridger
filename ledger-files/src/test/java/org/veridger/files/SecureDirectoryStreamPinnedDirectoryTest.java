@@ -339,6 +339,24 @@ class SecureDirectoryStreamPinnedDirectoryTest {
     }
 
     @Test
+    @DisplayName("a file that is swapped while it is moved is told as changed")
+    void aFileSwappedWhileItIsMovedIsTold(@TempDir Path temp) throws IOException {
+        try (InMemoryFileSystem files = folderAndFile()) {
+            Path folder = files.path("/pinned");
+            BasicFileAttributes itself = attributes(folder);
+            KeyedStream entries = new KeyedStream(itself, temp.resolve("content"));
+            try (PinnedDirectory pinned = SecureDirectoryStreamPinnedDirectory.create(folder, itself, entries.stream())) {
+                pinned.moveWithin("target.txt", "moved.txt");
+                assertThat(entries.keys).containsExactly(Map.entry("moved.txt", "old"));
+
+                entries.swappedBeforeMove = "another";
+                assertThatThrownBy(() -> pinned.moveWithin("moved.txt", "target.txt"))
+                        .isInstanceOf(FileSystemException.class).hasMessageContaining("changed while");
+            }
+        }
+    }
+
+    @Test
     @DisplayName("a new file gets its owner, its group and then its mode before it has the name, and only what differs is changed; a "
             + "file system without them is refused and the old file stays")
     void givesTheOwnerAndTheGroupBeforeTheName(@TempDir Path temp) throws IOException {

@@ -545,4 +545,23 @@ class TestSyncOperationBoundaryUnitTest {
     private static String digest(String suite, TestInput... tests) {
         return SuiteTests.of(suite, List.of(tests), TestSyncOperation.MAX_TESTS).digest();
     }
+
+    @Test
+    @DisplayName("a suite, a milestone, a source or a kind of a control character is refused for that character, not taken for one that was left out")
+    void aControlCharacterIsNoMissingField() {
+        List<TestInput> one = List.of(test("pkg.A.one()", C1));
+        refused(new TestSyncCommand("op", "p1", null, null, null, null, "\t", one, null, "r"), "suite",
+                ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009");
+        refused(inline("\t", one.getFirst()), "milestone_id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009");
+        refused(new TestSyncCommand("op", "p1", null, null, null, null, "backend", one, "a\nb", "r"), "source_ref",
+                ValidationReason.CONTAINS_CONTROL_CHAR, "U+000A");
+        refused(inline(null, new TestInput("t", "\t", null, null, null, null)), "tests[0].case_kind",
+                ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009");
+        assertThatThrownBy(() -> TestSyncOperation.limited("reason", "\u001F", 3))
+                .satisfies(refusal("reason", ValidationReason.CONTAINS_CONTROL_CHAR, "U+001F"));
+        assertThatThrownBy(() -> TestSyncOperation.limited("reason", "a\u202Ebcdef", 3))
+                .as("the character comes before the length")
+                .satisfies(refusal("reason", ValidationReason.CONTAINS_CONTROL_CHAR, "U+202E"));
+        assertThat(TestSyncOperation.limited("reason", "a\nb", 3)).as("a reason has lines").isEqualTo("a\nb");
+    }
 }

@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
+import org.veridger.attestation.ProductVersion;
 import org.veridger.files.PathGuards;
 import org.veridger.hook.Client;
 
@@ -37,7 +38,8 @@ public record HookInstallOptions(
         boolean smoke,
         boolean help) {
 
-    public static final String DEFAULT_VERSION = "v18.0.0";
+    /** The release of this program. */
+    public static final String DEFAULT_VERSION = "v" + ProductVersion.current().text();
     public static final String DEFAULT_REPO = "jaeseongs95/veridger";
     public static final String LOCAL_INSTALL_TAG = "local";
     public static final String USAGE =

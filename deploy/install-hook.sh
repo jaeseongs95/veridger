@@ -35,9 +35,12 @@ trap 'exit 143' TERM
 is_repo() {
   case $1 in
     *[!A-Za-z0-9_./-]*|*..*|/*|*/|./*|*/.|*/*/*) return 1 ;;
-    */*) return 0 ;;
+    */*) ;;
     *) return 1 ;;
   esac
+  owner=${1%%/*}
+  project=${1#*/}
+  [ "${#owner}" -le 100 ] && [ "${#project}" -le 100 ]
 }
 is_release_tag() {
   numbers=${1#v}

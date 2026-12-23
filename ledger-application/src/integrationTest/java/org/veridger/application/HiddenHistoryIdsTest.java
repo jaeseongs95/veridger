@@ -12,7 +12,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.HistoryService.HistoryPage;
 import org.veridger.application.read.HistoryService.HistoryQuery;
@@ -74,8 +77,13 @@ class HiddenHistoryIdsTest {
         }
 
         HistoryPage page(String reader, @Nullable String entity, @Nullable String entityId, int rows) {
+            return page(reader, entity, entityId, rows, true);
+        }
+
+        HistoryPage page(String reader, @Nullable String entity, @Nullable String entityId, int rows,
+                @Nullable Boolean includeBefore) {
             return s.bean(McpQueryReadService.class).history(reader, new HistoryQuery(null, null, null, entity, entityId,
-                    s.projectId(), null, null, null, null, true, rows, null));
+                    s.projectId(), null, null, null, null, includeBefore, rows, null));
         }
     }
 
@@ -178,6 +186,30 @@ class HiddenHistoryIdsTest {
 
         assertThat(open).contains("\"" + w.other() + "\"");
         assertThat(hidden).doesNotContain("\"" + w.other() + "\"").contains("\"" + s.projectId() + "\"").contains("\"(hidden)\"");
+    }
+
+    @ParameterizedTest(name = "include_before = {0}")
+    @NullSource
+    @ValueSource(booleans = {false, true})
+    @DisplayName("a criterion that came from a hidden project does not name the milestone it had there, whether or not before_data is asked for")
+    void theMilestoneThatACriterionCameFrom(@Nullable Boolean includeBefore, Scenario s) {
+        World w = World.of(s);
+        MilestoneService milestones = s.bean(MilestoneService.class);
+        milestones.add(w.other(), "there", null);
+        s.ensureMilestone("here");
+        Map<String, String> fields = s.criterionFields("there", "C1");
+        fields.put("project_id", w.other());
+        String criterion = w.save("criterion", s.criterionId("moved"), fields);
+        String there = s.criterion(criterion).milestoneId();
+        s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("criterion", criterion, 1,
+                Map.of("project_id", s.projectId(), "milestone", "here")));
+        String here = s.criterion(criterion).milestoneId();
+
+        String open = ids(w.page(w.insider(), "criterion", criterion, 200, includeBefore).items().getLast());
+        String hidden = ids(w.page(w.outsider(), "criterion", criterion, 200, includeBefore).items().getLast());
+
+        assertThat(open).contains(there).contains(here);
+        assertThat(hidden).doesNotContain(there).contains(here).contains("\"(hidden)\"");
     }
 
     @Test

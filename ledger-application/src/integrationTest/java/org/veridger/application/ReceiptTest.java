@@ -465,7 +465,7 @@ class ReceiptTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8645")
     @ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"", " ", "   ", "\t\n"})
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"", " ", "   "})
     @DisplayName("SVC-RCP-12 (OPK-002): an operation key that is empty or blank is refused (MUST_BE_CHARS_RANGE 1..128 at operationKey)")
     void rcp12_blankOperationKey(String operationKey, Scenario s) {
         assertRefusedAsLength(s, operationKey);

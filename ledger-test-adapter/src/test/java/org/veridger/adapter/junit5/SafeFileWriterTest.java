@@ -18,6 +18,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.testing.DirectoryLinks;
+import tools.jackson.databind.JsonNode;
 
 @VeridgerKind("UNIT")
 class SafeFileWriterTest {
@@ -58,6 +59,18 @@ class SafeFileWriterTest {
     void refusesNames(String name) {
         // built as text: Windows refuses to make a Path of a name with a colon at all ('/' separates on every system)
         assertThatIOException().isThrownBy(() -> SafeFileWriter.validateOutputPath(tmp + "/" + name));
+    }
+
+    @Test
+    @DisplayName("A path that a person gives is refused or taken as the shared contract vectors say, and is never trimmed")
+    void givenPaths() throws IOException {
+        JsonNode paths = ContractVectors.of("givenPaths");
+        for (String refused : ContractVectors.texts(paths.required("refused"))) {
+            assertThatIOException().as("refused: %s", refused).isThrownBy(() -> SafeFileWriter.validateOutputPath(refused));
+        }
+        for (String accepted : ContractVectors.texts(paths.required("accepted"))) {
+            assertThat(SafeFileWriter.validateOutputPath(accepted)).as(accepted).isEqualTo(Path.of(accepted).toAbsolutePath());
+        }
     }
 
     @ParameterizedTest

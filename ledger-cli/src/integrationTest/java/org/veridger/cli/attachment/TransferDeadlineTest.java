@@ -19,6 +19,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -92,6 +93,36 @@ class TransferDeadlineTest {
         }
     }
 
+    @Test
+    @DisplayName("a health answer whose Content-Length is no length is not healthy, not an unexpected failure")
+    void anInvalidHealthAnswerIsNotHealthy() throws IOException {
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
+                SystemHostUpdateHealthProbe probe = new SystemHostUpdateHealthProbe(HANG)) {
+            CompletableFuture<Void> answered = CompletableFuture.runAsync(() -> answerOnce(server, "99999999999999999999"));
+            HostUpdateHealthProbe.ProbeResult result = assertTimeoutPreemptively(HANG, () -> probe.probe(server.getLocalPort()));
+            assertThat(result.up()).isFalse();
+            answered.join();
+        }
+    }
+
+    @Test
+    @DisplayName("an answer whose head does not arrive ends with the whole exchange, also when the request has no limit or a longer one")
+    void aMissingHeadEndsWithTheWholeExchange() throws IOException {
+        // the server takes the connection and never answers
+        try (ServerSocket silent = new ServerSocket(0, 2, InetAddress.getLoopbackAddress());
+                HttpClient client = TransferHttp.client()) {
+            URI base = URI.create("http://127.0.0.1:" + silent.getLocalPort());
+            for (HttpRequest request : List.of(TransferHttp.request(base).GET().build(),
+                    TransferHttp.request(base).timeout(Duration.ofHours(1)).GET().build())) {
+                assertTimeoutPreemptively(HANG, () -> assertThatThrownBy(() -> transfer.send(client, request, base, LIMIT))
+                        .isInstanceOfSatisfying(FailureException.class, failure -> {
+                            assertThat(failure.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
+                            assertThat(failure.arguments()).containsExactly(base.toString(), "HttpTimeoutException");
+                        }));
+            }
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"99999999999999999999", "-5", "abc"})
     @DisplayName("an answer whose Content-Length is no length is a failed transfer, not an unexpected failure")
@@ -109,7 +140,7 @@ class TransferDeadlineTest {
         try (Socket socket = server.accept(); OutputStream out = socket.getOutputStream();
                 BufferedReader request = new BufferedReader(
                         new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII))) {
-            assertThat(request.lines().takeWhile(line -> !line.isEmpty()).toList()).first().asString().startsWith("GET / ");
+            assertThat(request.lines().takeWhile(line -> !line.isEmpty()).toList()).first().asString().startsWith("GET /");
             out.write(("HTTP/1.1 200 OK\r\nContent-Length: " + length + "\r\n\r\n{}").getBytes(StandardCharsets.US_ASCII));
         } catch (IOException clientGone) {
             throw new UncheckedIOException(clientGone);

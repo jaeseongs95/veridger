@@ -135,6 +135,9 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
         if (!ctx.session().console() && Objects.equals(w.requestedBy(), ctx.author().value())) {
             throw new TransitionException(TransitionCode.SAME_SESSION, List.of());
         }
+        if (!ctx.session().console()) {
+            milestones.requireAccepting(project.value(), List.of(w.milestoneId()));
+        }
         runs.ensureSummary(project.value(), w.milestoneId());
         milestonePin.pin(project.value(), w.milestoneId());
         if (to == TestWaiverState.APPROVED) {
