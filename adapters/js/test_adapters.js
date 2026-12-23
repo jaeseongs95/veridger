@@ -1699,8 +1699,8 @@ try {
       ['probe.test.tsx', 'let f: <T>(x: T) => T;'], ['probe.test.ts', 'const a = <p>b;'], ['probe.test.js', 'const a = b < c, d = "/";']]) {
       assert.deepStrictEqual(titlesOfSource('no-jsx', `${line}\ntest('real', () => {});\n`, 'jest', fileName), ['real'], line);
     }
-    // elements that never end are read a bounded number of times: with each one read to the end of the file this takes minutes
-    for (const unclosed of ['a = <b c={'.repeat(20), 'a = <b>\n'.repeat(50000)]) {
+    // elements that never end are read a bounded number of times: with each one read to the end of the file this takes most of an hour
+    for (const unclosed of ['a = <b c={'.repeat(20), 'a = <b>\n'.repeat(200000)]) {
       assert.deepStrictEqual(titlesOfSource('unclosed', `test('real', () => {});\n${unclosed}`, 'jest', 'probe.test.tsx'), ['real']);
     }
     assert.deepStrictEqual(titlesOfSource('code-points', [

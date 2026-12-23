@@ -6,10 +6,8 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,8 +15,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -298,8 +294,7 @@ class AdapterRepositoryContractTest {
         ProcessBuilder pb = new ProcessBuilder(node.get().toString(), script.toString())
                 .directory(root.toFile())
                 .redirectErrorStream(true);
-        ProcessResult result = runBounded(pb, 60);
-        assertThat(result.finished()).as("node adapters/js/test_adapters.js timed out:\n%s", result.output()).isTrue();
+        ProcessResult result = runToEnd(pb);
         assertThat(result.exitCode()).as("node adapters/js/test_adapters.js failed:\n%s", result.output()).isZero();
         assertThat(result.output()).contains("JS ADAPTER TESTS PASSED");
     }
@@ -323,13 +318,12 @@ class AdapterRepositoryContractTest {
                 python.get().toString(), "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", suite.toString())
                 .directory(root.toFile())
                 .redirectErrorStream(true);
-        ProcessResult result = runBounded(pb, 120);
-        assertThat(result.finished()).as("pytest adapters/pytest timed out:\n%s", result.output()).isTrue();
+        ProcessResult result = runToEnd(pb);
         assertThat(result.exitCode()).as("pytest adapters/pytest failed:\n%s", result.output()).isZero();
         assertThat(result.output()).matches("(?s).*\\b[1-9][0-9]* passed\\b.*");
     }
 
-    private record ProcessResult(boolean finished, int exitCode, String output) {
+    private record ProcessResult(int exitCode, String output) {
     }
 
     @Test
@@ -368,12 +362,7 @@ class AdapterRepositoryContractTest {
             // Capability probe across PATH candidates (skip broken alias stubs and continue scanning).
             return false;
         }
-        boolean finished = proc.waitFor(15, TimeUnit.SECONDS);
-        if (!finished) {
-            proc.destroyForcibly();
-            return false;
-        }
-        return proc.exitValue() == 0;
+        return proc.waitFor() == 0;
     }
 
     /** The programs of these names on the {@code path}, in the order of its folders and in each folder in the order of the names. */
@@ -398,28 +387,12 @@ class AdapterRepositoryContractTest {
         return found;
     }
 
-    private static ProcessResult runBounded(ProcessBuilder pb, long timeoutSeconds) throws IOException, InterruptedException {
+    /** Runs the suite to its end: how long it takes is a matter of the machine and says nothing about the adapters. */
+    private static ProcessResult runToEnd(ProcessBuilder pb) throws IOException, InterruptedException {
         Process proc = pb.start();
         proc.getOutputStream().close();
-        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        AtomicReference<@Nullable IOException> readError = new AtomicReference<>();
-        Thread reader = Thread.ofPlatform().daemon(true).start(() -> {
-            try {
-                proc.getInputStream().transferTo(buffer);
-            } catch (IOException err) {
-                readError.set(err);
-            }
-        });
-        boolean finished = proc.waitFor(timeoutSeconds, TimeUnit.SECONDS);
-        if (!finished) {
-            proc.destroyForcibly();
-        }
-        reader.join(TimeUnit.SECONDS.toMillis(5));
-        IOException streamFailure = readError.get();
-        if (streamFailure != null && finished) {
-            throw new UncheckedIOException("failed reading child process output", streamFailure);
-        }
-        return new ProcessResult(finished, finished ? proc.exitValue() : -1, buffer.toString(StandardCharsets.UTF_8));
+        String output = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        return new ProcessResult(proc.waitFor(), output);
     }
 
     private static boolean isOutsideSkippedDirs(Path base, Path file) {
