@@ -20,6 +20,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.PublicKeys;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
@@ -39,6 +41,7 @@ import org.veridger.mcp.tool.WriteOutputs;
  * operation key and the digest of the arguments; a call sent with other content, another key or an integer that the digest
  * cannot tell apart is refused with the same few answers whatever the tool is, and nothing is written for it.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class SignedCallReuseTest {
 
@@ -72,6 +75,7 @@ class SignedCallReuseTest {
         return call.with("ops", opsOf(session, other).values().get("ops"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0751")
     @Test
     @DisplayName("MCW-041 (F1) a captured signed ledger_batch sent again with other op content, with an extra op or without its first op is ATTESTATION_BINDING_MISMATCH on arguments without op_index and writes nothing, before and after the legitimate batch; the legitimate batch writes once and its replay is the stored answer")
     void capturedBatchCannotCarryOtherOperations(McpSession session, Scenario scenario) {
@@ -117,6 +121,7 @@ class SignedCallReuseTest {
         assertThat(Ledger.receipts(scenario, batchKey)).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0753")
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#keyed")
     @DisplayName("MCW-042 (F3) every keyed write tool: a signed call with one changed argument is ATTESTATION_BINDING_MISMATCH on arguments, one with an operationKey other than the signed one is ATTESTATION_BINDING_MISMATCH on operationKey, nothing is written; the same content with the keys in another order is accepted")
@@ -143,6 +148,7 @@ class SignedCallReuseTest {
                 .isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0752")
     @Test
     @DisplayName("MCW-043 (F5) author without a registered key, author under a registered key id with another key, and a well-formed token with a zero signature: every write tool answers all of them with one identical error body that names no author and no key, and writes nothing")
     void noKeyOracleOnAnyWriteTool(McpSession session, Scenario scenario) {
@@ -182,6 +188,7 @@ class SignedCallReuseTest {
         assertThat(Ledger.history(session, seed.project())).hasSize(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0750")
     @Test
     @DisplayName("MCW-044 (audit2 N2) the token of a ledger_issue_save signed for the decimal expected_version 9007199254740992.0 is ATTESTATION_BINDING_MISMATCH on arguments for the integers 9007199254740993 and 9007199254740992 (2**53 is outside the range the digest tells apart), and nothing is written; the call with the decimal itself is not refused as an attestation error")
     void integerBeyondTheSafeRangeIsNotCoveredByASignature(McpSession session, Scenario scenario) {

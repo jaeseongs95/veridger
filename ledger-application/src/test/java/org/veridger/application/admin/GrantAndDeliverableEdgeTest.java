@@ -22,6 +22,8 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.admin.GrantService.SessionPage;
 import org.veridger.application.attachment.AttachmentPanels;
@@ -42,6 +44,7 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.testing.TestOwners;
 
 /** The edges of the grants and deliverable screens and of the revocation of every grant of a session. */
+@VeridgerKind("UNIT")
 class GrantAndDeliverableEdgeTest {
 
     private static final Instant NOW = Instant.parse("2026-12-07T09:00:00Z");
@@ -51,6 +54,7 @@ class GrantAndDeliverableEdgeTest {
     /** A failure page that keeps the page it is given and never reads it (the operation is refused before). */
     private static final FailurePage<GrantScreens.Access> UNREAD = _ -> { };
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1142")
     @Test
     @DisplayName("FUP-27: a revocation with a blank project and a blank permission revokes every live grant of the session, "
             + "leaves a session that is already closed as it is and writes one audit row for all of them")
@@ -72,6 +76,7 @@ class GrantAndDeliverableEdgeTest {
         verifyNoInteractions(pinner);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1141")
     @Test
     @DisplayName("FUP-27: deleting a session is refused on the name to confirm when no name is typed, telling the name, and on "
             + "the author when no session is named, and nothing is deleted")
@@ -113,6 +118,7 @@ class GrantAndDeliverableEdgeTest {
         verify(grants).sessionPage(wanted, SessionListSort.ALIAS, null, 10);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1139")
     @Test
     @DisplayName("FUP-28: the page of a deliverable whose target names no project shows no project name and asks for no "
             + "project; without an attachment it shows no panel and lists the recorder")

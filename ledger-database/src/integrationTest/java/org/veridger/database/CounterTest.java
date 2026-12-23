@@ -24,6 +24,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.HistoryRepository;
@@ -51,6 +53,7 @@ import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.ProjectCode;
 
 /** REPO-009 to REPO-014 and REPO-035: counters hand out unique numbers without gaps and without deadlocks. */
+@VeridgerKind("INT")
 @DatabaseTest
 class CounterTest {
 
@@ -73,6 +76,7 @@ class CounterTest {
         return Stream.generate(() -> work).limit(n).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0386")
     @DisplayName("REPO-009: the next number is previous plus one and an unknown project updates nothing")
     @Test
     void repo009_theNextNumberIsPreviousPlusOneAndAnUnknownProjectUpdatesNothing() {
@@ -118,6 +122,7 @@ class CounterTest {
                 .param("code", project.code().value()).query(Long.class).single();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0395")
     @DisplayName("VRF-020: an explicit issue number is taken up to the next number only")
     @Test
     void vrf020_anExplicitIssueNumberIsTakenUpToTheNextNumberOnly() {
@@ -142,6 +147,7 @@ class CounterTest {
         assertThat(unknown.code()).isEqualTo(LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0389")
     @DisplayName("VRF-036: a number taken and not committed is not waited for")
     @Test
     void vrf036_aNumberTakenAndNotCommittedIsNotWaitedFor() throws InterruptedException {
@@ -214,6 +220,7 @@ class CounterTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0387")
     @DisplayName("VRF-039: a counter that changes between the two statements is a conflict")
     @Test
     void vrf039_aCounterThatChangesBetweenTheTwoStatementsIsAConflict() {
@@ -233,6 +240,7 @@ class CounterTest {
         assertThat(issueCounter(project)).isEqualTo(5);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0392")
     @DisplayName("VRF-021: an explicit task number is taken up to the next number only")
     @Test
     void vrf021_anExplicitTaskNumberIsTakenUpToTheNextNumberOnly() {
@@ -252,6 +260,7 @@ class CounterTest {
         assertThat(unknown.code()).isEqualTo(LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0394")
     @DisplayName("REPO-010: concurrent allocations give every single number")
     @Test
     void repo010_640ConcurrentAllocationsGiveEverySingleNumber() {
@@ -262,6 +271,7 @@ class CounterTest {
         assertThat(all).isEqualTo(oneTo(640));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0385")
     @DisplayName("REPO-011: a rolled back number is issued again")
     @Test
     void repo011_aRolledBackNumberIsIssuedAgain() {
@@ -277,6 +287,7 @@ class CounterTest {
     private record Issued(String kind, long number) {
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0388")
     @DisplayName("REPO-012: counters are independent per project and kind")
     @Test
     void repo012_countersAreIndependentPerProjectAndKind() {
@@ -302,6 +313,7 @@ class CounterTest {
                 new OperationKey(UUID.randomUUID().toString()), null, null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0390")
     @DisplayName("REPO-013: surrogate keys are unique gapless and ordered by insertion")
     @Test
     void repo013_surrogateKeysAreUniqueGaplessAndOrderedByInsertion() {
@@ -333,6 +345,7 @@ class CounterTest {
     }
 
     /** 64 writers take a number of the counter at the same time; every eighth rolls back and gives its number back. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0384")
     @DisplayName("REPO-013: every counter issues distinct numbers without gaps after rollbacks")
     @ParameterizedTest
     @EnumSource(Counter.class)
@@ -353,6 +366,7 @@ class CounterTest {
         assertThat(ctx.tx(() -> ids.next(counter))).isEqualTo(before + 57);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0391")
     @DisplayName("REPO-014: mixed workload in the fixed lock order never deadlocks")
     @Test
     void repo014_mixedWorkloadInTheFixedLockOrderNeverDeadlocks() {
@@ -372,6 +386,7 @@ class CounterTest {
         assertThat(Parallel.all(work)).hasSize(100);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0393")
     @DisplayName("REPO-035: code revision grows by one per bump")
     @Test
     void repo035_codeRevisionGrowsByOnePerBump() {
@@ -384,6 +399,7 @@ class CounterTest {
         assertThat(revision.current()).isEqualTo(before + 16);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7413")
     @DisplayName("the numbers of verification records and of test runs start at 1 per project; an unknown project has none")
     @Test
     void verificationAndTestRunNumbersStartAtOnePerProject() {
@@ -401,6 +417,7 @@ class CounterTest {
                 .code()).isEqualTo(LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7414")
     @DisplayName("the sequence numbers of a test case kind are taken in ranges without a gap, per project and kind; a range of none is "
             + "refused")
     @Test
@@ -416,6 +433,7 @@ class CounterTest {
         assertThat(ctx.tx(() -> ids.nextTestCaseKindNos(other, "UNIT", 1))).isEqualTo(5);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7415")
     @DisplayName("the test case numbers of a project are taken in ranges without a gap")
     @Test
     void testCaseNumbersAreTakenInRanges() {
@@ -425,6 +443,7 @@ class CounterTest {
         assertThat(ctx.tx(() -> ids.nextTestCaseNos(project.code(), 1))).isEqualTo(4);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7416")
     @DisplayName("a range of surrogate keys follows the last key issued; a range of none is refused")
     @Test
     void aRangeOfSurrogateKeysFollowsTheLastKey() {
@@ -434,6 +453,7 @@ class CounterTest {
         assertThat(ctx.tx(() -> ids.next(Counter.OWNER_AUDIT))).isEqualTo(last + 6);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7417")
     @DisplayName("raising a counter moves it up to the value asked for and never down")
     @Test
     void raisingACounterNeverLowersIt() {

@@ -14,6 +14,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.HistoryQueryRepository.Filter;
 import org.veridger.database.repository.HistoryQueryRepository.Position;
 import org.veridger.database.support.DatabaseTest;
@@ -30,6 +31,7 @@ import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.OperationKey;
 
 /** The history of one milestone: the rows that were stored with it, with and without the other conditions of a list. */
+@VeridgerKind("INT")
 @DatabaseTest
 class HistoryOfMilestoneTest {
 

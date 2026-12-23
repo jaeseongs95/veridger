@@ -20,6 +20,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.Waits;
 import java.time.Duration;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * On POSIX hosts, the resident program is started in a session of its own, so that a terminal that is closed (it hangs up
@@ -28,6 +30,7 @@ import java.time.Duration;
  * skipped elsewhere. The program that the launcher starts in the first test never becomes ready (it is no resident program): the
  * call gives up after its deadline and the test ends the program.
  */
+@VeridgerKind("CLI")
 class ResidentDetachTest {
 
     private static List<String> ps(long pid) throws Exception {
@@ -60,6 +63,7 @@ class ResidentDetachTest {
                 () -> Files.exists(file) && Files.readString(file).endsWith("\n"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1423")
     @Test
     @DisplayName("the resident program is started in a session and a process group of its own, not those of the client")
     void theProgramIsStartedInASessionOfItsOwn(@TempDir Path dir) throws Exception {
@@ -95,6 +99,7 @@ class ResidentDetachTest {
         return builder.start();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1424")
     @Test
     @DisplayName("on a host with neither setsid nor perl the program ignores SIGHUP, which a closed terminal sends (the one thing that remains)")
     void withoutSetsidTheProgramIgnoresHangup(@TempDir Path dir) throws Exception {
@@ -114,6 +119,7 @@ class ResidentDetachTest {
         assertThat(aliveFile).as("the program lived on after SIGHUP").exists();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1425")
     @Test
     @DisplayName("on a host without the setsid command the program still leads a session of its own, through the setsid of Perl")
     void withoutTheSetsidCommandPerlMakesTheSession(@TempDir Path dir) throws Exception {

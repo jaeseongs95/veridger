@@ -11,6 +11,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * REM-012 (D3), the part in this module: the concurrent lock scenarios of {@code RaceTest} hold transaction A, wait until
@@ -19,6 +21,7 @@ import org.junit.jupiter.api.Test;
  * count: it also lets a call go on that ended without waiting. No fixed sleep and no assertion that a future is still not done after
  * a fixed time ({@code TimeoutException}) is left in the class or in that method.
  */
+@VeridgerKind("UNIT")
 class LockWaitSourceTest {
 
     private static final Path SOURCES = Path.of("src", "integrationTest", "java", "org", "veridger", "application");
@@ -34,6 +37,7 @@ class LockWaitSourceTest {
     private static final Pattern START_WAIT_RELEASE = Pattern.compile(
             "(?s)Parallel\\.start\\(second\\);\\s*LockWaits\\.awaitWaitingFor\\(ctx\\.jdbc\\(\\), holder\\);\\s*release\\(\\);");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0572")
     @Test
     @DisplayName("REM-012: RaceTest holds transaction A, waits with LockWaits.awaitWaitingFor until B is blocked, then releases A: it has no fixed sleep and no TimeoutException timing assertion")
     void rem012_raceTestWaitsForTheLockNotForTheClock() throws IOException {

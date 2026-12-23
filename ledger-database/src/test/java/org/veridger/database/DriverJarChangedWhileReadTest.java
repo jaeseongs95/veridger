@@ -16,6 +16,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.driver.DriverLoader;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -26,6 +28,7 @@ import org.veridger.domain.error.InfrastructureException;
  * ({@code DRIVER_INVALID}) and never loaded. The jar here is a large file that another thread keeps changing while the loader
  * reads it: the read takes long enough that a change lands inside it; whatever the loader answers, it is never a registration.
  */
+@VeridgerKind("UNIT")
 class DriverJarChangedWhileReadTest {
 
     private static final int JAR_BYTES = 24 * 1024 * 1024;
@@ -90,6 +93,7 @@ class DriverJarChangedWhileReadTest {
         return -1;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6496")
     @Test
     @DisplayName("DRV-033: a jar whose modification time changes while it is read is refused as changed while it was read (DRIVER_INVALID, the path named), not loaded")
     void drv033_aChangedModificationTimeIsRefused() throws IOException {
@@ -103,6 +107,7 @@ class DriverJarChangedWhileReadTest {
         assertThat(attempt[0]).as("a refusal as changed while it was read within %d attempts", ATTEMPTS).isPositive();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6497")
     @Test
     @DisplayName("DRV-033: a jar whose size changes while it is read is refused as changed while it was read (DRIVER_INVALID), not loaded")
     void drv033_aChangedSizeIsRefused() throws IOException {

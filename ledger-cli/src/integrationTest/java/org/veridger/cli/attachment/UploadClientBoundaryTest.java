@@ -25,6 +25,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -39,6 +41,7 @@ import org.veridger.domain.value.Sha256;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Boundary, mid-stream failure, acknowledgement, and retry-interrupt tests for {@link UploadClient}. */
+@VeridgerKind("INT")
 class UploadClientBoundaryTest {
 
     private static final String TICKET = "upload-ticket.signature";
@@ -63,6 +66,7 @@ class UploadClientBoundaryTest {
                 + "\",\"received\":" + received + ",\"sequence\":" + sequence + "}";
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9116")
     @Test
     @DisplayName("rejects a file whose length matches the server declaration but whose sha256 differs")
     void rejectsSameSizeWithDifferentSha256() throws IOException {
@@ -83,6 +87,7 @@ class UploadClientBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9117")
     @Test
     @DisplayName("reports invalid file IO failure when the file vanishes between status check and chunk read")
     void reportsIoFailureWhenFileDisappearsBeforeChunkRead() throws IOException {
@@ -113,6 +118,7 @@ class UploadClientBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9118")
     @Test
     @DisplayName("returns stopped with partial resume coordinates when a later chunk fails after earlier chunks succeeded")
     void returnsStoppedWithPartialResumeCoordinates() throws IOException {
@@ -149,6 +155,7 @@ class UploadClientBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9119")
     @Test
     @DisplayName("does not retry forbidden chunk refusals and rejects acknowledgements with mismatched received byte count")
     void non409RefusalNotRetriedAndMismatchedReceivedAckStopsUpload() throws IOException {
@@ -222,6 +229,7 @@ class UploadClientBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9120")
     @Test
     @DisplayName("reports failed transfer when status response stream is truncated before completion")
     void truncatedStatusBodyFailsTransfer() throws IOException {
@@ -238,6 +246,7 @@ class UploadClientBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9121")
     @Test
     @DisplayName("WCL-06 interrupting a thread during busy backoff restores interrupt status and fails transfer: the thread is interrupted while it is in the wait of 1 s for the busy server, not after a time of the test")
     void interruptDuringBusyBackoffRestoresInterruptFlag() throws Exception {
@@ -337,6 +346,7 @@ class UploadClientBoundaryTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9122")
     @Test
     @DisplayName("exhausting busy retries preserves the 409 FailureException cause on ATTACHMENTS_TRANSFER_BUSY")
     void exhaustingBusyRetriesPreservesRefusalCause() throws Exception {

@@ -13,16 +13,20 @@ import java.util.Arrays;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.keys.HostKeyException.Reason;
 
 /**
  * HK-044 (reading part): {@link KeyFileReader} opens the key file once and reads it from that channel; only the kind and
  * the size of the file are judged (a directory, an empty file and a file beyond 16 KiB are refused), never who owns it.
  */
+@VeridgerKind("UNIT")
 class KeyFileReaderTest {
 
     private static final KeyFileReader READER = new KeyFileReader();
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2026")
     @Test
     @DisplayName("HK-044 the bytes of a regular key file are read whole")
     void readsTheWholeFile(@TempDir Path folder) throws IOException {
@@ -32,6 +36,7 @@ class KeyFileReaderTest {
         assertThat(READER.read(file)).isEqualTo(content);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2027")
     @Test
     @DisplayName("HK-044 a file of exactly 16 KiB is read, a file of one byte more is CORRUPT")
     void sizeLimit(@TempDir Path folder) throws IOException {
@@ -47,6 +52,7 @@ class KeyFileReaderTest {
                 refused -> assertThat(refused.reason()).isEqualTo(Reason.CORRUPT));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2024")
     @Test
     @DisplayName("HK-044 an empty file is CORRUPT")
     void emptyFile(@TempDir Path folder) throws IOException {
@@ -55,6 +61,7 @@ class KeyFileReaderTest {
                 refused -> assertThat(refused.reason()).isEqualTo(Reason.CORRUPT));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2025")
     @Test
     @DisplayName("HK-044 a directory at the place of the key file is NOT_A_REGULAR_FILE")
     void directory(@TempDir Path folder) throws IOException {
@@ -63,6 +70,7 @@ class KeyFileReaderTest {
                 refused -> assertThat(refused.reason()).isEqualTo(Reason.NOT_A_REGULAR_FILE));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2028")
     @Test
     @DisplayName("HK-044 a file that is not there is the I/O failure of the open, not a judgement of the key")
     void missingFile(@TempDir Path folder) {

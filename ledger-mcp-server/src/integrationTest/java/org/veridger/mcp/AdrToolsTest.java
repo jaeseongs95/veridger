@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.write.WriteStatus;
 import org.veridger.domain.rule.ToolContract;
@@ -29,6 +31,7 @@ import org.veridger.mcp.tool.WriteOutputs;
  * creates, decides and supersedes a record and meets the refusals of a decided one, and the records in {@code ledger_get},
  * {@code ledger_search} and {@code ledger_history}.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class AdrToolsTest {
 
@@ -36,6 +39,7 @@ class AdrToolsTest {
         return Calls.write(author, pairs);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0892")
     @Test
     @DisplayName("ADR-25: ledger_adr_save is a write tool (required operationKey and reason, the attestation parameter, the status choices) and ledger_adr and ledger_adrs are read tools with the required id and project; all three are in the tool contract")
     void theToolsHaveTheirContract(McpSession session) {
@@ -59,6 +63,7 @@ class AdrToolsTest {
         assertThat(session.tool("ledger_adr_save").description()).contains("adr_update", "ADR_DECIDED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0893")
     @Test
     @DisplayName("ADR-26: an agent creates a record, accepts it, supersedes it with a new accepted record in one call, and reads both with the chain; a change of the text of a decided record is refused with ADR_DECIDED, and a null link entry with VALIDATION_FAILED")
     void createDecideAndSupersede(McpSession session, Scenario scenario) {
@@ -110,6 +115,7 @@ class AdrToolsTest {
         assertThat(nullLink.code()).isEqualTo("VALIDATION_FAILED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0894")
     @Test
     @DisplayName("ADR-27: ledger_adrs lists the records in force or proposed by default, newest number first, and every status with status=all; a session with adr_create alone cannot accept")
     void listAndGrants(McpSession session, Scenario scenario) {
@@ -130,6 +136,7 @@ class AdrToolsTest {
         assertThat(all.items()).extracting(AdrOutputs.AdrRow::id).containsExactly(rejected.id(), proposed.id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0895")
     @Test
     @DisplayName("ADR-28 / FUP-29: ledger_get returns a record with entity adr, its state and version, and its detail in adr_details; ledger_adr and adr_details give the milestones as {milestone_id, name}, the same objects as ledger_issue; ledger_search finds it with kinds=[adr]; ledger_history filters entity=adr")
     void theGeneralReadsSeeRecords(McpSession session, Scenario scenario) {

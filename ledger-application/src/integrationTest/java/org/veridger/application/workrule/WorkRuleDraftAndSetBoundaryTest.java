@@ -11,6 +11,8 @@ import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.ProjectService;
@@ -57,6 +59,7 @@ import org.veridger.testing.TestOwners;
  * {@link WorkRuleDraftService}, {@link WorkRuleSetService}, {@link WorkRulePublishService}, {@link WorkRulePlanner},
  * and delegated rule write operations.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class WorkRuleDraftAndSetBoundaryTest {
 
@@ -69,6 +72,7 @@ class WorkRuleDraftAndSetBoundaryTest {
                 null, null, null, sortOrder, title, body);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8877")
     @Test
     @DisplayName("Markdown import parses headings/bullets/numbers/levels, truncates long titles, and handles pathological inputs in linear time")
     void markdownImportNormalEdgeAndPathologicalInputs(Scenario s) {
@@ -157,6 +161,7 @@ class WorkRuleDraftAndSetBoundaryTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8878")
     @Test
     @DisplayName("WorkRuleDraftService enforces validation, wrong-set, self-override, ADD-update, delete, revert, ADR, and proposal decision boundaries")
     void draftServiceBoundariesAndOwnerDecisions(Scenario s) {
@@ -326,6 +331,7 @@ class WorkRuleDraftAndSetBoundaryTest {
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8879")
     @Test
     @DisplayName("WorkRuleSetService, WorkRulePublishService, and WorkRulePlanner enforce set constraints, reorder, cycles, and 64 KiB limits")
     void setServicePublishAndPlannerBoundaries(Scenario s) {
@@ -512,6 +518,7 @@ class WorkRuleDraftAndSetBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8880")
     @Test
     @DisplayName("Delegated rule write operations validate inputs, optional field clearing, global proposals, rejects, and self-authored pre-check")
     void delegatedOperationsBoundaryPaths(Scenario s) {

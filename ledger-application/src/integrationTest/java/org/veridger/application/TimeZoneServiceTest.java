@@ -18,6 +18,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.history.Snapshot;
@@ -43,11 +45,13 @@ import org.veridger.domain.value.IssueId;
 import org.veridger.testing.TestOwners;
 
 /** SVC-TZ-02 to SVC-TZ-05: UTC instant handling across time zones. */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class TimeZoneServiceTest {
 
     private static final Instant NOON = Instant.parse("2026-11-05T10:00:00Z");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8748")
     @Test
     @DisplayName("SVC-TZ-02: with JVM and DB session in Asia/Seoul stored and returned instants are UTC")
     void tz02_otherZones() {
@@ -81,6 +85,7 @@ class TimeZoneServiceTest {
                 "2026-11-06T00:00:00Z");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8749")
     @ParameterizedTest
     @MethodSource("clockReadings")
     @DisplayName("SVC-TZ-03: rows are stamped with UTC clock")
@@ -93,6 +98,7 @@ class TimeZoneServiceTest {
         assertThat(s.historyRow(i.historyId()).at()).isEqualTo(now);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8750")
     @ParameterizedTest
     @MethodSource("clockReadings")
     @DisplayName("SVC-TZ-03: grant expiry at exact clock reading")
@@ -149,6 +155,7 @@ class TimeZoneServiceTest {
         return timedFields().stream();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8751")
     @ParameterizedTest
     @MethodSource("everyTimedField")
     @DisplayName("SVC-TZ-04: Z and offset normalize to identical Instant")
@@ -165,6 +172,7 @@ class TimeZoneServiceTest {
                 .map(text -> Arguments.of(f, text)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8752")
     @ParameterizedTest(name = "{0} with {1}")
     @MethodSource("refusedTimes")
     @DisplayName("SVC-TZ-04: time without zone and bare date are refused")
@@ -173,6 +181,7 @@ class TimeZoneServiceTest {
         Expect.refused(() -> field.write().apply(s, text), field.path(), ValidationReason.MUST_BE_ISO_8601_INSTANT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8753")
     @Test
     @DisplayName("SVC-TZ-05: instants inside before_data end in Z")
     void tz05_beforeDataInstants(Scenario s) {

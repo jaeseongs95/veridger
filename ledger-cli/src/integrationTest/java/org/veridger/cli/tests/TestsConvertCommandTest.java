@@ -21,6 +21,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.context.support.StaticMessageSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.ingest.IngestFormatException;
 import org.veridger.application.tests.ingest.IngestProblem;
 import org.veridger.cli.CliException;
@@ -42,6 +44,7 @@ import org.veridger.testing.DirectoryLinks;
  * {@code tests-convert} on the real wiring of the command line tool: JUnit XML of four reporters in, one file of the Veridger test
  * manifest v3 out, with no server, no database and no project.
  */
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class TestsConvertCommandTest {
 
@@ -67,6 +70,7 @@ class TestsConvertCommandTest {
                 + "\"/></properties>" + inner + "</testcase>";
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9317")
     @Test
     @DisplayName("TCM-CLI-01 Surefire, Gradle, jest-junit and pytest XML (one of them gzip, found by a quoted glob) become one manifest file with a result line for each number, header first, with no other ledger id and no project")
     void convertsFourReporters(Cli cli) throws Exception {
@@ -179,6 +183,7 @@ class TestsConvertCommandTest {
         assertThat(out).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9318")
     @Test
     @DisplayName("TCM-CLI-03 a refused file names the problem and the line, never its text, and leaves no output; an existing output and no match are usage errors")
     void refusals(Cli cli) throws Exception {
@@ -215,6 +220,7 @@ class TestsConvertCommandTest {
         assertThat(run(cli, new RecordingOutput(), "tests-convert").exitCode()).isEqualTo(ExitStatus.USAGE.code());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9319")
     @Test
     @DisplayName("TCM-CLI-04 every problem of a refused test file has a text in the default and the Korean bundle")
     void everyProblemHasAText() throws Exception {
@@ -231,6 +237,7 @@ class TestsConvertCommandTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9320")
     @Test
     @DisplayName("TestsConvertCommand and TestFileSet preserve underlying causes when wrapping I/O, path, and glob errors")
     void preservesExceptionCausesAcrossConvertAndFileSet() {
@@ -270,6 +277,7 @@ class TestsConvertCommandTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7411")
     @Test
     @DisplayName("tests-convert and tests-upload --out reject ancestor links/junctions, reserved device names, drive-relative paths, and UNC/device prefixes")
     void outRejectsUnsafeWindowsAndLinkPaths(Cli cli) throws Exception {

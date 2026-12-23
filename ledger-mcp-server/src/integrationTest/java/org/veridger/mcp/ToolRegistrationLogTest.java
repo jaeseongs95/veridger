@@ -23,6 +23,8 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * the start of the server registers every tool once. The catalog registers the tools with its own definitions;
@@ -30,6 +32,7 @@ import org.springframework.test.context.TestPropertySource;
  * logged {@code Replace existing Tool} as a WARN at every start. The context of this class is its own (the property below gives it a
  * key that no other test class has), and the appender is on the logger of the SDK before the first bean exists ({@link Capture}).
  */
+@VeridgerKind("INT")
 @McpServerTest
 @TestPropertySource(properties = "ledger.test.context=tool-registration-log")
 @Import(ToolRegistrationLogTest.Capture.class)
@@ -63,6 +66,7 @@ class ToolRegistrationLogTest {
         EVENTS.stop();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0606")
     @Test
     @DisplayName("starting the server logs no 'Replace existing Tool' and no other WARN of the MCP SDK, the level of its logger is as it was, and the 50 tools are those of the catalog")
     void theToolsAreRegisteredOnce(McpSession session) {
@@ -83,6 +87,7 @@ class ToolRegistrationLogTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0605")
     @Test
     @DisplayName("the capture works: a WARN of the SDK logger that a test writes is seen by the appender (so an empty list above means no event, not no capture)")
     void theCaptureSeesAWarn() {

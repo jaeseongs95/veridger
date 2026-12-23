@@ -10,8 +10,10 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** {@link ResidentLauncher#hasPosixShell}: only an absolute path of this file system is the shell of the host. */
+@VeridgerKind("UNIT")
 class ResidentLauncherShellTest {
 
     @Test

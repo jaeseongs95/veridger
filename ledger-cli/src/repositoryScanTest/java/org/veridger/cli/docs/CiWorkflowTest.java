@@ -14,6 +14,8 @@ import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
@@ -21,11 +23,13 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
 /**
  * the repository checks run for review-ready pull requests and are reused by release verification.
  */
+@VeridgerKind("UNIT")
 class CiWorkflowTest {
 
     private static final String REPOSITORY_CHECKS = ".github/workflows/repository-checks.yml";
     private static final String REVIEW_READY = "    if: github.event_name != 'pull_request' || !github.event.pull_request.draft";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6063")
     @Test
     @DisplayName("Pull requests from hotfix branches run the full ubuntu, windows, and main-targeted sonar jobs without skipping")
     void hotfixPullRequestsRunFullRepositoryAndSonarChecks() {
@@ -36,6 +40,7 @@ class CiWorkflowTest {
         String expectedMainPrBranchFilter = "(startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/'))";
         assertThat(workflow.split(Pattern.quote(expectedMainPrBranchFilter), -1)).hasSize(4);
     }
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5864")
     @Test
     @DisplayName("the checks that the protected branches require keep their names: the job of each runner needs every group of that runner (the Linux one also the license check), runs also when one failed, and passes only when all of them passed")
     void theRequiredChecksPassOnlyWhenEveryGroupPassed() {
@@ -59,6 +64,7 @@ class CiWorkflowTest {
         assertThat(job(REPOSITORY_CHECKS, "sonar").get("needs")).isEqualTo(List.of("ubuntu", "windows"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6064")
     @Test
     @DisplayName("Repository checks run for review-ready pull requests and reuse in release verification")
     void repositoryChecksRunForReviewReadyPullRequests() {
@@ -76,6 +82,7 @@ class CiWorkflowTest {
                 .contains("uses: ./.github/workflows/repository-checks.yml", "coverage-artifacts: true");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6065")
     @Test
     @DisplayName("repository checks keep older runs on main and release branches and group runs by ref")
     void runsOfMainAndReleaseBranchesAreNotCancelled() {
@@ -92,6 +99,7 @@ class CiWorkflowTest {
                 .contains("!startsWith(github.ref, 'refs/heads/release/')");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6066")
     @Test
     @DisplayName("Workflow checkouts disable credential persistence and PostgreSQL service image is digest-pinned")
     void checkoutsDisableCredentialsAndPostgresIsDigestPinned() {
@@ -105,6 +113,7 @@ class CiWorkflowTest {
                 .containsPattern("image: postgres:18@sha256:[0-9a-f]{64}");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6067")
     @Test
     @DisplayName("the Windows job checks the pinned SHA-256 of the PostgreSQL archive in every run, outside any condition, and runs only executables extracted from the checked archive after the check")
     void windowsPostgresInstallerIsSha256Verified() {
@@ -156,6 +165,7 @@ class CiWorkflowTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6068")
     @Test
     @DisplayName("the structural check of the Windows PostgreSQL step fails on a conditional hash check or a step that checks after it runs initdb")
     void theStructuralCheckFindsAConditionalOrLateHashCheck() {
@@ -182,6 +192,7 @@ class CiWorkflowTest {
                 List.of("try {"), List.of());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6069")
     @Test
     @DisplayName("the structural checks of the Windows PostgreSQL step find a step that handles the throw of a mismatch (catch, trap, a preference other than Stop) or that extracts outside the try body of the comparison")
     void theStructuralCheckFindsAHandledMismatch() {
@@ -209,6 +220,7 @@ class CiWorkflowTest {
     private static final Pattern NATIVE_CALL = Pattern.compile("^(?:& \"\\$pgBin\\\\([\\w-]+)\\.exe\"|([\\w-]+)\\.exe) ");
     private static final Pattern EXIT_CHECK = Pattern.compile("^if \\(\\$LASTEXITCODE -ne 0\\) \\{ throw \"([^\"]+)\" }$");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6070")
     @Test
     @DisplayName("in the Windows PostgreSQL step every executable that is called is followed at once by a check of its exit code that throws and names the command, and pg_ctl, which is started as a process, is checked by its exit code")
     void everyExecutableOfThePostgresStepIsCheckedAtOnce() {
@@ -242,6 +254,7 @@ class CiWorkflowTest {
                 "if ($pgCtlProc.ExitCode -ne 0) {", "throw \"pg_ctl start failed with exit code $($pgCtlProc.ExitCode)\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6071")
     @Test
     @DisplayName("no workflow caches the PostgreSQL binaries: no run saves in the scope of the default branch, so no release branch or pull request could restore them, and a restored entry is not checked by its key")
     void noWorkflowCachesThePostgresBinaries() {
@@ -253,6 +266,7 @@ class CiWorkflowTest {
         assertThat(Repository.read(REPOSITORY_CHECKS)).doesNotContain("win-pg-binaries");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6072")
     @Test
     @DisplayName("release verification checks the processed analysis against the quality criteria right after the SonarQube step, with no condition, through env inputs")
     void releaseVerificationChecksTheQualityCriteriaAfterTheAnalysis() {
@@ -292,6 +306,7 @@ class CiWorkflowTest {
     /** Whether a run saves the Gradle dependency cache: read-only except on main. */
     static final String CACHE_READ_ONLY = "${{ github.ref != 'refs/heads/main' }}";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6073")
     @Test
     @DisplayName("FUP-04 every Gradle set-up of every workflow saves the dependency cache only on main; pull requests and other branch runs only read it, and no workflow runs on pull_request_target")
     void fup04_onlyTrustedPushesSaveTheGradleCache() {
@@ -333,6 +348,7 @@ class CiWorkflowTest {
                 .isEqualTo("${{ github.event.pull_request.head.sha }}");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6074")
     @Test
     @DisplayName("FUP-05 a push to main, and nothing else, runs the repository checks on main with read access only, so the dependency cache of the default branch, which every branch and pull request restores, follows each merged release")
     void fup05_aPushToMainRefreshesTheCacheOfTheDefaultBranch() {
@@ -351,6 +367,7 @@ class CiWorkflowTest {
         assertThat(((Map<?, ?>) root.get("jobs")).keySet().stream().map(String::valueOf).toList()).as("the checks, and the badges of RNC-05").containsExactlyInAnyOrder("checks", "badges");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6075")
     @Test
     @DisplayName("RNC-04 release verification only reads: no job may write to the repository and no step publishes badges, so the head of a release branch and of its pull request stays the commit that was verified")
     void rnc04_releaseVerificationNeverChangesTheVerifiedHead() {
@@ -365,6 +382,7 @@ class CiWorkflowTest {
         assertThat(Repository.read(rc)).doesNotContain("sonar_badges.py publish", "contents: write", "GH_TOKEN", "github.token");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6076")
     @Test
     @DisplayName("RNC-05 after a release is merged to main, only the badges job of main-checks may write: it checks the release analysis of the merged commit against the quality criteria, then commits the badges to develop on the develop commit it read, never to main or a release branch")
     void rnc05_mainRefreshesTheBadgesOnDevelopAfterTheMerge() {
@@ -565,6 +583,7 @@ class CiWorkflowTest {
         assertThat(mismatchHandlers(script)).as("lines that let the step go on after the throw of a mismatch").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6077")
     @Test
     @DisplayName("Commit message hygiene script is wired into ubuntu repository checks via env inputs and RC Python coverage")
     void commitHygieneCheckIsWiredSafely() {

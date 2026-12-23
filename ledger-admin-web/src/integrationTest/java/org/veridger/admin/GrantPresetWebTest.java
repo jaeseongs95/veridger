@@ -25,6 +25,8 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -48,6 +50,7 @@ import org.veridger.testing.TestOwners;
  * preset rendering ({@code /oauth/authorize/consent}): CRUD, CSRF/auth enforcement, 4xx recovery, optimistic lock
  * conflict, copy-on-apply isolation, and bilingual KO/EN UI rendering.
  */
+@VeridgerKind("INT")
 @AdminTest
 @TestPropertySource(properties = "ledger.admin.oauth.enabled=true")
 class GrantPresetWebTest {
@@ -74,6 +77,7 @@ class GrantPresetWebTest {
     @Autowired
     private JdbcClient jdbc;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7686")
     @Test
     @DisplayName("POST /grants/presets, /edit, and /delete support full CRUD, PRG returnTo, KO/EN rendering, 4xx recovery, optimistic lock 409, and copy-on-apply isolation")
     void presetCrudRecoveryConflictAndIsolation() throws Exception {
@@ -179,6 +183,7 @@ class GrantPresetWebTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7687")
     @Test
     @DisplayName("OAuth consent page renders saved custom presets alongside built-in presets and enforces auth/CSRF on preset mutations")
     void oauthConsentShowsCustomPresetsAndMutationsEnforceSecurity() throws Exception {

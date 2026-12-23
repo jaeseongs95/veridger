@@ -23,12 +23,15 @@ import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ATA-019: the settings of the attachments ({@code ledger.attachments.*}) bound from a map the way Spring Boot binds them from the
  * environment, without a context: the keys with their defaults, a key directory inside the attachment directory refused at start,
  * and the chunk size that is a contract constant and no setting.
  */
+@VeridgerKind("UNIT")
 class AttachmentPropertiesTest {
 
     private static final Path BASE = Path.of("build", "attachment-properties-test").toAbsolutePath().normalize();
@@ -51,6 +54,7 @@ class AttachmentPropertiesTest {
                 .bind("ledger.attachments", Bindable.of(AttachmentProperties.class)).get();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0893")
     @Test
     @DisplayName("ATA-019: the keys have the defaults of the design: 64 MiB, 512 MiB, 10 GiB, 4, a disk margin of 64 MiB, 10 minutes, 24 hours, 1 minute")
     void ata019_theDefaults() {
@@ -71,6 +75,7 @@ class AttachmentPropertiesTest {
                 .isEqualTo(AttachmentSettings.properties(DIRECTORY, KEYS, "key-0123456789abcdef"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0892")
     @Test
     @DisplayName("ATA-019: every key can be set, in the units of Spring Boot")
     void ata019_everyKeyCanBeSet() {
@@ -98,6 +103,7 @@ class AttachmentPropertiesTest {
         assertThat(properties.allowedDirectories()).containsExactly(BASE.resolve("archive"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0894")
     @Test
     @DisplayName("ATA-019: a key directory inside the attachment directory (or the same one) is a failure of the settings (no tool error code) whose message names both keys in English and Korean; a sibling whose name only starts the same is allowed")
     void ata019_theKeyDirectoryInsideTheStorageIsRefused() {
@@ -127,6 +133,7 @@ class AttachmentPropertiesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0890")
     @Test
     @DisplayName("ATA-019: a value out of range stops the start")
     void ata019_aValueOutOfRangeIsRefused() {
@@ -141,6 +148,7 @@ class AttachmentPropertiesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0891")
     @Test
     @DisplayName("ATA-019: the chunk size is the constant 262144, there is no setting for it and a key chunk-bytes changes nothing")
     void ata019_theChunkSizeIsAConstant() {

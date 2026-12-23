@@ -23,6 +23,8 @@ import org.veridger.cli.support.StoredSecrets;
 import org.veridger.domain.rule.ToolContract;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * CLI-010, CLI-011 and CLI-040: {@code mcp-check} against a real MCP server started in the test (the MCP Java SDK server over
@@ -30,6 +32,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
  * the command needs none, so the test opens no test database. Which tools the expected list holds is the business of
  * {@link ToolContract}, which the catalogue tests of the MCP server module compare with the tools of the product server.
  */
+@VeridgerKind("INT")
 @ExtendWith({ OutputCaptureExtension.class, CliExtension.class, EnglishMessages.class })
 class McpCheckTest {
 
@@ -64,6 +67,7 @@ class McpCheckTest {
         assertThat(output.info()).doesNotContain(TOKEN).doesNotContain(WRONG_TOKEN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8999")
     @Test
     @DisplayName("CLI-010 mcp-check connects with the MCP Java SDK client and the bearer token, lists the tools and verifies every expected name: exit 0, the output prints the count")
     void checksARunningServer(Cli cli, CapturedOutput captured) {
@@ -79,6 +83,7 @@ class McpCheckTest {
         assertNoSecret(captured, output);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9000")
     @Test
     @DisplayName("CLI-010 the list the command expects is the 50 names of the contract")
     void theExpectedListIsTheContract() {
@@ -90,6 +95,7 @@ class McpCheckTest {
         assertThat(ToolContract.READ).hasSize(21);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9001")
     @Test
     @DisplayName("CLI-010 a server that lists more tools than expected is accepted; the count is the number it lists")
     void extraToolsAreAccepted(Cli cli) {
@@ -105,6 +111,7 @@ class McpCheckTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9002")
     @Test
     @DisplayName("CLI-010 a portal-added common prefix is resolved for the complete contract")
     void portalNamespaceIsAccepted(Cli cli) {
@@ -120,6 +127,7 @@ class McpCheckTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9003")
     @Test
     @DisplayName("CLI-010 two complete portal namespaces are refused rather than mixed or chosen arbitrarily")
     void ambiguousPortalNamespacesAreRefused(Cli cli) {
@@ -134,6 +142,7 @@ class McpCheckTest {
         assertThat(result.code()).contains(ErrorCode.MCP_TOOL_AMBIGUOUS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9004")
     @Test
     @DisplayName("CLI-040 the bearer token comes from the secret store (the setting ledger.mcp.token, read as a configtree file); the default URL is the local server")
     void tokenFromTheSecretStore(Cli cli, CapturedOutput captured) throws IOException {
@@ -150,6 +159,7 @@ class McpCheckTest {
         assertNoSecret(captured, output);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9005")
     @Test
     @DisplayName("CLI-040 without any token the command is MCP_TOKEN_MISSING (exit 1) and says how to store it; nothing is sent")
     void missingToken(Cli cli, CapturedOutput captured) {
@@ -162,6 +172,7 @@ class McpCheckTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9006")
     @Test
     @DisplayName("CLI-011 a tool of the contract is missing on the server: MCP_TOOL_MISSING (exit 1) naming it, without the token")
     void missingTool(Cli cli, CapturedOutput captured) {
@@ -179,6 +190,7 @@ class McpCheckTest {
         assertNoSecret(captured, output);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9007")
     @Test
     @DisplayName("CLI-011 a wrong bearer token is refused by the server: MCP_AUTHORIZATION_REFUSED (exit 1), and neither the wrong nor the right token is printed")
     void wrongBearer(Cli cli, CapturedOutput captured) {
@@ -194,6 +206,7 @@ class McpCheckTest {
         assertNoSecret(captured, output);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9008")
     @Test
     @DisplayName("CLI-011 an URL where nothing listens: MCP_UNREACHABLE (exit 1) naming the URL, without the token")
     void unreachable(Cli cli, CapturedOutput captured) {
@@ -212,6 +225,7 @@ class McpCheckTest {
         assertNoSecret(captured, output);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9009")
     @Test
     @DisplayName("CLI-040 a URL that is not http or https is a usage error (exit 2) before any connection is made, and the token is not printed")
     void aBadUrlNeverReachesTheNetwork(Cli cli, CapturedOutput captured) {

@@ -16,6 +16,8 @@ import java.util.UUID;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.ManualClientCommand;
 import org.veridger.application.oauth.OAuthConsentService;
@@ -43,12 +45,14 @@ import org.veridger.domain.value.OwnerIdentity;
  * The two OAuth durations that are not free settings: the lifetime of an authorization code, fixed in the consent
  * service, and the shortest cleanup retention, which is the bound that the setting of the MCP server checks too.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthSettingsBoundsTest {
 
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
     private static final String RESOURCE_URI = "https://mcp.example.test/mcp";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8449")
     @Test
     @DisplayName("OAS-17: an approved authorization request stores a code that expires exactly 120 seconds after it was issued")
     void authorizationCodeLivesTwoMinutes(Scenario s) throws Exception {
@@ -77,6 +81,7 @@ class OAuthSettingsBoundsTest {
         assertThat(OAuthConsentService.AUTH_CODE_TTL).isEqualTo(Duration.ofSeconds(120));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8450")
     @Test
     @DisplayName("OAS-18: the cleanup runs with a retention of exactly 15 minutes and refuses one a nanosecond shorter, the bound the setting is checked against")
     void cleanupRunsFromItsMinimumRetention(Scenario s) {

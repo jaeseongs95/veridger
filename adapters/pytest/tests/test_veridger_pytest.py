@@ -25,6 +25,9 @@ if str(ADAPTER_DIR) not in sys.path:
 import veridger_discover as vd
 import veridger_pytest as vp
 import veridger_sdk
+from veridger_sdk import veridger_kind
+
+pytestmark = veridger_kind("UNIT")
 
 # the version of the package (pyproject.toml), which the release raises: the adapter and its SDK name the same one
 PACKAGE_VERSION = tomllib.loads((ADAPTER_DIR / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]

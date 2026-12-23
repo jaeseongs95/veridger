@@ -15,14 +15,18 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.GrantTemplate;
 
 /**
  * The fixed read statements of the start check and the grant template stay one list: every table the template grants has its
  * statement, no statement is kept for a table the template does not grant, and each statement reads no row of its own table.
  */
+@VeridgerKind("UNIT")
 class TableReadProbesTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6527")
     @Test
     @DisplayName("FUP-35: every table of the packaged grant template has a fixed read statement of that table that reads no row, and no statement is kept for another table; a table without a statement is refused before any statement")
     void everyGrantedTableHasItsFixedReadStatement() {

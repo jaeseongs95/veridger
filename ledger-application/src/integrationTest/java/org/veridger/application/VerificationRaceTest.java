@@ -8,6 +8,8 @@ import java.util.Optional;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.api.DisplayName;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.VerificationRuleTest.Path;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.HeldTransaction;
@@ -23,9 +25,11 @@ import org.veridger.domain.rule.HistoryEntity;
  * task. One is run in a transaction that stays open ({@link HeldTransaction}); the other is started on its own connection and the
  * test waits until the database shows it waiting for the first, then lets the first commit. No clock and no sleep decide the order.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class VerificationRaceTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8790")
     @ParameterizedTest(name = "{0} {1}")
     @MethodSource("org.veridger.application.VerificationRuleTest#pathsAndKinds")
     @DisplayName("VER-24: a completion that meets a failed record being written waits for it and is refused with LATEST_FAILED; the passing record before it does not let it through")
@@ -47,6 +51,7 @@ class VerificationRaceTest {
         assertThat(VerificationRuleTest.state(s, kind, id)).isEqualTo(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8791")
     @ParameterizedTest(name = "{0} {1}")
     @MethodSource("org.veridger.application.VerificationRuleTest#pathsAndKinds")
     @DisplayName("VER-25: a failed record that meets a completion being written waits for it and is then recorded; the completion stays (no retroactive refusal)")

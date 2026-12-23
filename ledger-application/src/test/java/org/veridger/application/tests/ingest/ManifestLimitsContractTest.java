@@ -8,12 +8,14 @@ import java.io.IOException;
 import java.io.InputStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.value.TestCaseText;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /** The limits that the server reads a manifest with are the ones of the shared contract vectors the producers are held to. */
+@VeridgerKind("UNIT")
 class ManifestLimitsContractTest {
 
     @Test

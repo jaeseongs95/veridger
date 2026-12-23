@@ -13,6 +13,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
@@ -21,6 +23,7 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneStatus;
 
 /** The milestones of a project: listed, named, placed in their order and renumbered, and the issues, specifications, tasks and criteria they hold. */
+@VeridgerKind("INT")
 @DatabaseTest
 class MilestoneRepositoryTest {
 
@@ -51,6 +54,7 @@ class MilestoneRepositoryTest {
         assertThat(ctx.tx(() -> milestones.linkItem(pid, kind, item, milestoneId))).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7437")
     @Test
     @DisplayName("the milestones of some projects are listed per project in their order, the closed ones only when asked for; no "
             + "projects have none")
@@ -74,6 +78,7 @@ class MilestoneRepositoryTest {
         assertThat(milestones.projectsWithMilestones()).contains(pid, other.id().value());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7438")
     @Test
     @DisplayName("a milestone is found by its id in its project only, and its current name by its id")
     void aMilestoneIsFoundById() {
@@ -87,6 +92,7 @@ class MilestoneRepositoryTest {
         assertThat(milestones.names(List.of())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7439")
     @Test
     @DisplayName("renumbering gives the milestones their new places even where a new place is the old place of another; an empty "
             + "order changes nothing")
@@ -102,6 +108,7 @@ class MilestoneRepositoryTest {
         assertThat(ctx.tx(() -> milestones.renumber(pid, Map.of("no-such-milestone", 7L)))).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7440")
     @Test
     @DisplayName("a milestone that is not numbered yet sorts first and puts its project among those to number")
     void unnumberedMilestonesAreFound() {
@@ -115,6 +122,7 @@ class MilestoneRepositoryTest {
         assertThat(ctx.tx(() -> milestones.insert(pid, pid + "|2.0", "2.0", null))).as("after the largest number").isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7441")
     @Test
     @DisplayName("an item is unlinked from one milestone once; a milestone of another kind of item is refused")
     void anItemIsUnlinked() {
@@ -129,6 +137,7 @@ class MilestoneRepositoryTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7442")
     @Test
     @DisplayName("the items of a milestone of each kind are listed by id after a key, at most as many as asked for, with their title "
             + "and state")
@@ -161,6 +170,7 @@ class MilestoneRepositoryTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7443")
     @Test
     @DisplayName("the criteria of a milestone are listed by id after a key with their code and state")
     void theCriteriaOfAMilestone() {

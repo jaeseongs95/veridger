@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.VerificationScreens;
 import org.veridger.application.attachment.AttachmentFlow;
@@ -58,9 +60,11 @@ import org.veridger.domain.value.OperationKey;
  * history project metadata, batched target hydration / screen loading query ceilings, and standing lookup beyond 200
  * retracted records.
  */
+@VeridgerKind("INT")
 @AttachmentContext
 class VerificationIntegrityRegressionTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8786")
     @Test
     @DisplayName("verification evidence attachment is accessible to non-uploader project members and excluded from unreferencedIds")
     void verificationEvidenceIsProjectAccessibleAndNotUnreferenced(Scenario s) {
@@ -91,6 +95,7 @@ class VerificationIntegrityRegressionTest {
         assertThat(uploads.fileView(Scenario.REVIEWER, attachmentId, 0).attachment().id()).isEqualTo(attachmentId);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8787")
     @Test
     @DisplayName("HistoryQueryRepository.pageMeta gives VERIFICATION CREATE and CORRECT rows the project they store, and none to a row that stores none")
     void pageMetaResolvesVerificationCreateAndCorrectProjectIds(Scenario s) {
@@ -124,6 +129,7 @@ class VerificationIntegrityRegressionTest {
         assertThat(historyQueries.pageMeta(List.of(syntheticHistoryId)).projects()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8788")
     @Test
     @DisplayName("VerificationReadService.detail, list, and VerificationScreens.verification stay within constant query ceilings regardless of target count")
     void verificationReadsAndScreensAvoidPerTargetNPlusOneQueries(Scenario s) {
@@ -166,6 +172,7 @@ class VerificationIntegrityRegressionTest {
                 .isLessThanOrEqualTo(20);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8789")
     @Test
     @DisplayName("VerificationReadService.forTarget resolves the latest standing verification even after more than 200 newer retracted records")
     void forTargetResolvesStandingVerificationBeyondTwoHundredRetractions(Scenario s) {

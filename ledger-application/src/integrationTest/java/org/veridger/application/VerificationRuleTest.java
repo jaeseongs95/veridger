@@ -17,6 +17,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.read.VerificationReadService;
 import org.veridger.application.support.Expect;
@@ -58,6 +60,7 @@ import org.veridger.testing.TestOwners;
  * passing latest standing record or a waiver reason, the same on every completion path: the transition tool, a
  * deliverable recorded with {@code mark_done}, both inside a batch, and the owner at the admin console.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class VerificationRuleTest {
 
@@ -167,6 +170,7 @@ class VerificationRuleTest {
 
     // ---- the rule on every path ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8792")
     @ParameterizedTest(name = "{0} {1}")
     @MethodSource("pathsAndKinds")
     @DisplayName("VER-01: without a verification record every completion path refuses with VERIFICATION_REQUIRED (gap NONE), changes nothing, and writes nothing")
@@ -192,6 +196,7 @@ class VerificationRuleTest {
         assertThat(waivers(s, id)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8793")
     @ParameterizedTest(name = "{0} {1}")
     @MethodSource("pathsAndKinds")
     @DisplayName("VER-02: a waiver reason completes on every path; the transition row carries it and a waiver row names that row")
@@ -215,6 +220,7 @@ class VerificationRuleTest {
         assertThat(waiver.waivedBy()).isEqualTo(path == Path.CONSOLE ? "user:owner" : Scenario.AUTHOR);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8794")
     @ParameterizedTest(name = "{0} {1}")
     @MethodSource("pathsAndKinds")
     @DisplayName("VER-03: with a passing latest record every path completes without a waiver row; a waiver reason given anyway is not recorded")
@@ -230,6 +236,7 @@ class VerificationRuleTest {
         assertThat(waivers(s, id)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8795")
     @ParameterizedTest(name = "{0} {1}")
     @MethodSource("pathsAndKinds")
     @DisplayName("VER-04: a latest record that failed is refused on every path with gap LATEST_FAILED and its id")
@@ -247,6 +254,7 @@ class VerificationRuleTest {
                 .containsEntry("latest_verification", List.of(failed));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8796")
     @ParameterizedTest(name = "{0} {1}")
     @MethodSource("pathsAndKinds")
     @DisplayName("VER-05: with the rule turned off for the project every path completes without a record or a waiver")
@@ -261,6 +269,7 @@ class VerificationRuleTest {
 
     // ---- what "latest" is ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8797")
     @Test
     @DisplayName("VER-06: a later passing record after a failed one completes; the latest is decided by the number, not by the result")
     void laterPassAfterFail(Scenario s) {
@@ -274,6 +283,7 @@ class VerificationRuleTest {
         assertThat(s.task(id).state().name()).isEqualTo("COMPLETED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8798")
     @Test
     @DisplayName("VER-07: a retracted record does not count: the record before it becomes the latest, and with none left the gap is NONE")
     void retractedRecordsDoNotCount(Scenario s) {
@@ -293,6 +303,7 @@ class VerificationRuleTest {
                 TransitionCode.VERIFICATION_REQUIRED).args()).containsExactly("issue", other, "NONE", "-");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8799")
     @Test
     @DisplayName("VER-08: after a reviewer returns the work, the passing record from before the return is stale (STALE_AFTER_RETURN) until a new record passes; undoing the return is no completion")
     void staleAfterReturn(Scenario s) {
@@ -321,6 +332,7 @@ class VerificationRuleTest {
         assertThat(s.issue(id).status().name()).isEqualTo("RESOLVED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8800")
     @Test
     @DisplayName("VER-09: a specification is not checked (D19): it completes without a record in a project that requires them, and it can still be a target")
     void specificationIsNotChecked(Scenario s) {
@@ -338,6 +350,7 @@ class VerificationRuleTest {
         assertThat(state.status()).isEqualTo("LATEST_FAILED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8801")
     @Test
     @DisplayName("VER-10: a new project requires verification records (default on); the owner turns the rule off and on, recorded in the owner audit, and a call that changes nothing writes nothing")
     void defaultOnAndOwnerSetting(Scenario s) {
@@ -361,6 +374,7 @@ class VerificationRuleTest {
         assertThat(projects.verificationRequired("fresh" + suffix)).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8802")
     @Test
     @DisplayName("VER-11: a deliverable recorded with mark_done=false is recorded without a check; mark_done=true is refused as a completion (D21)")
     void markDoneFalseRecordsOnly(Scenario s) {
@@ -379,6 +393,7 @@ class VerificationRuleTest {
         assertThat(s.history(HistoryEntity.ISSUE, id)).noneMatch(row -> row.op() == HistoryOp.TRANSITION);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8803")
     @Test
     @DisplayName("VER-12: a verification record and the completion in one batch complete together; the record in the batch is the latest the completion reads")
     void recordAndCompleteInOneBatch(Scenario s) {
@@ -404,6 +419,7 @@ class VerificationRuleTest {
         assertThat(s.issue(issue).status().name()).isEqualTo("RESOLVED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8804")
     @Test
     @DisplayName("VER-13: a failed record in the same batch before the completion makes the whole batch fail; nothing of it stays")
     void failedRecordInTheSameBatchRefuses(Scenario s) {
@@ -427,6 +443,7 @@ class VerificationRuleTest {
 
     // ---- the record itself ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8805")
     @Test
     @DisplayName("VER-13: a record in a batch without its target list, or with a missing target or item, is refused and nothing of the batch stays")
     void incompleteRecordInABatchRefuses(Scenario s) {
@@ -447,6 +464,7 @@ class VerificationRuleTest {
         assertThat(s.verificationCountInProject()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8806")
     @Test
     @DisplayName("VER-14: a record is written with its targets, numbered items, evidence and one CREATE history row; ids count per project")
     void recordIsWritten(Scenario s) {
@@ -512,6 +530,7 @@ class VerificationRuleTest {
                         ValidationReason.UNKNOWN_VALUE));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8807")
     @ParameterizedTest(name = "{0}")
     @MethodSource("invalidRecords")
     @DisplayName("VER-15: a record that contradicts itself or has too few or too many items or targets is refused before anything is written")
@@ -570,6 +589,7 @@ class VerificationRuleTest {
         return Arguments.of(name, onIssue, items, attachments, path, reason);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8808")
     @ParameterizedTest(name = "{0}")
     @MethodSource("malformedParts")
     @DisplayName("VER-15: a missing, blank, malformed, too long or repeated part of a record (target, item, evidence) is refused under its own path before anything is written")
@@ -589,6 +609,7 @@ class VerificationRuleTest {
         assertThat(s.verificationCountInProject()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8809")
     @Test
     @DisplayName("VER-16: a blank time of the check reads as the time of the record, and an empty evidence list as no evidence")
     void blankTimeAndNoEvidence(Scenario s) {
@@ -603,6 +624,7 @@ class VerificationRuleTest {
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM verification_evidence WHERE verification_id = ?").param(recorded.id()).query(Long.class).single()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8810")
     @Test
     @DisplayName("VER-16: a passing result over passing and not-applicable items, and a failing result over passing items, are accepted (D17)")
     void consistentResults(Scenario s) {
@@ -616,6 +638,7 @@ class VerificationRuleTest {
                 List.of(item("a", "PASS")))).result()).isEqualTo("FAIL");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8811")
     @Test
     @DisplayName("VER-17: a target of another project, a missing target, a target listed twice, another author's attachment, a time in the future and a caller without the grant are refused")
     void refusals(Scenario s) {
@@ -656,6 +679,7 @@ class VerificationRuleTest {
         return copy;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8812")
     @Test
     @DisplayName("VER-18: the same call again replays the answer; the same key with other content is a conflict")
     void replayAndConflict(Scenario s) {
@@ -680,6 +704,7 @@ class VerificationRuleTest {
                 "Recorded against the wrong issue by mistake."));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8813")
     @Test
     @DisplayName("VER-19: a correction of the CREATE row retracts the record (reason, who, the correction row); it cannot be retracted twice nor by a caller without the grant")
     void retraction(Scenario s) {
@@ -702,6 +727,7 @@ class VerificationRuleTest {
                 correction.historyId(), Scenario.REASON)), TransitionCode.NOTHING_CHANGES);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8814")
     @Test
     @DisplayName("VER-20: a batch retracts a record once (its retraction row names the correction row of the batch); twice in one batch is refused")
     void retractionInABatch(Scenario s) {
@@ -740,6 +766,7 @@ class VerificationRuleTest {
                                         "cue 41 late by 6 frames", "FAIL"))));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8815")
     @ParameterizedTest(name = "{0}")
     @MethodSource("domains")
     @DisplayName("VER-21: records of any field (code, publishing, video) are written and read back as they were given")
@@ -769,6 +796,7 @@ class VerificationRuleTest {
 
     // ---- reads ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8816")
     @Test
     @DisplayName("VER-22: the list merges records and waived completions newest first, filters by result, kind, target, actor and time, counts each kind, and pages with a cursor of its filters")
     void listAndFilters(Scenario s) {
@@ -828,6 +856,7 @@ class VerificationRuleTest {
         assertThat(ids(reads.list(query(" ", a, null, null, null)))).containsExactly(passed.id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8817")
     @ParameterizedTest(name = "position {0} / {1}")
     @MethodSource("damagedPositions")
     @DisplayName("VER-22: a cursor of the right filters whose position is not a time with a kind (V or W), or a waiver position without a row number, is refused as damaged")
@@ -864,6 +893,7 @@ class VerificationRuleTest {
         return page.rows().stream().map(VerificationReadService.Row::id).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8818")
     @Test
     @DisplayName("VER-23: the state of a target reads its latest standing record, its newest records with retracted ones, its count and its waivers")
     void stateOfATarget(Scenario s) {
@@ -906,6 +936,7 @@ class VerificationRuleTest {
         assertThat(older.recent()).extracting(VerificationReadService.Summary::id).containsExactly(ids.get(4));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8819")
     @Test
     @DisplayName("VER-44: a batch that retracts the sole PASS record before transition or record_deliverable(mark_done=true) is refused with VERIFICATION_REQUIRED (NONE) and rolls back; retracting a latest FAIL after an earlier PASS lets completion succeed atomically")
     void sameBatchRetractionUpdatesVerificationGate(Scenario s) {
@@ -951,6 +982,7 @@ class VerificationRuleTest {
         assertThat(repo(s).retraction(latestFail.id())).isPresent();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8820")
     @Test
     @DisplayName("VER-45: moving a free-text task from a project with higher ver_no (PASS) to a project with lower ver_no (FAIL) never hides the newer FAIL on completion, forTarget, recent, or latest_only")
     void crossProjectTaskMoveUsesGlobalRecordingOrder(Scenario s) {
@@ -1016,6 +1048,7 @@ class VerificationRuleTest {
         assertThat(s.task(movedTask).state().name()).isEqualTo("COMPLETED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8821")
     @Test
     @DisplayName("VER-46: moving a free-text specification across projects preserves global recording order in forTarget and latest_only, and a batch with records across a project move honors exact in-batch sequence")
     void crossProjectSpecMoveAndSameBatchSequence(Scenario s) {

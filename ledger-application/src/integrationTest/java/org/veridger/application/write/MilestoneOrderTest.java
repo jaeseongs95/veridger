@@ -15,6 +15,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.support.Expect;
@@ -40,6 +42,7 @@ import org.veridger.testing.database.LockWaits;
  * creation, edit and move is one history row of the milestone. Concurrent creations and moves of one project are serialized by
  * the project row (Tier 1); the races are made deterministic by the lock of the database.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class MilestoneOrderTest {
 
@@ -85,6 +88,7 @@ class MilestoneOrderTest {
         s.grant(Scenario.AUTHOR, s.projectId(), "milestone_update");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8904")
     @Test
     @DisplayName("MSO-09: a new milestone is placed last with its sort order in the answer and a MILESTONE CREATE row; moves before, after, first and last renumber the project 1..n, answer the new place and write one MILESTONE EDIT row of the moved milestone only; a MILESTONE row cannot be corrected (CANNOT_BE_SAVED on history_id)")
     void createsArePlacedLastAndMovesRenumberThePlaces(Scenario s) {
@@ -136,6 +140,7 @@ class MilestoneOrderTest {
         assertThat(s.history(HistoryEntity.MILESTONE, c)).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8905")
     @Test
     @DisplayName("MSO-10: a move takes exactly one of move_before_id, move_after_id and move_to (first or last), by the id of a milestone of the same project other than itself; with create it, an anchor or a milestone_id is EXISTS_ONLY_FOR edit; an edit without an id or a name is REQUIRED; a CLOSED milestone can be moved")
     void aMoveNamesExactlyOneOtherMilestoneOfTheProject(Scenario s) {
@@ -187,6 +192,7 @@ class MilestoneOrderTest {
         return Expect.firstIssue(Expect.failure(() -> run(s, op), ValidationCode.VALIDATION_FAILED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8906")
     @Test
     @DisplayName("MSO-11: the same operationKey with the same move is replayed, and with another move is OPERATION_CONFLICT: the digest of the receipt holds milestone_id and the move")
     void theReceiptOfAMoveHoldsTheMove(Scenario s) {
@@ -204,6 +210,7 @@ class MilestoneOrderTest {
         assertThat(order(s, s.projectId())).containsExactly(ids.get(2), ids.get(0), ids.get(1));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8907")
     @Test
     @DisplayName("MSO-12: a creation that comes while a move holds the project waits for it and is placed after the renumbered milestones: the places stay 1..n+1 without a gap or a duplicate")
     void aCreationDuringAMoveIsPlacedAfterIt(Scenario s) throws Exception {
@@ -235,6 +242,7 @@ class MilestoneOrderTest {
         assertThat(order(s, project)).containsExactly(ids.get(2), ids.get(0), ids.get(1), created.milestoneId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8908")
     @Test
     @DisplayName("MSO-13: a move and a creation of the milestone of the project both pin the project row before any milestone row: a move waits for an open transaction that pinned the project and then completes without a deadlock")
     void aMoveWaitsForThePinOfTheProject(Scenario s) throws Exception {
@@ -264,6 +272,7 @@ class MilestoneOrderTest {
         assertThat(order(s, s.projectId())).containsExactly(ids.get(1), ids.get(0));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8909")
     @Test
     @DisplayName("MSO-16: the owner adds a milestone at the console (placed last, one MILESTONE CREATE row of the owner) and renames it by its id (one MILESTONE EDIT row); an edit that changes nothing writes no row; an unknown id is NOT_FOUND")
     void theOwnerConsoleWritesTheRowsOfTheMilestone(Scenario s) {

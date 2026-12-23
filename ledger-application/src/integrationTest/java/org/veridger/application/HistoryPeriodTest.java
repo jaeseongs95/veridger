@@ -11,6 +11,7 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.DateRange;
 import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.HistoryService.HistoryPage;
@@ -24,6 +25,7 @@ import org.veridger.database.time.UtcTime;
  * A list of the history and its count always have a period. Without a start it is the last seven days up to the end; only the
  * rows asked for by their ids or by one record come from all of the history.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class HistoryPeriodTest {
 

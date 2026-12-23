@@ -25,6 +25,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.InvalidPathException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -35,6 +37,7 @@ import tools.jackson.databind.json.JsonMapper;
  * CMP-11: the answers of a transfer that no server of the tests gives: an interrupted send and an error body that cannot be
  * read. Both end as a failure of the transfer or a refusal without a code, never as a missing answer.
  */
+@VeridgerKind("UNIT")
 class TransferHttpTest {
 
     private static final URI BASE = URI.create("http://127.0.0.1:1");
@@ -47,6 +50,7 @@ class TransferHttpTest {
         return response;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6258")
     @Test
     @DisplayName("CMP-11 an interrupted send is a failed transfer named interrupted, and the thread keeps its interrupt")
     void anInterruptedSendFails() throws Exception {
@@ -71,6 +75,7 @@ class TransferHttpTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6259")
     @Test
     @DisplayName("CMP-11 a refusal whose body cannot be read is a refusal without a code, not a version refusal")
     void anUnreadableErrorBodyIsARefusalWithoutCode() throws Exception {
@@ -92,6 +97,7 @@ class TransferHttpTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6260")
     @Test
     @DisplayName("transport IOException is wrapped as ATTACHMENTS_TRANSFER_FAILED preserving the original IOException cause")
     void anIoFailurePreservesCause() throws Exception {
@@ -109,6 +115,7 @@ class TransferHttpTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6261")
     @Test
     @DisplayName("AttachmentsPrepareCommand.parsePath preserves InvalidPathException cause on UsageException")
     void parsePathPreservesInvalidPathCause() {

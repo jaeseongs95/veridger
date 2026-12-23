@@ -12,11 +12,15 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The target of what a command prints: a notice goes to the standard error where the output has one, and to the output otherwise. */
+@VeridgerKind("UNIT")
 @Isolated("replaces System.out and System.err of the JVM")
 class CliOutputTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6235")
     @Test
     @DisplayName("an output that has no channel of its own for notices prints them as it prints the rest")
     void aNoticeIsPrintedAsInfoByDefault() {
@@ -29,6 +33,7 @@ class CliOutputTest {
         assertThat(printed).containsExactly("done", "went on without the cache");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6236")
     @Test
     @DisplayName("the stream output prints what a command did to the standard output and a notice to the standard error, so a script reads only the first")
     void theStreamOutputSeparatesNoticesFromTheResult() {

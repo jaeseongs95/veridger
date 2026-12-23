@@ -26,8 +26,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** ATT-033, ATT-034, ATT-037, OPK-021: the digest of the arguments of a call, over their canonical form. */
+@VeridgerKind("UNIT")
 class ArgumentsDigestTest {
 
     /** {@code levels} objects, each the only member "a" of the next one, around an empty object. */
@@ -50,6 +53,7 @@ class ArgumentsDigestTest {
         return changed;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1800")
     @Test
     @DisplayName("ATT-033 the digest is 64 lower-case hex, ignores key order and the spelling of numbers and the top-level "
             + "_hostAttestation, and differs for any other change")
@@ -82,6 +86,7 @@ class ArgumentsDigestTest {
         assertThat(ArgumentsDigest.isWellFormed(null)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1795")
     @Test
     @DisplayName("ATT-037 the two integers that the double cannot tell apart no longer get one digest: both are refused; the largest "
             + "exact integers keep their own text")
@@ -93,6 +98,7 @@ class ArgumentsDigestTest {
                 .isEqualTo(ArgumentsDigest.of(object("n", -9007199254740991L)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1796")
     @Test
     @DisplayName("OPK-021 an object member with the value null is left out at every depth: the digest equals the digest of the "
             + "arguments without it")
@@ -112,6 +118,7 @@ class ArgumentsDigestTest {
                 .isNotEqualTo(EMPTY_ARGUMENTS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1799")
     @Test
     @DisplayName("OPK-021 an element of an array stays, null or not: the list [null] differs from [], and null elements keep their place")
     void nullArrayElementsAreKept() {
@@ -124,6 +131,7 @@ class ArgumentsDigestTest {
                 .isNotEqualTo(ArgumentsDigest.of(object("a", List.of())));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1802")
     @Test
     @DisplayName("OPK-021 the depth limit holds with null members left out, in objects and in arrays (256 levels, not 257); only the "
             + "top-level _hostAttestation is ignored, null or not; below the top level the name is content")
@@ -164,6 +172,7 @@ class ArgumentsDigestTest {
                 Arguments.argumentSet("deep", nested(300)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1794")
     @ParameterizedTest
     @MethodSource("notJson")
     @DisplayName("ATT-034 something that is not JSON is an IllegalArgumentException, never the digest of something else")

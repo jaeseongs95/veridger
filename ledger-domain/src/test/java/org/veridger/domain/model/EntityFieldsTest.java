@@ -9,6 +9,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.DomainFixtures;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.TrustCode;
@@ -19,6 +20,7 @@ import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
 
 /** DOM-030: the fields of a new or edited issue, spec, task and criterion, and the texts that may be empty. */
+@VeridgerKind("UNIT")
 class EntityFieldsTest {
 
     private static Patch<String> set(String v) {
@@ -33,7 +35,7 @@ class EntityFieldsTest {
 
     @DisplayName("DOM-030: create needs required fields and edit needs at least one")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ValuesTest.dom030_createNeedsRequiredFieldsAndEditNeedsAtLeastOne()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2232")
     void dom030_createNeedsRequiredFieldsAndEditNeedsAtLeastOne() {
         IssueFields complete = IssueFields.of(set("e2e"), set("title"), set("PROCESS"), set("P2"), set("symptom"),
                 set("cause"), none());
@@ -90,7 +92,7 @@ class EntityFieldsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.EmptyTextTest.aTaskMayHaveEmptyPurposeAndSuccessCondition()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2157")
     void aTaskMayHaveEmptyPurposeAndSuccessCondition() {
         TaskFields fields = TaskFields.of(Patch.set("p1"), Patch.set("title"), Patch.set(""), Patch.set("   "),
                 Patch.absent(), Patch.absent(), Patch.absent());
@@ -107,7 +109,7 @@ class EntityFieldsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.EmptyTextTest.theFieldHasToBeGiven()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2153")
     void theFieldHasToBeGiven() {
         // null is not empty: the column has no default
         Expect.assertInvalid(() -> TaskFields.of(Patch.set("p1"), Patch.set("title"), Patch.set(null), Patch.set("s"),
@@ -129,7 +131,7 @@ class EntityFieldsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.EmptyTextTest.anIssueSpecAndCriterionMayHaveEmptyText()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2156")
     void anIssueSpecAndCriterionMayHaveEmptyText() {
         IssueFields issue = IssueFields.of(Patch.set("p1"), Patch.set("t"), Patch.set("PROCESS"), Patch.set("P2"),
                 Patch.set(""), Patch.set(" "), Patch.absent());

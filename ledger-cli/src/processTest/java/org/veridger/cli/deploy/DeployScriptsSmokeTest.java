@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.HostShells;
 
@@ -38,6 +39,7 @@ import org.veridger.testing.HostShells;
  * (detected via {@link HostShells}) and a tiny fake {@code ledger-cli.jar} executed by the real JDK JVM
  * to verify the handoff contract without depending on script internals or comments.
  */
+@VeridgerKind("CLI")
 class DeployScriptsSmokeTest {
 
     private static final String FAKE_CLI_SOURCE = """

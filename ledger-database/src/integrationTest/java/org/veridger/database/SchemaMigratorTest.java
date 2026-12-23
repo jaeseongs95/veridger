@@ -69,8 +69,11 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** SCH-001 to SCH-011, SCH-015, SCH-020, SCH-021, SCH-034: the schema runner on the PostgreSQL of the test PC, one schema per test. */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class SchemaMigratorTest {
 
@@ -177,6 +180,7 @@ class SchemaMigratorTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0215")
     @DisplayName("SCH-001: a fresh database gets every real file in order with its digest")
     @Test
     void sch001_aFreshDatabaseGetsEveryRealFileInOrderWithItsDigest() {
@@ -210,6 +214,7 @@ class SchemaMigratorTest {
                 """).param("schema", schema).query(Long.class).single()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9480")
     @Test
     @DisplayName("a V33 database with a token, an OpenID Connect and a passkey session family and a revoked one migrates to V34: every family keeps its row and has no credential binding, the revoked one keeps its reason, and the new reason SIGN_IN_CHANGED is accepted while an unknown reason is still refused; a full token digest fits, and the policy keeps its lifetime with no salt yet")
     void v33AdminSessionFamiliesMigrateWithoutABindingInV34() {
@@ -264,6 +269,7 @@ class SchemaMigratorTest {
                 .isEqualTo(1440);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0222")
     @Test
     void v14BackfillsProjectNamesFromCodesWithoutChangingExistingFields() throws IOException {
         var shipped = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
@@ -287,6 +293,7 @@ class SchemaMigratorTest {
     }
 
     /** (V27): the counters of the upload quota gate start at the sums of the rows of an existing database. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0214")
     @Test
     @DisplayName("V27 starts the counters of the upload quota gate at the sums of the kept files and of the open uploads")
     void v27BackfillsTheQuotaCountersFromTheRowsOfAnExistingDatabase() throws IOException {
@@ -325,6 +332,7 @@ class SchemaMigratorTest {
     }
 
     /** RUN-004: the declaration that the dialect of SqlBuilder gives for the placeholder on the test PostgreSQL holds a long text. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0234")
     @DisplayName("RUN-004: the long text type of the dialect holds a long text")
     @Test
     void run004_theLongTextTypeOfTheDialectHoldsALongText() {
@@ -370,6 +378,7 @@ class SchemaMigratorTest {
      * that has no dialect (the database itself is the test PostgreSQL), and the migrator names a schema to create: it is refused with
      * DATABASE_PRODUCT_UNSUPPORTED and neither that schema nor the history table exists after that.
      */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0230")
     @DisplayName("RUN-022: a product without a dialect is refused before any schema or table is made")
     @Test
     void run022_aProductWithoutADialectIsRefusedBeforeAnySchemaOrTableIsMade() throws SQLException {
@@ -385,6 +394,7 @@ class SchemaMigratorTest {
         assertThat(repository.tableExists()).as("the history table is not created").isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0218")
     @DisplayName("SCH-002: a second run does nothing")
     @Test
     void sch002_aSecondRunDoesNothing() {
@@ -401,6 +411,7 @@ class SchemaMigratorTest {
      * SUCCEEDED. The file reads the history from inside its own transaction: it sees its claim as FAILED, and the version before it
      * already SUCCEEDED; after the commit both are SUCCEEDED, and no other row was touched.
      */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0235")
     @Test
     void run011_theFirstStatementClaimsTheAttemptAndTheLastOneTurnsThatRowToSucceeded() {
         String seeing = """
@@ -430,6 +441,7 @@ class SchemaMigratorTest {
      * backend), with a deadline that fails the test; nothing sleeps. When the lock is released the first commits, the second gets
      * the duplicate key, reads the history once, finds the version SUCCEEDED with its digest and skips it.
      */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0231")
     @Test
     void run012_twoRunnersOnTheSameVersionTheSecondWaitsInTheDatabaseAndSkips() throws Exception {
         JdbcClient jdbc = JdbcClient.create(pool);
@@ -469,6 +481,7 @@ class SchemaMigratorTest {
      * another one: when the first goes on, the two end without a deadlock, every version is applied once by one of them and the
      * history holds one SUCCEEDED row per version.
      */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0241")
     @DisplayName("MCR-01: a second runner that reaches a file with data checks while the first runner is inside it waits for the claim, then skips the file; no deadlock")
     @Test
     void mcr01_theDataChecksOfASecondRunnerWaitForTheClaimOfTheFirst() throws Exception {
@@ -612,6 +625,7 @@ class SchemaMigratorTest {
      * RUN-013 (SCH-003, SCH-021): a changed applied file stops the run before anything is applied, and adds no row to the history (the
      * change of a file is not an attempt). The history stays as it was, so the original files are still intact.
      */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0228")
     @DisplayName("SCH-003 / SCH-021: a changed file stops before anything is applied and adds no row")
     @Test
     void sch003_021_run013_aChangedFileStopsBeforeAnythingIsAppliedAndAddsNoRow() {
@@ -639,6 +653,7 @@ class SchemaMigratorTest {
      * RUN-015 (SCH-004, SCH-005, SCH-020): a failed file leaves a FAILED row of its attempt; the next run uses the next attempt for
      * the same version and keeps the earlier rows: attempt 1 and 2 stay FAILED, attempt 3 is SUCCEEDED.
      */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0213")
     @DisplayName("SCH-004 / SCH-005 / SCH-020: a failed file is retried with the next attempt and every attempt is kept")
     @Test
     void sch004_005_020_run015_aFailedFileIsRetriedWithTheNextAttemptAndEveryAttemptIsKept() {
@@ -699,6 +714,7 @@ class SchemaMigratorTest {
     }
 
     /** SCH-034: a failure while the failure is recorded does not hide the failure of the file. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0236")
     @DisplayName("SCH-034: the cause survives a failure to record the failure")
     @Test
     void sch034_theCauseSurvivesAFailureToRecordTheFailure() {
@@ -721,6 +737,7 @@ class SchemaMigratorTest {
     }
 
     /** RUN-014 (SCH-006): a gap in the files is refused before the database is touched. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0238")
     @DisplayName("SCH-006 / RUN-014: a gap in the files is refused")
     @Test
     void sch006_run014_aGapInTheFilesIsRefused() {
@@ -731,6 +748,7 @@ class SchemaMigratorTest {
         assertThat(tableExists("code_revision")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0224")
     @DisplayName("SCH-006 / RUN-014: a late file below an applied version is refused")
     @Test
     void sch006_run014_aLateFileBelowAnAppliedVersionIsRefused() {
@@ -749,6 +767,7 @@ class SchemaMigratorTest {
      * comes back whole, which the judgment accepts. The real database and the real {@code SqlBuilder} (the product name from the
      * connection) answer; nothing is replaced.
      */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0239")
     @DisplayName("RUN-029: the test database answers the encoding probe with the text whole")
     @Test
     void run029_theTestDatabaseAnswersTheEncodingProbeWithTheTextWhole() {
@@ -789,6 +808,7 @@ class SchemaMigratorTest {
     }
 
     /** RUN-033 (a): a database that answers with the right length and a text that lost the Korean letters. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0237")
     @DisplayName("RUN-033: a lossy answer is refused before any ddl")
     @Test
     void run033_aLossyAnswerIsRefusedBeforeAnyDdl() {
@@ -805,6 +825,7 @@ class SchemaMigratorTest {
     }
 
     /** RUN-033 (b): a probe that fails on the real database with a data exception (22P05: the text has no equivalent in LATIN1). */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0233")
     @DisplayName("RUN-033: a data exception of the probe is refused before any ddl")
     @Test
     void run033_aDataExceptionOfTheProbeIsRefusedBeforeAnyDdl() {
@@ -843,6 +864,7 @@ class SchemaMigratorTest {
     }
 
     /** RUN-029: {@code migrate} runs the probe before anything is changed and applies the files on the test database. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9481")
     @DisplayName("RUN-029: migrate proves the encoding and applies")
     @Test
     void run029_migrateProvesTheEncodingAndApplies() {
@@ -853,6 +875,7 @@ class SchemaMigratorTest {
     }
 
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0227")
     @DisplayName("SCH-007: names that do not match are rejected not skipped")
     @ParameterizedTest
     @ValueSource(strings = {"v1__x.sql", "V1_x.sql", "V01__x.sql", "V1__x.txt", "V1__X.sql"})
@@ -862,6 +885,7 @@ class SchemaMigratorTest {
                 .containsExactly(name);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0223")
     @DisplayName("SCH-008: comments blank lines and semicolons in literals are split correctly")
     @Test
     void sch008_commentsBlankLinesAndSemicolonsInLiteralsAreSplitCorrectly() {
@@ -892,6 +916,7 @@ class SchemaMigratorTest {
         return Parallel.all(List.of(migrate, migrate));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9482")
     @DisplayName("SCH-009: two migrations at once leave the schema whole with one success per version")
     @Test
     void sch009_twoMigrationsAtOnceLeaveTheSchemaWholeWithOneSuccessPerVersion() {
@@ -911,6 +936,7 @@ class SchemaMigratorTest {
                 .isEqualTo(43);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0221")
     @Test
     void sch010_anApplicationStartsOnlyOnAnUpToDateSchema() {
         Path two = files(Map.of("V1__one.sql", ONE, "V2__two.sql", TWO));
@@ -955,6 +981,7 @@ class SchemaMigratorTest {
         return SchemaFiles.startGuard(pool, clock, dir);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1115")
     @DisplayName("SCH-003 / SCH-021: the application refuses to start on a schema that is not up to date")
     @ParameterizedTest
     @MethodSource("refusals")
@@ -970,6 +997,7 @@ class SchemaMigratorTest {
                 .hasStackTraceContaining(refusal.message());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0217")
     @Test
     void sch010_theApplicationStartsOnAnUpToDateSchema() {
         Path two = files(Map.of("V1__one.sql", ONE, "V2__two.sql", TWO));
@@ -979,6 +1007,7 @@ class SchemaMigratorTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0219")
     @Test
     void sch010_aDatabaseThatWasNeverMigratedIsRefused() {
         Path two = files(Map.of("V1__one.sql", ONE, "V2__two.sql", TWO));
@@ -987,6 +1016,7 @@ class SchemaMigratorTest {
                 .verify(), InfrastructureCode.SCHEMA_HISTORY_MISSING);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0232")
     @DisplayName("SCH-011: line endings do not change the digest")
     @Test
     void sch011_lineEndingsDoNotChangeTheDigest() {
@@ -997,6 +1027,7 @@ class SchemaMigratorTest {
         verifier(crlf).verify();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0225")
     @DisplayName("SCH-015: a neighbor schema is left untouched")
     @Test
     void sch015_aNeighbourSchemaIsLeftUntouched() {

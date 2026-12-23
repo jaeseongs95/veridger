@@ -8,14 +8,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
 /** The formats of the attribute slots of a code. */
+@VeridgerKind("UNIT")
 class AttributeFormatTest {
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.DomainModelsAndRulesBoundaryTest.attributeFormatNormalizesAndRejectsAllFormats()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2112")
     @DisplayName("AttributeFormat normalizes FLAG, INTEGER, DATE, TEXT, CODE, and null values and rejects invalid inputs")
     void attributeFormatNormalizesAndRejectsAllFormats() {
         assertThat(AttributeFormat.INTEGER.normalize("count", null)).isNull();

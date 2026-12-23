@@ -39,12 +39,15 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.servlet.function.HandlerFunction;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Direct unit tests for {@link BoundedStreamableServerTransportProvider} covering validation, sweep interval clamping,
  * GET/POST/DELETE error responses, shutdown gating, and empty notifications.
  */
+@VeridgerKind("UNIT")
 class BoundedTransportUnitTest {
 
     @RegisterExtension
@@ -58,6 +61,7 @@ class BoundedTransportUnitTest {
         return handler.handle(request);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6714")
     @Test
     @DisplayName("TRN-01 constructor rejects non-positive maxSessions and computeSweepInterval clamps to [50ms, 60s]")
     void constructorValidationAndSweepIntervalClamping() {
@@ -75,6 +79,7 @@ class BoundedTransportUnitTest {
                 .isEqualTo(Duration.ofSeconds(60));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6715")
     @Test
     @DisplayName("TRN-02 GET/POST/DELETE validate Accept, session IDs, disallowDelete, JSON-RPC parsing, and shutdown 503")
     void handlerErrorAndLifecycleBranches() throws Exception {
@@ -136,6 +141,7 @@ class BoundedTransportUnitTest {
         assertThat(dispatch(noDelete, delNoSession).statusCode()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6716")
     @Test
     @DisplayName("TRN-03 full session lifecycle: init, cap 503, parse error, factory failures, notifications, responses, SSE requests, eviction, delete, and shutdown")
     void fullSessionLifecycleAndFailurePaths() throws Exception {
@@ -251,6 +257,7 @@ class BoundedTransportUnitTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6717")
     @Test
     @DisplayName("TRN-04: full capacity reclaims disconnected sessions and preserves in-flight requests and open streams")
     void admitsNewSessionByReclaimingOnlyIdleDisconnectedSession() throws Exception {

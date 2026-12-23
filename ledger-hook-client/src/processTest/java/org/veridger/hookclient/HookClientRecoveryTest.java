@@ -22,11 +22,15 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.ProcessAccount;
 
 /** Recovery, retry-once, stop, and factory validation tests for {@link HookClient}. */
+@VeridgerKind("CLI")
 class HookClientRecoveryTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1415")
     @Test
     @DisplayName("HookClient factory refuses missing resident jar and invalid home directories")
     void factoryRefusesMissingJarAndInvalidHome(@TempDir Path dir) throws IOException {
@@ -42,6 +46,7 @@ class HookClientRecoveryTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1416")
     @Test
     @DisplayName("HookClient retries once when the initial resident refuses a call and exits, then succeeds against the replacement")
     void callRetriesOnceWhenInitialResidentExitsAndReplacementAnswers(@TempDir Path dir) throws Exception {
@@ -99,6 +104,7 @@ class HookClientRecoveryTest {
         assertThat(setup.state().addressFile()).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1417")
     @Test
     @DisplayName("HookClient stop ends both usable and other-build residents via /stop and destroys unreachable ones")
     void stopHandlesUsableOtherBuildAndUnreachableResidents(@TempDir Path dir) throws Exception {
@@ -148,6 +154,7 @@ class HookClientRecoveryTest {
         return new HookClient(setup.jar(), setup.finder(), setup.client(), launcher, setup.processes());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1418")
     @Test
     @DisplayName("HookClient stop throws ResidentException and ClientCommand exits non-zero if a live resident survives destroy")
     void stopFailsNonZeroWhenResidentSurvivesForcedDestroy(@TempDir Path dir) throws Exception {

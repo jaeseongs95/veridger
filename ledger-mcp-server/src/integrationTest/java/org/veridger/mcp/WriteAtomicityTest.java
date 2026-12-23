@@ -23,13 +23,17 @@ import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.WriteOutputs.Saved;
 import org.veridger.mcp.tool.WriteOutputs.Whoami;
 import org.springframework.context.ApplicationContext;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** MCW cases about a call as a whole: it is atomic, and the caller of each call is the caller of that call. */
+@VeridgerKind("INT")
 @McpServerTest
 class WriteAtomicityTest {
 
     private static final int SESSIONS = 20;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0666")
     @Test
     @DisplayName("MCW-020: a batch that fails in its second operation rolls back the first, and the error names the "
             + "failing operation")
@@ -46,6 +50,7 @@ class WriteAtomicityTest {
         assertThat(Ledger.history(session, scenario.projectId())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0665")
     @Test
     @DisplayName("MCW-020: the batch that was fixed and sent again writes everything once")
     void theCorrectedBatchCommits(McpSession session, Scenario scenario) {
@@ -64,6 +69,7 @@ class WriteAtomicityTest {
     private record Seen(String actor, String whoamiAuthor, @Nullable String savedAuthor) {
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0667")
     @Test
     @DisplayName("MCW-021: twenty parallel sessions with different attestations: every result carries its own caller")
     void everyResultCarriesItsOwnCaller(ApplicationContext context, Scenario scenario) {

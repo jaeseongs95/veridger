@@ -17,6 +17,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliMessages;
@@ -31,6 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Unit tests for {@link McpCheckCommand} and {@link McpCheckProperties} covering URL validation, token redaction,
  * and exception-chain translation without leaking bearer tokens.
  */
+@VeridgerKind("UNIT")
 class McpCheckCommandUnitTest {
 
     private static McpCheckCommand command(@Nullable String token, List<String> lines) {
@@ -38,6 +41,7 @@ class McpCheckCommandUnitTest {
                 JsonMapper.builder().build(), lines::add, mock(CliMessages.class), mock(OAuthAccessTokenProvider.class));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6346")
     @Test
     @DisplayName("MCHK-01 McpCheckProperties hides token in toString and command validates metadata, operands, and token")
     void propertiesRedactionAndBasicValidation() {
@@ -66,6 +70,7 @@ class McpCheckCommandUnitTest {
         assertThat(valid.requireToken()).isEqualTo("valid-token");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6347")
     @Test
     @DisplayName("MCHK-02 resolveEndpoint and shown validate schemes, hosts, secrets in URI, and default /mcp path")
     void endpointValidationAndFormatting() {
@@ -104,6 +109,7 @@ class McpCheckCommandUnitTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6348")
     @Test
     @DisplayName("resolveEndpoint takes https of any host and http of a loopback host only, and refuses http of every other host")
     void plainHttpIsForALoopbackHostOnly() {
@@ -121,6 +127,7 @@ class McpCheckCommandUnitTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6349")
     @Test
     @DisplayName("mcp-check with plain http of a remote host stops with INVALID_OPTION_VALUE before the token is read, the OAuth sign-in starts or anything is printed")
     void aRemotePlainHttpAddressStopsTheCommandFirst() {
@@ -138,6 +145,7 @@ class McpCheckCommandUnitTest {
         assertThat(lines).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6350")
     @Test
     @DisplayName("MCHK-03 callTool translates authorization, unreachable, and generic failures without leaking messages")
     void callToolExceptionTranslation() {
@@ -178,6 +186,7 @@ class McpCheckCommandUnitTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6351")
     @Test
     @DisplayName("CMP-12 mcp-check works with a server of the major version of ledger-cli only: another major version, or no version, is CLIENT_VERSION_UNSUPPORTED naming the server major (or a dash); the same major with any minor or patch passes")
     void theServerMustBeOfTheSameMajorVersion() {

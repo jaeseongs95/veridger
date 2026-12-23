@@ -16,14 +16,18 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.FileLocks;
 
 /**
  * Real-process and loopback-HTTP tests for {@link ResidentLauncher}, {@link HookClient}, and {@link ResidentProcess}
  * covering startup lock contention, dead/fast-exiting resident detection, and live loopback calls.
  */
+@VeridgerKind("CLI")
 class ResidentLauncherAndHookClientTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1426")
     @Test
     @DisplayName("HCL-LN-01 ensureRunning returns existing usable resident and handles lock contention timeout")
     void ensureRunningUsableAndLockContention(@TempDir Path dir) throws Exception {
@@ -55,6 +59,7 @@ class ResidentLauncherAndHookClientTest {
         assertThat(setup.processes().isLive(dead)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1427")
     @Test
     @DisplayName("HCL-LN-02 / WCL-18 ensureRunning detects fast-exiting resident process (an end that no deadline overtakes: the deadline is the one of the start command) and HookClient calls loopback /call")
     void ensureRunningFastExitAndHookClientCall(@TempDir Path dir) throws Exception {

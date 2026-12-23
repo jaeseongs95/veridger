@@ -12,6 +12,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.application.history.Snapshot;
 import org.veridger.application.support.HeldTransaction;
@@ -31,6 +33,7 @@ import org.veridger.testing.database.LockWaits;
  * the lock of the target (it amends first and stays open), the amendment under test reads, waits for the lock in
  * {@code pg_stat_activity}, and goes on only when the first has committed.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class DeliverableStaleReadTest {
 
@@ -40,6 +43,7 @@ class DeliverableStaleReadTest {
                 "repo/e2e", "Deliverable summary", checkRef, result, null, Boolean.FALSE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8204")
     @ParameterizedTest
     @ValueSource(strings = {"spec", "task"})
     @DisplayName("the second amendment starts from the check facts the first one committed while it waited for the target")

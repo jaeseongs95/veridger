@@ -26,6 +26,8 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ADM-059 (security audit U6; changed by LGN-004): the window of the budget of credential checks counts on the monotonic
@@ -33,6 +35,7 @@ import org.springframework.test.web.servlet.ResultActions;
  * ({@code System.nanoTime}); setting the wall clock forward by two hours must not end the window, so the check beyond the
  * budget is still delayed. The delay is recorded, not slept.
  */
+@VeridgerKind("INT")
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, properties = {AdminTestSettings.TOKEN_PROPERTY,
     AdminTestSettings.AGENT_TOKEN_PROPERTY, "ledger.admin.lockout.global-max-failures=2",
@@ -60,6 +63,7 @@ class MonotonicThrottleTest {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7771")
     @Test
     @DisplayName("ADM-059: a jump of the wall clock does not end the window of the budget: the check beyond it is still delayed, and the right token still logs in")
     void adm059_theWallClockDoesNotEndTheWindow() throws Exception {

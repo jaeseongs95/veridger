@@ -18,6 +18,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.support.AttachmentCalls.Finish;
 import org.veridger.mcp.support.AttachmentCalls.Read;
 import org.veridger.mcp.support.McpServerTest;
@@ -35,6 +36,7 @@ import org.veridger.mcp.upload.TransferHeaders;
  * not the transfer, a ticket header that is not exactly one, an outside Origin, a body that is too large, a retry of the same
  * chunk at the same time, a repeated {@code artifact_begin} that asks for new tickets, and a file of 0 bytes.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class AttachmentTransferEdgesTest {
 

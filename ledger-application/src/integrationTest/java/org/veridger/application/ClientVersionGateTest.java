@@ -10,6 +10,8 @@ import java.util.Base64;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.gate.McpCallerResolver;
 import org.veridger.application.gate.SignedAttestationVerifier;
 import org.veridger.application.gate.ToolCall;
@@ -30,6 +32,7 @@ import org.veridger.domain.value.AuthorId;
  * same major version and any minor or patch version is accepted. The versions are relative to the version of the build, so
  * the cases hold for every release.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class ClientVersionGateTest {
 
@@ -58,6 +61,7 @@ class ClientVersionGateTest {
         return failure;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8135")
     @Test
     @DisplayName("CMP-05 a validly signed token of a hook of the major version before or after the server's is CLIENT_VERSION_UNSUPPORTED naming the hook version and the server major; the message tells to update the hook")
     void anotherMajorVersionIsRefused(Scenario s) {
@@ -78,6 +82,7 @@ class ClientVersionGateTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8136")
     @Test
     @DisplayName("CMP-05 the major version is checked before the signature: a token of another major version that no registered key signed is still CLIENT_VERSION_UNSUPPORTED, and an older format (ala4) names a hook before 15.0.0")
     void theVersionIsCheckedFirst(Scenario s) {
@@ -90,6 +95,7 @@ class ClientVersionGateTest {
         assertThat(refused(s, olderFormat).args()).containsExactly("<15.0.0", SERVER_MAJOR);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8137")
     @Test
     @DisplayName("CMP-06 a later token format names its hook version in its second part: CLIENT_VERSION_UNSUPPORTED with that version")
     void aLaterFormatNamesItsVersion(Scenario s) {
@@ -97,6 +103,7 @@ class ClientVersionGateTest {
         assertThat(refused(s, "ala6." + encode(later) + ".YQ.YQ").args()).containsExactly(later, SERVER_MAJOR);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8138")
     @Test
     @DisplayName("CMP-07 a hook of the same major version and any minor or patch version, older or newer than the server, is accepted on writes and on whoami")
     void theSameMajorVersionIsAccepted(Scenario s) {

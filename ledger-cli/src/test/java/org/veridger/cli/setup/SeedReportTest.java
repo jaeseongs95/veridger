@@ -8,9 +8,12 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.seed.SeedCode;
 
 /** SET-024: the comparison of the seed with the codes of the database, by counts and digest. */
+@VeridgerKind("UNIT")
 class SeedReportTest {
 
     private static SeedCode code(String code, String name, int sort, String state) {
@@ -21,6 +24,7 @@ class SeedReportTest {
         return List.of(code("AAA", "첫째", 10, "ACTIVE"), code("BBB", "둘째", 20, "ACTIVE"), code("CCC", "셋째", 30, "ACTIVE"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6445")
     @Test
     @DisplayName("SET-024 all equal: every code present and equal, no change, equal digests; extra codes of the owner are not counted and change no digest")
     void allEqual() {
@@ -33,6 +37,7 @@ class SeedReportTest {
         assertThat(report.databaseDigest()).isEqualTo(report.seedDigest());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6446")
     @Test
     @DisplayName("SET-024 one text changed and one code retired: present 3, equal 1, changed 2, and the digests differ")
     void changedAndRetired() {
@@ -48,6 +53,7 @@ class SeedReportTest {
         assertThat(report.databaseDigest()).isNotEqualTo(report.seedDigest());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6447")
     @Test
     @DisplayName("SET-024 a code of the seed that the database lacks: present 2, equal 2, changed 0, and the digests differ")
     void missing() {

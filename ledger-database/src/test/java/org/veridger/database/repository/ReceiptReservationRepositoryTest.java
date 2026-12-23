@@ -21,6 +21,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.model.Receipt;
 import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.rule.Channel;
@@ -34,6 +35,7 @@ import org.veridger.domain.value.Sha256;
  * key and the affected rows decide. The waiting for a reservation in flight is the database's own and is run on PostgreSQL by the
  * receipt tests of the application.
  */
+@VeridgerKind("UNIT")
 class ReceiptReservationRepositoryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-19T09:30:00.123456789Z");

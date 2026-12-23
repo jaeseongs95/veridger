@@ -26,6 +26,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.admin.GrantService.SessionPage;
@@ -81,6 +83,7 @@ import org.veridger.testing.TestOwners;
 /**
  * Branch and boundary unit tests for {@link GrantService} and the other console services.
  */
+@VeridgerKind("UNIT")
 class AdminServicesBranchTest {
 
     private static final Instant NOW = Instant.parse("2026-11-05T12:00:00Z");
@@ -162,6 +165,7 @@ class AdminServicesBranchTest {
         verify(sessions).end(enabled, false);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1526")
     @Test
     @DisplayName("GrantService covers deleteSession validation, session paging, host counts, liveOf, and activeScopeCount overlaps")
     void grantServiceDeleteSessionAndReadBranches() {
@@ -231,6 +235,7 @@ class AdminServicesBranchTest {
         assertThat(service.liveOf(List.of("claude:a"))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6009")
     @Test
     @DisplayName("GrantScreens short-circuits countSessions on non-truncated page 1 and counts on truncated or cursor pages; a cursor of another order or of an earlier edition starts at the first page")
     void grantScreensMatchingCountShortCircuit() {
@@ -286,6 +291,7 @@ class AdminServicesBranchTest {
         return new GrantScreens.Narrowing(null, null, null, null, null, null, limit, cursor, null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1524")
     @Test
     @DisplayName("MilestoneService covers CRUD, bulk lifecycle guards, paging, pin conflicts, item links, and authorized changes")
     void milestoneServiceBranches() {
@@ -499,6 +505,7 @@ class AdminServicesBranchTest {
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1528")
     @Test
     @DisplayName("AWM-12: the length of a milestone identifier is counted in characters as the database counts them: 200 four-byte characters (400 UTF-16 units) reach the lookup, 201 are refused as too long")
     void awm12_milestoneIdLengthCountsCharacters() {
@@ -520,6 +527,7 @@ class AdminServicesBranchTest {
         verify(milestones).findById("p1", widest);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1525")
     @Test
     @DisplayName("ProjectService and Project model cover duplicate add races, active toggles, no-op edits, concurrent conflicts, and listing")
     void projectServiceAndProjectModelBranches() {

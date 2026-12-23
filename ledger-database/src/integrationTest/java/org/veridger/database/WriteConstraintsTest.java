@@ -30,6 +30,7 @@ import org.springframework.aop.framework.Advised;
 import org.springframework.data.repository.Repository;
 import org.springframework.util.ClassUtils;
 import org.springframework.validation.beanvalidation.MethodValidationInterceptor;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.AttachmentFileRepository;
@@ -156,6 +157,7 @@ import org.veridger.domain.workrule.WorkRuleSetState;
  * The schema has no CHECK: the constraints of the records and of the parameters keep a wrong value out. Every row of the table
  * writes one wrong value through the repository of the application context and is refused before a statement runs.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class WriteConstraintsTest {
 

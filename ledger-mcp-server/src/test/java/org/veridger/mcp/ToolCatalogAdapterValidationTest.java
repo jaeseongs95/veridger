@@ -11,6 +11,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.context.support.MessageSourceAccessor;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.mcp.catalog.DescriptionVersions;
 import org.veridger.mcp.catalog.ToolCatalog;
@@ -25,6 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
  * bean must declare a non-null {@link ToolAdapter#toolName()} and exactly one {@code @McpTool} method whose
  * explicit name matches {@code toolName()}, with no duplicate tool names across adapters.
  */
+@VeridgerKind("UNIT")
 class ToolCatalogAdapterValidationTest {
 
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
@@ -107,6 +110,7 @@ class ToolCatalogAdapterValidationTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6592")
     @Test
     @DisplayName("ToolCatalog refuses a ToolAdapter whose toolName() is null even when multiple adapters are sorted")
     void refusesNullToolName() {
@@ -119,6 +123,7 @@ class ToolCatalogAdapterValidationTest {
                 .hasMessageContaining(ToolAdapter.class.getSimpleName());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6593")
     @Test
     @DisplayName("ToolCatalog refuses a ToolAdapter declaring zero @McpTool methods")
     void refusesAdapterWithZeroTools() {
@@ -130,6 +135,7 @@ class ToolCatalogAdapterValidationTest {
                 .hasMessageContaining("found 0");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6594")
     @Test
     @DisplayName("ToolCatalog refuses a ToolAdapter declaring multiple @McpTool methods")
     void refusesAdapterWithMultipleTools() {
@@ -141,6 +147,7 @@ class ToolCatalogAdapterValidationTest {
                 .hasMessageContaining("found 2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6595")
     @Test
     @DisplayName("ToolCatalog refuses a ToolAdapter whose toolName() differs from @McpTool(name)")
     void refusesMismatchedToolName() {
@@ -152,6 +159,7 @@ class ToolCatalogAdapterValidationTest {
                 .hasMessageContaining("different_name");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6596")
     @Test
     @DisplayName("ToolCatalog refuses a ToolAdapter whose @McpTool omits explicit name (binding mismatch)")
     void refusesBlankMcpToolName() {
@@ -163,6 +171,7 @@ class ToolCatalogAdapterValidationTest {
                 .hasMessageContaining("run");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6597")
     @Test
     @DisplayName("ToolCatalog refuses duplicate toolName() across two ToolAdapter beans")
     void refusesDuplicateToolName() {

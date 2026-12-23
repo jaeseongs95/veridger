@@ -22,12 +22,14 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.ErrorResponseException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.servlet.HandlerExceptionResolver;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The shared request body limit of both servers: the limit of a declared and of an undeclared length, the replay of a body read
  * from memory, the parameters of a form sent without a length, its one rule for a malformed form and its one charset, and the
  * range of the limit.
  */
+@VeridgerKind("UNIT")
 class BoundedBodyFilterTest {
 
     private static final String FORM = "application/x-www-form-urlencoded";

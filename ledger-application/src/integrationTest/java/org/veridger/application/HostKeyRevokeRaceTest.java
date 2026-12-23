@@ -14,6 +14,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.HostKeyService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
@@ -37,6 +39,7 @@ import org.veridger.testing.TestOwners;
  * save and not locked (principle 4.4), so the close of the key never waits for the transaction of a save that verified
  * before it, and a save that verifies after the close is refused.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class HostKeyRevokeRaceTest {
 
@@ -79,6 +82,7 @@ class HostKeyRevokeRaceTest {
         return UUID.randomUUID().toString();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8305")
     @Test
     @DisplayName("SVC-RACE-10 (a): the close of a key does not wait for a write that verified under it and is not committed; the write commits afterwards, and a write that verifies after the close is ATTESTATION_SIGNATURE_INVALID")
     void race10_closeDoesNotWaitForTheWrite(Scenario s) throws Exception {
@@ -109,6 +113,7 @@ class HostKeyRevokeRaceTest {
         assertThat(s.requestReceiptCountForKey(lateKey)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8306")
     @Test
     @DisplayName("SVC-RACE-10 (b): when the close committed first, the write is ATTESTATION_SIGNATURE_INVALID and leaves nothing")
     void race10_closeCommittedFirst(Scenario s) {
@@ -124,6 +129,7 @@ class HostKeyRevokeRaceTest {
         assertThat(s.requestReceiptCountForKey(key)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8307")
     @Test
     @DisplayName("SVC-RACE-10 (c): in 100 rounds with a write and a revoke in parallel, the write is either written or refused with ATTESTATION_SIGNATURE_INVALID and left nothing, and every write after the close is refused")
     void race10_hundredRoundsInParallel(Scenario s) {

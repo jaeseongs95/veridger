@@ -25,6 +25,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
 import org.veridger.application.admin.MilestoneService;
@@ -72,11 +74,13 @@ import tools.jackson.databind.json.JsonMapper;
  * {@link ChoiceLists}: activation guards, optimistic locking, automatic clearing on deactivation, JSON wire
  * compatibility, and default-first ordering across console screens.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class ProjectDefaultServiceTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8507")
     @Test
     @DisplayName("setDefault designates, switches, clears, rejects inactive/stale/missing projects, and preserves MCP ProjectView JSON shape")
     void setDefaultLifecycleAndGuards(Scenario s) {
@@ -159,6 +163,7 @@ class ProjectDefaultServiceTest {
         assertThat(versionOf(catalog, p1)).isEqualTo(v1Cleared);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8508")
     @Test
     @DisplayName("Deactivating the default project via setActive or edit automatically clears default_project, and lookup maps resolve names")
     void deactivatingClearsDefaultAndLookupMapsWork(Scenario s) {
@@ -203,6 +208,7 @@ class ProjectDefaultServiceTest {
         assertThat(milestoneNames.values()).contains("v1.0.0", "v2.0.0");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8509")
     @Test
     @DisplayName("TestScreens and ChoiceLists prefer an active tests-enabled default project over alphabetically earlier projects")
     void testScreensHonorsActiveDefaultProjectFirst(Scenario s) {
@@ -233,6 +239,7 @@ class ProjectDefaultServiceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8510")
     @Test
     @DisplayName("setDefault treats 0-row clearIfMatches as an honest no-op, and milestoneNamesById is batched")
     void setDefaultGuardsAndBatchedMilestoneLookup() {
@@ -273,6 +280,7 @@ class ProjectDefaultServiceTest {
         verify(milestoneRepo, times(1)).list(anyCollection(), eq(true));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8511")
     @Test
     @DisplayName("Concurrent setDefault vs setActive and concurrent default switches never deadlock or leave an inactive default")
     void concurrentDefaultAndDeactivationNeverDeadlock(Scenario s) throws Exception {

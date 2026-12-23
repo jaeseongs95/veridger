@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.AdrScreens;
 import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.admin.DetailScreens.StatusForm;
@@ -72,6 +73,7 @@ import org.veridger.testing.TestOwners;
  * MUST_BE_CHARS_RANGE for a blank one, the rule of every write) before anything is written, and the page of the refusal carries a fresh key so that the form can be sent again; the same form sent
  * twice with its key replays the receipt of the first write instead of writing again.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class ConsoleFormOperationKeyTest {
 

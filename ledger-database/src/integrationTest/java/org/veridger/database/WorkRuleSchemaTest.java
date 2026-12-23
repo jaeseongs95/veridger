@@ -16,6 +16,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.schema.WorkRuleFill;
@@ -33,6 +35,7 @@ import org.veridger.testing.database.TestSchemaServices;
  * Verifies PostgreSQL 18 constraints for work-rule tables: draft foreign key scoping to own set, issue_rule code conflict
  * refusal on migration, and backfill of existing projects.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 @ExtendWith(LedgerDatabaseExtension.class)
 class WorkRuleSchemaTest {
@@ -73,6 +76,7 @@ class WorkRuleSchemaTest {
         return SchemaFiles.shippedUpTo(temp.resolve("up-to-" + version), version);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9496")
     @Test
     @DisplayName("Existing projects receive code_namespace, PROJECT set, and rev-0 head on V52 upgrade, and existing issue_rule RELATION_KIND fails V52 migration")
     void upgradeBackfillAndIssueRuleConflict() {

@@ -9,15 +9,17 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** SET-022 and HLP-002: the digest that the seed and the database are compared by. */
+@VeridgerKind("UNIT")
 class SeedDigestTest {
 
     private static final SeedCode FIRST = new SeedCode("DEFECT_CATEGORY", "AAA", "가", "a", "설명 가", "about a", 10, "ACTIVE");
     private static final SeedCode SECOND = new SeedCode("DEFECT_CATEGORY", "BBB", "나", "b", "설명 나", "about b", 20, "ACTIVE");
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.seed.SeedBuilderTest.theDigest()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2655")
     @DisplayName("SET-022 the digest is 64 lower-case hex characters, does not depend on the order of the codes, and changes with "
             + "every field of a code and with the set of codes")
     void theDigestCoversEveryFieldButNotTheOrder() {
@@ -40,7 +42,7 @@ class SeedDigestTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.seed.SeedBuilderTest.theDigestHasFixedVectors()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2653")
     @DisplayName("HLP-002 the digest has fixed vectors: the SHA-256 of the lines 'group US code US texts US sort US state LF', an "
             + "absent text as the empty text")
     void theDigestHasFixedVectors() {

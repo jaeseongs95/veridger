@@ -16,6 +16,8 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The tests set and remove the variables of a child process through {@code ChildEnvironment} of the shared test fixtures, never
@@ -23,6 +25,7 @@ import org.junit.jupiter.api.Test;
  * keeps each name as it is written, and the shell that started the build decides the case of the inherited names. A plain
  * {@code put} adds a second variable next to an inherited one of another case, a plain {@code remove} leaves it in place.
  */
+@VeridgerKind("UNIT")
 class ChildEnvironmentRulesTest {
 
     /** A put, putAll or remove straight on the map of a process builder, also as a method reference. */
@@ -85,6 +88,7 @@ class ChildEnvironmentRulesTest {
         return found;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1709")
     @Test
     @DisplayName("HEI-04 no test source puts, adds or removes a variable of a child process through the plain map of ProcessBuilder.environment(); the file that must is named with its number of changes")
     void childVariablesGoThroughChildEnvironment() throws IOException {
@@ -104,6 +108,7 @@ class ChildEnvironmentRulesTest {
         assertThat(problems).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1708")
     @Test
     @DisplayName("HEI-04 the rule finds a put, a putAll and a remove on the map and as a method reference, and not the calls of ChildEnvironment, a text literal, a comment or a line of a doc comment")
     void theRuleFindsEveryForm() {

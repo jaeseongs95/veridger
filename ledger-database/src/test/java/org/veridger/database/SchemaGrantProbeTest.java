@@ -22,6 +22,8 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.PermissionDeniedDataAccessException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.schema.GrantTemplate;
 import org.veridger.database.schema.SchemaProperties;
@@ -34,6 +36,7 @@ import org.veridger.domain.error.InfrastructureException;
  * table an upgrade made again, or never got them on a table an upgrade added, is refused at start with the table named. A
  * connection lost during that read is the unreachable database it is.
  */
+@VeridgerKind("UNIT")
 class SchemaGrantProbeTest {
 
     /** A schema of no file whose history is present, the tables of the template present or not, and its reads answered by {@code read}. */
@@ -110,6 +113,7 @@ class SchemaGrantProbeTest {
                 new SchemaProperties(directory.toUri().toString(), true, SchemaProperties.DEFAULT_NAME));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6502")
     @Test
     @DisplayName("MSO-24 / FUP-30: every table of the grant template is read at start, the history first and then the others in the order of the template; a refused read is SCHEMA_TABLE_NOT_GRANTED naming that table with the refusal as cause, also for the history and the tables 15.0.0 added (adr, verification_waiver); a lost connection is SCHEMA_DATABASE_UNREACHABLE; a schema without the tables reads nothing; a table without a fixed read statement (a name that is not a table of the template) is refused before any statement")
     void everyGrantedTableIsReadAtStart(@TempDir Path directory) {

@@ -42,6 +42,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.attachment.AttachmentLocations.Change;
 import org.veridger.application.attachment.AttachmentPanels.Download;
@@ -84,6 +86,7 @@ import org.veridger.testing.TestOwners;
  * Branch and boundary tests for {@link AttachmentFlow}, {@link AttachmentPanels}, {@link AttachmentRekey},
  * {@link AttachmentKeys}, {@link AttachmentLocations}, and {@link UploadCommands}.
  */
+@VeridgerKind("UNIT")
 class AttachmentSupportBranchTest {
 
     private static final Instant NOW = Instant.parse("2026-11-05T12:00:00Z");
@@ -91,6 +94,7 @@ class AttachmentSupportBranchTest {
     private static final Sha256 HELLO_SHA = Sha256.ofBytes("hello".getBytes(StandardCharsets.UTF_8));
     private static final StorageKeys STORAGE_KEYS = new StorageKeys(new SecureRandom());
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0511")
     @Test
     @DisplayName("AttachmentFlow handles duplicate begin race, chunk cleanup on record error, and download length mismatch")
     void attachmentFlowEdgeBranches() throws IOException {
@@ -170,6 +174,7 @@ class AttachmentSupportBranchTest {
                 .hasMessageContaining("length");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0507")
     @Test
     @DisplayName("AttachmentPanels covers unconfigured mode, text decoding, split utf8 truncation, download, and copy errors")
     void attachmentPanelsBranches() throws IOException {
@@ -316,6 +321,7 @@ class AttachmentSupportBranchTest {
                         e -> assertThat(e.code()).isEqualTo(LookupCode.ARTIFACT_NOT_FOUND));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0512")
     @Test
     @DisplayName("AttachmentRekey validates active and source key ids and skips lost concurrent races")
     void attachmentRekeyBranches(@TempDir Path temp) {
@@ -360,6 +366,7 @@ class AttachmentSupportBranchTest {
         assertThat(result).isEqualTo(new AttachmentRekey.Result(1, 2));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0509")
     @Test
     @DisplayName("AttachmentKeys handles active lookup, bad sizes, short reads, io errors, and missing key folders")
     void attachmentKeysBranches(@TempDir Path temp) throws IOException {
@@ -419,6 +426,7 @@ class AttachmentSupportBranchTest {
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0508")
     @Test
     @DisplayName("AttachmentLocations covers activePath fallback, file-as-directory guards, and unchanged default selection")
     void attachmentLocationsBranches(@TempDir Path temp) throws IOException {
@@ -456,6 +464,7 @@ class AttachmentSupportBranchTest {
         assertThat(fileLocations.create("valid-name", TestOwners.OWNER)).isEqualTo(Change.UNAVAILABLE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0506")
     @Test
     @DisplayName("UploadCommands Page equals, hashCode, and toString compare every field")
     void uploadCommandsPageValueSemantics() {
@@ -481,6 +490,7 @@ class AttachmentSupportBranchTest {
                 .contains("fileName=a.txt");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0510")
     @Test
     @DisplayName("AttachmentMaintenanceService.keyUses and AttachmentCheck.run batch disk key resolution")
     void attachmentMaintenanceAndCheckBatchKeyUses(@TempDir Path temp) {

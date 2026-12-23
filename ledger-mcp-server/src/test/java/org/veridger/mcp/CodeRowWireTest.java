@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.CatalogService;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeState;
@@ -15,6 +17,7 @@ import org.veridger.mcp.tool.ReadOutputs;
  * (the MCP side): {@code CodeView.state} is the enum {@link CodeState}; the row of {@code ledger_codes} still carries it on the wire
  * as the texts {@code ACTIVE} and {@code INACTIVE}, as before the enum.
  */
+@VeridgerKind("UNIT")
 class CodeRowWireTest {
 
     private static CatalogService.CodeView view(String code, CodeState state) {
@@ -22,6 +25,7 @@ class CodeRowWireTest {
                 CodeDirection.CANONICAL);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6574")
     @Test
     @DisplayName("the ledger_codes row of an active and of a retired code shows the state as ACTIVE and INACTIVE")
     void theRowShowsTheStateAsItsToken() {

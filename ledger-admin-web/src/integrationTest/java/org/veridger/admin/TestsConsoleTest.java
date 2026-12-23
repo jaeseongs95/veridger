@@ -23,6 +23,8 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.util.MultiValueMap;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.console.Links;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
@@ -68,6 +70,7 @@ import org.veridger.testing.TestOwners;
  * prior_id 302 redirect, bulk-link/carry-over operations, case waiver decisions with auth/CSRF, FAILED_IMPORT ingest
  * diagnostics, detail-page tests-card + test gate refusal/waiver, SafeMarkdown + XSS escaping, and ko/en locales.
  */
+@VeridgerKind("INT")
 @AdminTest
 class TestsConsoleTest {
 
@@ -127,6 +130,7 @@ class TestsConsoleTest {
                 .filter(m -> name.equals(m.name())).findFirst().orElseThrow().id();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7887")
     @Test
     @DisplayName("Disabled projects hide test tabs and render disabled empty state; enabled projects show the 5-tab nav and 404 removed plan routes")
     void disabledAndEnabledNavigationAndLocales() throws Exception {
@@ -166,6 +170,7 @@ class TestsConsoleTest {
         owner.perform(owner.get("/tests/revisions/" + on.code() + "-TP-0001")).andExpect(status().isNotFound());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7378")
     @Test
     @DisplayName("Test case registration (manual + automated), QA spec Markdown/XSS safety, editing, multi-milestone linking, filters, and keyset paging")
     void catalogRegistrationEditMilestoneLinksFiltersAndXssEscaping() throws Exception {
@@ -280,6 +285,7 @@ class TestsConsoleTest {
         owner.perform(owner.get("/tests/" + project.code() + "-TC-UNIT-9999")).andExpect(status().isNotFound());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7379")
     @Test
     @DisplayName("Waivers & milestone operations: empty state, bulk-link/carry-over, waiver approve/reject, and auth/CSRF enforcement")
     void waiversBulkOperationsAndSecurity() throws Exception {
@@ -381,6 +387,7 @@ class TestsConsoleTest {
         owner.perform(owner.get("/tests/runs/" + project.code() + "-TR-9999")).andExpect(status().isNotFound());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7888")
     @Test
     @DisplayName("Runs list/detail render CI metadata, FAILED_IMPORT diagnostics, and unmetOnly/outcome/q filters")
     void runsFailedImportCiMetadataAndResultFilters() throws Exception {
@@ -430,6 +437,7 @@ class TestsConsoleTest {
         assertThat(filteredRuns).contains(failedId).doesNotContain(pubRun.runId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7889")
     @Test
     @DisplayName("Issue, task, and spec detail pages render tests-card; completion with unmet scoped tests refuses without testsWaivedReason and succeeds with it")
     void detailTestsCardAndTestGateWaiver() throws Exception {
@@ -537,6 +545,7 @@ class TestsConsoleTest {
                 .doesNotContain("id=\"tests-card-needed\"", "id=\"status-tests-note\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7380")
     @Test
     @DisplayName("Legacy prior_id redirects 302, historical test_plan renders non-link in /history, edit 409 recovers with refreshed version, tampered projectId and missing CSRF are refused, and bulk-link is idempotent")
     void legacyPriorIdRedirectHistoryNonLinkEditConflictBulkIdempotencyAndCsrf() throws Exception {

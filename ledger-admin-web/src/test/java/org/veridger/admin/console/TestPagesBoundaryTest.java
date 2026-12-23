@@ -19,6 +19,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.console.TestsController.RunResultsFilter;
 import org.veridger.admin.console.TestsController.WaiversFilter;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
@@ -37,8 +39,10 @@ import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.OwnerIdentity;
 
+@VeridgerKind("UNIT")
 class TestPagesBoundaryTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5813")
     @Test
     void testPagesBadgeClassPreviewDetailFallbacksFlashKeysRedirectsAndControllerWaiverFailureCallback() {
         TestPages testPages = new TestPages(new Links());

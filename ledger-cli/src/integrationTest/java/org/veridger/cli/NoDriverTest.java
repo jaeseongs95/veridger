@@ -20,6 +20,8 @@ import org.veridger.cli.support.CliExtension.Outcome;
 import org.veridger.cli.support.RecordingOutput;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * CLI-015 (DRV-012 for the CLI): without a registered JDBC driver every command that needs the ledger database fails fast with
@@ -27,6 +29,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
  * no connection attempt and no vendor stack trace. {@code driver-register} and {@code secret-set} work without a driver
  * (CLI-014, CLI-028); {@code mcp-check} talks to the server over HTTP and needs no database either (McpCheckTest).
  */
+@VeridgerKind("INT")
 @ExtendWith({ OutputCaptureExtension.class, CliExtension.class })
 class NoDriverTest {
 
@@ -61,6 +64,7 @@ class NoDriverTest {
                 Arguments.of((Object) new String[] { "attachments-key-create" }));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9024")
     @ParameterizedTest(name = "{0}")
     @MethodSource("commandsThatNeedTheDatabase")
     @DisplayName("CLI-015 / DRV-012 / SET-018 without a registered driver the command is DRIVER_NOT_CONFIGURED (exit 1), names driver-register and creates no database bean")

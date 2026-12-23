@@ -31,11 +31,14 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * MCC cases about dynamic common-code updates reflected on {@code ledger_issue_save}, {@code ledger_record_deliverable},
  * and {@code ledger_link} via {@code notifications/tools/list_changed}.
  */
+@VeridgerKind("INT")
 @McpServerTest
 @TestPropertySource(properties = "ledger.test.context=catalog-changes")
 class CatalogChangeTest {
@@ -51,6 +54,7 @@ class CatalogChangeTest {
         return context.getBean(CommonCodeService.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0770")
     @Test
     @DisplayName("MCC-003: a category added by another process is announced and shown in the ledger_issue_save schema without a restart")
     void aNewCategoryIsAnnounced(McpSession session, ApplicationContext context) {
@@ -63,6 +67,7 @@ class CatalogChangeTest {
         assertThat(issueSaveField(session, "category").description()).contains("UI_UX (Name UI_UX)");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0772")
     @Test
     @DisplayName("MCC-004: a code set INACTIVE is announced and removed from enumeration and description, and shown again when reactivated")
     void aRetiredCodeLeavesAndComesBack(McpSession session, ApplicationContext context) {
@@ -85,6 +90,7 @@ class CatalogChangeTest {
         assertThat(reactivated.description()).contains("COMES_AND_GOES");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0774")
     @Test
     @DisplayName("MCC-005: a relation kind, a severity, and a deliverable kind added by another process show in the live tool schemas")
     void aRelationKindAndASeverityAreShown(McpSession session, ApplicationContext context) {
@@ -171,6 +177,7 @@ class CatalogChangeTest {
                 WriteSchemaTest.opProperty(batch(session), "test_case_save", "kind"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0778")
     @Test
     @DisplayName("MCC-006: without a change there is no notification for three polls, and a write does not cause one")
     void noChangeNoNotification(McpSession session, Scenario scenario) {
@@ -184,6 +191,7 @@ class CatalogChangeTest {
         session.awaitNoListChange(THREE_POLLS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0771")
     @Test
     @DisplayName("MCC-007: three open sessions are all notified, a fourth opened afterwards sees the new schema")
     void everySessionIsNotified(McpSession first, McpSession second, McpSession third, ApplicationContext context) {
@@ -198,6 +206,7 @@ class CatalogChangeTest {
         assertThat(announced).hasSize(3).allSatisfy(tools -> assertThat(tools).hasSize(50));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0777")
     @Test
     @DisplayName("MCC-008: a session with the old schema writes the new code, the service reads the database")
     void theOldSchemaDoesNotLimitTheWrite(McpSession session, Scenario scenario, ApplicationContext context) {
@@ -214,6 +223,7 @@ class CatalogChangeTest {
                 .isEqualTo("NOT_LISTED_YET");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0776")
     @Test
     @DisplayName("MCC-009: a code change whose transaction rolls back is not announced")
     void aRolledBackChangeIsNotAnnounced(McpSession session, ApplicationContext context) {
@@ -228,6 +238,7 @@ class CatalogChangeTest {
         assertThat(issueSaveField(session, "category").allowed()).doesNotContain("NEVER_COMMITTED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0773")
     @Test
     @DisplayName("MCC-011: tools/list called 200 times while the catalog is rebuilt repeatedly is always a full list")
     void theListIsNeverPartial(McpSession lister, McpSession watcher, ApplicationContext context) {
@@ -247,6 +258,7 @@ class CatalogChangeTest {
         assertThat(outcomes.get(1).value()).hasSize(12).containsOnly(50);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0775")
     @Test
     @DisplayName("MCC-012: codes with quotes, a backslash and a template marker are listed verbatim (a name is one line), the inactive severity is omitted")
     void specialCharactersArePreserved(McpSession session, Scenario scenario, ApplicationContext context) {

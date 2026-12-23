@@ -23,6 +23,7 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -30,6 +31,7 @@ import tools.jackson.databind.json.JsonMapper;
  * The work names its test cases by the numbers that the server gave, and it is done when real results met them. The owner of the
  * project of these tests asks for no other check, so that a refusal comes from the test cases alone.
  */
+@VeridgerKind("E2E")
 @ShowsPurpose(Purpose.TEST_CASES)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class TestCasePurposeTest {

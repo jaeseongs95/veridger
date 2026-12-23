@@ -11,6 +11,8 @@ import java.nio.file.attribute.UserPrincipalNotFoundException;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.FileProtection;
 import org.veridger.testing.files.InMemoryFileSystem;
 
@@ -20,6 +22,7 @@ import org.veridger.testing.files.InMemoryFileSystem;
  * asked for before), the protection of the user profile where it has neither. Each kind of volume lives in memory and is tested on
  * every host.
  */
+@VeridgerKind("UNIT")
 class OwnerOnlyFilesChoiceTest {
 
     private static final InMemoryFileSystem.Account OWNER = new InMemoryFileSystem.Account("DOMAIN\\owner");
@@ -32,6 +35,7 @@ class OwnerOnlyFilesChoiceTest {
         return files;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2479")
     @Test
     @DisplayName("a volume with POSIX permissions gets the POSIX protection, and no account is needed (none given, or an unknown one)")
     void posixPermissionsGetThePosixProtection() throws IOException {
@@ -46,6 +50,7 @@ class OwnerOnlyFilesChoiceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2478")
     @Test
     @DisplayName("a volume with ACLs gets the ACL protection of the account that owns the state folder")
     void aclsGetTheAclOfTheAccount() throws IOException {
@@ -61,6 +66,7 @@ class OwnerOnlyFilesChoiceTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2480")
     @Test
     @DisplayName("a volume with ACLs refuses a state folder whose owning account is not given or not known to it")
     void aclsRefuseAnUnknownAccount() {
@@ -75,6 +81,7 @@ class OwnerOnlyFilesChoiceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2481")
     @Test
     @DisplayName("a volume with neither view leaves the protection of the user profile, and no account is asked for")
     void neitherViewLeavesTheProfile() throws IOException {

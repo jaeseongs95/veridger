@@ -11,6 +11,8 @@ import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.Calls;
@@ -32,6 +34,7 @@ import tools.jackson.databind.JsonNode;
  * of {@code ledger_projects}, the refusal {@code VERIFICATION_REQUIRED} with its details, the waiver argument, and the retraction by
  * {@code ledger_correct}.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class VerificationToolsTest {
 
@@ -55,6 +58,7 @@ class VerificationToolsTest {
                 .with("attachment_id", org.veridger.mcp.support.Ledger.uploadEvidence(session, Scenario.AUTHOR));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0696")
     @Test
     @DisplayName("VER-36: the targets and items on the wire reach the operation as given: a missing list stays missing and a missing entry keeps its place, so the operation refuses it under its path")
     void wireListsKeepWhatIsMissing() {
@@ -67,6 +71,7 @@ class VerificationToolsTest {
                         new RecordVerificationCommand.ItemInput("the layout", "printed", "fits", "fits", "PASS"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0697")
     @Test
     @DisplayName("VER-36: without a record a deliverable that completes the issue is refused with VERIFICATION_REQUIRED and its details; after ledger_record_verification it resolves the issue; the reads, the issue state and ledger_projects show the record")
     void recordThenComplete(McpSession session, Scenario scenario) {
@@ -103,6 +108,7 @@ class VerificationToolsTest {
         assertThat(projects.get("items").get(0).get("verification_required").asBoolean()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0694")
     @Test
     @DisplayName("VER-37: a batch records a failed check before a transition of the same task and is refused; a waiver reason completes the task, and the list shows the waived completion")
     void batchAndWaiver(McpSession session, Scenario scenario) {
@@ -157,6 +163,7 @@ class VerificationToolsTest {
         assertThat(batch.get("results").get(1).get("to").asString()).isEqualTo("COMPLETED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0693")
     @Test
     @DisplayName("VER-38: ledger_correct on the CREATE row retracts the record; the reads show it retracted and the issue state no longer counts it")
     void retraction(McpSession session, Scenario scenario) {
@@ -197,6 +204,7 @@ class VerificationToolsTest {
                 VerificationOutputs.Page.class).items()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0695")
     @Test
     @DisplayName("verification tools publish JSON Schema enums on closed sets and reject invalid nested @Choice values")
     void closedSetEnumsAndNestedChoiceValidation(McpSession session, Scenario scenario) {

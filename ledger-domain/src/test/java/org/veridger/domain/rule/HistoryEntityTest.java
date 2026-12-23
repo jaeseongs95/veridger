@@ -8,12 +8,14 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** DOM-039: the entities of the history and the scopes that write them. */
+@VeridgerKind("UNIT")
 class HistoryEntityTest {
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ValueKnowledgeTest.writeScopeOfEveryEntity()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2145")
     @DisplayName("DOM-039 every history entity names the scope that writes it")
     void writeScopeOfEveryEntity() {
         assertThat(HistoryEntity.ISSUE.createScope()).isEqualTo(Scope.ISSUE_CREATE);
@@ -39,7 +41,7 @@ class HistoryEntityTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.DomainModelsAndRulesBoundaryTest.historyEntityWorkRuleScopes()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2114")
     @DisplayName("HistoryEntity maps work-rule entity create and update scopes accurately")
     void historyEntityWorkRuleScopes() {
         assertThat(HistoryEntity.RULE.createScope()).isEqualTo(Scope.RULE_PUBLISH);

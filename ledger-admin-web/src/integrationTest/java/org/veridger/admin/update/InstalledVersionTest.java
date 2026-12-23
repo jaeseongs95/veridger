@@ -18,19 +18,24 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.info.BuildProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.task.SimpleAsyncTaskExecutor;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.release.ChecksumVerifier;
 import org.veridger.release.SemVer;
 
+@VeridgerKind("INT")
 class InstalledVersionTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7957")
     @Test
     void installedBuildVersionWinsOverStaleDeploymentSetting() {
         context(false, null).run(application -> assertThat(application.getBean(UpdateService.class)
                 .inspect().currentVersion()).isEqualTo("10.0.3"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7958")
     @Test
     void staleSettingCannotOfferOrInstallAnOlderRelease() throws Exception {
         var releases = mock(ReleaseClient.class);
@@ -71,6 +76,7 @@ class InstalledVersionTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7959")
     @Test
     void disabledAndFailedChecksStillShowTheInstalledSchema() throws Exception {
         context(false, null).run(application -> {

@@ -17,6 +17,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.ClassPathResource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ChildJvm;
 
 /**
@@ -24,6 +26,7 @@ import org.veridger.testing.ChildJvm;
  * (what it prints, on which stream, and the exit code). The installation it would read is a folder of the test that does not
  * exist, so no run reads a setting or a secret of this machine.
  */
+@VeridgerKind("CLI")
 class HelpEntryPointTest {
 
     @TempDir
@@ -79,6 +82,7 @@ class HelpEntryPointTest {
         assertThat(korean.out()).containsExactlyElementsOf(usage(bundle("messages_ko.properties"), CliCommand.values()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-0179")
     @Test
     @DisplayName("CLH-02 a command line that asks for no help still goes to the application: a word that is no command is refused with exit code 2 and the usage in the report")
     void otherCommandLinesAreUnchanged() throws Exception {

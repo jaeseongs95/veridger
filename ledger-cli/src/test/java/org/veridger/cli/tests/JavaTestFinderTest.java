@@ -16,12 +16,14 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.TestCollection;
 import org.veridger.adapter.junit5.TestEntry;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.tests.JavaTestFinder.JavaTest;
 
 /**
  * Which methods of a set of Java sources are tests, which classes run them, and what is wrong with what they declare. The shared
  * rules are tested with the contract vectors, and the agreement with JUnit by {@link JavaScannerParityTest}.
  */
+@VeridgerKind("UNIT")
 class JavaTestFinderTest {
 
     /** The files, given as a path and its source in turn. */

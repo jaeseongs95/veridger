@@ -26,6 +26,8 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.console.Paging;
@@ -40,6 +42,7 @@ import tools.jackson.databind.json.JsonMapper;
  * during error rendering (AW-03), bounded pagination back-trail, and strict HTTPS port validation in
  * {@link GitHubReleaseClient}.
  */
+@VeridgerKind("INT")
 @AdminTest
 class SecurityHardeningTest {
 
@@ -49,6 +52,7 @@ class SecurityHardeningTest {
     @Autowired
     private JsonMapper mapper;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7871")
     @Test
     @DisplayName("SEC-AW-02: chunked request with unknown charset returns 415 problem detail instead of 500")
     void aw02_invalidCharsetIsRefusedCleanly() throws Exception {
@@ -64,6 +68,7 @@ class SecurityHardeningTest {
         assertThat(result.getResponse().getContentType()).contains("application/problem+json");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7872")
     @Test
     @DisplayName("SEC-AW-03: malformed Accept header on error response returns 4xx problem detail instead of 500")
     void aw03_malformedAcceptHeaderDoesNotCause500() throws Exception {
@@ -75,6 +80,7 @@ class SecurityHardeningTest {
         assertThat(result.getResponse().getContentType()).contains("application/problem+json");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7873")
     @Test
     @DisplayName("SEC-AW-HARDEN: Paging caps back-trail length at Paging.MAX_TRAIL entries")
     void pagingCapsBackTrailLength() {
@@ -87,6 +93,7 @@ class SecurityHardeningTest {
         assertThat(backParam.split(",")).hasSizeLessThanOrEqualTo(Paging.MAX_TRAIL);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7874")
     @Test
     @DisplayName("SEC-AW-HARDEN: GitHubReleaseClient rejects non-443 ports when HTTPS is required")
     void gitHubReleaseClientRejectsUnexpectedHttpsPort(@TempDir Path tempDir) {

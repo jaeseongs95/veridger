@@ -15,6 +15,7 @@ import java.util.function.Supplier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
@@ -22,6 +23,7 @@ import org.veridger.domain.error.InfrastructureException;
  * The one load attempt of a bean factory ({@link LoadedDriver}): made once, kept with its outcome, closed once with the bean
  * factory, and separate for every bean factory.
  */
+@VeridgerKind("UNIT")
 class LoadedDriverTest {
 
     /** A load that counts its calls and answers with {@code answer}. */

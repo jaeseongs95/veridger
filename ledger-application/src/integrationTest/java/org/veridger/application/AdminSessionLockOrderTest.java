@@ -21,6 +21,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.AdminSessionService;
 import org.veridger.application.admin.AdminSessionService.SignInBinding;
 import org.veridger.application.admin.PasskeyService;
@@ -48,6 +50,7 @@ import org.veridger.testing.database.LockWaits;
  * the operation under test is waited for in {@code pg_stat_activity}. The rows it holds are read from a third connection with
  * SKIP LOCKED. No test retries a deadlock.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class AdminSessionLockOrderTest {
 
@@ -125,6 +128,7 @@ class AdminSessionLockOrderTest {
         return held;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7960")
     @Test
     @DisplayName("ASB-LOCK-01: the audit counter is the first lock of every owner operation on the admin sessions: lowering the lifetime, revoking all, revoking one, closing a passkey and the passkey reset hold no session family row and not the policy row while they wait for it")
     void auditCounterFirst_ownerSessionOperationsHoldNoFamilyWhileWaitingForTheCounter(Scenario s) throws Exception {
@@ -177,6 +181,7 @@ class AdminSessionLockOrderTest {
         counter.commitBeforeBoth(Executors.callable(first, Boolean.TRUE), Executors.callable(second, Boolean.TRUE));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7961")
     @Test
     @DisplayName("ASB-LOCK-02: closing a passkey queued on the audit counter before a lowering of the lifetime, or before a revocation of every session, never deadlocks: both end, the passkey families are revoked as PASSKEY_CHANGED, the other families are capped or revoked, and each operation writes its one audit row (the revocation counts what it revoked)")
     void auditCounterFirst_passkeyCloseAndSessionOperationsNeverDeadlock(Scenario s) throws Exception {
@@ -208,6 +213,7 @@ class AdminSessionLockOrderTest {
                 .isEqualTo("revoked=2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7962")
     @Test
     @DisplayName("ASB-LOCK-03: a revocation of one session whose family another path revokes while it waits for the family row is refused with CONFLICT CONCURRENT_MODIFICATION and writes no audit row; the family keeps the other revocation")
     void auditCounterFirst_aSessionRevokedElsewhereIsNotAuditedAsRevokedByTheOwner(Scenario s) throws Exception {
@@ -239,6 +245,7 @@ class AdminSessionLockOrderTest {
                 .hasSize(revokedRows);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7963")
     @Test
     @DisplayName("ASB-LOCK-04: a change of the lifetime is written only while the policy still holds the limit it read: a write of the policy row that commits while the change waits for it refuses the change with CONFLICT CONCURRENT_MODIFICATION, and no audit row is left")
     void auditCounterFirst_aPolicyWrittenElsewhereRefusesTheChange(Scenario s) throws Exception {
@@ -261,6 +268,7 @@ class AdminSessionLockOrderTest {
         assertThat(OwnerAuditRows.details(s, "SESSION_POLICY_SET")).hasSize(policyRows);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7964")
     @Test
     @DisplayName("ASB-LOCK-05: pruning locks and re-verifies each admin_session_family row before deleting child tokens so a concurrent revocation entering the retention window preserves both family and tokens")
     void pruneConcurrentWithRevocationPreservesFamilyAndTokens(Scenario s) throws Exception {
@@ -301,6 +309,7 @@ class AdminSessionLockOrderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7965")
     @Test
     @DisplayName("admin session pruning locks unrotated tokens before family rows so concurrent restore and policy expiry capping never deadlock")
     void pruneAndRestoreWithPolicyCapNeverDeadlock(Scenario s) throws Exception {
@@ -343,6 +352,7 @@ class AdminSessionLockOrderTest {
         assertThat(repository.findToken(tokenHash)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7966")
     @Test
     @DisplayName("admin session pruning and multi-family revocations lock shared families in canonical ascending family id order without deadlocking")
     void pruneAndMultiFamilyMutationsShareAscendingFamilyOrder(Scenario s) throws Exception {
@@ -386,6 +396,7 @@ class AdminSessionLockOrderTest {
         assertThat(repository.findFamily(high)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7967")
     @Test
     @DisplayName("admin session pruning skips a family whose unrotated token is rotated concurrently instead of deleting a freshly rotated family")
     void pruneSkipsFamilyWhenUnrotatedTokenRotatesConcurrently(Scenario s) throws Exception {

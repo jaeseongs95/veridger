@@ -37,6 +37,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.stubbing.Answer;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentStore.Content;
 import org.veridger.application.attachment.AttachmentStore.Page;
 import org.veridger.application.support.StoreFixture;
@@ -53,6 +55,7 @@ import org.veridger.testing.files.InMemoryFileSystem;
 /**
  * Branch and I/O failure tests for {@link AttachmentStore} and {@link PrivateFiles}.
  */
+@VeridgerKind("UNIT")
 class AttachmentStoreBranchTest {
 
     private StoreFixture fixture;
@@ -69,6 +72,7 @@ class AttachmentStoreBranchTest {
         fixture.close();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0567")
     @Test
     @DisplayName("AttachmentStore handles null and managed locations, pending folders, unmanaged roots, and full disk")
     void locationSelectionPendingAndDiskSpaceBranches() {
@@ -108,6 +112,7 @@ class AttachmentStoreBranchTest {
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0569")
     @Test
     @DisplayName("AttachmentStore handles lock contention, concurrent finish inside lock, and channel io failures")
     void lockContentionConcurrentFinishAndIoFailureBranches() throws IOException {
@@ -195,6 +200,7 @@ class AttachmentStoreBranchTest {
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_CORRUPTED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0568")
     @Test
     @DisplayName("AttachmentStore stream, read, verify, and rekey handle io errors, segment bounds, and partial reads")
     void streamReadVerifyRekeyAndFolderEdgeBranches() throws IOException {
@@ -312,6 +318,7 @@ class AttachmentStoreBranchTest {
         assertThat(store.exists(missingRestore)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0570")
     @Test
     @DisplayName("PrivateFiles enforces file kind checks, directory creation errors, and file system protection lookups")
     void privateFilesBranches(@TempDir Path temp) throws IOException {

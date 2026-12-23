@@ -24,6 +24,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.NoSuchBeanDefinitionException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.attachment.AttachmentPanels.Panel;
 import org.veridger.application.attachment.AttachmentPanels.State;
@@ -44,10 +46,12 @@ import org.veridger.domain.value.StorageKey;
  * Verifies {@link AttachmentPanels} bundle-level overall state aggregation when files within a multi-file attachment
  * bundle have mixed availability (e.g., first file unavailable, subsequent file text or downloadable).
  */
+@VeridgerKind("UNIT")
 class AttachmentPanelsUnitTest {
 
     private static final Instant NOW = Instant.parse("2026-11-27T00:00:00Z");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0281")
     @Test
     @DisplayName("ATA-PANEL-01: overall bundle state picks first available TEXT/DOWNLOAD file instead of masking with first UNAVAILABLE file")
     void mixedBundlePicksAvailableFileState(@TempDir Path work) {

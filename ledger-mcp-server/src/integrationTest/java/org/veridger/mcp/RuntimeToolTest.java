@@ -37,11 +37,14 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.util.StringUtils;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * MCC cases for extra test-only {@link ToolAdapter} beans, tools that fail, and a database outage during a code-revision
  * poll. This test class runs in a context of its own so the extra probe tools stay isolated from the main catalogue tests.
  */
+@VeridgerKind("INT")
 @McpServerTest
 @Import(RuntimeToolTest.TestProbes.class)
 @ExtendWith(OutputCaptureExtension.class)
@@ -69,6 +72,7 @@ class RuntimeToolTest {
 
     private static final Duration NOTIFICATION = Duration.ofSeconds(5);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0633")
     @Test
     @DisplayName("MCC-002: an extra ToolAdapter bean registered in the test context is listed with closed schema and callable")
     void anExtraAdapterBeanIsListedAndCallable(McpSession session) {
@@ -94,6 +98,7 @@ class RuntimeToolTest {
                         List.of("insert into", "HISTORY_PK", "DataIntegrityViolationException", "statement")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1137")
     @ParameterizedTest(name = "{0}")
     @MethodSource("failingTools")
     @DisplayName("MCC-020: an unexpected exception and an integrity error are INTERNAL_ERROR and "
@@ -111,6 +116,7 @@ class RuntimeToolTest {
         assertThat(StringUtils.countOccurrencesOf(output.getAll(), failing.secrets().getFirst())).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0632")
     @Test
     @DisplayName("MCC-010: the database is gone for a poll, then back: the error is logged, the server keeps "
             + "serving, a later change is still announced")

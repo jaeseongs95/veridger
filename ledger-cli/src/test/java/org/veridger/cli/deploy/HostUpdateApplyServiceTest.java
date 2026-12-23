@@ -43,12 +43,14 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.support.RecordingOutput;
 import org.veridger.release.ChecksumVerifier;
 import org.veridger.release.ReleaseDownloadException;
 import org.veridger.release.ReleaseDownloader;
 import org.veridger.testing.DirectoryLinks;
 
+@VeridgerKind("UNIT")
 class HostUpdateApplyServiceTest {
 
     private static final Instant START_TIME = Instant.parse("2026-12-21T07:30:00Z");

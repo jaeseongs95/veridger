@@ -34,6 +34,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.RequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.ci.CiAuthService;
 import org.veridger.application.ci.CiCaller;
@@ -77,6 +78,7 @@ import tools.jackson.databind.json.JsonMapper;
  * token as the only content of the body and no caching. The controllers run behind the advice of the server, as Spring MVC
  * dispatches to them.
  */
+@VeridgerKind("UNIT")
 class LedgerFailureStatusTest {
 
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");

@@ -6,9 +6,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 
+@VeridgerKind("INT")
 @LedgerServiceTest
 class StagedTargetsWidthTest {
 

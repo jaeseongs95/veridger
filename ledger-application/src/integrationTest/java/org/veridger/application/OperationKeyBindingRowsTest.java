@@ -11,6 +11,8 @@ import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.gate.SignedAttestationVerifier;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
@@ -34,6 +36,7 @@ import org.veridger.domain.error.ValidationReason;
  * the way the tool binding of the MCP server makes them: the tool name and the digest of the arguments are bound around the
  * call. The test makes the tokens one by one.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OperationKeyBindingRowsTest {
 
@@ -77,6 +80,7 @@ class OperationKeyBindingRowsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8463")
     @Test
     @DisplayName("SVC-GATE-26: a token for operation key A used with B, a token for the empty key used with a key, a token for a key used with none and another spelling (upper case) are ATTESTATION_BINDING_MISMATCH at operationKey and write no receipt; a call with no key and a token for the empty key is VALIDATION_FAILED at operationKey")
     void gate26_theTokenIsBoundToTheOperationKey(Scenario s) {
@@ -105,6 +109,7 @@ class OperationKeyBindingRowsTest {
         assertThat(receipts(s, keyA)).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8464")
     @Test
     @DisplayName("SVC-GATE-28: an author with grants whose host key is not registered is ATTESTATION_SIGNATURE_INVALID with no argument; neither the answer nor its message names the author, the message names the hook command host-key, and the precise reason (no live host key) is in the server log only")
     void gate28_aHostKeyThatIsNotRegisteredIsRefusedWithoutTheAuthor(Scenario s) {

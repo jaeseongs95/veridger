@@ -32,13 +32,17 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Boundary tests for {@link HostDefaults} layout detection across ProgramData env property and filesystem directory
  * combinations without OS-name sniffing.
  */
+@VeridgerKind("UNIT")
 class HostDefaultsBoundaryTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6302")
     @Test
     @DisplayName("HostDefaults picks Windows placeholders when ProgramData property is non-blank")
     void picksWindowsWhenProgramDataEnvPresent() {
@@ -49,6 +53,7 @@ class HostDefaultsBoundaryTest {
                 .containsEntry(HostDefaults.SETTINGS_SUFFIX, "/etc");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6303")
     @Test
     @DisplayName("HostDefaults inspects filesystem layout when ProgramData is null or blank")
     void inspectsFilesystemWhenProgramDataAbsentOrBlank() {

@@ -13,6 +13,8 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.support.SwappedFile;
 
 /**
@@ -20,6 +22,7 @@ import org.veridger.cli.support.SwappedFile;
  * needs POSIX permissions): a file that this command did not render and whose backup {@code <file>.backup} is already
  * there with the same bytes.
  */
+@VeridgerKind("UNIT")
 class BackupOfForeignFileTest {
 
     private static final String FOREIGN = "[Unit]\nDescription=hand-written\n";
@@ -33,6 +36,7 @@ class BackupOfForeignFileTest {
     /** The paths of the unit are Linux paths: the platform that wrote them puts them below the root. */
     private final ServicePlatform linux = DeployTestBeans.platforms().of(DeployLayout.Platform.LINUX);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6274")
     @Test
     @DisplayName("a file that this command did not render and a backup with the same bytes (what a rollback leaves): the writer goes on, the backup is kept as it is and told as kept, the file is the rendered one; the next run keeps the backup too")
     void sameBytesAreKept() throws IOException {
@@ -63,6 +67,7 @@ class BackupOfForeignFileTest {
         assertThat(Files.readString(backup, StandardCharsets.UTF_8)).isEqualTo(FOREIGN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6275")
     @Test
     @DisplayName("a file that this command did not render, without a backup, is moved to <file>.backup and told as moved (the sentence of the first run)")
     void firstRunMovesIt() throws IOException {

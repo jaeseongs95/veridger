@@ -35,6 +35,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.ci.OidcJwtVerifier.ParsedJwt;
 import org.veridger.application.ci.OidcJwtVerifier.VerifiedToken;
@@ -70,6 +72,7 @@ import tools.jackson.databind.json.JsonMapper;
  * audience and claim rules, reserved claims, wildcard-only policy refusal, protected-condition sync gating,
  * optimistic locking conflicts, and value equality on {@link ParsedJwt}.
  */
+@VeridgerKind("UNIT")
 class OidcTrustAndVerifierBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
@@ -134,6 +137,7 @@ class OidcTrustAndVerifierBoundaryTest {
                 "repo:acme/*", rules, 0, 0, refClaim, commitClaim, state, 0L, ACTOR.value(), NOW, ACTOR.value(), NOW);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1652")
     @Test
     @DisplayName("OidcJwtVerifier.parseStructure rejects malformed, oversized, non-RS256/ES256 tokens and supports value equality")
     void parseStructureRejectsInvalidTokensAndPreservesValueEquality() throws Exception {
@@ -193,6 +197,7 @@ class OidcTrustAndVerifierBoundaryTest {
         assertThat(verifier.parseStructure(esParts[0] + "." + esParts[1] + "." + mutatedSig)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1653")
     @Test
     @DisplayName("OidcJwtVerifier.verifyAgainst safely rejects extreme epochs, 64-bit lifetime overflow, and BigInteger/floating claims without DateTimeException")
     void verifyAgainstRejectsExtremeEpochsAndOverflowSafely() throws GeneralSecurityException {
@@ -245,6 +250,7 @@ class OidcTrustAndVerifierBoundaryTest {
                 JSON, FIXED_CLOCK);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6017")
     @Test
     @DisplayName("OidcJwtVerifier.verifyAgainst enforces time bounds, claims, audience shapes, RS256/ES256 key strength, and jti/claim extraction")
     void verifyAgainstEnforcesAllSecurityBoundaries() throws Exception {
@@ -414,6 +420,7 @@ class OidcTrustAndVerifierBoundaryTest {
                 .isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1654")
     @Test
     @DisplayName("OidcTrustService validates policies, reserved claims, sync protection, updates, state changes, and conflicts")
     void oidcTrustServiceBoundaries() {
@@ -589,6 +596,7 @@ class OidcTrustAndVerifierBoundaryTest {
         service.setState("tp_1", OidcTrustState.ACTIVE, 2L, ACTOR);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1655")
     @Test
     @DisplayName("GlobMatcher and CiCaller enforce wildcard matching and scope/milestone access boundaries")
     void globMatcherAndCiCallerBoundaries() {

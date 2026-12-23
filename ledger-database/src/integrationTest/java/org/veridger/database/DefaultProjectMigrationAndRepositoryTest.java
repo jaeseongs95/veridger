@@ -15,6 +15,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.DefaultProjectRepository;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.support.Databases;
@@ -28,6 +30,7 @@ import org.veridger.testing.database.TestSchemaServices;
  * Verifies V55 ({@code V55__default_project.sql}) upgrade from V54, singleton CHECK/FK constraints,
  * {@link DefaultProjectRepository} active-only read semantics, and least-privilege application account grants.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class DefaultProjectMigrationAndRepositoryTest {
 
@@ -36,6 +39,7 @@ class DefaultProjectMigrationAndRepositoryTest {
     @TempDir
     Path temp;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9470")
     @Test
     @DisplayName("V54 -> V55 upgrade seeds singleton default_project row, enforces CHECK/FK constraints, filters inactive projects, and grants SELECT/UPDATE only to the app account")
     void v54ToV55UpgradeRepositoryAndLeastPrivilege(Databases databases) {

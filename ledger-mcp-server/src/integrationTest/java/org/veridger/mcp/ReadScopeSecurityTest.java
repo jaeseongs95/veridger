@@ -13,6 +13,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.mcp.error.ToolError;
@@ -46,6 +48,7 @@ import org.veridger.testing.TestOwners;
  * project even for their original uploader.</li>
  * </ul>
  */
+@VeridgerKind("INT")
 @McpServerTest
 class ReadScopeSecurityTest {
 
@@ -68,6 +71,7 @@ class ReadScopeSecurityTest {
         assertThat(writeOnlyErr.code()).as("%s write-only must fail", read.tool()).isEqualTo("SESSION_NOT_GRANTED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9515")
     @Test
     @DisplayName("Only ledger_whoami succeeds for a signed caller with zero grants")
     void whoamiAloneSucceedsWithZeroGrants(McpSession session) {
@@ -102,6 +106,7 @@ class ReadScopeSecurityTest {
         assertThat(searchMissing.code()).isEqualTo("SESSION_NOT_GRANTED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9516")
     @Test
     @DisplayName("Broad queries isolate projects to allowedProjects; entity detail reads hide unauthorized IDs and strip cross-project links")
     void broadQueriesIsolateAndDetailViewsStripCrossProjectLinks(McpSession session, Scenario projA) {
@@ -218,6 +223,7 @@ class ReadScopeSecurityTest {
         assertThat(critDetailA.issues()).doesNotContain(issueB.id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9517")
     @Test
     @DisplayName("Read-only session cannot upload attachments; revoking Scope.READ cuts off linked attachment reads even for the uploader while unlinked bundles stay readable")
     void attachmentReadAndWriteBoundaries(McpSession session, Scenario projA) {

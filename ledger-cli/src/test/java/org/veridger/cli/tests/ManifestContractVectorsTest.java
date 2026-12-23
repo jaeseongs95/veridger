@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.veridger.adapter.junit5.TestCollection;
 import org.veridger.adapter.junit5.TestEntry;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import tools.jackson.databind.JsonNode;
@@ -25,6 +26,7 @@ import tools.jackson.databind.json.JsonMapper;
  * held to: the tests of the Java sources, which it reads itself, what it refuses, and the names of a suite. The JS and Python
  * sources are read by the discoverers of those languages ({@code LanguageDiscoveryProcessTest}).
  */
+@VeridgerKind("UNIT")
 class ManifestContractVectorsTest {
 
     static JsonNode vectors() throws IOException {

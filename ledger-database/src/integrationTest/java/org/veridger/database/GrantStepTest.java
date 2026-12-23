@@ -31,6 +31,8 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.transaction.autoconfigure.TransactionAutoConfiguration;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * TXF-005 (principle 4.4): the grant step is a {@code @Transactional} method of a service, taken from the container as a
@@ -38,6 +40,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  * step is repeated by every {@code migrate} and {@code setup}, which finishes what a DBMS that commits a GRANT at once left
  * after a failure in the middle). Over the test PostgreSQL; the privileges are read from the information schema of SQL.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class GrantStepTest {
 
@@ -58,6 +61,7 @@ class GrantStepTest {
         return rights;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0343")
     @Test
     @DisplayName("TXF-005 the grant step is a transaction proxy of the container; run twice it succeeds and leaves the account with the same privileges, which include the key table of the driver audit")
     void txf005_theGrantStepIsATransactionAndRunsAgain(Databases databases) {

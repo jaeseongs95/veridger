@@ -10,6 +10,8 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.HistoryService.HistoryPage;
 import org.veridger.application.read.HistoryService.HistoryQuery;
@@ -23,6 +25,7 @@ import org.veridger.application.write.WriteResult.SaveResult;
  * MCR-H07: the history comes in ascending order of the row id whatever the filter, and the cursor of a page is the last row of
  * that page, so that the pages follow one another without a gap and without an overlap.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class HistoryOrderTest {
 
@@ -52,6 +55,7 @@ class HistoryOrderTest {
         return first;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8287")
     @Test
     @DisplayName("MCR-H07: with no filter, the project, the entity, the op, the author or the time range, the rows are strictly ascending by id")
     void everyFilterGivesAscendingIds(Scenario s) {
@@ -76,6 +80,7 @@ class HistoryOrderTest {
         assertThat(ids(pages.get(1))).hasSize(3);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8288")
     @Test
     @DisplayName("MCR-H07: the cursor of a page is its last row: following it gives the rows after that row, in ascending order, so the pages joined are the whole list")
     void theCursorIsTheLastRowOfThePage(Scenario s) {

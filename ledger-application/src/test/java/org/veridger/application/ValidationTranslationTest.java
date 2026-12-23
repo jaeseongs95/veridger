@@ -18,6 +18,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.database.validation.ViolationTranslator;
 import org.veridger.domain.error.ValidationCode;
@@ -32,6 +34,7 @@ import tools.jackson.databind.json.JsonMapper;
  * (SVC-PRN-10, the part that needs no database): the constraints of the records are the required keys of
  * {@link BatchOpKind}.
  */
+@VeridgerKind("UNIT")
 class ValidationTranslationTest {
 
     /** A validator that needs no expression language: the message templates are never read, only their keys. */
@@ -44,6 +47,7 @@ class ValidationTranslationTest {
             @NotNull(message = "{reason.REQUIRED}") @Nullable String title) {
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1274")
     @Test
     @DisplayName("SVC-PRN-13: the path of a violation is the property in snake case, the issues are in the order of the paths, the first names the failure, the arguments are the constraint attributes")
     void prn13_translation() {
@@ -64,6 +68,7 @@ class ValidationTranslationTest {
         assertThat(failure.issues().get(1).reasonArgs()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1275")
     @Test
     @DisplayName("SVC-PRN-13: with a prefix the paths are those of the element of a request (ops[2].max_rows)")
     void prn13_prefix() {
@@ -78,6 +83,7 @@ class ValidationTranslationTest {
         assertThat(failure.issues()).extracting(ValidationIssue::path).containsExactly("ops[2].max_rows", "ops[2].title");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1273")
     @ParameterizedTest
     @EnumSource(BatchOpKind.class)
     @DisplayName("SVC-PRN-10: an operation of a batch without any key violates exactly the required keys that BatchOpKind lists for it (in snake case), each as REQUIRED")

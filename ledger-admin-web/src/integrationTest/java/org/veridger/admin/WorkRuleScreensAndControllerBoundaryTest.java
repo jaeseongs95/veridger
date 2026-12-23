@@ -14,6 +14,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -27,6 +29,7 @@ import org.veridger.domain.workrule.WorkRuleSetState;
  * End-to-end MockMvc boundary tests for {@code WorkRulesController} and {@code WorkRuleConsoleService}
  * covering project draft deletion, linked-set reordering, and shared-set detail/rename/draft-delete/revert/retire flows.
  */
+@VeridgerKind("INT")
 @AdminTest
 class WorkRuleScreensAndControllerBoundaryTest {
 
@@ -37,6 +40,7 @@ class WorkRuleScreensAndControllerBoundaryTest {
     @Autowired
     private WorkRuleReadService workRulesRead;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7934")
     @Test
     @DisplayName("Project draft delete and linked-set reorder endpoints persist state and redirect with expected flash keys")
     void projectDraftDeleteAndLinkedSetReorder() throws Exception {
@@ -87,6 +91,7 @@ class WorkRuleScreensAndControllerBoundaryTest {
                 .containsExactly(setB, setA);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7935")
     @Test
     @DisplayName("Shared-set detail, rename, draft-delete, publish, revert, and retire endpoints honor return paths and flash keys")
     void sharedSetDetailRenameDraftDeleteRevertAndRetire() throws Exception {

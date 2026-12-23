@@ -16,6 +16,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.GrantPresetRepository;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.support.Databases;
@@ -33,6 +35,7 @@ import org.veridger.testing.database.TestSchemaServices;
  * Verifies V54 ({@code V54__grant_presets.sql}) upgrade from V53, CHECK/UNIQUE/CASCADE constraints,
  * {@link GrantPresetRepository} CRUD + optimistic version locking, and {@code owner_audit} actions.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class GrantPresetMigrationAndRepositoryTest {
 
@@ -45,6 +48,7 @@ class GrantPresetMigrationAndRepositoryTest {
         return SchemaFiles.shippedUpTo(temp.resolve("v" + last), last);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9472")
     @Test
     @DisplayName("V53 -> V54 upgrade creates grant_preset tables, preserves existing grants, enforces DB constraints, and supports repository CRUD")
     void v53ToV54UpgradeAndRepositoryCrud(Databases databases) {

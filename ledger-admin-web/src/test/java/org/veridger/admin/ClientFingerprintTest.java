@@ -27,6 +27,8 @@ import org.springframework.security.core.context.SecurityContextImpl;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.oauth2.core.oidc.OidcIdToken;
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.console.ApiController;
 import org.veridger.admin.security.OwnerActorResolver;
@@ -44,8 +46,10 @@ import org.veridger.domain.value.OwnerIdentity;
 /**
  * Unit tests for coarse {@link ClientFingerprint} classification and hardened {@link AdminSessionCookies} attributes.
  */
+@VeridgerKind("UNIT")
 class ClientFingerprintTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0167")
     @Test
     @DisplayName("Classifies major browsers and operating systems while tolerating minor version bumps and null/oversized UAs")
     void classifiesBrowsersAndOperatingSystemsConsistently() {
@@ -85,6 +89,7 @@ class ClientFingerprintTest {
         assertThat(ClientFingerprint.classifyUserAgent("CustomClient/" + "x".repeat(700))).isEqualTo("Other / Other");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0164")
     @Test
     @DisplayName("RestoredOwnerAuthentication preserves immutable authorities, sign-in method, and owner identity")
     void restoredOwnerAuthenticationPreservesIdentityAndImmutability() {
@@ -116,6 +121,7 @@ class ClientFingerprintTest {
         assertThat(fallback.getName()).isEqualTo("owner");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0166")
     @Test
     @DisplayName("Cookies default to Secure=true, HttpOnly, SameSite=Strict, Path=/ and clear cleanly")
     void cookiesDefaultToHardenedAttributes() {
@@ -173,6 +179,7 @@ class ClientFingerprintTest {
         assertThat(response.getHeaders(HttpHeaders.SET_COOKIE)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0165")
     @Test
     @DisplayName("Filter, logout handler, and context repository enforce setup-mode and context-path isolation cleanly")
     void setupModeAndContextPathBoundariesHold() throws Exception {

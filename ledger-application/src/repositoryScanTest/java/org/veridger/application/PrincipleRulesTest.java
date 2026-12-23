@@ -15,6 +15,8 @@ import java.util.function.Function;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.principlefixture.Clean;
 import org.veridger.application.principlefixture.Planted;
 import org.veridger.testing.ArchitectureRules;
@@ -26,6 +28,7 @@ import org.veridger.testing.PrincipleRules.Finding;
  * {@link Planted} (bytecode rules) and in temporary sources (source rules), and nothing of the clean counterparts;
  * and the allow list works as it is meant to (a reason, and an entry that is used).
  */
+@VeridgerKind("UNIT")
 class PrincipleRulesTest {
 
     /** Every class of the fixture, the planted ones and the clean ones. */
@@ -53,12 +56,14 @@ class PrincipleRulesTest {
         assertThat(rule.apply(CLEAN)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1266")
     @Test
     @DisplayName("ARC-PRN-01 a @Bean method of our own type is found, one of an external type is not")
     void beanOfOwnType() {
         assertFindsOnly(PrincipleRules::beanMethodsOfOwnTypes, Map.of(Planted.Wiring.class, "Planted$Wiring.takenApart"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1262")
     @Test
     @DisplayName("ARC-PRN-02 an Optional field and an Optional parameter are found, an Optional answer is not")
     void optionalStored() {
@@ -66,12 +71,14 @@ class PrincipleRulesTest {
                 Planted.Passed.class, "Planted$Passed.accept"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1264")
     @Test
     @DisplayName("ARC-PRN-03 Optional.get() is found, map and orElse are not")
     void optionalGet() {
         assertFindsOnly(PrincipleRules::optionalGet, Map.of(Planted.TakenApart.class, "Planted$TakenApart.get"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1263")
     @Test
     @DisplayName("ARC-PRN-05 a transaction that writes a file, itself, through a method of ours or in a lambda it holds, is found, and so is one that a TransactionTemplate runs (TXF-006); one that only reads is not")
     void fileWriteInTransaction() {
@@ -82,6 +89,7 @@ class PrincipleRulesTest {
                 Planted.WriteInATemplate.class, "Planted$WriteInATemplate.accept"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1261")
     @Test
     @DisplayName("TXF-006 the rules that refuse a hand-made transaction find a TransactionTemplate and the savepoint of TransactionAspectSupport where they are planted, and nothing in the clean class")
     void handMadeTransactions() {
@@ -95,6 +103,7 @@ class PrincipleRulesTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1270")
     @Test
     @DisplayName("TXP-001 a @Transactional with NESTED, REQUIRES_NEW or MANDATORY is found (red on 8800df2: its four writer beans were NESTED); the default propagation is not")
     void nonDefaultPropagation() {
@@ -102,6 +111,7 @@ class PrincipleRulesTest {
                 Planted.RequiresNew.class, "Planted$RequiresNew.run", Planted.Mandatory.class, "Planted$Mandatory.run"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1269")
     @Test
     @DisplayName("TXP-003 a @Transactional bean named Writer, Recorder, Entry or Coordinator is found, a transactional service of another name is not")
     void transactionOnlyBean() {
@@ -110,6 +120,7 @@ class PrincipleRulesTest {
                 Planted.PlantedCoordinator.class, "PlantedCoordinator"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1271")
     @Test
     @DisplayName(" / TXP-002 an assignment of a column to itself (or parameterized col = :p under WHERE col = :p) in the SET clause of a SQL literal is found; a counter, a real update and text outside a literal are not")
     void lockOnlyUpdate() throws IOException {
@@ -128,6 +139,7 @@ class PrincipleRulesTest {
         Files.writeString(sources.resolve(name), text);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1267")
     @Test
     @DisplayName("ARC-PRN-04 orElse(null) is found (also with blanks inside); orElse of a value, a comment and a string are not")
     void orElseNull() throws IOException {
@@ -138,6 +150,7 @@ class PrincipleRulesTest {
         assertThat(keys(PrincipleRules.orElseNull(sources))).containsExactly("Planted.java");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1272")
     @Test
     @DisplayName("ARC-PRN-06 equals of two variables is found (also through calls); a literal, a constant, a type name, equalsIgnoreCase, a comment and a string are not")
     void variableEquals() throws IOException {
@@ -154,6 +167,7 @@ class PrincipleRulesTest {
                 "PlantedCalls.java");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1265")
     @Test
     @DisplayName("The profile name embedded, as a profile of a configuration or a negated one, is found; the word in a comment is not")
     void embeddedProfile() throws IOException {
@@ -165,6 +179,7 @@ class PrincipleRulesTest {
                 "PlantedMatch.java");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1268")
     @Test
     @DisplayName("ARC-PRN-07 the allow list: a finding with an entry is allowed, an entry without a reason and an entry that nothing uses are problems")
     void allowList() {

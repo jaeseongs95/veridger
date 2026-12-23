@@ -31,8 +31,11 @@ import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** REPO-001, REPO-002, REPO-005, SCH-012, SCH-016 to SCH-018 and the catalog half of ANSI-004 / ANSI-014. */
+@VeridgerKind("INT")
 @DatabaseTest
 class SchemaCatalogTest {
 
@@ -135,6 +138,7 @@ class SchemaCatalogTest {
     }
 
     /** SCH-032 (F10): the three columns whose natural names are reserved words of SQL:2003 are named without them. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0474")
     @DisplayName("SCH-032: no column is named with a word sql2003 reserves")
     @Test
     void sch032_noColumnIsNamedWithAWordSql2003Reserves() {
@@ -163,6 +167,7 @@ class SchemaCatalogTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0472")
     @DisplayName("REPO-001: the tables are exactly the designed ones")
     @Test
     void repo001_theTablesAreExactlyTheDesignedOnes() {
@@ -193,6 +198,7 @@ class SchemaCatalogTest {
         assertThat(jdbc.sql(view.countSql).param("schema", schema).query(Integer.class).single()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0462")
     @DisplayName("REPO-002: no boolean columns")
     @Test
     void repo002_noBooleanColumns() {
@@ -209,6 +215,7 @@ class SchemaCatalogTest {
     }
 
     /** The enum-valued columns of REPO-002 are text; their closed value sets come from the Java enums. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0463")
     @DisplayName("REPO-002: an enum column is text")
     @ParameterizedTest
     @CsvSource({"common_code.state", "deliverable.origin", "request_receipt.operation"})
@@ -223,6 +230,7 @@ class SchemaCatalogTest {
         return ((SQLException) NestedExceptionUtils.getMostSpecificCause(e)).getSQLState();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0478")
     @DisplayName("REPO-005: created by is not null")
     @ParameterizedTest
     @ValueSource(strings = {"project", "task", "spec", "issue", "milestone_criterion", "issue_task", "issue_spec",
@@ -233,6 +241,7 @@ class SchemaCatalogTest {
     }
 
     /** RUN-010 (SCH-012): the history table in the common form of the three products (format 2). */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0481")
     @DisplayName("SCH-012 / RUN-010: schema history has exactly the columns of the common form")
     @Test
     void sch012_run010_schemaHistoryHasExactlyTheColumnsOfTheCommonForm() {
@@ -258,6 +267,7 @@ class SchemaCatalogTest {
      * OPK-013: the idempotency key column is operation_key VARCHAR(128) NOT NULL in history and request_receipt
      * (the table name stays); the column request_id is gone.
      */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0469")
     @ParameterizedTest
     @ValueSource(strings = {"history", "request_receipt"})
     void opk013_operationKeyIsAVarchar128NotNullAndRequestIdIsGone(String table) {
@@ -270,6 +280,7 @@ class SchemaCatalogTest {
     }
 
     /** OPK-013: the primary key pk_request_receipt covers author_id and operation_key, in this order (a key per author). */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0468")
     @Test
     void opk013_theReceiptPrimaryKeyCoversAuthorAndOperationKey() {
         assertThat(jdbc.sql("SELECT kcu.column_name FROM information_schema.table_constraints tc "
@@ -303,6 +314,7 @@ class SchemaCatalogTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0475")
     @DisplayName("SCH-016: seed codes")
     @Test
     void sch016_seedCodes() {
@@ -326,6 +338,7 @@ class SchemaCatalogTest {
     }
 
     /** SCH-035: V4 adds the direction to every code; only caused_by and blocks of the seed are GIVEN. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0465")
     @DisplayName("SCH-035: the direction of the relation kinds")
     @Test
     void sch035_theDirectionOfTheRelationKinds() {
@@ -344,6 +357,7 @@ class SchemaCatalogTest {
     }
 
     /** SCH-036 (TX-04): V5 adds the version of a common code; every code that exists starts at 0. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0479")
     @DisplayName("SCH-036: the version of the common codes")
     @Test
     void sch036_theVersionOfTheCommonCodes() {
@@ -358,6 +372,7 @@ class SchemaCatalogTest {
     }
 
     /** SCH-037 (TX-03): V6 makes the key of a driver registration unique, so that a database refuses the second claim. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0461")
     @DisplayName("SCH-037: the key of a driver registration is unique")
     @Test
     void sch037_theKeyOfADriverRegistrationIsUnique() {
@@ -380,6 +395,7 @@ class SchemaCatalogTest {
      * SCH-038 (PSK-DB-01): V7 adds the passkey tables (the credential id is the key, the three flags are 0 or 1, a revocation and a
      * code hash are unique, no column is a boolean or a BLOB) and lets the owner's audit trail carry the four passkey operations.
      */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0480")
     @Test
     @DisplayName("PSK-DB-01 (SCH-038): the passkey tables of V7 key a credential by its id, refuse a second revocation or code hash, hold no BLOB, binary or boolean column, and the owner audit takes the four passkey operations")
     void sch038_thePasskeyTablesAndTheirAuditOperations() {
@@ -422,6 +438,7 @@ class SchemaCatalogTest {
      * long text type, no foreign key on the two tables or on history.attachment_id, the key of an operation is unique per owner,
      * the state is checked, and the attachment column of history is a nullable VARCHAR.
      */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0464")
     @DisplayName("ATA-015: the attachment tables hold metadata only")
     @Test
     void ata015_theAttachmentTablesHoldMetadataOnly() {
@@ -512,6 +529,7 @@ class SchemaCatalogTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0473")
     @DisplayName("SCH-017: counters and revision row")
     @Test
     void sch017_countersAndRevisionRow() {
@@ -525,6 +543,7 @@ class SchemaCatalogTest {
                 .param("id", fresh.id().value()).query(Long.class).single()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0466")
     @DisplayName("SCH-018: timestamp columns are exactly the listed ones without defaults")
     @Test
     void sch018_timestampColumnsAreExactlyTheListedOnesWithoutDefaults() {
@@ -538,6 +557,7 @@ class SchemaCatalogTest {
                 && TIME_DEFAULT.matcher(c.defaultValue().toUpperCase(Locale.ROOT)).find());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0471")
     @Test
     void specParentCompositeFkRefusesCrossProjectParent() {
         Seed seed = new Seed(ctx);
@@ -555,6 +575,7 @@ class SchemaCatalogTest {
         assertThat(sqlState(crossProject)).startsWith("23");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0460")
     @Test
     @DisplayName("admin session policy defaults to 1440 minutes (1 day) and allows the 4 session audit actions and SIGN_IN_CHANGED (FUP-11)")
     void adminSessionSchemaConstraintsHold() {

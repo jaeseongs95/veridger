@@ -10,6 +10,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.database.repository.AdminSessionRepository.FamilyRow;
 import org.veridger.database.repository.AdminSessionRepository.PolicyRow;
@@ -21,6 +23,7 @@ import org.veridger.domain.rule.AdminSessionRevocationReason;
 import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.value.Sha256;
 
+@VeridgerKind("INT")
 @DatabaseTest
 class AdminSessionRepositoryTest {
 
@@ -35,6 +38,7 @@ class AdminSessionRepositoryTest {
         repo = ctx.bean(AdminSessionRepository.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0444")
     @Test
     @DisplayName("admin session policy reads default 1440 minutes and updates atomically")
     void policyReadsAndUpdates() {
@@ -52,6 +56,7 @@ class AdminSessionRepositoryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0445")
     @Test
     @DisplayName("capExpiry lowers the stored expiry of a family to an earlier instant and never moves it later; updatePolicyIf sets the policy only while it holds the expected lifetime")
     void capExpiryOnlyLowers() {
@@ -78,6 +83,7 @@ class AdminSessionRepositoryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0441")
     @Test
     @DisplayName("ASB-KDF-03: the salt of the installation is empty until it is set, is set only while it is empty, and is then kept; a full token digest fits the binding of a family")
     void credentialSaltIsSetOnce() {
@@ -103,6 +109,7 @@ class AdminSessionRepositoryTest {
         assertThat(repo.findFamily(family).orElseThrow().credentialBinding()).isEqualTo(digest);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0442")
     @Test
     @DisplayName("admin session family and token rotation enforce single winner, touch, and method/all revocation")
     void familyTokenLifecycleAndRevocations() {
@@ -150,6 +157,7 @@ class AdminSessionRepositoryTest {
         assertThat(repo.findLiveFamilies(START.plusSeconds(210))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0446")
     @Test
     @DisplayName("LKO-08 the lock of an unrotated token answers true and leaves it unrotated; after its rotation and for an unknown token the lock answers false")
     void lockUnrotatedTokenOnlyLocksAnUnrotatedToken() {
@@ -170,6 +178,7 @@ class AdminSessionRepositoryTest {
         assertThat(repo.findToken(token).orElseThrow().rotatedAt()).isEqualTo(START.plusSeconds(5));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0443")
     @Test
     @DisplayName("pruneExpiredAndRevoked deletes only families past cutoff and preserves active or within-retention rows")
     void pruneRespectsRetentionCutoffAndBatchLimit() {

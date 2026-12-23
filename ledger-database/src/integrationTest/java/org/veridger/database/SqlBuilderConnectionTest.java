@@ -35,6 +35,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * SQB-009 to SQB-011: {@link SqlBuilder} on the PostgreSQL of the test PC (the shared pool of the test database support, which is
@@ -42,6 +44,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * threads ask at the same moment and when the only connection of the pool is held by a transaction; and a query with the limit
  * of the builder returns at most the rows it was asked for.
  */
+@VeridgerKind("INT")
 class SqlBuilderConnectionTest {
 
     private static final String ROW_LIMIT = "FETCH FIRST ? ROWS ONLY";
@@ -110,6 +113,7 @@ class SqlBuilderConnectionTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0107")
     @Test
     @DisplayName("SQB-009 the product of the test database is detected as PostgreSQL, and the clause is the one of that product")
     void thePostgreSqlOfTheTestsIsDetected() throws SQLException {
@@ -121,6 +125,7 @@ class SqlBuilderConnectionTest {
         assertThat(new SqlBuilder(pool).generateLimit("?")).isEqualTo(ROW_LIMIT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0108")
     @Test
     @DisplayName("SQB-009 threads that ask at the same moment resolve the product once")
     void concurrentCallsResolveTheProductOnce() throws Exception {
@@ -147,6 +152,7 @@ class SqlBuilderConnectionTest {
         assertThat(source.asks()).isEqualTo(asked);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0106")
     @Test
     @DisplayName("SQB-010 a transaction that holds the only connection of the pool resolves the product while another thread waits")
     void aTransactionHoldingTheOnlyConnectionCanResolveWhileAnotherThreadWaits() throws Exception {
@@ -167,6 +173,7 @@ class SqlBuilderConnectionTest {
         assertThat(source.metadataReads()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0109")
     @Test
     @DisplayName("SQB-011 a query with the limit of the builder returns at most the rows asked for, a placeholder carries the number")
     void aQueryWithTheLimitReturnsAtMostTheRowsAskedFor() {

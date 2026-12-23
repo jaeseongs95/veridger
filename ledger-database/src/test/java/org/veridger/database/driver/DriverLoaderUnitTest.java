@@ -15,6 +15,8 @@ import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.Sha256;
@@ -23,6 +25,7 @@ import org.veridger.domain.value.Sha256;
  * Direct unit tests for {@link DriverLoader} covering configuration validation, path safety checks, archive validation,
  * digest verification, isolated class-loader failure branches, and private-copy cleanup.
  */
+@VeridgerKind("UNIT")
 class DriverLoaderUnitTest {
 
     private final DriverLoader loader = new DriverLoader();
@@ -38,6 +41,7 @@ class DriverLoaderUnitTest {
         return path;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6519")
     @Test
     @DisplayName("DRV-LD-01 load and describe reject unconfigured, incomplete, unsafe-path, bad-archive, and bad-class jars")
     void rejectsInvalidDriverRegistrationsAndArchives(@TempDir Path dir) throws Exception {

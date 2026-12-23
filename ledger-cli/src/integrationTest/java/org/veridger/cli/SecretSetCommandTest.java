@@ -39,7 +39,10 @@ import org.veridger.cli.support.RequiresPosixPermissions;
 import org.veridger.cli.support.ScriptedSecretInput;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("INT")
 @ExtendWith({ OutputCaptureExtension.class, CliExtension.class })
 class SecretSetCommandTest {
 
@@ -93,6 +96,7 @@ class SecretSetCommandTest {
         return true;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9063")
     @Test
     @RequiresOwnerOnlyStorage
     @DisplayName("SEC-001 secret-set stores the hidden input, prints only the name and path, and clears the char array")
@@ -113,6 +117,7 @@ class SecretSetCommandTest {
         assertThat(allZero(typed)).as("the char array is wiped after use").isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9064")
     @Test
     @RequiresOwnerOnlyStorage
     @DisplayName("SEC-003 the value never reaches the console output or the log, on success")
@@ -125,6 +130,7 @@ class SecretSetCommandTest {
         assertThat(captured.getAll()).contains(NAME).doesNotContain(VALUE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9065")
     @Test
     @RequiresOwnerOnlyStorage
     @DisplayName("SEC-003 the value never reaches the console output or the log, on failure")
@@ -140,6 +146,7 @@ class SecretSetCommandTest {
         assertThat(allZero(unencodable)).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9066")
     @Test
     @RequiresOwnerOnlyStorage
     @DisplayName("SEC-003 without a terminal the real Console input refuses (exit 1) and creates nothing")
@@ -154,6 +161,7 @@ class SecretSetCommandTest {
         assertThat(Files.exists(directory())).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9067")
     @ParameterizedTest(name = "[{index}] empty input")
     @ValueSource(ints = { 0, 1 })
     @RequiresOwnerOnlyStorage
@@ -169,6 +177,7 @@ class SecretSetCommandTest {
         assertThat(Files.exists(folder().resolve(NAME))).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9068")
     @Test
     @RequiresPosixPermissions
     @DisplayName("SPL-011 a file where the secret directory belongs is refused (exit 1, UNEXPECTED_FILE_TYPE) before any prompt")
@@ -184,6 +193,7 @@ class SecretSetCommandTest {
         assertThat(input.reads()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9069")
     @Test
     @DisplayName("SPL-002 a name that is no secret of the product is refused (exit 1, UNKNOWN_SECRET_NAME) before any prompt, nothing is made and the name is not echoed")
     void spl002_unknownNameIsRefusedBeforePrompt(Cli cli, CapturedOutput captured) {
@@ -198,6 +208,7 @@ class SecretSetCommandTest {
         assertThat(Files.exists(directory())).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9070")
     @Test
     @DisplayName("SEC-005 an invalid name is refused (exit 1) before any prompt and is not echoed")
     void sec005_invalidNameIsRefusedBeforePrompt(Cli cli, CapturedOutput captured) {
@@ -212,6 +223,7 @@ class SecretSetCommandTest {
         assertThat(Files.exists(directory())).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9071")
     @Test
     @RequiresNonPosixFileSystem
     @DisplayName("SEC-016 on a file system with ACLs and without POSIX permissions secret-set stores the secret under an owner-only ACL (changed by install: it was refused before)")
@@ -234,6 +246,7 @@ class SecretSetCommandTest {
         assertThat(captured.getAll()).doesNotContain(VALUE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9072")
     @Test
     @RequiresPosixPermissions
     @DisplayName("SEC-006 (changed by SFR-010) secret-set uses a loose existing directory as it is (exit 0): the secret is asked for once and stored, the directory keeps its mode")
@@ -246,6 +259,7 @@ class SecretSetCommandTest {
         assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(directory()))).isEqualTo("rwxr-xr-x");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9073")
     @ParameterizedTest(name = "[{index}] {0}")
     @MethodSource("usageErrors")
     @DisplayName("SEC-004 / CLI-001 / CLI-029 read-back, unknown commands, wrong argument counts and an unknown option of secret-set (--force) are usage errors (exit 2) with the usage text, before any prompt")
@@ -268,6 +282,7 @@ class SecretSetCommandTest {
         assertThat(Files.exists(directory())).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9074")
     @Test
     @DisplayName("SEC-004 the command enum has no command that reads a secret back")
     void sec004_noCommandReadsASecretBack() {
@@ -275,6 +290,7 @@ class SecretSetCommandTest {
                 .doesNotContain("secret-get", "secret-show", "secret-list");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9075")
     @Test
     @DisplayName("CLI-002 the application is web-less: no web application type, the shipped jar packs no servlet, Tomcat or reactive classes, context closed on exit")
     void cli002_applicationIsWebLess(Cli cli) throws IOException {

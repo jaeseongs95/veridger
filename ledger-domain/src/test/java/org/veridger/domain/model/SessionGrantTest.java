@@ -8,6 +8,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.Instant;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.DomainFixtures;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.ValidationException;
@@ -19,6 +21,7 @@ import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
 
 /** A grant of a scope of a project to a session. */
+@VeridgerKind("UNIT")
 class SessionGrantTest {
 
     private static final Instant NOW = DomainFixtures.NOW;
@@ -27,6 +30,7 @@ class SessionGrantTest {
 
     private static final ProjectId PROJECT = ProjectId.of("p1");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5895")
     @Test
     @DisplayName("a new grant is live under the key of its author, project and scope, of session 1 unless another is given, with its "
             + "note normalised")
@@ -51,6 +55,7 @@ class SessionGrantTest {
                 .isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5896")
     @Test
     @DisplayName("a grant ends after it was given: at the same time or before is refused, a second later is kept")
     void aGrantEndsAfterItWasGiven() {
@@ -62,6 +67,7 @@ class SessionGrantTest {
                 .isEqualTo(NOW.plusSeconds(1));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5897")
     @Test
     @DisplayName("a note longer than a grant note is refused")
     void aLongNoteIsRefused() {

@@ -13,6 +13,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.LinkedTestRepository.Conflict;
 import org.veridger.database.repository.LinkedTestRepository.LinkedTest;
 import org.veridger.database.support.DatabaseTest;
@@ -23,6 +24,7 @@ import org.veridger.database.support.TestCaseRows;
 import org.veridger.domain.model.Project;
 
 /** The test method of each case: replaced suite by suite, and never two methods for one case. */
+@VeridgerKind("INT")
 @DatabaseTest
 class LinkedTestRepositoryTest {
 

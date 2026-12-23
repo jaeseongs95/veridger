@@ -11,10 +11,12 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
 /** The phases of a work rule. */
+@VeridgerKind("UNIT")
 class WorkRulePhaseTest {
 
     private static void assertPhasesRequired(ValidationException e) {
@@ -24,7 +26,7 @@ class WorkRulePhaseTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.workrule.WorkRuleDomainBoundaryTest.phaseValidationAndDecodeBoundaries()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2211")
     @DisplayName("WorkRulePhase rejects null/empty/blank inputs and normalizes blank CSV slots in decode")
     void phaseValidationAndDecodeBoundaries() {
         for (List<@Nullable WorkRulePhase> phases : Arrays.<@Nullable List<@Nullable WorkRulePhase>>asList(null, List.of(),

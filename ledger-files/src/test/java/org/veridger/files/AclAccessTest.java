@@ -18,14 +18,16 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.files.InMemoryFileSystem.Node;
 import org.veridger.testing.files.InMemoryFileSystem;
 
 /** The ACL of a folder of a host: set, read first and put back when a run fails; the owner is never changed. */
+@VeridgerKind("UNIT")
 class AclAccessTest {
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.InMemoryViewsTest.aclAccess()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2299")
     @DisplayName("the ACL is set, read back, and put back only when it changed; the owner stays; a file system without ACLs is refused")
     void setReadRestore() throws IOException {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL);
@@ -53,7 +55,7 @@ class AclAccessTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.HostAccessTest.aclSetReadRestore(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2349")
     @DisplayName("on an ACL host set gives the folder the owner-only ACL, read finds it, restore puts the first ACL back, twice over")
     void onAnAclHost(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(FilesFixtures.hostKind() == FileKind.ACL, "ACLs exist on a file system with ACLs only");
@@ -71,7 +73,7 @@ class AclAccessTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.HostAccessTest.aclReadWithoutAclsIsRefused(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2348")
     @DisplayName("on a host without ACLs reading the ACL of a folder is an IOException that says so, not a null view")
     void onAHostWithoutAcls(@TempDir Path temp) {
         Assumptions.assumeTrue(FilesFixtures.hostKind() != FileKind.ACL, "this host has ACLs");

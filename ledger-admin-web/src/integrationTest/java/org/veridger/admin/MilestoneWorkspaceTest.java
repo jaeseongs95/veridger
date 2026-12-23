@@ -33,6 +33,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.Browser;
@@ -50,6 +52,7 @@ import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.testing.TestOwners;
 
+@VeridgerKind("INT")
 @AdminTest
 class MilestoneWorkspaceTest {
     private static final String MILESTONE = "6.0.0";
@@ -94,6 +97,7 @@ class MilestoneWorkspaceTest {
                 }));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7754")
     @ParameterizedTest
     @MethodSource("itemForms")
     void createsAnItemWithAVisibleMilestoneLink(HistoryEntity kind, String title, String[] fields) throws Exception {
@@ -153,6 +157,7 @@ class MilestoneWorkspaceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7755")
     @Test
     void linksOnlyAnItemOfTheSelectedKindAndProjectAndCanUnlinkIt() throws Exception {
         var project = seeds.project();
@@ -194,6 +199,7 @@ class MilestoneWorkspaceTest {
         browser.perform(browser.get(page.replace("kind=task", "kind=deliverable"))).andExpect(status().isBadRequest());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7756")
     @Test
     void specAndTaskDetailPanelsLinkAndUnlinkMilestonesAndClosedMilestonesBlockNewWork() throws Exception {
         var project = seeds.project();
@@ -244,6 +250,7 @@ class MilestoneWorkspaceTest {
                 .andExpect(status().is3xxRedirection());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7757")
     @Test
     void preservesInvalidCreateInputAndPagesThroughLinkedItems() throws Exception {
         var project = seeds.project();
@@ -269,6 +276,7 @@ class MilestoneWorkspaceTest {
         assertThat(secondPageMain).contains(last).doesNotContain("rel=\"next\"", cursor);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7758")
     @Test
     void keepsAnUnavailableIssueMilestoneFilterVisibleAndShowsTotalsForAnUnfilteredProject() throws Exception {
         var project = seeds.project();
@@ -286,6 +294,7 @@ class MilestoneWorkspaceTest {
                 .containsPattern("value=\"unavailable-project\"\\s+selected>unavailable-project</option>");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7759")
     @Test
     void overviewShowsMilestoneReadinessForTheSelectedProject() throws Exception {
         var project = seeds.project();
@@ -308,6 +317,7 @@ class MilestoneWorkspaceTest {
                 .contains("Active milestones", "0 of 1 criteria met", milestone.id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7760")
     @Test
     void milestoneHistoryIncludesRelatedRecordsAndExcludesUnlinkedOrOutOfProjectRecords() throws Exception {
         var project = seeds.project();
@@ -343,6 +353,7 @@ class MilestoneWorkspaceTest {
                 .contains(linked + "|", "1 shown · 1 matching");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7761")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"SPEC", "TASK"})
     void compositeHistoryUsesTheLongestOwnerAcrossProjects(HistoryEntity kind) throws Exception {
@@ -375,6 +386,7 @@ class MilestoneWorkspaceTest {
                 .contains("1 shown · 1 matching", longer);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7762")
     @Test
     void workspaceHandlesSlashAndLongSyntheticIdsAndRecoversInvalidStatus() throws Exception {
         var project = seeds.project();
@@ -435,6 +447,7 @@ class MilestoneWorkspaceTest {
         assertThat(afterFirst).contains(project.code() + "-C-b").doesNotContain(project.code() + "-C-a");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7763")
     @Test
     void bulkMilestoneLifecycleGuardsOverviewCapAndTamperedTabRecovery() throws Exception {
         var project = seeds.project();
@@ -508,6 +521,7 @@ class MilestoneWorkspaceTest {
                 .andExpect(status().is3xxRedirection());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7764")
     @Test
     @DisplayName("AWM-09: a bulk change of the most milestones a selection holds, each with the widest identifier a milestone can have (a migrated composite of a 64-character project and a 100-character legacy name of four-byte characters, percent-encoded as a browser sends it), fits the default request limit and is applied")
     void awm09_widestBulkSelectionFitsTheRequestLimit() throws Exception {
@@ -540,6 +554,7 @@ class MilestoneWorkspaceTest {
                 .allMatch(m -> m.status() == MilestoneStatus.ARCHIVED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7765")
     @Test
     @DisplayName("AWM-10: the close button of a row posts the identifier of its own milestone, also when the name of that milestone is the identifier of another; a tampered tab of a single change is answered by the active tab after the change, never by a refused page")
     void awm10_singleChangeNamesItsMilestoneByIdentifier() throws Exception {
@@ -570,6 +585,7 @@ class MilestoneWorkspaceTest {
         html(browser, "/milestones?project=" + project.project() + "&status=ACTIVE");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7766")
     @Test
     @DisplayName("AWF-01: every status form of the milestone list (close, archive, activate) and of the milestone workspace posts the identifier of its own milestone, also when the name of that milestone is the identifier of another; the archive posted from such a row changes that row only")
     void awf01_everyStatusFormNamesItsMilestoneByIdentifier() throws Exception {
@@ -612,6 +628,7 @@ class MilestoneWorkspaceTest {
                         tuple(closedDecoy, MilestoneStatus.CLOSED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7767")
     @Test
     @DisplayName("AWF-02: the English result of a bulk status change counts its milestones in the right number: one milestone, several milestones, and a partial result of one changed and one already in the status; the readiness list of the criteria counts one milestone and several")
     void awf02_bulkResultsUseTheNumberOfTheirCount() throws Exception {

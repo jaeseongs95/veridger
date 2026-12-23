@@ -27,6 +27,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.testing.database.TestDatabase;
@@ -38,6 +40,7 @@ import org.veridger.testing.database.TestSchema;
  * gone after. The credentials come from a file by its path, and the application account is never replaced by the owner
  * account.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class TestDatabaseTest {
 
@@ -59,6 +62,7 @@ class TestDatabaseTest {
         return properties;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0180")
     @Test
     @DisplayName("TDB-001 the tests run on PostgreSQL 18 or later, in the database of the configured URL")
     void theTestDatabaseIsPostgreSql() throws SQLException {
@@ -73,6 +77,7 @@ class TestDatabaseTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0182")
     @Test
     @DisplayName("TDB-002 a schema of the test support exists while its test runs and is gone after the drop")
     void aSchemaLivesOnlyAsLongAsItsTest(Databases databases) {
@@ -87,6 +92,7 @@ class TestDatabaseTest {
         assertThat(database.testSchemas()).doesNotContain(schema.name());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0183")
     @Test
     @DisplayName("TDB-002 the sweep drops a schema of the name pattern older than the cutoff and keeps younger or actively locked ones")
     void theSweepDropsOnlyTheOldLeftovers(Databases databases) throws Exception {
@@ -112,6 +118,7 @@ class TestDatabaseTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0178")
     @Test
     @DisplayName("TDB-003 a password file set by its path gives the pool its first line (without the line break); no path sets no password")
     void thePasswordComesFromTheFileOrFromNowhere() throws IOException {
@@ -140,6 +147,7 @@ class TestDatabaseTest {
         assertThat(withFiles.toString()).doesNotContain(FILE_VALUE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0179")
     @Test
     @DisplayName("TDB-003 a missing, an unreadable or an empty password file fails with a message that names the property and the path and never the content")
     void aBadPasswordFileNamesThePropertyAndThePath() throws IOException {
@@ -163,6 +171,7 @@ class TestDatabaseTest {
                 IOException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0184")
     @Test
     @DisplayName("TDB-004 an application account that cannot log in fails the test with a message that names the property; the owner account is not used instead")
     void anApplicationAccountThatCannotLogInFailsClearly() {
@@ -176,6 +185,7 @@ class TestDatabaseTest {
                 .hasMessageContaining("ledger_no_such_account");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0181")
     @Test
     @DisplayName("TDB-005 a drop of a schema that another session drops at the same time ends without an error: two test JVMs sweep the same leftover")
     void aDropRacingAnotherDropOfTheSameSchemaEndsQuietly(Databases databases) throws Exception {

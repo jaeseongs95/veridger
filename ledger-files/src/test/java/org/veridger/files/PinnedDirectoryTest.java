@@ -42,9 +42,11 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jspecify.annotations.Nullable;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.testing.files.InMemoryFileSystem;
 
+@VeridgerKind("UNIT")
 class PinnedDirectoryTest {
 
     /** The folder of the fake kernel. */

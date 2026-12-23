@@ -19,6 +19,8 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.attachment.AttachmentPanels;
@@ -60,12 +62,14 @@ import org.veridger.domain.value.OperationKey;
  * Unit and branch coverage for {@link ReviewReversals} (M-3 fast query path and legacy fallback),
  * {@link ConsoleTransitionService#choicesForLoaded}, {@link ItemStatusService}, and {@link DetailScreens}.
  */
+@VeridgerKind("UNIT")
 class ReviewReversalAndDetailScreensUnitTest {
 
     private static final Instant T1 = Instant.parse("2026-11-10T10:00:00Z");
     private static final String REVIEWER_LOGIN = Channel.REVIEWER.login();
     private static final String AUTHOR_LOGIN = Channel.AUTHOR.login();
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6029")
     @Test
     @DisplayName("ReviewReversals fast path uses lightweight queries and batched child checks without loading full blobs")
     void reviewReversalsFastPathAndFallback() {
@@ -160,6 +164,7 @@ class ReviewReversalAndDetailScreensUnitTest {
         assertThat(fast.standingReturn(HistoryEntity.ISSUE, issueId, IssueStatus.OPEN, List.of(returnRow))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6030")
     @Test
     @DisplayName("ConsoleTransitionService.choicesForLoaded and DetailScreens reuse already-loaded detail models")
     void choicesForLoadedAndDetailScreensAvoidDuplicateEntityFetches() {

@@ -18,6 +18,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.oauth.OAuthTokenPolicyService;
 import org.veridger.application.oauth.OAuthTokenPolicyService.EffectiveTokenPolicy;
@@ -35,6 +37,7 @@ import org.veridger.domain.value.DurationText;
 import org.veridger.domain.value.OAuthTokenLifetimes;
 import org.veridger.domain.value.OwnerIdentity;
 
+@VeridgerKind("UNIT")
 class OAuthTokenPolicyServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-12-09T12:00:00Z");
@@ -56,6 +59,7 @@ class OAuthTokenPolicyServiceTest {
         service = new OAuthTokenPolicyService(repository, audit, fixedClock);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0912")
     @Test
     @DisplayName("resolveEffective falls back to local.yaml defaults when database override is null or partially unset")
     void resolveEffectiveFallsBackToConfigDefaults() {
@@ -84,6 +88,7 @@ class OAuthTokenPolicyServiceTest {
                 "oauth-token-policy", "old=config-default new=config-default"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6004")
     @Test
     @DisplayName("resolveEffective prefers database override over local.yaml defaults")
     void resolveEffectivePrefersDatabaseOverride() {
@@ -96,6 +101,7 @@ class OAuthTokenPolicyServiceTest {
         assertThat(effective.refreshTokenTtl()).isEqualTo(Duration.ofDays(7));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0910")
     @Test
     @DisplayName("updatePolicy persists validated durations and records OAUTH_TTL_SET audit with old and new values")
     void updatePolicyPersistsAndAudits() {
@@ -120,6 +126,7 @@ class OAuthTokenPolicyServiceTest {
                 OWNER.value(), NOW);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0913")
     @Test
     @DisplayName("resetPolicy clears database override and records OAUTH_TTL_SET audit")
     void resetPolicyClearsOverrideAndAudits() {
@@ -137,6 +144,7 @@ class OAuthTokenPolicyServiceTest {
         verify(repository).updatePolicy(null, OWNER.value(), NOW);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0914")
     @Test
     @DisplayName("updatePolicy rejects invalid duration syntax and overflow")
     void updatePolicyRejectsInvalidInputs() {
@@ -175,6 +183,7 @@ class OAuthTokenPolicyServiceTest {
         verifyNoInteractions(ids, auditRepository);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0911")
     @Test
     @DisplayName("formatDuration selects the largest exact unit and falls back to seconds for sub-minute or zero values")
     void formatDurationSelectsLargestExactUnit() {

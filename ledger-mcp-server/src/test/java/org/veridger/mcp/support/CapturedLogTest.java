@@ -12,8 +12,10 @@ import org.junit.platform.commons.support.AnnotationSupport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.event.Level;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The capture of a log sees the events of its classes from its level on, and it isolates the test class that asks for it. */
+@VeridgerKind("UNIT")
 @CapturedLog.Of(value = CapturedLogTest.class, level = Level.DEBUG)
 class CapturedLogTest {
 

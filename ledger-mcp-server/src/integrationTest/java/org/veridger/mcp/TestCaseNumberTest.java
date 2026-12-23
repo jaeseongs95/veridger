@@ -14,6 +14,7 @@ import java.util.Objects;
 import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.McpServerTest;
@@ -30,6 +31,7 @@ import tools.jackson.databind.JsonNode;
  * specifications it checks ({@code ledger_link}, {@code ledger_spec}) and its results with their parts
  * ({@code ledger_test_results}). What an agent reads when the server refuses is checked here as well, as the agent sees it.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class TestCaseNumberTest {
 

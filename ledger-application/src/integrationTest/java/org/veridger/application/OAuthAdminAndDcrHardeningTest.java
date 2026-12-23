@@ -14,6 +14,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.AuditPage;
 import org.veridger.application.oauth.OAuthAdminService.ConnectionFilter;
@@ -62,6 +64,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * allowlist, pending consent binding and capacity caps, 24h unused DCR pruning, bulk family revocation, and audit
  * paging.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthAdminAndDcrHardeningTest {
 
@@ -81,6 +84,7 @@ class OAuthAdminAndDcrHardeningTest {
                 FULL_CEILING, OWNER);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8391")
     @Test
     @DisplayName("OAuthSettingService enforces YAML ceiling narrowing and CLI local recovery narrowing")
     void oauthSettingCeilingAndNarrowing(Scenario s) {
@@ -147,6 +151,7 @@ class OAuthAdminAndDcrHardeningTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8392")
     @Test
     @DisplayName("DCR redirect-host allowlist is enforced at register and authorize; removing host blocks existing DCR client but not manual client")
     void dcrRedirectHostAllowlistRegisterAndAuthorize(Scenario s) {
@@ -197,6 +202,7 @@ class OAuthAdminAndDcrHardeningTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8393")
     @Test
     @DisplayName("Pending consent binding enforces consentId match, 409 OAUTH_CONSENT_CHANGED without consumption, per-client cap without audit flood, and clear")
     void pendingConsentBindingAndCaps(Scenario s) {
@@ -264,6 +270,7 @@ class OAuthAdminAndDcrHardeningTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8394")
     @Test
     @DisplayName("Signing-key rotation request is rate-limited and fulfilled on next startup while prior key keeps verifying")
     void signingKeyRotationRequestAndStartupFulfillment(Scenario s, @TempDir Path keyDir) {
@@ -322,6 +329,7 @@ class OAuthAdminAndDcrHardeningTest {
         keyStore.selectActiveKey(key3.keyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8395")
     @Test
     @DisplayName("Unused DCR clients are pruned after 24h even with 7d retention, immediate prune works, and revoke-all/filters/audit work")
     void unusedDcrPruneBulkRevokeAndAudit(Scenario s, @TempDir Path keyDir) {

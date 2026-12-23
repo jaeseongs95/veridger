@@ -14,6 +14,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.GrantService.SyncCommand;
@@ -28,6 +29,7 @@ import org.veridger.testing.TestOwners;
  * The expiry and the note of the edit form of the permissions of a session on a project: what the owner changes in them is
  * stored for the permissions that stay as well, and what the owner leaves as the form showed it changes nothing.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class GrantSyncTermsTest {
 

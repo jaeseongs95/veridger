@@ -8,6 +8,8 @@ import static org.veridger.apptest.Refusals.refusal;
 import java.util.Base64;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentChunkTransfer;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.AttachmentTransferProperties;
@@ -26,6 +28,7 @@ import org.veridger.domain.error.ValidationReason;
  * the chunk of the MCP tool {@code artifact_chunk} is taken only when the owner has allowed it. The bean of the application
  * has the default setting, which is off.
  */
+@VeridgerKind("INT")
 @AttachmentContext
 class AttachmentChunkTransferTest {
 
@@ -33,6 +36,7 @@ class AttachmentChunkTransferTest {
         return Base64.getEncoder().encodeToString(bytes);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8016")
     @Test
     @DisplayName("with the setting off (the default) the chunk is refused with ARTIFACT_MCP_CHUNK_DISABLED before any argument is looked at, and the upload holds no byte")
     void offRefusesAndStoresNothing(Scenario s) {
@@ -60,6 +64,7 @@ class AttachmentChunkTransferTest {
         assertThat(through.received()).isEqualTo(300L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8017")
     @Test
     @DisplayName("with the setting on the chunk is received as the flow receives it, and its checks (a missing sequence) still answer")
     void onReceivesAsBefore(Scenario s) {

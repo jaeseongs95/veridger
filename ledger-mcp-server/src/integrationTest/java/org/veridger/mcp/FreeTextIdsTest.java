@@ -8,6 +8,8 @@ import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.util.Locale;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.McpServerTest;
@@ -17,9 +19,11 @@ import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
 
 /** the tools and free-text ids (a task or spec with a mixed-case id, the schemas of the tools). */
+@VeridgerKind("INT")
 @McpServerTest
 class FreeTextIdsTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0850")
     @Test
     @DisplayName("no input schema of any tool has a pattern for an id (the id arguments are plain strings); an argument named pattern, as in a test scope selector, is not a pattern keyword")
     void noSchemaHasAPattern(McpSession session) {
@@ -29,6 +33,7 @@ class FreeTextIdsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0851")
     @Test
     @DisplayName("a task and spec with free-text ids are created, read and edited by those ids through the tools; the same id in the other case is NOT_FOUND")
     void aFreeTextIdWorksThroughTheTools(McpSession session, Scenario scenario) {

@@ -8,11 +8,13 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 
 /** The one policy of human-entered text. */
+@VeridgerKind("UNIT")
 class VisibleTextTest {
 
     private static ValidationIssue refusal(String raw, boolean multiLine) {

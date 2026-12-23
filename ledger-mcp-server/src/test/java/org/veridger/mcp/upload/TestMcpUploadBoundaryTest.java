@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.Objects;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentTransferProperties;
 import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.WriteResult;
@@ -24,6 +26,7 @@ import org.veridger.mcp.tool.SuiteTestInput;
 import org.veridger.mcp.tool.TestResultInput;
 import tools.jackson.databind.json.JsonMapper;
 
+@VeridgerKind("UNIT")
 class TestMcpUploadBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-01T12:00:00Z");
@@ -37,6 +40,7 @@ class TestMcpUploadBoundaryTest {
         assertThat(issued.toString()).contains("expiresAt=").doesNotContain(issued.value());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6778")
     @Test
     void testUploadAnswersCoversClosedRunNullStagedUntilExpiredTicketAndMissingTransferProperties() {
         TestIngestTickets tickets = new TestIngestTickets(CLOCK, JsonMapper.builder().build());

@@ -22,13 +22,17 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.FileSystemResource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.support.SwappedFile;
 import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.files.FaultFileSystem;
 
 /** Atomic write, size-limit, regular-file, and link/junction refusal tests for {@link AttachmentKeySetup#write}. */
+@VeridgerKind("UNIT")
 class AttachmentKeySetupTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6441")
     @Test
     @DisplayName("write creates and updates local.yaml atomically while preserving existing content and leaving no temp files")
     void writeCreatesAndUpdatesAtomicallyWithoutTempLeftovers(@TempDir Path temp) throws IOException {
@@ -54,6 +58,7 @@ class AttachmentKeySetupTest {
         assertThat(fileNames(etc)).containsExactly(AttachmentKeySetup.LOCAL_FILE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6442")
     @Test
     @DisplayName("write refuses directories, oversized files, links, and directory junctions at target or ancestors")
     void writeRefusesUnsafeTargetsOversizedFilesAndLinkedPaths(@TempDir Path temp) throws IOException {
@@ -111,6 +116,7 @@ class AttachmentKeySetupTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6443")
     @Test
     @DisplayName("write preserves trailing-newline YAML with comments, accepts exact size limit, and rejects root, missing, non-directory, and link/other paths")
     void writePreservesYamlFormattingAcceptsExactLimitAndRefusesInvalidParentAndTargetTypes(@TempDir Path temp)
@@ -213,6 +219,7 @@ class AttachmentKeySetupTest {
                 Arguments.of("doc-end-marker", "ledger.admin.sign-in: token\n...\n", "token"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6444")
     @ParameterizedTest(name = "{0}")
     @MethodSource("existingYamlForms")
     @DisplayName("write appends a separate YAML document so YamlPropertySourceLoader parses null/blank keys, flow mappings, and document-end markers cleanly")

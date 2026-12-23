@@ -11,6 +11,8 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.support.Expect;
@@ -29,6 +31,7 @@ import org.veridger.domain.value.ProjectId;
  * CONCURRENT_MODIFICATION when the version changed for every one of the 16 attempts, and the two users of the pin (the writes,
  * through {@link Rows}, and the grants of the owner, through {@link GrantService}) take it from this component.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class ProjectPinnerTest {
 
@@ -52,6 +55,7 @@ class ProjectPinnerTest {
         return s.bean(ProjectRepository.class).findById(ProjectId.of(s.projectId())).orElseThrow();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8512")
     @Test
     @DisplayName("the pin of a project that exists changes nothing in the row, and the pin of a project that does not exist is NOT_FOUND naming the project")
     void theProjectIsPinnedOrNotFound(Scenario s) {
@@ -66,6 +70,7 @@ class ProjectPinnerTest {
         assertThat(missing.args()).containsExactly("project", "no-such-project");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8513")
     @Test
     @DisplayName("a project whose version changes for every attempt is CONCURRENT_MODIFICATION after 16 attempts, and one that settles at the 16th attempt is pinned")
     void theNumberOfAttemptsIsBounded(Scenario s) {
@@ -86,6 +91,7 @@ class ProjectPinnerTest {
         assertThat(firstTry).as("the first attempt that holds is the last one").hasValue(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8514")
     @Test
     @DisplayName("the writes (Rows.pinProject) and the grants of the owner (GrantService) pin the project through the one component")
     void theWritesAndTheGrantsUseTheOnePinner(Scenario s) {

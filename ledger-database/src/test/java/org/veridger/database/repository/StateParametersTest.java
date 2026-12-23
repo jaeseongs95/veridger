@@ -14,6 +14,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.HistoryEntity;
@@ -21,6 +22,7 @@ import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.Scope;
 
 /** Every parameter that {@link StateParameters} names in a fragment is bound to the stored value of its constant. */
+@VeridgerKind("UNIT")
 class StateParametersTest {
 
     private static Map<String, Object> bound() {

@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.ValidationException;
@@ -16,6 +17,7 @@ import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 
 /** OPK-014, DOM-007: the operation key of a change and the keys derived from it. */
+@VeridgerKind("UNIT")
 class OperationKeyTest {
 
     private static ValidationIssue onlyIssue(LedgerException e) {
@@ -45,7 +47,7 @@ class OperationKeyTest {
 
     @DisplayName("OPK-014 / DOM-007: operation key rules and derived keys: a derived key is deterministic, differs per index and per batch key, and is a UUID text of 36 characters")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.IdentityTest.dom007_opk014_operationKeyRulesAndDerivedKeys()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2184")
     void dom007_opk014_operationKeyRulesAndDerivedKeys() {
         ValidationIssue required = onlyIssue(Expect.invalid(() -> OperationKey.parse(null)));
         assertThat(required.path()).isEqualTo("operationKey");

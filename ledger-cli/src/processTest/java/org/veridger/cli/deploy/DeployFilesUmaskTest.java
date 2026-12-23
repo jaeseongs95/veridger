@@ -20,12 +20,15 @@ import org.veridger.files.FileModes;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ChildEnvironment;
 
 /**
  * Regression tests ensuring {@link DeployFiles} always produces {@code rw-r--r--} (0644) files on POSIX file systems even
  * when the invoking process runs under a restrictive {@code umask} such as {@code 077}.
  */
+@VeridgerKind("CLI")
 class DeployFilesUmaskTest {
 
     private static final HostPaths RELATIVE_POSIX = (root, path) ->
@@ -34,6 +37,7 @@ class DeployFilesUmaskTest {
     @TempDir
     Path tmp;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-0476")
     @Test
     @RequiresPosixPermissions
     @DisplayName("3.0.1 POSIX umask 077: raw createTempFile is masked to 0600, while DeployFiles copy/write/writeIntoHost still produce 0644")
@@ -81,6 +85,7 @@ class DeployFilesUmaskTest {
         assertNoTemporaryFiles(work);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-0475")
     @Test
     @DisplayName("3.0.1 cross-platform: DeployFiles copy, write, and writeIntoHost write expected bytes and leave no temporary files")
     void copyAndWriteLeaveNoTemporaryFiles() throws IOException {

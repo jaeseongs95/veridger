@@ -16,11 +16,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.files.FaultFileSystem;
 import org.veridger.testing.files.FaultFileSystem.Operation;
 import org.veridger.testing.files.InMemoryFileSystem;
 
 /** ARC-033: the attribute views of a file system decide its kind, per file system, per volume and per path. */
+@VeridgerKind("UNIT")
 class FileKindTest {
 
     private static Path existing(InMemoryFileSystem files, String name) {
@@ -30,7 +32,7 @@ class FileKindTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.FileKindTest.ofFileStoreSelectsVolumeCapability()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2352")
     @DisplayName("a volume is POSIX when its store supports posix (also with acl), else ACL when it supports acl, else other")
     void theKindOfAVolume() throws IOException {
         record Volume(Set<String> views, FileKind kind) {
@@ -44,7 +46,7 @@ class FileKindTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.FileKindTest.ofPathProbesExistingAndFuturePaths(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2351")
     @DisplayName("the kind of a path of the host is the kind of its volume, and a path that does not exist yet takes the kind of its "
             + "nearest existing folder")
     void theKindOfAPathOfTheHost(@TempDir Path temp) throws IOException {
@@ -56,7 +58,7 @@ class FileKindTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.FileKindVolumeTest.perVolumeFileStoreOverridesProviderViews()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2286")
     @DisplayName("a volume with fewer views than its file system (a FAT32 stick on Windows) is judged by the volume: no protection is "
             + "chosen and no private folder is made on it")
     void aVolumeOverridesItsFileSystem() throws IOException {
@@ -97,6 +99,7 @@ class FileKindTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5918")
     @Test
     @DisplayName("the DOS view of an existing path is the one of its volume, not of its file system, either way round")
     void theDosViewOfAVolume() throws IOException {

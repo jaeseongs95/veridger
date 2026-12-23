@@ -13,6 +13,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 
@@ -21,6 +23,7 @@ import org.veridger.database.support.LedgerTestContext;
  * of the old name {@code request_id} is left in either table, and {@code request_receipt} keeps its table name. An operation is
  * looked up by its receipt; the history has no index on the key.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class OperationKeyIndexTest {
 
@@ -60,6 +63,7 @@ class OperationKeyIndexTest {
         assertThat(indexColumns("history")).noneMatch(index -> "operation_key".equals(index.column()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0425")
     @Test
     @DisplayName("OPK-013: the receipt table is still called request_receipt and its primary key pk_request_receipt covers author_id and operation_key")
     void opk013_theReceiptTableKeepsItsName() {

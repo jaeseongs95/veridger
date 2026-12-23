@@ -13,6 +13,8 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.TestReadService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
@@ -52,6 +54,7 @@ import org.veridger.testing.TestOwners;
  * The test scope of an issue or a task (its selectors and the cases they pick from the milestone), Anti-Gaming hard
  * refusals on dropping or disabling unmet cases or emptying open scopes, case waivers, and reviewer waiver decisions.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class TestScopeReviewTest {
 
@@ -126,6 +129,7 @@ class TestScopeReviewTest {
                 null, null, null));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8746")
     @Test
     @DisplayName("TCM-APP-06: a selector picks cases of the head for a task of the milestone; a task of no milestone is refused, and a change that takes an unmet case or empties the scope of open work is refused until the case is met")
     void selectorsAndTheirLimits(Scenario s) {
@@ -173,6 +177,7 @@ class TestScopeReviewTest {
                 "a::two");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7402")
     @Test
     @DisplayName("TCM-APP-07: Anti-Gaming refuses taking an unmet case out of the milestone or emptying an open task scope; a suite that lost the test of a case keeps the case in both; taking out a met case updates the scope automatically, and removed test_plan review entity is rejected")
     void antiGamingProtectsOpenScopeAndUpdatesOnMetUnlink(Scenario s) {
@@ -216,6 +221,7 @@ class TestScopeReviewTest {
         assertThat(Expect.firstIssue(badEntity).reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8747")
     @Test
     @DisplayName("TCM-APP-08: an author asks for a waiver of a case in the milestone; one request stands at a time, an unknown case is not found, the author cannot decide it, an approved waiver makes the case waived so the scope may drop it, and a request can be taken back or rejected")
     void waivers(Scenario s) {
@@ -262,6 +268,7 @@ class TestScopeReviewTest {
                 .containsExactly("APPROVED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7403")
     @Test
     @DisplayName("TCM-APP-09: a waiver survives adding new cases to the milestone, expires when the case is unlinked or disabled, and approving a waiver whose case became inactive is refused with TEST_WAIVER_CASE_INACTIVE")
     void waiverLifecycleAcrossSyncUnlinkAndInactiveCase(Scenario s) {
@@ -314,6 +321,7 @@ class TestScopeReviewTest {
         assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).waived()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7404")
     @Test
     @DisplayName("TCM-APP-10: Anti-Gaming refuses turning off or unlinking an unmet case on a gated active milestone even outside any open scope; a met case or console override succeeds")
     void turningOffOrDroppingAnUnmetCaseIsRefused(Scenario s) {
@@ -407,6 +415,7 @@ class TestScopeReviewTest {
         return case10Off;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7406")
     @Test
     @DisplayName("After reviewer return, pre-return PASS results do not satisfy Anti-Gaming on EXCLUDE, tag mutation, or unlink")
     void afterReturnPreReturnPassDoesNotSatisfyAntiGaming(Scenario s) {
@@ -467,6 +476,7 @@ class TestScopeReviewTest {
         return returned;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7407")
     @Test
     @DisplayName("COMPLETED task test scope remains protected against narrowing before reviewer decision")
     void completedOwnerScopeRemainsProtectedAgainstNarrowing(Scenario s) {

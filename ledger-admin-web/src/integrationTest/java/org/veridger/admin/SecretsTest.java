@@ -35,11 +35,14 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ADM-037 and the admin side of MCC-027: the tokens never appear in a page, a header, an error or a log, and a token that
  * is missing, blank or too short stops the start with a text that names the key and never the value.
  */
+@VeridgerKind("INT")
 @AdminTest
 @ExtendWith(OutputCaptureExtension.class)
 class SecretsTest {
@@ -47,6 +50,7 @@ class SecretsTest {
     @Autowired
     private MockMvc mvc;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7865")
     @Test
     @DisplayName("ADM-037: neither token appears in any page, header, error body or log line of a session that signs in, "
             + "fails to sign in and meets errors")
@@ -77,6 +81,7 @@ class SecretsTest {
                 .doesNotContain("generated security password");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7866")
     @Test
     @DisplayName("ADM-037: the settings print without the tokens")
     void adm037_propertiesDoNotPrintTheTokens(@Autowired LedgerAdminProperties properties) {
@@ -109,6 +114,7 @@ class SecretsTest {
         return Stream.of(AdminTestSettings.TOKEN.substring(0, 15), "abc123xyz", " ".repeat(20));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7867")
     @ParameterizedTest(name = "{0}")
     @MethodSource("unusableTokens")
     @DisplayName("MCC-027 (admin): a token that is too short or blank stops the start, names the key and prints no token")
@@ -125,6 +131,7 @@ class SecretsTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7868")
     @Test
     @DisplayName("MCC-027 (admin): a missing token stops the start naming the key; a token equal to the agent token too")
     void missingOrSharedTokenStopsTheStart() {
@@ -144,6 +151,7 @@ class SecretsTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7869")
     @Test
     @DisplayName("MCC-027 (admin): a token of 16 characters starts")
     void aTokenOfTheLeastLengthStarts() {

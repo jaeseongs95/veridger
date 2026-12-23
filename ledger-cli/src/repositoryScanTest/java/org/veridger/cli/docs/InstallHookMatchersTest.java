@@ -10,6 +10,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -17,6 +18,7 @@ import tools.jackson.databind.json.JsonMapper;
  * The hook installers write the same tool matchers as the hook files of the clients: a tool that the hook files name and
  * the installers leave out would be called without the hook, so its call carries no attestation.
  */
+@VeridgerKind("UNIT")
 class InstallHookMatchersTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();

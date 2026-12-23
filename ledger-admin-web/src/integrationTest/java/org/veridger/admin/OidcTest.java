@@ -49,6 +49,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ADM-030, 031, 032: the OpenID Connect sign-in, end to end against a provider inside the test JVM: the authorization
@@ -58,6 +60,7 @@ import org.springframework.web.util.UriComponentsBuilder;
  * sign-in, and the step-up re-authentication across the cross-site callback. No real provider is contacted; the provider is
  * configuration only.
  */
+@VeridgerKind("INT")
 @AdminTest
 class OidcTest {
 
@@ -149,6 +152,7 @@ class OidcTest {
                 .andExpect(jsonPath("$.signIn").value("OIDC"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7806")
     @Test
     @DisplayName("ADM-030: the login page offers the provider; its authorization request has state, nonce and PKCE, and the "
             + "configured external redirect address")
@@ -168,6 +172,7 @@ class OidcTest {
                 java.nio.charset.StandardCharsets.UTF_8)).isEqualTo(REDIRECT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7807")
     @Test
     @DisplayName("PSK-TOK-05: with sign-in=oidc the login page has no token form and a post of the admin token finds no sign-in")
     void tok05_noTokenForm() throws Exception {
@@ -181,12 +186,14 @@ class OidcTest {
         browser.perform(browser.get("/api/session").accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7808")
     @Test
     @DisplayName("PSK-SIN-03: with sign-in=oidc a passkey does not sign in: the options of a passkey sign-in and the sign-in itself are refused, and no session follows")
     void sin03_noPasskeySignIn() throws Exception {
         new Browser(mvc).assertPasskeySignInRefused();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7809")
     @Test
     @DisplayName("ADM-031: a valid ID token of an allowed, verified e-mail signs the owner in")
     void adm031_allowedEmailSignsIn() throws Exception {
@@ -223,6 +230,7 @@ class OidcTest {
                 new Refusal("wrong state", "not-the-state", _ -> { }, "OIDC_SIGN_IN_EXPIRED"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7810")
     @ParameterizedTest
     @MethodSource("refusals")
     @DisplayName("ADM-031: any other e-mail, an unverified one, a wrong audience, issuer, nonce or state, or an expired token "
@@ -363,6 +371,7 @@ class OidcTest {
                 .andExpect(status().isOk()).andReturn();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7811")
     @Test
     @DisplayName("ADM-067: an owner operation of an OIDC session is recorded with the issuer and the subject of the sign-in")
     void adm067_auditActorOfAnOidcSession() throws Exception {
@@ -379,6 +388,7 @@ class OidcTest {
                 .containsExactly("oidc:" + PROVIDER.issuer() + "#" + MockOidcProvider.SUBJECT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7812")
     @Test
     @DisplayName("ADM-032: an OIDC session needs the CSRF token and ends with the logout, like a token session")
     void adm032_sameRulesAsTokenSessions() throws Exception {
@@ -397,6 +407,7 @@ class OidcTest {
         browser.perform(browser.get("/api/session").accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7813")
     @Test
     @DisplayName("with sign-in=oidc the cookie of an OpenID Connect sign-in restores a session in a new browser, while an OpenID Connect family bound to another owner address or another issuer and a token family restore nothing (sent to /login) and are revoked as SIGN_IN_CHANGED")
     void anOidcFamilyRestoresOnlyForTheCurrentOwner() throws Exception {

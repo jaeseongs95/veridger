@@ -25,6 +25,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.session.SessionSignIn;
@@ -38,6 +40,7 @@ import org.veridger.domain.value.Sha256;
  * its credential, without a database: what each setting gives, that the digest is one-way, slow to derive and salted per
  * installation, that it changes exactly when the credential does, and that it is derived once.
  */
+@VeridgerKind("UNIT")
 class SessionSignInTest {
 
     private static final String TOKEN = "a-token-of-sixteen-chars";
@@ -71,6 +74,7 @@ class SessionSignInTest {
                 Path.of("update"), Duration.ofSeconds(10), "0.0.0", null));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0087")
     @Test
     @DisplayName("a passkey sign-in has no digest; a token sign-in has a digest that holds neither the token nor its plain SHA-256 and changes with the token; an OpenID Connect sign-in has a digest that ignores the case and the surrounding blanks of the address and changes with the address or the issuer; a missing credential gives no digest; a family of another sign-in gets no digest")
     void bindingFollowsTheConfiguredCredential() {
@@ -106,6 +110,7 @@ class SessionSignInTest {
         assertThat(SessionSignIn.bindingOf(SignInMethod.OIDC, TOKEN, null, EMAIL, SALT).credential()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0086")
     @Test
     @DisplayName("ASB-KDF-01: the token digest names its algorithm and is PBKDF2-HMAC-SHA-256 of the admin token with at least 600000 iterations over the label and the salt of the installation, which it carries; another salt (another installation) gives another digest, no salt gives none")
     void tokenDigestIsASlowDerivationSaltedPerInstallation() throws Exception {
@@ -135,6 +140,7 @@ class SessionSignInTest {
         assertThat(SessionSignIn.bindingOf(SignInMethod.TOKEN, TOKEN, null, null, " ").credential()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0088")
     @Test
     @DisplayName("ASB-KDF-02: the salt of the installation is asked for once, by the first use of a token sign-in, and the digest is kept; a passkey or OpenID Connect sign-in and a token sign-in without a token never ask for it")
     void theSaltIsAskedForOnceAndOnlyByATokenSignIn() {

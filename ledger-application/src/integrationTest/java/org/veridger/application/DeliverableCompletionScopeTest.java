@@ -13,6 +13,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.support.Expect;
@@ -32,6 +33,7 @@ import org.veridger.testing.TestOwners;
  * record, beside the permission for the deliverable. A deliverable that does not ask for the completion leaves the state and
  * the owner of the record as they are.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class DeliverableCompletionScopeTest {
 

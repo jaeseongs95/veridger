@@ -13,13 +13,17 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** (state folder): one resident program per key folder, found from the home folder and the key folder text. */
+@VeridgerKind("UNIT")
 class StateFolderTest {
 
     @TempDir
     Path home;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2465")
     @Test
     @DisplayName("the state folder is under <home>/.veridger/resident, named by 16 hex digits of the key folder text; the same text gives the same folder, another text another one, no variable the same as an empty one")
     void oneFolderPerKeyFolder() {
@@ -33,6 +37,7 @@ class StateFolderTest {
         assertThat(StateFolder.locate(home.toString(), "keys").directory().getFileName().toString()).matches("[0-9a-f]{16}");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2464")
     @Test
     @DisplayName("the files of the state folder are fixed names inside it")
     void namesInsideTheFolder() {

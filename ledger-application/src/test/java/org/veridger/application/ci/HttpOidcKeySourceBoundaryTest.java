@@ -39,6 +39,8 @@ import java.util.function.LongSupplier;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.OidcTrustRepository;
@@ -52,6 +54,7 @@ import tools.jackson.databind.json.JsonMapper;
  * ULA, and IPv4-mapped IPv6), JWK parsing (RSA >= 2048 & EC P-256), cache TTL & {@code kid}-miss cooldown, bounded
  * cache eviction, and real loopback HTTP transport checks for no-redirect and response-size caps.
  */
+@VeridgerKind("UNIT")
 class HttpOidcKeySourceBoundaryTest {
 
     private static final Instant START = Instant.parse("2026-12-10T12:00:00Z");
@@ -128,6 +131,7 @@ class HttpOidcKeySourceBoundaryTest {
         void call();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1616")
     @Test
     @DisplayName("Rejects unregistered, blank, non-HTTPS, and malformed issuer/JWKS URIs")
     void rejectsInvalidIssuerAndJwksUris() {
@@ -151,6 +155,7 @@ class HttpOidcKeySourceBoundaryTest {
         assertRejected(() -> source.resolveKeys("https://idp.example#frag", "k1", false));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6016")
     @Test
     @DisplayName("Enforces SSRF IP filtering for IPv4 private/CGNAT/link-local/reserved, IPv6 ULA, and IPv4-mapped IPv6")
     void enforcesSsrfAddressFiltering() throws UnknownHostException {
@@ -252,6 +257,7 @@ class HttpOidcKeySourceBoundaryTest {
         assertThat(privateDns.resolveKeys("https://priv.example", "rsa-k1", true)).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1618")
     @Test
     @DisplayName("Validates discovery document, exact jwks_uri host/port, transport errors, and JWK filtering")
     void validatesDiscoveryJwksAndTransportFailures() {
@@ -337,6 +343,7 @@ class HttpOidcKeySourceBoundaryTest {
                 .extracting(OidcKeySource.VerificationKey::kid).containsExactly("rsa-k1", "ec-k1");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1617")
     @Test
     @DisplayName("Applies Cache-Control TTLs, kid-miss 30s cooldown, blank-kid hits, and 256-issuer cache bound")
     void enforcesCacheTtlKidMissCooldownAndCacheEviction() {
@@ -470,6 +477,7 @@ class HttpOidcKeySourceBoundaryTest {
         assertThat(jwksFetches.get()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1615")
     @Test
     @DisplayName("defaultTransport never follows redirects, returns empty body on non-200, and enforces maxBytes cap")
     void defaultTransportEnforcesNoRedirectAndResponseSizeCap() throws Exception {

@@ -20,12 +20,14 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.JsonNode;
 
 /**
  * Work is approved by a session that had no part in it. The sessions of these tests may both work and review, so that a refusal
  * comes from what the session did and not from what it may do.
  */
+@VeridgerKind("E2E")
 @ShowsPurpose(Purpose.INDEPENDENT_REVIEW)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class IndependentReviewPurposeTest {

@@ -28,6 +28,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.LedgerAdminApplication;
 import org.veridger.admin.support.AdminTestInfrastructure;
 import org.veridger.admin.support.AdminTestSettings;
@@ -50,6 +51,7 @@ import org.veridger.testplatform.database.ClonedDatabaseInitializer;
  *
  * <p>The admin token is made for the run and is never shown or written; the attachments live in a temporary folder of the run.
  */
+@VeridgerKind("INT")
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {AdminTestSettings.AGENT_TOKEN_PROPERTY, AdminTestSettings.INSECURE_COOKIE,

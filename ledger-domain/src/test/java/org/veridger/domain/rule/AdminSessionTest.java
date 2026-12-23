@@ -7,10 +7,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The sign-in method, the session lifetime unit and the revocation reasons of the console of the owner. */
+@VeridgerKind("UNIT")
 class AdminSessionTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5898")
     @Test
     @DisplayName("a sign-in method is read in any case with white space around it; blank, none and an unknown text are no method")
     void theSignInMethod() {
@@ -22,6 +26,7 @@ class AdminSessionTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5899")
     @Test
     @DisplayName("the lifetime units are minutes, hours and days of 1, 60 and 1440 minutes, read in any case; a lifetime is shown in the "
             + "largest unit that divides it")
@@ -43,6 +48,7 @@ class AdminSessionTest {
         assertThat(AdminSessionTtlUnit.displayUnitFor(61)).isEqualTo(AdminSessionTtlUnit.MINUTES);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5900")
     @Test
     @DisplayName("a session ends by a logout, a revocation of it or of all, a reused refresh, another client, a changed passkey or a "
             + "changed sign-in")

@@ -11,6 +11,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.OAuthGrantType;
 import org.veridger.domain.rule.OAuthKeyState;
@@ -20,10 +21,11 @@ import org.veridger.domain.rule.OAuthRevocationReason;
 import org.veridger.domain.value.AuthorId;
 
 /** The OAuth clients, codes and tokens. */
+@VeridgerKind("UNIT")
 class OAuthModelsTest {
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.OAuthDomainModelTest.oauthModelsEnforceImmutabilityAndWireMethodResolution()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2242")
     void oauthModelsEnforceImmutabilityAndWireMethodResolution() {
         Instant now = Instant.parse("2026-12-05T12:00:00Z");
         assertThat(OAuthClientAuthMethod.fromWireValue("none")).contains(OAuthClientAuthMethod.NONE);
@@ -82,7 +84,7 @@ class OAuthModelsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.OAuthDomainModelTest.aConnectionWithoutARefreshTokenEndsWithItsLastAccessToken()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2240")
     @DisplayName("MSC-08: a connection with an unused refresh token ends at its expiry; without one it ends with its last access token (refreshedAt + the access-token lifetime), never after its expiry, and a revoked one is never live")
     void aConnectionWithoutARefreshTokenEndsWithItsLastAccessToken() {
         Instant created = Instant.parse("2026-12-01T00:00:00Z");

@@ -54,9 +54,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.release.ReleaseDownloadException.Reason;
 import org.veridger.testing.DirectoryLinks;
 
+@VeridgerKind("UNIT")
 class ReleaseDownloaderTest {
 
     private static final byte[] PAYLOAD = "verified-release-artifact-bytes".getBytes(StandardCharsets.UTF_8);

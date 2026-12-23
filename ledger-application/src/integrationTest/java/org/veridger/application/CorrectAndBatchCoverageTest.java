@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
@@ -34,9 +36,11 @@ import org.veridger.domain.error.ValidationReason;
  * link kinds, hierarchy/project moves, merged-issue corrections, beforeData/changes/fallback resolution, and batch
  * endpoint discovery.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class CorrectAndBatchCoverageTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8182")
     @Test
     @DisplayName("SVC-BAT-20 BatchLockPlanner covers Save/Transition/Deliverable/Case/Link/Correct across all entity types and link kinds")
     void batchLockPlannerAllOperationsAndLinkKinds(Scenario s) {
@@ -116,6 +120,7 @@ class CorrectAndBatchCoverageTest {
                 new BatchOpInput.Correct(null, Scenario.REASON, null))), "ops[0].history_id", ValidationReason.REQUIRED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8183")
     @Test
     @DisplayName("SVC-COR-20 CorrectOperation covers merged issues, deliverables, spec_task & criterion_link beforeData/active/unlinked/fallback paths")
     void correctOperationCoversAllEntityAndCompositeLinkPaths(Scenario s) {

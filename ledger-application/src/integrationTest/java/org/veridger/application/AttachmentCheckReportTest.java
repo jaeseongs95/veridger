@@ -32,15 +32,19 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
 import org.veridger.testing.TestOwners;
 import org.springframework.test.context.TestPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * and on the check of the attachments. The context is a context of its own (the grace below is not the default), so
  * that the files of these tests are in no other test's folder.
  */
+@VeridgerKind("INT")
 @AttachmentContext
 @TestPropertySource(properties = "ledger.attachments.orphan-grace=23h")
 class AttachmentCheckReportTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8013")
     @Test
     @DisplayName("the purge never deletes a quarantined file whose row exists again: it is moved back, and only the files no row names are deleted")
     void thePurgeKeepsTheFileOfALiveRow(Scenario s) {
@@ -70,6 +74,7 @@ class AttachmentCheckReportTest {
                 .isEqualTo(body);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8014")
     @Test
     @DisplayName("a key that is missing is ARTIFACT_KEY_MISSING and stops the check; it is never reported as a damaged file")
     void aMissingKeyIsNotADamagedFile(Scenario s) {

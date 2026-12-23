@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.read.StatsService.StatsQuery;
@@ -23,6 +24,7 @@ import org.veridger.domain.rule.MilestoneReadinessState;
  * The items of a milestone that were closed without a verification: rejected, merged or cancelled. The readiness counts them
  * as done, and tells how many they are.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class ClosedWithoutVerificationTest {
 

@@ -17,6 +17,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
@@ -32,6 +33,7 @@ import org.veridger.domain.value.Sha256;
  * largest number of cases one sync may hold. It runs as the application account, as the server does: the refresh of the
  * statistics needs a right that the owner of the tables has anyway.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class TestCaseBulkPlanTest {
 

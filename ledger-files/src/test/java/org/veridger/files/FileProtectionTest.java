@@ -30,18 +30,20 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.FileProtection.Exposure;
 import org.veridger.testing.files.InMemoryFileSystem.Account;
 import org.veridger.testing.files.InMemoryFileSystem.Node;
 import org.veridger.testing.files.InMemoryFileSystem;
 
 /** The protection of a new private path, chosen by the kind of the file system: POSIX modes, an owner-only ACL, or none. */
+@VeridgerKind("UNIT")
 class FileProtectionTest {
 
     private static final String REF = "org.veridger.files.InMemoryViewsTest.";
 
     @Test
-    @VeridgerCase(testRef = REF + "selectOfAnInMemoryFileSystem()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2293")
     @DisplayName("select chooses POSIX, the ACL of the caller (asked only on an ACL volume) or nothing, by the volume of the path")
     void selectChoosesByTheKind() throws IOException {
         AtomicInteger asked = new AtomicInteger();
@@ -72,7 +74,7 @@ class FileProtectionTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.FileProtectionTest.unprotectedLeavesDefaults(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2354")
     @DisplayName("Unprotected gives no creation attribute and finds no exposure, whatever the file")
     void unprotectedLeavesDefaults(@TempDir Path temp) throws IOException {
         FileProtection protection = new FileProtection.Unprotected();
@@ -85,7 +87,7 @@ class FileProtectionTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "posixCreationAttributes()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2303")
     @DisplayName("the POSIX protection creates folders rwx------ and files rw-------")
     void posixCreationAttributes() {
         FileProtection posix = new FileProtection.Posix();
@@ -99,7 +101,7 @@ class FileProtectionTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "posixExposure()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2294")
     @DisplayName("the POSIX protection reports the mode when any group or other bit is set, and nothing when only the owner has bits; "
             + "settling a POSIX path is inspecting it")
     void posixExposure() throws IOException {
@@ -120,7 +122,7 @@ class FileProtectionTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.FileProtectionTest.posixChecksModes(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2355")
     @DisplayName("on a POSIX host a file made with the POSIX protection is private, and is reported once the group may read it")
     void posixOnTheHost(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(FilesFixtures.hostKind() == FileKind.POSIX, "modes exist on a POSIX file system only");
@@ -133,7 +135,7 @@ class FileProtectionTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "aclExposure()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2298")
     @DisplayName("the ACL protection reports an empty ACL and an ALLOW entry of another account that grants more than metadata, and "
             + "nothing for the owner, a harmless entry or a DENY entry")
     void aclExposure() throws IOException {
@@ -153,7 +155,7 @@ class FileProtectionTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "aclWithAReader()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2302")
     @DisplayName("the ACL protection with a reader lets that account read a folder, and reports it when it may write")
     void aclWithAReader() throws IOException {
         InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL);
@@ -191,7 +193,7 @@ class FileProtectionTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "aclAllowingAdministrativeReads()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2296")
     @DisplayName("the ACL protection lets the system and the administrators in when it is told to, and still refuses another account")
     void aclAllowingAdministrativeReads() throws IOException {
         Assumptions.assumeTrue(FilesFixtures.hostKind() == FileKind.ACL, "the names of the system and the administrators are the host's");
@@ -206,7 +208,7 @@ class FileProtectionTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "aclSettle()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2301")
     @DisplayName("settle takes the ownership only when asked and the owner is another, and replaces an exposed ACL with the policy ACL "
             + "of a folder or of a file; an owner and an ACL that are right are not set again")
     void aclSettle() throws IOException {
@@ -240,7 +242,7 @@ class FileProtectionTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.FileProtectionTest.aclSettlesOpenEntries(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2356")
     @DisplayName("on an ACL host a file made with the owner-only ACL and opened to Everyone is reported, and settled to private")
     void aclOnTheHost(@TempDir Path temp) throws IOException {
         FileSystem fs = temp.getFileSystem();
@@ -262,7 +264,7 @@ class FileProtectionTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.FileKindVolumeTest.volumeAwareFileKindAndCallers()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2287")
     @DisplayName("on the host the protection chosen for a path that does not exist yet is the one of its volume, and the private temporary "
             + "paths made there can be made read-only and writable again")
     void theCallersOnTheHost(@TempDir Path temp) throws IOException {

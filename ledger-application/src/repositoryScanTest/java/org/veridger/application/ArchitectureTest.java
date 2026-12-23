@@ -36,8 +36,11 @@ import org.veridger.testing.TestSources;
 import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The ARC rules that apply to the application module (the shared rules come from the attestation test fixtures). */
+@VeridgerKind("UNIT")
 class ArchitectureTest {
 
     private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger.application");
@@ -51,6 +54,7 @@ class ArchitectureTest {
         return PrincipleRules.all(MAIN, MAIN_JAVA, PRINCIPLE_ALLOWED).stream();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2878")
     @DisplayName("TXA-03 / TXD-006: the principle rule holds")
     @ParameterizedTest
     @MethodSource("principleRules")
@@ -120,6 +124,7 @@ class ArchitectureTest {
                         "jakarta.persistence..", "org.hibernate.orm..", "org.springframework.data.jpa..")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2879")
     @ParameterizedTest
     @MethodSource("rules")
     void theRuleHolds(Rule rule) {
@@ -141,6 +146,7 @@ class ArchitectureTest {
 
     private static final Pattern REPOSITORY_TYPE = Pattern.compile("org\\.veridger\\.database\\.repository\\..*");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6002")
     @Test
     @DisplayName("AWM-05 / FUP-20: no public method of the application module (services, screens, helpers and their "
             + "records) exposes a type of the repository package; callers pass and read application types")
@@ -149,18 +155,21 @@ class ArchitectureTest {
                 .should(EXPOSE_NO_REPOSITORY_TYPE).check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0738")
     @Test
     @DisplayName("ARC-013: every service declares its transaction once, at class level")
     void servicesAreTransactionalOnTheClass() {
         classes().that().areAnnotatedWith(Service.class).should().beAnnotatedWith(Transactional.class).check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0740")
     @Test
     @DisplayName("ARC-036 catch rules: no empty catch, no broad catch")
     void arc036_catchRules() {
         assertThat(CodingScan.catchProblems(Set.of(), null, TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0736")
     @Test
     @DisplayName("ARC-037 string rules: literal first in equals, no == on strings, no string switch, no intern(), no new String(")
     void arc037_stringRules() {
@@ -172,6 +181,7 @@ class ArchitectureTest {
         assertThat(CodingScan.stringProblems(Set.of(), TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0733")
     @Test
     @DisplayName("ARC-008/025/032/033 and the text part of ARC-002: sources")
     void sourceRules() {
@@ -182,6 +192,7 @@ class ArchitectureTest {
         assertThat(SourceRules.forbiddenBuildSwitches(List.of(Path.of("build.gradle.kts")))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0729")
     @Test
     @DisplayName("ARC-038: every owner operation of the services names its actor; only the explicitly allowed server sign-in revocation uses the system actor")
     void arc038_ownerOperationsNameTheirActor() throws java.io.IOException {
@@ -220,24 +231,28 @@ class ArchitectureTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0731")
     @Test
     @DisplayName("ARC-1X-01 / M1X-005 no class or package of the module is named after 1.x")
     void arc1x01_noClassNamedAfterOneX() {
         NoOneXRules.noClassNamedAfterOneX().check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0728")
     @Test
     @DisplayName("ARC-1X-03 / M1X-005 no main source or resource of the module names 1.x")
     void arc1x03_noOneXTextInMainSources() {
         assertThat(NoOneXRules.oneXTextInMainSources()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0727")
     @Test
     @DisplayName("OPK-017 no main source or resource of the module uses a name of the retired request key (request_id, batch_request_id, RequestId): the key of a write is the operationKey")
     void opk017_noRetiredRequestKeyName() {
         assertThat(NoOneXRules.retiredRequestKeyTextInMainSources()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0732")
     @Test
     @DisplayName("OPK-024 the batch has one entry: BatchService has no public method batch(String, String, String) (the text form of ops) and LedgerJson has no readInputList; the only public batch method takes the actor, the operation key and the list of operations")
     void opk024_theBatchHasOneEntry() {
@@ -258,12 +273,14 @@ class ArchitectureTest {
                 .doesNotContain("strict");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0739")
     @Test
     @DisplayName("the kind of the file system (POSIX, ACL, DOS) is asked in ledger-files only")
     void fileSystemCapabilityIsProbedInFilesOnly() {
         ArchitectureRules.fileSystemCapabilityIsProbedInFilesOnly().check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0734")
     @Test
     @DisplayName("work-rule lock holders never pin or mutate project rows after acquiring rule locks")
     void workRuleLockHoldersNeverPinProject() {
@@ -275,6 +292,7 @@ class ArchitectureTest {
                 .check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0726")
     @Test
     @DisplayName("work-rule gates, ack, and readers never depend on WorkRuleMutationRepository (no head lock)")
     void workRuleGatesAndAckNeverMutateHead() {
@@ -289,6 +307,7 @@ class ArchitectureTest {
                 .check(MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0730")
     @Test
     @DisplayName("delegated work-rule tools never depend on WorkRuleSetService")
     void delegatedWorkRuleToolsNeverTouchSharedSetServices() {

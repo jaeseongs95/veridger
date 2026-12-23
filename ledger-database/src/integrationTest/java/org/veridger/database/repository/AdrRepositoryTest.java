@@ -17,6 +17,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.AdrRepository.Filter;
 import org.veridger.database.repository.AdrRepository.LinkKind;
 import org.veridger.database.repository.AdrRepository.StatusCount;
@@ -35,6 +37,7 @@ import org.veridger.testing.database.LockWaits;
  * the page of a filter (newest number first, statuses, a text of the id or title with LIKE wildcards taken literally), the
  * counts, the records a record superseded, and the links with their kinds, titles and states.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class AdrRepositoryTest {
 
@@ -61,6 +64,7 @@ class AdrRepositoryTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0063")
     @Test
     @DisplayName("ADR-05: numbers start at 1 per project; an update writes only over the version it read and gives the next one; a stale version writes nothing")
     void numbersAndTheConditionalUpdate() {
@@ -85,6 +89,7 @@ class AdrRepositoryTest {
                 .extracting(adr -> adr.id().value()).containsExactly(first.id().value(), second.id().value());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0064")
     @Test
     @DisplayName("ADR-06: a page lists the filter newest number first and stops at the number before; the statuses narrow it, none means all; the text matches the id or the title, ignores case and takes % and _ literally; count and countByStatus agree")
     void pagesFiltersAndCounts() {
@@ -126,6 +131,7 @@ class AdrRepositoryTest {
         assertThat(four.status()).isEqualTo(AdrStatus.ACCEPTED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0062")
     @Test
     @DisplayName("ADR-07: the records a record superseded are the rows that name it, in number order")
     void supersededByListsTheRowsThatNameTheRecord() {
@@ -139,6 +145,7 @@ class AdrRepositoryTest {
         assertThat(adrs.supersededBy(old1.id())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0065")
     @Test
     @DisplayName("ADR-08: a link is added once and removed once; the links list the issue, specification and task with title, state and project, by kind and id")
     void linksAreAddedOnceAndListedWithTheirTargets() {

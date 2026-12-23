@@ -15,9 +15,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.BindException;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.gate.AttestationProperties;
 
 /** SVC-GATE-34: the setting {@code ledger.attestation.window} (no Spring context: the binder of Spring Boot alone). */
+@VeridgerKind("UNIT")
 class AttestationPropertiesTest {
 
     private static AttestationProperties bind(Map<String, String> properties) {
@@ -28,6 +31,7 @@ class AttestationPropertiesTest {
                 _ -> { }).bindOrCreate("ledger.attestation", AttestationProperties.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1103")
     @Test
     @DisplayName("SVC-GATE-34: ledger.attestation.window is a Duration in a @ConfigurationProperties record whose default is 5 minutes")
     void gate34_defaultIsFiveMinutes() {
@@ -41,6 +45,7 @@ class AttestationPropertiesTest {
         assertThat(bind(Map.of("ledger.attestation.window", "PT1S")).window()).isEqualTo(Duration.ofSeconds(1));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1102")
     @Test
     @DisplayName("SVC-GATE-34: a zero, negative or under-one-second window, or a null, is refused (the start stops)")
     void gate34_unusableWindowsAreRefused() {

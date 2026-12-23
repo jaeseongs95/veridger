@@ -24,6 +24,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.archfixture.BadCode;
 import org.veridger.archfixture.Side;
 import org.veridger.archfixture.SwitchOverEnum;
@@ -34,6 +35,7 @@ import org.veridger.testing.SourceRules;
 import org.veridger.testing.TestSources;
 
 /** The domain is plain Java and Spring Data mapping: the shared rules over its classes and sources, and the controls that show the rules find what they are made for. */
+@VeridgerKind("UNIT")
 class DomainArchitectureTest {
 
     private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger.domain");
@@ -48,7 +50,7 @@ class DomainArchitectureTest {
     private static final Map<String, Map<String, String>> PRINCIPLE_ALLOWED = Map.of();
 
     @ParameterizedTest
-    @VeridgerCase(testRef = "org.veridger.domain.ArchitectureTest.thePrincipleRuleHolds(Rule)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2937")
     @MethodSource("principleRules")
     void thePrincipleRuleHolds(PrincipleRules.Rule rule) {
         assertThat(rule.problems()).isEmpty();
@@ -56,7 +58,7 @@ class DomainArchitectureTest {
 
     @DisplayName("ARC-001 / ARC-003 / ARC-004: no lombok no set accessible no reflection no processes")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ArchitectureTest.arc001_002_003_004_noLombokNoSetAccessibleNoReflectionNoProcesses()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2129")
     void arc001_002_003_004_noLombokNoSetAccessibleNoReflectionNoProcesses() {
         ArchitectureRules.noLombok().check(MAIN);
         ArchitectureRules.noSetAccessible().check(MAIN);
@@ -67,14 +69,14 @@ class DomainArchitectureTest {
 
     @DisplayName("ARC-006 / ARC-007: no streams no environment no value")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ArchitectureTest.arc006_007_noStreamsNoEnvironmentNoValue()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2125")
     void arc006_007_noStreamsNoEnvironmentNoValue() {
         ArchitectureRules.noStandardStreamsAndOtherLoggers().check(MAIN);
         ArchitectureRules.noEnvironmentAccessAndValueAnnotation().check(MAIN);
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ArchitectureTest.txf001_noHandMadeTransactions()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2134")
     @DisplayName("TXF-001 (principle 4.4) no TransactionTemplate, no TransactionAspectSupport and no hand-made savepoint in any module")
     void txf001_noHandMadeTransactions() {
         ArchitectureRules.noTransactionTemplate().check(MAIN);
@@ -82,20 +84,20 @@ class DomainArchitectureTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ArchitectureTest.arc008_noSwallowedExceptions()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2135")
     void arc008_noSwallowedExceptions() {
         assertThat(SourceRules.swallowedOrBroadCatches(MAIN_JAVA, Set.of())).isEmpty();
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ArchitectureTest.arc009_domainIsIndependent()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2126")
     void arc009_domainIsIndependent() {
         ArchitectureRules.domainIsIndependent().check(MAIN);
     }
 
     @DisplayName("ARC-010 / ARC-018 / ARC-019 / ARC-024: no tree models no thread local no ambient time")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ArchitectureTest.arc010_018_019_024_noTreeModelsNoThreadLocalNoAmbientTime()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2131")
     void arc010_018_019_024_noTreeModelsNoThreadLocalNoAmbientTime() {
         ArchitectureRules.noJsonTreeModels().check(MAIN);
         ArchitectureRules.noThreadLocalAndNoMutableStatics().check(MAIN);
@@ -105,7 +107,7 @@ class DomainArchitectureTest {
 
     @DisplayName("DOM-035: every time component of an aggregate is an Instant: no other java.time type, no Date, and every component named at or ...At")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ArchitectureTest.dom035_everyInstantOfAnAggregateIsAnInstant()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2132")
     void dom035_everyInstantOfAnAggregateIsAnInstant() {
         assertThat(MAIN.stream().filter(type -> "org.veridger.domain.model".equals(type.getPackageName()))
                 .flatMap(type -> type.getFields().stream())
@@ -123,7 +125,7 @@ class DomainArchitectureTest {
 
     @DisplayName("ARC-022: the aggregates have no setters")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ArchitectureTest.arc022_aggregatesHaveNoSetters()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2122")
     void arc022_aggregatesHaveNoSetters() {
         assertThat(MAIN.stream().filter(type -> "org.veridger.domain.model".equals(type.getPackageName()))
                 .mapToLong(type -> type.getMethods().size()).sum()).as("the rule is not vacuous").isPositive();
@@ -133,7 +135,7 @@ class DomainArchitectureTest {
 
     @DisplayName("ARC-022 / DOM-035: aggregates are records, enums or interfaces without boolean or zone-bearing time components")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ArchitectureTest.arc022_dom035_aggregatesAreRecordsWithoutBooleansOrLocalTime()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2133")
     void arc022_dom035_aggregatesAreRecordsWithoutBooleansOrLocalTime() {
         ArchitectureRules.modelTypesAreRecordsEnumsOrInterfaces().check(MAIN);
         ArchitectureRules.aggregatesHaveNoBooleanNorLocalTime().check(MAIN);
@@ -141,21 +143,21 @@ class DomainArchitectureTest {
 
     @DisplayName("ARC-032: no utility names no vendor names")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ArchitectureTest.arc025_032_noUtilityNamesNoVendorNames()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2123")
     void arc025_032_noUtilityNamesNoVendorNames() {
         assertThat(SourceRules.utilityNames(MAIN_JAVA)).isEmpty();
         assertThat(SourceRules.vendorNames(MAIN_JAVA)).isEmpty();
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ArchitectureTest.arc033_noOperatingSystemDetectionInMainAndTest()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2119")
     void arc033_noOperatingSystemDetectionInMainAndTest() {
         ArchitectureRules.noOperatingSystemDetection().check(MAIN);
         assertThat(SourceRules.operatingSystemDetection(TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ArchitectureTest.negativeControl_theOperatingSystemRuleDetectsTheOsName(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2128")
     void negativeControl_theOperatingSystemRuleDetectsTheOsName(@TempDir Path dir) throws IOException {
         // the tokens are joined at run time so that this source file does not trip the rule it tests
         String key = String.join(".", "os", "name");
@@ -177,7 +179,7 @@ class DomainArchitectureTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ArchitectureTest.negativeControl_theModelRuleSkipsGeneratedClassesButRefusesAHandWrittenPlainClass()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2124")
     void negativeControl_theModelRuleSkipsGeneratedClassesButRefusesAHandWrittenPlainClass() {
         JavaClasses fixture = ArchitectureRules.classesWithTests("org.veridger.archfixture");
         assertThat(Stream.of(Side.values()).map(SwitchOverEnum::new).map(SwitchOverEnum::sign))
@@ -192,7 +194,7 @@ class DomainArchitectureTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ArchitectureTest.negativeControl_theRulesDetectBadCode()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2136")
     void negativeControl_theRulesDetectBadCode() {
         // every sample is given to its rule alone, so one violation never stands in for another
         Map<ArchRule, List<Class<?>>> refused = Map.of(
@@ -216,21 +218,21 @@ class DomainArchitectureTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ArchitectureTest.arc1x01_noClassNamedAfterOneX()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2127")
     @DisplayName("ARC-1X-01 / M1X-005 no class or package of the module is named after 1.x")
     void arc1x01_noClassNamedAfterOneX() {
         NoOneXRules.noClassNamedAfterOneX().check(MAIN);
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ArchitectureTest.arc1x03_noOneXTextInMainSources()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2121")
     @DisplayName("ARC-1X-03 / M1X-005 no main source or resource of the module names 1.x")
     void arc1x03_noOneXTextInMainSources() {
         assertThat(NoOneXRules.oneXTextInMainSources()).isEmpty();
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ArchitectureTest.opk017_noRetiredRequestKeyName()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2120")
     @DisplayName("OPK-017 no main source or resource of the module uses a name of the retired request key (request_id, batch_request_id, RequestId): the key of a write is the operationKey")
     void opk017_noRetiredRequestKeyName() {
         assertThat(NoOneXRules.retiredRequestKeyTextInMainSources()).isEmpty();

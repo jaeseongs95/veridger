@@ -12,11 +12,13 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
 /** DOM-031: the cursor of a page of a list. */
+@VeridgerKind("UNIT")
 class PageCursorTest {
 
     /** What a cursor is made of, as a caller may give it. */
@@ -25,7 +27,7 @@ class PageCursorTest {
 
     @DisplayName("DOM-031: cursors round trip and detect damage")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ValuesTest.dom031_cursorsRoundTripAndDetectDamage()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2225")
     void dom031_cursorsRoundTripAndDetectDamage() {
         PageCursor cursor = new PageCursor(PageCursor.Kind.ISSUES, "2026-11-05T10:00:00Z", "E2E-I-0042");
         String token = cursor.encode();
@@ -42,7 +44,7 @@ class PageCursorTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.value.PageCursorAndStorageKeyTest.pageCursorBoundariesAndFailurePaths()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2103")
     @DisplayName("DOM-PC-01 PageCursor validates construction, round-trips null and non-null sort keys, and rejects damaged/wrong-kind tokens")
     void pageCursorBoundariesAndFailurePaths() {
         PageCursor withSort = new PageCursor(PageCursor.Kind.ISSUES, "2026-11-27T00:00:00Z", "ISS-001");

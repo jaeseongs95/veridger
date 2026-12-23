@@ -14,6 +14,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.PageSessions;
 
 /**
@@ -21,6 +23,7 @@ import org.veridger.application.admin.PageSessions;
  * there is no check to run): each part is there exactly when its bean is, and the places are offered once each, the place in use
  * first.
  */
+@VeridgerKind("UNIT")
 class AttachmentConsoleSettingsTest {
 
     private static final Path ROOT = Path.of("attachments").toAbsolutePath();
@@ -55,6 +58,7 @@ class AttachmentConsoleSettingsTest {
         return policy;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0561")
     @Test
     @DisplayName("ATD-08: with both beans the model has the place in use first and every place once as text, the folder of a new "
             + "place with its separator and the limit with its range; with one bean only that part; with none it is not "

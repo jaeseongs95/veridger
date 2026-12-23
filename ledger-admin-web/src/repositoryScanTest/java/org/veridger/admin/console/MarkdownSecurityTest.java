@@ -22,11 +22,14 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.i18n.LocaleContextHolder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Security and rendering contract tests for {@link SafeMarkdown} plus static template audit ensuring every
  * {@code th:utext} usage across all admin templates routes exclusively through {@code markdown.render(...)}.
  */
+@VeridgerKind("UNIT")
 class MarkdownSecurityTest {
 
     private static final Path TEMPLATES_DIR = Path.of("src", "main", "resources", "templates");
@@ -38,6 +41,7 @@ class MarkdownSecurityTest {
 
     private final SafeMarkdown markdown = new SafeMarkdown();
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5794")
     @Test
     @DisplayName("Null and blank text render to empty string")
     void nullAndBlankRenderEmpty() {
@@ -46,6 +50,7 @@ class MarkdownSecurityTest {
         assertThat(markdown.render("   \n\t  ")).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5795")
     @Test
     @DisplayName("Single newline becomes <br /> (softbreak) and blank lines separate paragraphs")
     void lineBreaksAndParagraphs() {
@@ -55,6 +60,7 @@ class MarkdownSecurityTest {
         assertThat(html).contains("<p>Second paragraph</p>");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5796")
     @Test
     @DisplayName("Headings shift down by 2 levels (# -> h3, ## -> h4, ### -> h5, ####..###### -> h6)")
     void headingsAreShiftedIntoCardHierarchy() {
@@ -108,6 +114,7 @@ class MarkdownSecurityTest {
         assertThat(html).doesNotContain("<b ", "data-align=\"top\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5798")
     @Test
     @DisplayName("GFM strikethrough, task lists, lists, blockquote, and fenced code blocks render cleanly")
     void gfmExtensionsRenderCleanly() {
@@ -204,6 +211,7 @@ class MarkdownSecurityTest {
         assertThat(markdown.render("![first\nsecond](https://example.test/a.png)")).contains("<p>first second</p>");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5799")
     @ParameterizedTest
     @ValueSource(strings = {
         "<script>alert(1)</script>",
@@ -221,6 +229,7 @@ class MarkdownSecurityTest {
         assertThat(html).contains("&lt;");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5800")
     @ParameterizedTest
     @ValueSource(strings = {
         "[bad](javascript:alert(1))",
@@ -242,6 +251,7 @@ class MarkdownSecurityTest {
         assertThat(html).doesNotContain("<a ", "href=", "javascript:", "data:", "vbscript:", "ftp:");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5801")
     @Test
     @DisplayName("Unsafe autolink schemes are stripped to plain text without <a> or href")
     void unsafeAutolinksAreStrippedToPlainText() {
@@ -249,6 +259,7 @@ class MarkdownSecurityTest {
         assertThat(html).doesNotContain("<a ", "href=");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5802")
     @Test
     @DisplayName("Link href and title attributes escape quotes and angle brackets to prevent attribute injection")
     void linkTitleAndHrefAttributesAreEscaped() {
@@ -258,6 +269,7 @@ class MarkdownSecurityTest {
         assertThat(html).doesNotContain("<script>", "onmouseover=");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5803")
     @Test
     @DisplayName("Allowed http/https links receive rel=\"noopener noreferrer\" and preserve optional title; bare or control-char URLs are rejected")
     void safeLinksRenderWithNoopener() {
@@ -278,6 +290,7 @@ class MarkdownSecurityTest {
         assertThat(SafeMarkdown.isAllowedHref("relative/no-slash")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5804")
     @Test
     @DisplayName("Markdown image syntax never emits <img> tags and falls back to escaped alt or title text")
     void markdownImagesDoNotEmitImgTags() {
@@ -295,6 +308,7 @@ class MarkdownSecurityTest {
         assertThat(empty).doesNotContain("<img", "tracker.example");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5805")
     @Test
     @DisplayName("Every th:utext across all admin templates routes exclusively through markdown.render(...)")
     void everyTemplateUtextUsesSafeMarkdown() throws IOException {
@@ -332,6 +346,7 @@ class MarkdownSecurityTest {
         assertThat(shown).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5806")
     @Test
     @DisplayName("Pathological GFM tables never amplify output or throw maxCells parser exceptions")
     void pathologicalGfmTablesStayBoundedAndNeverThrow() {
@@ -367,6 +382,7 @@ class MarkdownSecurityTest {
         assertThat(htmlHuge).doesNotContain("<script>");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5807")
     @Test
     @DisplayName("Output expansion budget falls back to escaped plain text when rendered HTML exceeds cap")
     void outputBudgetFallsBackToEscapedPlainText() {

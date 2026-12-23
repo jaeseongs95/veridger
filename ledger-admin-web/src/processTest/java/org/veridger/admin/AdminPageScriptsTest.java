@@ -20,6 +20,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.ClassPathResource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.HeadlessBrowser;
 import org.veridger.admin.support.StaticAssets;
 import tools.jackson.databind.JsonNode;
@@ -32,6 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
  * is opened from the disk by a headless Chrome or Edge ({@link HeadlessBrowser}); the test fails, it is not skipped, when there
  * is no browser.
  */
+@VeridgerKind("CLI")
 class AdminPageScriptsTest {
 
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"results\">(.*?)</pre>", Pattern.DOTALL);

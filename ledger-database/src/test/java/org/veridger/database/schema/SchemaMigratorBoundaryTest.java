@@ -30,6 +30,8 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.transaction.CannotCreateTransactionException;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.DatabaseEncodingRepository;
 import org.veridger.database.repository.DatabaseEncodingRepository.EncodingProbe;
 import org.veridger.database.repository.SchemaHistoryRepository;
@@ -44,6 +46,7 @@ import org.veridger.domain.value.Sha256;
  * Unit tests for {@link SchemaMigrator} covering connection loss, concurrent schema and table creation races,
  * latest-failed refusal, duplicate-key peer failure, pre-existing claim row handling, and transaction exceptions.
  */
+@VeridgerKind("UNIT")
 class SchemaMigratorBoundaryTest {
 
     private static final Instant T0 = Instant.parse("2026-11-05T10:00:00Z");
@@ -73,6 +76,7 @@ class SchemaMigratorBoundaryTest {
                 new SchemaProperties(dir.toUri().toString(), true, "ledger_s"), FIXED_CLOCK, sqlBuilder, encodings);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6531")
     @Test
     @DisplayName("a data check that refuses the file inside its attempt reaches the caller as SCHEMA_DATA_CONFLICT and records no attempt; a data check that fails with a database error is a failed attempt")
     void aDataCheckRefusalRecordsNoAttemptAndADataCheckErrorIsAFailedAttempt(@TempDir Path dir) throws IOException {
@@ -106,6 +110,7 @@ class SchemaMigratorBoundaryTest {
         verify(erroredRepo).append(new Row(1, 1, "V1__unit.sql", digest, T0, Outcome.FAILED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6532")
     @Test
     @DisplayName("translates connection acquisition failure to schema database unreachable")
     void translatesCannotGetJdbcConnectionToSchemaDatabaseUnreachable(@TempDir Path dir) throws IOException {
@@ -123,6 +128,7 @@ class SchemaMigratorBoundaryTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6533")
     @Test
     @DisplayName("ensure schema continues when peer created schema and rethrows when schema is still absent")
     void ensureSchemaHandlesConcurrentCreationAndRealFailure(@TempDir Path dir) throws IOException {
@@ -172,6 +178,7 @@ class SchemaMigratorBoundaryTest {
         verify(applier, never()).apply(any(), anyInt(), any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6534")
     @Test
     @DisplayName("ensure table continues when peer created history table and throws when still missing")
     void ensureTableHandlesConcurrentCreationAndFailure(@TempDir Path dir) throws IOException {
@@ -201,6 +208,7 @@ class SchemaMigratorBoundaryTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6535")
     @Test
     @DisplayName("refuses latest failed verdict when a later attempt failed after an earlier success")
     void refusesLatestFailedVerdict(@TempDir Path dir) throws IOException {
@@ -222,6 +230,7 @@ class SchemaMigratorBoundaryTest {
         verify(applier, never()).apply(any(), anyInt(), any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6536")
     @Test
     @DisplayName("handles duplicate key without peer success, existing claim row, and transaction exception")
     void handlesDuplicateKeyWithoutPeerSuccessExistingClaimAndTransactionFailure(@TempDir Path dir) throws IOException {

@@ -12,6 +12,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.driver.DriverDataSources;
 import org.veridger.database.driver.DriverLoader;
 import org.veridger.database.driver.DriverRegistrar;
@@ -29,6 +31,7 @@ import org.veridger.testing.database.PostgresDriver;
  * sits in the check that the admin web and the command line tool share ({@link DriverRegistrar}), before any jar is opened,
  * and again where the pool is made ({@link DriverDataSources}), so a registration written by hand does not get around it.
  */
+@VeridgerKind("INT")
 class EmbeddedDatabaseRefusalTest {
 
     private static final DriverLoader LOADER = new DriverLoader();
@@ -41,6 +44,7 @@ class EmbeddedDatabaseRefusalTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0375")
     @ParameterizedTest
     @ValueSource(strings = { "jdbc:h2:mem:ledger", "JDBC:H2:file:/tmp/ledger", " jdbc:h2:tcp://localhost/ledger;MODE=PostgreSQL" })
     @DisplayName("SET-030 a JDBC URL of H2 (any case, any mode, white space around) is refused with the one reason")
@@ -51,6 +55,7 @@ class EmbeddedDatabaseRefusalTest {
         assertRefused(() -> registrar.check("/no/such/driver.jar", PostgresDriver.CLASS_NAME, NOW));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0376")
     @ParameterizedTest
     @ValueSource(strings = { "org.h2.Driver", "org.h2.jdbcx.JdbcDataSource", " org.h2.Driver " })
     @DisplayName("SET-030 a driver class of the H2 package is refused with the one reason, before the jar is opened")
@@ -60,6 +65,7 @@ class EmbeddedDatabaseRefusalTest {
         assertRefused(() -> registrar.check("/no/such/driver.jar", className, NOW));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0378")
     @Test
     @DisplayName("SET-030 other URLs and classes, and absent values, are not refused here (the other checks decide as before)")
     void otherValuesPass() {
@@ -73,6 +79,7 @@ class EmbeddedDatabaseRefusalTest {
                         refused -> assertThat(refused.args()).containsExactly(DriverRegistrar.REFUSED_REASON));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0377")
     @Test
     @DisplayName("SET-032 the pool is not made for an H2 URL either: a registration written by hand cannot make H2 the ledger database")
     void thePoolIsNotMadeForAnH2Url() {

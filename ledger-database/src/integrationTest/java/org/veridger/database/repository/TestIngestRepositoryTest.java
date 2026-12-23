@@ -20,6 +20,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.TestIngestRepository.Chunk;
 import org.veridger.database.repository.TestIngestRepository.Ingest;
 import org.veridger.database.support.LedgerTestContext;
@@ -31,6 +33,7 @@ import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 
 /** The uploaded files of test results and manifests and the chunks of their bytes. The budget of kept bytes and the files due for deletion are counted over every project, so the tests of this class share a database of their own and empty its upload tables before each test. */
+@VeridgerKind("INT")
 class TestIngestRepositoryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-10T09:00:00.125000Z");
@@ -133,6 +136,7 @@ class TestIngestRepositoryTest {
         txVoid(() -> ingests().insert(ingest));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7464")
     @Test
     @DisplayName("a file reads back whole; the latest file of a run, and of several runs, is the newest one, a tie by id")
     void theLatestFileOfARun() {
@@ -151,6 +155,7 @@ class TestIngestRepositoryTest {
         assertThat(again.createdAt()).isEqualTo(tie.createdAt());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7465")
     @Test
     @DisplayName("a staged manifest is found again by its author, hash, size, milestone, target milestones and unlink flag, the "
             + "latest first; any other value finds nothing")
@@ -171,6 +176,7 @@ class TestIngestRepositoryTest {
         assertThat(ingests().stagedManifest(project(), null, "claude:alice", SHA, 100)).map(Ingest::id).contains("m-old");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7466")
     @Test
     @DisplayName("the staged files are counted per project and per author while they have not expired")
     void stagedFilesAreCounted() {
@@ -188,6 +194,7 @@ class TestIngestRepositoryTest {
                 Ingest::parserVersion).containsExactly(TestIngestState.FAILED, 7L, "not XML", "junit-2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7467")
     @Test
     @DisplayName("the chunks of a file are recorded once per number and read in order; what was received sums their bytes and names "
             + "the hash of the last; the recorded storage keys are found among others")
@@ -215,6 +222,7 @@ class TestIngestRepositoryTest {
         assertThat(ingests().recordedKeys(List.of())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7468")
     @Test
     @DisplayName("the kept bytes are those of every file not purged; purging deletes the chunks and keeps the row; the files due are "
             + "those past their retention, oldest first, at most as many as asked for")
@@ -236,6 +244,7 @@ class TestIngestRepositoryTest {
         assertThat(ingests().due(later, 10)).extracting(Ingest::id).containsExactly("r-2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7469")
     @Test
     @DisplayName("a file that is no longer staged is neither parsed nor failed again")
     void onlyAStagedFileIsRead() {

@@ -20,6 +20,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -46,6 +48,7 @@ import tools.jackson.databind.json.JsonMapper;
  * ({@code /verifications}, {@code /projects}, {@code /grants}, {@code /oauth}) rendered by MockMvc and executed in
  * headless Chrome or Edge at desktop and mobile viewports.
  */
+@VeridgerKind("INT")
 @AdminTest
 class FourPagesUiScriptTest {
 
@@ -107,6 +110,7 @@ class FourPagesUiScriptTest {
     @TempDir
     private Path work;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7673")
     @Test
     @DisplayName("UIP-01: /verifications renders one timestamp per row, keeps targets in a real table-cell, aligns the latest checkbox horizontally in filter controls, marks the active count pill, and hides empty single-page pagers")
     void uip01_verificationsLayoutAndSingleTimestamp() throws Exception {
@@ -199,6 +203,7 @@ class FourPagesUiScriptTest {
         assertThat(emptyHtml).doesNotContain("class=\"pager\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7674")
     @Test
     @DisplayName("UIP-02: /projects separates verification policy into its own column, keeps toggle buttons single-line inside their cells, and styles quick-links as a sibling button without nested card chrome")
     void uip02_projectsDedicatedVerificationColumnAndActions() throws Exception {
@@ -258,6 +263,7 @@ class FourPagesUiScriptTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7675")
     @Test
     @DisplayName("UIP-03: /grants renders the filter fold summary as a button, aligns the permission label and dropdown trigger with sibling selects, and shows the detail placeholder heading")
     void uip03_grantsFilterSummaryButtonAndScopeAlignment() throws Exception {
@@ -340,6 +346,7 @@ class FourPagesUiScriptTest {
         assertThat(emptyGrantsHtml).doesNotContain("class=\"pager\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7676")
     @Test
     @DisplayName("UIP-04: /oauth folds the OAuth-off enable steps so sections and the client list appear above the fold, renders section links as pills, and hides dead pagers on empty page 1")
     void uip04_oauthCompactStatusAndEmptyPagers() throws Exception {
@@ -388,6 +395,7 @@ class FourPagesUiScriptTest {
         assertThat(mobileOauth.get("sectionPillCount").asInt()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7677")
     @Test
     @DisplayName("UIP-05: interactive controls across /oauth, /grants, /projects, and /verifications use cursor:pointer while disabled controls use cursor:not-allowed")
     void uip05_interactiveElementsUsePointerCursorAndDisabledUseNotAllowed() throws Exception {
@@ -496,6 +504,7 @@ class FourPagesUiScriptTest {
         assertThat(verificationsCursors.get("verificationLink").asString()).isEqualTo("pointer");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7678")
     @Test
     @DisplayName("Criteria milestone links never nest details/summary inside anchors even for 80-character milestone names")
     void criteriaLongMilestoneLinkHasNoNestedDetails() throws Exception {
@@ -547,6 +556,7 @@ class FourPagesUiScriptTest {
         assertThat(res.get("detailsOpenCount").asInt()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7679")
     @Test
     @DisplayName("the passkey script respects prefers-reduced-motion: reduce when scrolling the status banner into view")
     void passkeyRespectsReducedMotionPreference() throws Exception {

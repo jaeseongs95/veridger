@@ -31,11 +31,14 @@ import org.veridger.testing.TestOwners;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ADM-003, 004, 006, 016, 017, 018, 039, 044: what the pages show for a seeded project. The rows are made through the
  * real services; the pages are read through the real security chain.
  */
+@VeridgerKind("INT")
 @AdminTest
 class PagesTest {
 
@@ -56,6 +59,7 @@ class PagesTest {
                 .getContentAsString();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7814")
     @Test
     @DisplayName("a task whose id has the characters / # ? : and an id of 109 characters (free-text ids) are opened from the task list, and the history filter takes the long id")
     void reh3Adm01_freeTextIds() throws Exception {
@@ -85,6 +89,7 @@ class PagesTest {
         assertThat(page(browser, "/history?project=" + project.project() + "&entityId=" + longId)).contains(longId);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7815")
     @Test
     @DisplayName("ADM-016: the overview, projects, issues, an issue, specs, a spec, tasks, criteria, history, grants and codes each show the seeded rows")
     void adm016_everyPageShowsItsRows() throws Exception {
@@ -118,6 +123,7 @@ class PagesTest {
                 .andExpect(jsonPath("$.mcp.state").value("NOT_CONFIGURED"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7816")
     @Test
     @DisplayName("ADM-017: the history of a project that does not exist is an empty list with status 200")
     void adm017_unknownProjectHistory() throws Exception {
@@ -152,6 +158,7 @@ class PagesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7817")
     @Test
     @DisplayName("ADM-018: an issue that does not exist is 404 NOT_FOUND (a page for a browser, a problem for a client)")
     void adm018_unknownIssue() throws Exception {
@@ -164,6 +171,7 @@ class PagesTest {
         assertThat(html).contains("NOT_FOUND").contains("class=\"skip-link\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7818")
     @Test
     @DisplayName("ADM-003: skip link, page info, page-size select, previous and next (disabled on the first and the last page), :focus-visible in the CSS")
     void adm003_pagingControls() throws Exception {
@@ -179,6 +187,7 @@ class PagesTest {
         assertThat(css()).contains(":focus-visible");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7819")
     @Test
     @DisplayName("ADM-016/044: tasks with limit 1 show one row, the total and a next control; next and previous move by cursor; a row inserted meanwhile does not repeat or skip a row")
     void adm016_adm044_pagingByCursor() throws Exception {
@@ -212,6 +221,7 @@ class PagesTest {
         return Stream.of("https://x.example/e", "http://x.example/e");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7820")
     @ParameterizedTest
     @MethodSource("evidenceAddresses")
     @DisplayName("ADM-004: an http or https evidence address is a link")
@@ -227,6 +237,7 @@ class PagesTest {
         return Stream.of("javascript:alert(1)", "data:text/html,x", "file:///etc/passwd");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7821")
     @ParameterizedTest
     @MethodSource("otherAddresses")
     @DisplayName("ADM-004: any other scheme stays plain, escaped text and never becomes a link")
@@ -243,6 +254,7 @@ class PagesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7822")
     @Test
     @DisplayName("ADM-006: markup in titles, observations and reasons is escaped on every page; no script is made")
     void adm006_escaping() throws Exception {
@@ -259,6 +271,7 @@ class PagesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7823")
     @Test
     @DisplayName("ADM-039: instants are <time datetime=...Z> in UTC; the page is the same under another JVM zone and names no zone")
     void adm039_utcInstants() throws Exception {

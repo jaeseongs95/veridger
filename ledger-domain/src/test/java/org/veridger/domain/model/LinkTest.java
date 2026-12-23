@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.LinkKind;
@@ -18,6 +19,7 @@ import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
 
 /** DOM-023: the links between records (the keys of their history rows are the application's HistoryKey). */
+@VeridgerKind("UNIT")
 class LinkTest {
 
     private static final IssueId I1 = IssueId.of("E2E-I-0001");
@@ -26,7 +28,7 @@ class LinkTest {
 
     @DisplayName("DOM-023: relations are canonical and link ids are unambiguous")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.LinksAndHistoryTest.dom023_relationsAreCanonicalAndLinkIdsAreUnambiguous()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2253")
     void dom023_relationsAreCanonicalAndLinkIdsAreUnambiguous() {
         CodeValue kind = CodeValue.of("same_site");
         IssueRelation ab = IssueRelation.between(I1, I2, kind, CodeDirection.CANONICAL, AuthorId.OWNER);

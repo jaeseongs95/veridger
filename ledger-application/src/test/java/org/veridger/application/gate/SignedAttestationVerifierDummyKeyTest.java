@@ -24,6 +24,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceAccessMode;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.slf4j.LoggerFactory;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.apptest.TestKeyRing;
 import org.veridger.attestation.PublicKeys;
 import org.veridger.database.repository.HostKeyStateRepository;
@@ -37,6 +39,7 @@ import org.veridger.domain.model.HostKey;
  * The test gives the verifier a dummy key whose private half it holds. Which check ran is then a fact the test can see, not a
  * measurement of time: a token signed with that private half passes the check and is still refused.
  */
+@VeridgerKind("UNIT")
 @ResourceLock(value = SignedAttestationVerifierDummyKeyTest.VERIFIER_LOG, mode = ResourceAccessMode.READ_WRITE)
 class SignedAttestationVerifierDummyKeyTest {
 
@@ -82,6 +85,7 @@ class SignedAttestationVerifierDummyKeyTest {
         return lines.stream().anyMatch(line -> line.getLevel() == level && line.getFormattedMessage().contains(text));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0562")
     @Test
     @DisplayName("SVC-GATE-41 / WCL-05: a token for a key id that is not live is checked with Ed25519 against the dummy key: one signed by another pair fails that check, one signed by the private half of the dummy key passes it and is still refused; both answers are ATTESTATION_SIGNATURE_INVALID, as for a live key whose signature does not match")
     void aTokenWithoutALiveKeyIsCheckedAgainstTheDummyKey() {

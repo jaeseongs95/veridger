@@ -26,6 +26,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.application.attachment.SegmentCipher;
@@ -46,6 +48,7 @@ import org.veridger.files.FileModes;
  * folder, with the real storage, cipher and key components and no database. The files are changed on the disk the way an attacker or a
  * failing disk would change them, and the read has to report the damage and return no page.
  */
+@VeridgerKind("UNIT")
 class AttachmentStoreTest {
 
     private static final int PAGE = AttachmentProperties.CHUNK_BYTES;
@@ -96,6 +99,7 @@ class AttachmentStoreTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-004
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1319")
     @Test
     @DisplayName("ATA-004: the file as it was written reads back whole")
     void ata004_theUntouchedFileReads() {
@@ -105,6 +109,7 @@ class AttachmentStoreTest {
         assertThat(store.verify(written.key(), written.keyId()).sha256()).isEqualTo(Sha256.ofBytes(written.plain()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1315")
     @Test
     @DisplayName("ATA-004: one changed byte of a ciphertext, of a tag, of an IV or of a length prefix is ARTIFACT_CORRUPTED")
     void ata004_aChangedByteIsCorrupted() {
@@ -126,6 +131,7 @@ class AttachmentStoreTest {
                 .isEqualTo(written.plain());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1314")
     @Test
     @DisplayName("ATA-004: two segments of different sizes swapped, and two of the same size swapped, are ARTIFACT_CORRUPTED")
     void ata004_swappedSegmentsAreCorrupted() {
@@ -141,6 +147,7 @@ class AttachmentStoreTest {
         assertCorrupted(same);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1316")
     @Test
     @DisplayName("ATA-004: a cut tail (with the end mark segment, without it, in the middle of a segment, the whole file) and a removed end mark are ARTIFACT_CORRUPTED")
     void ata004_aCutTailIsCorrupted() {
@@ -162,6 +169,7 @@ class AttachmentStoreTest {
         assertCorrupted(written);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1313")
     @Test
     @DisplayName("ATA-004: a page that covers only an early segment is not returned when a later segment is damaged (the lengths are followed to the end mark)")
     void ata004_aDamagedTailFailsAnEarlyPageToo() {
@@ -178,6 +186,7 @@ class AttachmentStoreTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-005
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1321")
     @Test
     @DisplayName("ATA-005: the file of another attachment put under the name fails the tag (the storage key is in the AAD)")
     void ata005_theFileOfAnotherAttachmentUnderTheNameIsCorrupted() {
@@ -193,6 +202,7 @@ class AttachmentStoreTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-006
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1324")
     @Test
     @DisplayName("ATA-006: the name is 32 hex characters in a two-character folder, with no extension and nothing of the file; the bytes hold no run of 8 plain bytes")
     void ata006_nothingOfTheFileShowsOnTheDisk() throws IOException {
@@ -224,6 +234,7 @@ class AttachmentStoreTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-027
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1325")
     @Test
     @DisplayName("ATA-027: chunks of 10, 300 and 7 bytes are three segments of 4 + 12 + n + 16 bytes and the end mark; the 4-byte prefix is the length of what follows")
     void ata027_theSegmentsHaveTheirLengthPrefix() {
@@ -241,6 +252,7 @@ class AttachmentStoreTest {
         assertThat(SegmentCipher.OVERHEAD).isEqualTo(32);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1318")
     @Test
     @DisplayName("ATA-027: the body is read back in pages of other sizes than the chunks, and from offsets inside and on the boundaries of the segments")
     void ata027_anyPageSizeReadsTheBodyBack() {
@@ -269,6 +281,7 @@ class AttachmentStoreTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-029 (the store)
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1320")
     @Test
     @DisplayName("ATA-029: while the byte past the end is locked by another channel the append answers ARTIFACT_BUSY at once; after the lock is released the same chunk is appended")
     void ata029_aHeldLockMakesTheAppendBusy() throws IOException {
@@ -292,6 +305,7 @@ class AttachmentStoreTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-031 (the store)
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1322")
     @Test
     @DisplayName("ATA-031: a body written with key A is written again with key B under a new name; it reads with the same plain SHA-256 and the old file is untouched")
     void ata031_rekeyWritesANewFile() throws IOException {
@@ -313,6 +327,7 @@ class AttachmentStoreTest {
         assertThat(listed).containsExactlyInAnyOrder(old.key(), fresh);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1317")
     @Test
     @DisplayName("ATA-031: a rekey of a file that does not pass leaves no new file behind")
     void ata031_aRekeyOfADamagedFileLeavesNothing() {
@@ -329,6 +344,7 @@ class AttachmentStoreTest {
         assertThat(Files.exists(fixture.fileOf(fresh))).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1323")
     @Test
     @DisplayName("AttachmentStore.Page and UploadCommands.Page compare byte[] by content in equals/hashCode, and their text names the number of bytes, never the bytes")
     void pageRecordsUseContentEquality() {

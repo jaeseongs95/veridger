@@ -19,6 +19,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * LGN-001 and LGN-002: there is no lock by client address. Behind the
@@ -26,6 +28,7 @@ import org.springframework.test.web.servlet.ResultActions;
  * owner out whenever anybody sent wrong credentials. Whatever number of wrong credentials came before, the right one
  * signs in.
  */
+@VeridgerKind("INT")
 @AdminTest
 class NoClientLockTest {
 
@@ -51,6 +54,7 @@ class NoClientLockTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7775")
     @Test
     @DisplayName("LGN-001: after 20 wrong bearer tokens of one address every one was 401 UNAUTHORIZED (never 429) and the right token is 200; again after 20 more")
     void lgn001_theRightTokenAlwaysPasses() throws Exception {
@@ -62,6 +66,7 @@ class NoClientLockTest {
         bearer(browser, AdminTestSettings.TOKEN).andExpect(status().isOk());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7776")
     @Test
     @DisplayName("LGN-001: the wrong tokens of one address do not touch another address, and a wrong token after the right one is 401 again")
     void lgn001_noAddressIsInvolved() throws Exception {
@@ -72,6 +77,7 @@ class NoClientLockTest {
         bearer(attacker, WRONG).andExpect(status().isUnauthorized());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7777")
     @Test
     @DisplayName("LGN-002: 20 wrong one-time codes lock nobody: the bearer is 200, and a code that was made signs in (the enrolment session)")
     void lgn002_wrongCodesDoNotLock() throws Exception {

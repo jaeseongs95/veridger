@@ -15,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.support.Expect;
@@ -70,6 +71,7 @@ import org.veridger.testing.TestOwners;
  * A write that names a record by its id answers a session without any live permission on the project of the record as it
  * answers an id that no record has. One permission on the project is enough to be told which permission is missing.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class HiddenRecordsTest {
 

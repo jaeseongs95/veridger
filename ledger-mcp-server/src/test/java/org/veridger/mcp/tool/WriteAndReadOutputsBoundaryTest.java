@@ -12,6 +12,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.context.support.StaticMessageSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.CatalogService;
 import org.veridger.application.read.Page;
 import org.veridger.application.write.BatchResult;
@@ -32,10 +34,12 @@ import org.veridger.mcp.error.ToolErrorMapper;
  * covering every write result variant, rules_notice enrichment, attribute definition projections, and trust detail
  * preservation.
  */
+@VeridgerKind("UNIT")
 class WriteAndReadOutputsBoundaryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-13T10:00:00Z");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6770")
     @Test
     @DisplayName("WriteOutputs and AdrOutputs attach rules_notice on every Noticeable write payload")
     void noticeablePayloadsAttachRulesNotice() {
@@ -101,6 +105,7 @@ class WriteAndReadOutputsBoundaryTest {
         assertThat(adrSaved.withRulesNotice(notices).rulesNotice()).isEqualTo(notices);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6771")
     @Test
     @DisplayName("WriteOutputs.of(BatchResult) maps test-management and work-rule WriteResult variants with hoisted author and login")
     void batchedWriteOutputsCoversAllTestAndWorkRuleVariants() {
@@ -187,6 +192,7 @@ class WriteAndReadOutputsBoundaryTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6772")
     @Test
     @DisplayName("ReadOutputs.ProjectItems normalizes null items and ReadOutputs.projects maps CODE and non-CODE attribute definitions")
     void readOutputsProjectsMapsNullAndAttributeDefs() {
@@ -215,6 +221,7 @@ class WriteAndReadOutputsBoundaryTest {
         assertThat(withDefs.attributeDefs().get(1).codeGroup()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6773")
     @Test
     @DisplayName("ToolErrorMapper preserves an explicit min_hook_version detail on HOST_ATTESTATION_REQUIRED")
     void toolErrorMapperPreservesExplicitMinHookVersion() {

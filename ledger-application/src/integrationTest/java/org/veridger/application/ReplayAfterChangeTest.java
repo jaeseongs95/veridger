@@ -7,6 +7,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.support.Expect;
@@ -30,6 +32,7 @@ import org.veridger.testing.TestOwners;
  * transition needs depends on the state (a verification needs {@code verify} and the reviewer channel); the scope of a
  * replay is the one of the call that was answered, not the one of the state the entity has now.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class ReplayAfterChangeTest {
 
@@ -59,6 +62,7 @@ class ReplayAfterChangeTest {
         return s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity = 'TASK' AND entity_id = ?").param(taskId).query(Long.class).single();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8667")
     @Test
     @DisplayName("-a: the author channel replays the stored answer of a transition although the task has entered VERIFIED")
     void replayOnTheAuthorChannelAfterTheTaskWasVerified(Scenario s) {
@@ -68,6 +72,7 @@ class ReplayAfterChangeTest {
         assertThat(historyRows(s, v.taskId())).as("a replay writes nothing").isEqualTo(rows);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8668")
     @Test
     @DisplayName("-b: an author with the task scope only replays the stored answer on the reviewer channel after the task was verified")
     void replayWithoutTheVerifyScopeAfterTheTaskWasVerified(Scenario s) {
@@ -78,6 +83,7 @@ class ReplayAfterChangeTest {
         assertThat(historyRows(s, v.taskId())).as("a replay writes nothing").isEqualTo(rows);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8669")
     @Test
     @DisplayName("-c: a replay is refused when the grant of the answered call was revoked, and the scope it names is the one of the answered call")
     void replayIsRefusedWhenTheAnsweredGrantWasRevoked(Scenario s) {
@@ -90,6 +96,7 @@ class ReplayAfterChangeTest {
                 .containsExactly(actor, "task_update", s.projectId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8670")
     @Test
     @DisplayName("-d: a replay of a batch answers every operation from its receipt after the task was verified")
     void replayOfABatchAfterTheTaskWasVerified(Scenario s) {

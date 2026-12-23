@@ -35,6 +35,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.fake.BaseFakeDriver;
 import org.veridger.database.fake.NoDefaultConstructorDriver;
 import org.veridger.database.schema.ApplicationAccountAccess;
@@ -48,6 +50,7 @@ import org.veridger.domain.value.Sha256;
  * {@link DriverDataSources}, {@link DriverLoader}, and {@link RegisteredDriver} covering schema folding,
  * connection cleanup on failure, pool refusal paths, and isolated class-loader instantiation failures.
  */
+@VeridgerKind("INT")
 class ApplicationAccountDriverBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-11-05T10:00:00Z");
@@ -65,6 +68,7 @@ class ApplicationAccountDriverBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0129")
     @Test
     @DisplayName("application account data source applies folded schema, skips null schema, and closes on failure")
     void applicationAccountDataSourceFoldsSchemaAndClosesOnFailure() throws SQLException {
@@ -124,6 +128,7 @@ class ApplicationAccountDriverBoundaryTest {
                 .hasSuppressedException(closeFailed);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0125")
     @Test
     @DisplayName("application account configuration builds unconfigured and configured access beans")
     void applicationAccountConfigurationHandlesBothConfiguredStates(@TempDir Path dir) throws Exception {
@@ -152,6 +157,7 @@ class ApplicationAccountDriverBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0126")
     @Test
     @DisplayName("driver data sources validates application account url and cleans up pool on connection or product failure")
     void driverDataSourcesValidatesUrlsAndHandlesCreationFailures(@TempDir Path dir) throws Exception {
@@ -260,6 +266,7 @@ class ApplicationAccountDriverBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0127")
     @Test
     @DisplayName("driver loader rejects bad constructors, abstract drivers, corrupt bytecode, and tolerates delete failures")
     void driverLoaderRejectsInstantiationAndLinkageFailures(@TempDir Path dir) throws IOException {
@@ -318,6 +325,7 @@ class ApplicationAccountDriverBoundaryTest {
         assertThat(nonEmptyDir).exists();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0128")
     @Test
     @DisplayName("registered driver sanitizes credentials and refuses null or unreadable urls")
     void registeredDriverHandlesNullAndSqlExceptionUrls(@TempDir Path dir) throws Exception {

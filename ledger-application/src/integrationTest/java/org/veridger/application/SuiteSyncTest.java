@@ -10,6 +10,7 @@ import java.util.Objects;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Parallel;
@@ -33,6 +34,7 @@ import org.veridger.domain.error.ValidationReason;
  * How a sync links the tests of a suite to the cases whose numbers they carry: a suite is replaced as a whole and the others
  * stay, a number stands on one test of the project, and a sync that is refused for any reason changes nothing.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class SuiteSyncTest {
 

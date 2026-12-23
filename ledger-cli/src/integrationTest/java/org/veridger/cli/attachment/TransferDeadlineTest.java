@@ -24,6 +24,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.deploy.HostUpdateHealthProbe;
@@ -37,6 +38,7 @@ import tools.jackson.databind.json.JsonMapper;
  * until the test ends, so a call that limited the head alone would never return (the bound of 60 s only keeps such a defect
  * from hanging the build).
  */
+@VeridgerKind("INT")
 class TransferDeadlineTest {
 
     private static final Duration LIMIT = Duration.ofMillis(300);

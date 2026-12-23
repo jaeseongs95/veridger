@@ -12,6 +12,8 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.GrantService.RevokeCommand;
@@ -54,9 +56,11 @@ import org.veridger.testing.TestOwners;
  * and {@code issue}, eliminates {@code taskId} existence/link oracles, and verifies ungranted, wrong-project,
  * expired, and revoked callers are refused with {@code SESSION_NOT_GRANTED} without existence oracles.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class ReadGateIsolationRegressionTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8578")
     @Test
     @DisplayName("GetService, ListService, and DetailService mask cross-project mergedInto and block cross-project taskId oracles")
     void crossProjectMergedIntoAndTaskIdOracleBlocked(Scenario s) {
@@ -160,6 +164,7 @@ class ReadGateIsolationRegressionTest {
         assertThat(crossTaskPageAB.items()).extracting(IssueItem::id).containsExactly(issueA2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0030")
     @Test
     @DisplayName("ReadGate and MCP read facades refuse ungranted, wrong-project, expired, and revoked callers without existence oracles")
     void readGateEnforcesLiveGrantsAcrossAllMcpReadFacades(Scenario s) {

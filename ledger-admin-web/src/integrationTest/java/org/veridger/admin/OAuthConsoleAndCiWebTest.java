@@ -29,6 +29,8 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
@@ -53,6 +55,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * {@code PAUSED}/{@code OFF} runtime gating on {@code /oauth/authorize*}, token step-up re-authentication, signing
  * key retire & rotation request, connection filters & bulk revoke, and {@code /projects/{id}/ci}.
  */
+@VeridgerKind("INT")
 @AdminTest
 @TestPropertySource(properties = {"ledger.admin.oauth.enabled=true", "ledger.mcp.oauth.dcr-enabled=true"})
 class OAuthConsoleAndCiWebTest {
@@ -79,6 +82,7 @@ class OAuthConsoleAndCiWebTest {
     @Autowired
     private Clock clock;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7789")
     @Test
     @DisplayName("All 7 /oauth tabs render in EN and KO without errors")
     void allSevenTabsRenderInEnAndKo() throws Exception {
@@ -96,6 +100,7 @@ class OAuthConsoleAndCiWebTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7790")
     @Test
     @DisplayName("Default /oauth (All) tab displays Step-Up re-authentication panel alongside Step-Up actions and unlocks them after token re-auth")
     void defaultOAuthTabShowsStepUpReauthAndUnlocksStepUpActions() throws Exception {
@@ -149,6 +154,7 @@ class OAuthConsoleAndCiWebTest {
                 .andExpect(status().isForbidden());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7791")
     @Test
     @DisplayName("Consent binding rejects missing/mismatched/replayed consentId with 409 without consuming live consents, and approve button displays target host")
     void consentBindingAndHostOnApproveButton() throws Exception {
@@ -226,6 +232,7 @@ class OAuthConsoleAndCiWebTest {
                 .andExpect(jsonPath("$.code").value("OAUTH_CONSENT_CHANGED"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7792")
     @Test
     @DisplayName("Operational state PAUSED returns 503 and OFF returns 404 on /oauth/authorize and consent")
     void pausedAndOffGateAuthorizeEndpoints() throws Exception {
@@ -270,6 +277,7 @@ class OAuthConsoleAndCiWebTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7793")
     @Test
     @DisplayName("Token step-up re-auth protects DCR settings, pending consent clear, unused DCR prune, and revoke-all; connection filter & revoke-selected work")
     void tokenStepUpAndConnectionsManagement() throws Exception {
@@ -377,6 +385,7 @@ class OAuthConsoleAndCiWebTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7794")
     @Test
     @DisplayName("Signing keys tab previews JWKS, retires VERIFY_ONLY key with exact ID match, and queues rotation with cooldown")
     void signingKeysRetireAndRotationRequest() throws Exception {
@@ -431,6 +440,7 @@ class OAuthConsoleAndCiWebTest {
                 .andExpect(status().isConflict());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7795")
     @Test
     @DisplayName("/projects/{id}/ci manages CI tokens (one-time reveal, blocked on admin API) and vendor-neutral OIDC trust policies with step-up, reflected in /oauth?tab=ci and audit tab")
     void projectCiTokensAndOidcTrustLifecycle() throws Exception {

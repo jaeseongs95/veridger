@@ -14,6 +14,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.HistoryQueryRepository;
@@ -49,6 +51,7 @@ import org.veridger.domain.value.OperationKey;
  *   <li>{@link IssueQueryRepository} compares an owner filter with the stored owner and reads no deliverable for it.</li>
  * </ul>
  */
+@VeridgerKind("INT")
 @LedgerDataJdbcTest
 class HistoryProjectQueryJdbcTest {
 
@@ -122,6 +125,7 @@ class HistoryProjectQueryJdbcTest {
                 .extracting(HistoryQueryRepository.Position::id).contains(e1.id(), e2.id(), unkeyed.id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0372")
     @Test
     @DisplayName("SearchQueryRepository split execution skips milestone_criterion or timestamped tables and bounds created_at")
     void searchQuerySplitExecutionStatementShapes() {

@@ -27,6 +27,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
@@ -45,6 +46,7 @@ import org.veridger.testplatform.database.ClonedDatabase;
  * would refuse and change nothing, a row written while the upgrade starts is among those they read, and after the upgrade the
  * database itself refuses such a row.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class AliasProjectKeysMigrationTest {
 

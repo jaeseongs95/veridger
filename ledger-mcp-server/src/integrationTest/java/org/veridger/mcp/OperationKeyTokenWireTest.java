@@ -11,6 +11,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.KeyRing;
@@ -24,6 +26,7 @@ import org.veridger.mcp.support.Scenario;
  * ATTESTATION_BINDING_MISMATCH on {@code operationKey} and writes nothing; the save with the key A and the same token is
  * written once, and sending it again is the stored answer.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class OperationKeyTokenWireTest {
 
@@ -36,6 +39,7 @@ class OperationKeyTokenWireTest {
                 .with("reason", Scenario.REASON).with("operationKey", operationKey).with(ATTESTATION, author);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0600")
     @Test
     @DisplayName("OPK-010: a token signed for the operation key A sent with the key B is ATTESTATION_BINDING_MISMATCH with details.field=operationKey and nothing written; the save with the key A and the same token is written once")
     void opk010_aTokenOfOneKeyCannotCarryAnother(McpSession session, Scenario scenario, @Autowired KeyRing keys) {

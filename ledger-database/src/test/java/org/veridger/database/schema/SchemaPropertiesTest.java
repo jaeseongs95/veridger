@@ -11,8 +11,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Configuration binding and validation tests for {@link SchemaProperties}. */
+@VeridgerKind("UNIT")
 class SchemaPropertiesTest {
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()

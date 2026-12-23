@@ -21,6 +21,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.ExitStatus;
 import org.veridger.cli.support.CliExtension;
@@ -41,6 +43,7 @@ import tools.jackson.databind.json.JsonMapper;
  * or {@code --oidc-token-file}), manifest sync ({@code --sync}), multi-file JUnit XML merging, refusal of CLI token
  * flags, refusal of non-loopback plain HTTP, and vendor neutrality of CLI source code.
  */
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class CliCiUploadTest {
 
@@ -62,6 +65,7 @@ class CliCiUploadTest {
                 + "<property name=\"veridger.case_id\" value=\"" + caseId + "\"/></properties></testcase></testsuite>";
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9309")
     @Test
     @DisplayName("tests-upload --ci uses VERIDGER_CI_TOKEN to stage, stream chunks, and publish results over HTTP without leaking the token")
     void ciUploadWithProjectTokenMergesXmlAndPublishesResults(Cli cli) throws Exception {
@@ -99,6 +103,7 @@ class CliCiUploadTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9310")
     @Test
     @DisplayName("tests-upload --ci --oidc --oidc-token-file --sync exchanges an OIDC JWT and syncs a test manifest")
     void ciUploadWithOidcFileExchangesAndSyncsManifest(Cli cli) throws Exception {
@@ -132,6 +137,7 @@ class CliCiUploadTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9311")
     @Test
     @DisplayName("tests-upload --ci refuses missing tokens, command-line token arguments, and non-loopback plain HTTP without sending any request")
     void ciUploadRefusesMissingTokensArgvSecretsAndRemoteHttp(Cli cli) throws Exception {
@@ -195,6 +201,7 @@ class CliCiUploadTest {
         assertThat(state.receivedBytes.size()).as("the file is sent once").isEqualTo(state.declaredSize);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9312")
     @Test
     @DisplayName("CLI CI upload sources contain zero CI vendor names or vendor-specific branching")
     void cliCiSourcesAreVendorNeutral() throws Exception {

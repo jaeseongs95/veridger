@@ -15,6 +15,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.attachment.AttachmentLinks;
 import org.veridger.application.gate.GateSession;
@@ -43,6 +45,7 @@ import org.veridger.domain.value.Reason;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
 
+@VeridgerKind("UNIT")
 class CriterionProjectPinRaceTest {
 
     private static final ProjectId P1 = ProjectId.of("proj-a");
@@ -58,6 +61,7 @@ class CriterionProjectPinRaceTest {
             CRITERION_ID, P1, "ms-1", "Release", "G-1", "Gate text", CriterionState.PLANNED, 1L,
             AuthorId.of("claude:race-test"), null);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0505")
     @Test
     @DisplayName("TransitionOperation pins Tier-1 project before Tier-5 criterion and rejects concurrent project move")
     void transitionPinsProjectFirstAndRejectsConcurrentMove() {
@@ -85,6 +89,7 @@ class CriterionProjectPinRaceTest {
         order.verify(rows).pinCriterion(CRITERION_ID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0504")
     @Test
     @DisplayName("LinkOperation pins Tier-1 project before Tier-3/4/5 entities and rejects concurrent criterion move")
     void linkPinsProjectFirstAndRejectsConcurrentMove() {

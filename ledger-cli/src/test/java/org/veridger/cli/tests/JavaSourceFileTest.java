@@ -16,6 +16,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.tests.JavaSourceFile.Annotation;
 import org.veridger.cli.tests.JavaSourceFile.Method;
 import org.veridger.cli.tests.JavaSourceFile.Span;
@@ -23,6 +24,7 @@ import org.veridger.cli.tests.JavaSourceFile.Type;
 import org.veridger.cli.tests.JavaSourceFile.Value;
 
 /** What the text of a Java source tells about its types, methods and annotations, and where each of them stands. */
+@VeridgerKind("UNIT")
 class JavaSourceFileTest {
 
     private static JavaSourceFile parse(String source) {

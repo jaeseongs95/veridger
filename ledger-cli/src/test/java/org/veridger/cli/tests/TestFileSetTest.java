@@ -16,11 +16,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.testing.DirectoryLinks;
 
 /** The operands of the {@code tests-} commands are held to the rules of a path as a whole, the part with wildcards included. */
+@VeridgerKind("UNIT")
 class TestFileSetTest {
 
     @TempDir

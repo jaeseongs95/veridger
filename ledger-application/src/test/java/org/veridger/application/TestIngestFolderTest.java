@@ -8,6 +8,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.application.support.StoreFixture;
 import org.veridger.application.support.TestTrees;
@@ -20,8 +22,10 @@ import org.veridger.domain.value.Sha256;
  * The folder of the uploaded test files is made by its first write. Before that, a new installation has no such folder, and the
  * reaper, which lists it on every run, has to find it empty: a missing folder is not a failure of the storage.
  */
+@VeridgerKind("UNIT")
 class TestIngestFolderTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0482")
     @Test
     @DisplayName("TCM-UPL-10: before the first upload the test-ingest folder does not exist and is listed as empty (no ARTIFACT_STORAGE_IO_ERROR); the first write makes it and the file is listed")
     void aMissingTestIngestFolderIsEmpty() {
@@ -44,6 +48,7 @@ class TestIngestFolderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0483")
     @Test
     @DisplayName("TCM-UPL-10: the attachment directory itself, made at start, is still a failure when it is missing; only the product's own folder below it may be missing")
     void aMissingAttachmentDirectoryIsStillAFailure() {

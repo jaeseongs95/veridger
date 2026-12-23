@@ -12,6 +12,8 @@ import org.assertj.core.api.SoftAssertions;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.MilestoneService;
@@ -34,6 +36,7 @@ import org.veridger.testing.TestOwners;
  * batch-derived saves). Task digests remain pinned to the historical hex strings; issue, spec, and criterion digests
  * verify exact canonical encoding independent of map key order or blank/null spelling.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class SaveDigestTest {
 
@@ -108,6 +111,7 @@ class SaveDigestTest {
         return new SaveCommand(operationKey, entity, id, version, Fields.of(fields), Scenario.REASON);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8682")
     @Test
     @DisplayName("SVC-DIG-01: the receipt digest of a save matches its canonical specification across all entities")
     void theDigestOfASaveIsPinned(Scenario s) {

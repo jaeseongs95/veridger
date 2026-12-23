@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.ci.CiAuthService;
 import org.veridger.application.ci.CiCaller;
 import org.veridger.application.ci.CiTokenService;
@@ -36,6 +37,7 @@ import org.veridger.testing.TestOwners;
  * gate on and off: the standings of the milestone, the standings of a scope, the unmet preview, and the attention queue of a
  * failure after a completion. A disabled link is never a member of the count of a scope.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class LinkedSeqBoundaryTest {
 

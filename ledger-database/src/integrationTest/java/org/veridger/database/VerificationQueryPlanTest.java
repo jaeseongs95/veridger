@@ -11,6 +11,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IdAllocator;
@@ -44,12 +46,14 @@ import org.veridger.domain.value.OperationKey;
  * Verifies query correctness, single-pass count aggregation, and PostgreSQL EXPLAIN (ANALYZE, BUFFERS) index plans
  * on 1,000+ verification records (no quadratic sequential scan of {@code verification_target}).
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class VerificationQueryPlanTest {
 
     private static final Logger LOG = LoggerFactory.getLogger(VerificationQueryPlanTest.class);
     private static final Instant T0 = Instant.parse("2026-12-08T00:00:00Z");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0168")
     @Test
     @DisplayName("latestOnly verification page and counts avoid Seq Scan on verification_target and aggregate counts in one record scan on 1,000+ records")
     void latestOnlyUsesTargetIndexesAndSinglePassCountsOnThousandRecords(LedgerTestContext ctx) {
@@ -181,6 +185,7 @@ class VerificationQueryPlanTest {
         assertThat(unfilteredPlanText).contains("ix_verification_rec");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0167")
     @Test
     @DisplayName("latestOnly fallback for historyless records breaks equal recorded_at ties by ver_no DESC before id DESC")
     void historylessFallbackTieBreaksByVerNoBeforeId(LedgerTestContext ctx) {

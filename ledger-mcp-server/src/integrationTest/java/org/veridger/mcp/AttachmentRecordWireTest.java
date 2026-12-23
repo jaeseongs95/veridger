@@ -35,11 +35,14 @@ import org.veridger.mcp.tool.AttachmentOutputs;
 import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.JsonNode;
 
 /**
  * ATA-012 & ATA-020: archived evidence on the six record tools and four batch operations.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class AttachmentRecordWireTest {
 
@@ -132,6 +135,7 @@ class AttachmentRecordWireTest {
         return result;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1129")
     @ParameterizedTest(name = "{0}")
     @MethodSource("cases")
     @DisplayName("ATA-012: " + RECORD_TOOLS_WITH_ID + " accept attachment_id of the attesting author; the history read returns it on the row of the operation's entity, and null on the others")
@@ -155,6 +159,7 @@ class AttachmentRecordWireTest {
         return cases().filter(c -> "deliverable".equals(c.entity()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1124")
     @ParameterizedTest(name = "{0}")
     @MethodSource("deliverableCalls")
     void acceptsOnlyUploadedDeliverables(Case c, McpSession session, Scenario scenario) {
@@ -184,6 +189,7 @@ class AttachmentRecordWireTest {
         assertThat(carrying(session, seed, upload.attachmentId())).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0801")
     @Test
     void failedBatchDoesNotKeepAnEarlierOperation(McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
@@ -198,6 +204,7 @@ class AttachmentRecordWireTest {
         assertThat(Ledger.receipts(scenario, key)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0812")
     @Test
     void reviewAcceptsArchivedEvidenceWithoutALocation(McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
@@ -214,6 +221,7 @@ class AttachmentRecordWireTest {
         assertThat(carrying(session, seed, uploaded)).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0808")
     @Test
     void caseEvidenceIsReadableFromTheIssueByAProjectPeer(McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
@@ -241,6 +249,7 @@ class AttachmentRecordWireTest {
                 .isEqualTo(NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0802")
     @ParameterizedTest(name = "{0}")
     @EnumSource(DeliverableTarget.class)
     @DisplayName("Deliverable files and later check evidence follow the exact target project")
@@ -281,6 +290,7 @@ class AttachmentRecordWireTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0810")
     @Test
     @DisplayName("ATA-012: the history output omits attachment_id when absent and includes it when attached")
     void readOutputHoldsTheKey(McpSession session, Scenario scenario) {
@@ -297,6 +307,7 @@ class AttachmentRecordWireTest {
         assertThat(items.get(items.size() - 1).get("attachment_id").asString()).isEqualTo(attachment);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1126")
     @ParameterizedTest(name = "{0}")
     @MethodSource("cases")
     @DisplayName("ATA-012: an id that does not exist is ARTIFACT_NOT_FOUND and nothing is written, no receipt either")
@@ -312,6 +323,7 @@ class AttachmentRecordWireTest {
         assertThat(Ledger.receipts(scenario, operationKey)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1125")
     @ParameterizedTest(name = "{0}")
     @MethodSource("cases")
     @DisplayName("ATA-012: the attachment of another author is ARTIFACT_NOT_FOUND and nothing is written")
@@ -329,6 +341,7 @@ class AttachmentRecordWireTest {
         assertThat(Ledger.receipts(scenario, operationKey)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1127")
     @ParameterizedTest(name = "{0}")
     @MethodSource("cases")
     @DisplayName("ATA-012: an id that is not a UUID is VALIDATION_FAILED naming attachment_id, and nothing is written")
@@ -343,6 +356,7 @@ class AttachmentRecordWireTest {
         assertThat(Ledger.history(session, seed.project())).hasSize(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1128")
     @ParameterizedTest(name = "{0}")
     @MethodSource("cases")
     @DisplayName("ATA-012: the same operation key with the same attachment returns the stored response; with another attachment, or without one, it is OPERATION_CONFLICT")
@@ -368,6 +382,7 @@ class AttachmentRecordWireTest {
     private static final List<String> TOOLS_WITH_ID = List.of("ledger_transition", "ledger_review",
             "ledger_review_correct", "ledger_correct", "ledger_record_deliverable", "ledger_record_case");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0805")
     @Test
     @DisplayName("The six record tools accept attachment_id; review source metadata is optional and save/link have no attachment")
     void theSchemaDeclaresAttachmentId(McpSession session) {
@@ -388,6 +403,7 @@ class AttachmentRecordWireTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0806")
     @Test
     @DisplayName("ATA-020: the operations transition, record_deliverable, record_case and correct of ledger_batch list attachment_id; save and link do not")
     void theBatchSchemaListsAttachmentIdOnFourOperations(McpSession session) {

@@ -38,12 +38,15 @@ import org.springframework.transaction.support.DefaultTransactionStatus;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * DRV-040 to DRV-045 (F3, principle 4.4): the registration file is replaced after the audit row has committed, never
  * inside its transaction. The audit row is a real row of {@code owner_audit} in the PostgreSQL of the test, the transaction a real
  * Spring transaction on it; only the commit can be made to fail.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class DriverRegistrationFileTest {
 
@@ -114,6 +117,7 @@ class DriverRegistrationFileTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0273")
     @Test
     @DisplayName("DRV-040 a committed transaction replaces the file after the commit: inside it the old file is still there, afterwards the new one, and no temporary file stays")
     void theFileIsReplacedAfterTheCommit(LedgerTestContext ctx) throws IOException {
@@ -145,6 +149,7 @@ class DriverRegistrationFileTest {
         assertThat(namesIn(file.path().getParent())).containsExactly("jdbc-driver.yaml");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0270")
     @Test
     @DisplayName("DRV-041 a commit that fails leaves the file as it was and removes the temporary file; the failure reaches the caller")
     void aFailedCommitLeavesTheFile(LedgerTestContext ctx) throws IOException {
@@ -158,6 +163,7 @@ class DriverRegistrationFileTest {
         assertThat(auditRows(ctx, 8_100_002L)).as("the row did not commit").isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0271")
     @Test
     @DisplayName("DRV-042 an audit row that cannot be written leaves the file as it was and removes the temporary file")
     void aFailedAuditRowLeavesTheFile(LedgerTestContext ctx) throws IOException {
@@ -171,6 +177,7 @@ class DriverRegistrationFileTest {
         assertThat(namesIn(file.path().getParent())).containsExactly("jdbc-driver.yaml");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0274")
     @Test
     @DisplayName("DRV-043 a move that fails after the commit is logged at ERROR and thrown (the row stays), and no temporary file is left")
     void aFailedMoveIsNotSwallowed(LedgerTestContext ctx) throws IOException {
@@ -202,6 +209,7 @@ class DriverRegistrationFileTest {
         assertThat(namesIn(directory)).as("no temporary file next to the target").containsExactly("not-a-file");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0275")
     @Test
     @DisplayName("DRV-044 register is called outside any transaction (the audit row opens its own): called inside one it refuses, because the new file would be written inside it")
     void itIsRefusedInsideATransaction(LedgerTestContext ctx) throws IOException {
@@ -215,6 +223,7 @@ class DriverRegistrationFileTest {
         assertThat(namesIn(file.path().getParent())).containsExactly("jdbc-driver.yaml");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0272")
     @Test
     @DisplayName("DRV-045 without a database there is no audit row to wait for: the file is replaced at once")
     void withoutATransactionTheFileIsReplacedAtOnce() throws IOException {

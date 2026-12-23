@@ -15,11 +15,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * SET-005: the two text files of the seed. A good file reads as it is written; a bad line is refused with the name of the file, the
  * number of the line and the reason, so no seed is ever taken from a half-valid source.
  */
+@VeridgerKind("UNIT")
 class SeedSourcesTest {
 
     private static final String HEADER = "code\tname_ko\tname_en\tdescription_ko\tdescription_en";
@@ -34,7 +36,7 @@ class SeedSourcesTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.seed.SeedSourcesBoundaryTest.codesSkipBlankLinesAndAcceptExactMaxLengths()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2649")
     @DisplayName("SET-005 the codes are read in file order as issue categories with the sort order 10, 20, ...; blank lines are "
             + "skipped and a code of 32, a name of 200 and a description of 500 characters are accepted")
     void categoriesReadInFileOrder() {
@@ -109,7 +111,7 @@ class SeedSourcesTest {
 
     @ParameterizedTest
     @MethodSource("badCategoryFiles")
-    @VeridgerCase(testRef = "org.veridger.seed.SeedSourcesBoundaryTest.codesRejectInvalidBoundaryInputs(String, String, String)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2650")
     @DisplayName("SET-005 a bad category file (header, no code, column count, empty or padded cell, code format, length, control "
             + "character, a code twice) is refused with the file, the line and the reason")
     void badCategoryFileIsRefused(String content, int line, String reason) {
@@ -118,7 +120,7 @@ class SeedSourcesTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.seed.SeedSourcesBoundaryTest.defaultsSkipBlankLinesAndAcceptExactMaxLengths()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2648")
     @DisplayName("SET-005 the defaults are read in file order and cannot be changed; blank and comment lines are skipped and a name of "
             + "64 and a value of 200 characters are accepted")
     void defaultsReadInFileOrder() {
@@ -162,7 +164,7 @@ class SeedSourcesTest {
 
     @ParameterizedTest
     @MethodSource("badDefaultsFiles")
-    @VeridgerCase(testRef = "org.veridger.seed.SeedSourcesBoundaryTest.defaultsRejectInvalidBoundaryInputs(String, String, String)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2652")
     @DisplayName("SET-005 a bad defaults file (no default, no '=', name format, empty, padded, long or controlled value, a name twice) "
             + "is refused with the file, the line and the reason")
     void badDefaultsFileIsRefused(String content, int line, String reason) {
@@ -171,7 +173,7 @@ class SeedSourcesTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.seed.SeedSourcesBoundaryTest.malformedUtf8SourcesFailWithSeedUnavailableException()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2651")
     @DisplayName("SET-005 a source that is not UTF-8 text is refused with a message that names the file, never read with "
             + "replacement characters; line feeds, carriage returns and both end a line alike")
     void unreadableSourceIsRefused() {

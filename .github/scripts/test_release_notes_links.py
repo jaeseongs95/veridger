@@ -15,6 +15,7 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 
 import release_notes_links as links
+from veridger_sdk import veridger_kind
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
@@ -27,6 +28,7 @@ def fixed(text, folder=FOLDER, tag=TAG, repository=links.DEFAULT_REPOSITORY):
     return links.rewrite(text, folder, tag, repository)
 
 
+@veridger_kind("UNIT")
 class AbsoluteLinkTest(unittest.TestCase):
     """a relative path of the note becomes a link to the same file at the tag."""
 
@@ -71,6 +73,7 @@ class AbsoluteLinkTest(unittest.TestCase):
                 links.absolute_link(target, FOLDER, TAG, "owner/name")
 
 
+@veridger_kind("UNIT")
 class RewriteTest(unittest.TestCase):
     """the links of a note in all their forms, and the text that is not a link."""
 
@@ -181,6 +184,7 @@ class RewriteTest(unittest.TestCase):
                 fixed("[a](../a.md)", repository=repository)
 
 
+@veridger_kind("UNIT")
 class PublishedNotesTest(unittest.TestCase):
     """the release notes of the repository, with the links of the files that exist."""
 
@@ -285,6 +289,7 @@ PUBLISHED_AT = {
 }
 
 
+@veridger_kind("UNIT")
 class PublishedDateTest(unittest.TestCase):
     """The date of the title of a note is the UTC date on which its release was published."""
 
@@ -328,6 +333,7 @@ class PublishedDateTest(unittest.TestCase):
                 links.check_published_date((notes / f"{tag[1:]}.md").read_text(encoding="utf-8"), published_at)
 
 
+@veridger_kind("UNIT")
 class CommandLineTest(unittest.TestCase):
     """the command line: standard output, a file, and the failures."""
 

@@ -17,6 +17,8 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.ConfigurableEnvironment;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.install.InstallOptions;
 import org.veridger.cli.install.InstallPlan;
 import org.veridger.cli.install.InstallPrompts;
@@ -30,6 +32,7 @@ import org.veridger.seed.SeedBundle;
  * every host, so on Windows (where {@code deploy/install.cmd} puts the installation below {@code C:/ProgramData/<name>}) a command
  * given as the README gives it, {@code java -jar ledger-cli.jar project-add ...}, read no settings and no secret.
  */
+@VeridgerKind("INT")
 class HostDefaultsTest {
 
     private static final String INSTANCE = "r9d0089";
@@ -58,6 +61,7 @@ class HostDefaultsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9166")
     @Test
     @DisplayName("without an option the settings directory of the tool is the one of the installer of this host: /etc/<name> on Linux, C:/ProgramData/<name>/etc on Windows; the secret directory, the driver registration and the driver directory follow it")
     void theDefaultHomeIsThatOfTheHost() {
@@ -89,6 +93,7 @@ class HostDefaultsTest {
         assertThat(environment("--ledger.secrets.instance=" + INSTANCE).getProperty(HostDefaults.INSTANCE)).isEqualTo(INSTANCE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9167")
     @Test
     @DisplayName("both kinds of host, on any host: a Linux layout gives /etc/<name> and a Windows layout gives C:/ProgramData/<name>/etc, the very paths of DeployLayout (where the installers put the installation)")
     void bothKindsOfHostFollowTheLayoutOfTheInstaller() {
@@ -132,6 +137,7 @@ class HostDefaultsTest {
         assertThat(plan.options().home()).isEqualTo(DeployLayout.WINDOWS_HOME_ROOT + "/" + INSTANCE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9168")
     @Test
     @DisplayName("a settings directory given on the command line wins over the default of the host")
     void anOptionWins() {

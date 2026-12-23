@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.history.Snapshot;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
@@ -43,9 +45,11 @@ import org.veridger.domain.value.TaskId;
  * Edge, boundary, and error-path tests for {@link TransitionOperation}, {@link LinkOperation}, and
  * {@link RecordDeliverableOperation}.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class TransitionLinkDeliverableEdgeTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8914")
     @Test
     @DisplayName("Transition validates malformed or missing IDs, unknown target states, evidence sha256, reverse merge order, and merge replay")
     void transitionValidationReverseMergeAndReplay(Scenario s) {
@@ -135,6 +139,7 @@ class TransitionLinkDeliverableEdgeTest {
         assertThat(reviews.review(reviewer, reversalCmd)).isEqualTo(reversed);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8915")
     @Test
     @DisplayName("Link handles null or unknown kinds, duplicate add, absent unlink, multi-link filtering, and latestCreator fallbacks")
     void linkEdgeCasesMultiLinkFilteringAndLatestCreatorFallbacks(Scenario s) {
@@ -247,6 +252,7 @@ class TransitionLinkDeliverableEdgeTest {
                 .isEqualTo(Scenario.REVIEWER);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8916")
     @Test
     @DisplayName("Deliverable handles soleDeliverable fallback, replay scopes, missing attachment, and completed spec/task owner transitions")
     void deliverableSoleFallbackReplayScopesAndCompletedTargets(Scenario s) {

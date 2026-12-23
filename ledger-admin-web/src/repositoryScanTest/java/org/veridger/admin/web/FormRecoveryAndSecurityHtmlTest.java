@@ -24,12 +24,15 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.servlet.i18n.AcceptHeaderLocaleResolver;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.value.AuthorId;
 
+@VeridgerKind("UNIT")
 class FormRecoveryAndSecurityHtmlTest {
 
     /** The main action of the page of a refusal when it leads to the sign-in, and when it leads to the start page. */
@@ -39,6 +42,7 @@ class FormRecoveryAndSecurityHtmlTest {
     private static final Pattern CATCH = Pattern.compile("\\bcatch\\s*[({]");
     private static final Pattern CAUGHT_NAME = Pattern.compile("catch\\s*\\(+\\s*(\\w+)\\s*\\)");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5808")
     @Test
     @DisplayName("ProjectAttrDef validation reports exact wire paths name_ko, name_en, and default_val")
     void projectAttrDefReportsExactWirePaths() {
@@ -62,6 +66,7 @@ class FormRecoveryAndSecurityHtmlTest {
                         .isEqualTo("default_val"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5809")
     @Test
     @DisplayName("SecurityErrorPages renders a refusal as HTML with its status without creating a session: a missing "
             + "sign-in leads to the sign-in, and the back button goes back in the history")
@@ -220,6 +225,7 @@ class FormRecoveryAndSecurityHtmlTest {
         return silent;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5811")
     @Test
     @DisplayName("every form that revokes, retires, prunes, clears, deletes or reverts something, or whose button is a danger "
             + "button, asks first: in the confirmation dialog, in a dialog of its own, or for a reason to be typed")

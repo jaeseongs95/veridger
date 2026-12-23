@@ -16,12 +16,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.files.InMemoryFileSystem;
 
 /**
  * A temporary file or folder is private to its owner from its first moment: rw------- and rwx------ where there are POSIX
  * permissions, an owner-only ACL settled at once where there are ACLs, and a path that is exposed after all is deleted, not handed out.
  */
+@VeridgerKind("UNIT")
 class PrivateTempTest {
 
     private static final String REF = "org.veridger.files.PrivateTempTest.";
@@ -32,7 +34,7 @@ class PrivateTempTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "posixInMemoryTempFileAndDirectoryCreationAndParentGuards()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2306")
     @DisplayName("POSIX: a temporary file is made rw------- and a folder rwx------ from their first moment; a parent that is a link, a "
             + "reparse point or a file is refused and nothing is made")
     void onPosix() throws IOException {
@@ -64,7 +66,7 @@ class PrivateTempTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "aclInMemoryTempPathsSettleAndCleanUpOnExposureFailure()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2311")
     @DisplayName("ACL: a temporary file and folder get the owner-only ACL of the account of this process; a link parent is refused; a path "
             + "that is still exposed after the settlement is deleted and the call fails")
     void onAcl() throws IOException {
@@ -96,6 +98,7 @@ class PrivateTempTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5934")
     @Test
     @DisplayName("the check of a new folder of the default temporary folder gives back that folder when its parent and itself are plain "
             + "folders, and deletes it when it is not a plain folder")
@@ -114,7 +117,7 @@ class PrivateTempTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "defaultTempParentVerificationRefusesAPathWithoutParent()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2313")
     @DisplayName("the check refuses a path that has no parent folder")
     void aPathWithoutParentIsRefused() {
         Path withoutParent = Path.of("veridger-temp-without-parent");
@@ -125,7 +128,7 @@ class PrivateTempTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "aTemporaryFileIsPrivate(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2312")
     @DisplayName("on the host a private temporary file is a new empty regular file with the prefix and suffix, private to its owner")
     void aTemporaryFileOfTheHost(@TempDir Path temp) throws IOException {
         FileProtection protection = hostProtection();
@@ -142,7 +145,7 @@ class PrivateTempTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "twoTemporaryFilesAreTwoFiles(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2308")
     @DisplayName("two temporary files of one folder are two files: a name is never used twice")
     void twoTemporaryFilesAreTwoFiles(@TempDir Path temp) throws IOException {
         Path first = PrivateTemp.file(temp, "private-", ".tmp");
@@ -153,7 +156,7 @@ class PrivateTempTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "aTemporaryFolderIsPrivate(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2307")
     @DisplayName("on the host a private temporary folder is a new empty folder in the parent, private to its owner")
     void aTemporaryFolderOfTheHost(@TempDir Path temp) throws IOException {
         FileProtection protection = hostProtection();
@@ -170,7 +173,7 @@ class PrivateTempTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "aTemporaryFolderInTheDefaultLocation()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2304")
     @DisplayName("a private temporary folder in the default temporary folder of the host is empty, has the prefix and is private")
     void aTemporaryFolderInTheDefaultLocation() throws IOException {
         Path folder = PrivateTemp.directory("ledger-test-private");

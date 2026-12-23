@@ -13,8 +13,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
 import org.springframework.core.io.ClassPathResource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** What an agent reads about {@code _hostAttestation} matches both ways of connecting: the client hook and OAuth. */
+@VeridgerKind("UNIT")
 class OAuthAgentGuidanceTest {
 
     private static ResourceBundle bundle(String name) throws IOException {
@@ -23,6 +26,7 @@ class OAuthAgentGuidanceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6583")
     @Test
     @DisplayName("ODX-06: the server instructions and the description of _hostAttestation (English and Korean) say that a hook "
             + "client gets it from the hook and an OAuth client leaves it out, and that the writes of an OAuth client act as "

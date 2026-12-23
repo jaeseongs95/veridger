@@ -9,12 +9,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.TextRule;
 
 /** The texts of a deliverable. */
+@VeridgerKind("UNIT")
 class DeliverableTest {
 
     private static void assertRefusedAt(Runnable call, String path) {
@@ -27,7 +29,7 @@ class DeliverableTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.DeliverableTextLimitsTest.deliverableRefLimit()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2150")
     @DisplayName("DOM-029: a deliverable_ref of 300 characters is accepted and one of 301 is VALIDATION_FAILED at deliverable_ref; blank is REQUIRED")
     void deliverableRefLimit() {
         assertThat(TextRule.DELIVERABLE_REF.required("r".repeat(300))).hasSize(300);
@@ -39,7 +41,7 @@ class DeliverableTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.DeliverableTextLimitsTest.locationLimit()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2148")
     @DisplayName("DOM-029: a location of 300 characters is accepted and one of 301 is VALIDATION_FAILED at location; blank is no location")
     void locationLimit() {
         assertThat(TextRule.LOCATION.optional("l".repeat(300))).hasSize(300);
@@ -48,7 +50,7 @@ class DeliverableTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.DeliverableTextLimitsTest.koreanTextCountsCharacters()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2149")
     @DisplayName("DOM-029: Korean text counts characters, not bytes: 300 Korean characters are accepted for both fields and 301 are refused")
     void koreanTextCountsCharacters() {
         assertThatCode(() -> TextRule.DELIVERABLE_REF.required("가".repeat(300))).doesNotThrowAnyException();

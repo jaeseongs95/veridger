@@ -12,6 +12,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -71,6 +73,7 @@ import org.veridger.testing.TestOwners;
 /**
  * Boundary tests for {@link WorkRuleReadService} and {@link WorkRuleCheckGate}.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class WorkRuleReadBoundaryTest {
 
@@ -94,6 +97,7 @@ class WorkRuleReadBoundaryTest {
                 null, null, overrides, sortOrder, title, body);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8890")
     @Test
     @DisplayName("readRules validates format/lang/markdown-conflicts/since_rev and filters by phase, role, and revision diffs")
     void readRulesValidationFiltersAndSinceRevDiff(Scenario s) {
@@ -227,6 +231,7 @@ class WorkRuleReadBoundaryTest {
         return saved;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8891")
     @Test
     @DisplayName("noticesFor, headSummaries, acks, unackedAuthorCount, violations, beforeReleaseChecklist, and proposal enrichment")
     void noticesAcksViolationsChecklistAndProposalEnrichment(Scenario s) {
@@ -350,6 +355,7 @@ class WorkRuleReadBoundaryTest {
         assertThat(read.proposalsOfProject(s.projectId(), null)).hasSize(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8892")
     @Test
     @DisplayName("ruleCheckTable covers PASS/NA/STALE_VER/WAIVED/MISSING/empty-required and WorkRuleCheckGate supports batch waivers")
     void ruleCheckTableMatrixAndBatchWaiver(Scenario s) {

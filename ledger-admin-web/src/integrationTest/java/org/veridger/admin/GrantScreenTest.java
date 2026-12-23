@@ -29,12 +29,15 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.util.MultiValueMap;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ADM-064 to ADM-076 (v4.0.0 direct session grants): the grant screen issues, syncs, and revokes scopes directly for
  * {@code <vendor>:<session_id>} authors after the owner signs in, enforcing CSRF and recording every operation in
  * {@code owner_audit} without per-session keys or Bearer tokens.
  */
+@VeridgerKind("INT")
 @AdminTest
 class GrantScreenTest {
 
@@ -67,6 +70,7 @@ class GrantScreenTest {
         return Form.of("author", author, "alias", "Test session", "project", project.project(), "scopes", "issue_create", "scopes", "task_create");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7688")
     @Test
     @DisplayName("ADM-065: granting scopes to a session succeeds in one step without session-key or token registration")
     void adm065_directGrantSucceedsInOneStep() throws Exception {
@@ -81,6 +85,7 @@ class GrantScreenTest {
         assertThat(grants.live(author)).allMatch(g -> "user:owner".equals(g.grantedBy().value()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7689")
     @Test
     @DisplayName("ADM-069: a refused grant for an unknown project leaves zero grants and zero audit rows; retrying with a real project succeeds")
     void adm069_retryAfterARefusedGrant() throws Exception {
@@ -100,6 +105,7 @@ class GrantScreenTest {
         assertThat(grants.live(author)).extracting(g -> g.scope().token()).containsExactly("issue_create");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7690")
     @Test
     @DisplayName("ADM-067: grant, revoke and a common code change are recorded with the signed-in owner (token:owner), not with the fixed role")
     void adm067_auditActorOfTheToken() throws Exception {
@@ -123,6 +129,7 @@ class GrantScreenTest {
         assertThat(grants.live(author)).allMatch(g -> "user:owner".equals(g.grantedBy().value()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7691")
     @Test
     void sessionAliasIsRequiredAndUpdatesTheDisplayOfExistingRecords() throws Exception {
         Seeded project = seeds.project();
@@ -152,6 +159,7 @@ class GrantScreenTest {
                 .andReturn().getResponse().getContentAsString()).contains(">Updated alias</td>");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7692")
     @Test
     void fullRevocationKeepsTheSessionAndRegrantUsesANewGeneration() throws Exception {
         Seeded project = seeds.project();
@@ -194,6 +202,7 @@ class GrantScreenTest {
                 .getResponse().getContentAsString()).contains(">Review team one<").doesNotContain(">Review team two<");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7693")
     @Test
     void scopedAliasReadReturnsOnlyTheRequestedAuthorsAcrossBatches() {
         Seeded project = seeds.project();
@@ -223,6 +232,7 @@ class GrantScreenTest {
                 .getContentAsString();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7694")
     @Test
     @DisplayName("ADM-076: adding a project is recorded in the owner audit trail with the signed-in owner")
     void adm076_aNewProjectIsAudited() throws Exception {
@@ -238,6 +248,7 @@ class GrantScreenTest {
                 .containsExactly("PROJECT_ADDED token:owner code=AUDITP" + number);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7695")
     @Test
     @DisplayName("ADM-077: mutating /grants endpoints enforce CSRF (403 without token) and retired key/token/preview routes are gone")
     void adm077_csrfEnforcedAndRetiredRoutesGone() throws Exception {

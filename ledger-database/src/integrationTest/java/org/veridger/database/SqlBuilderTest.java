@@ -26,12 +26,15 @@ import org.veridger.database.support.ReportingDataSource;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * SQB-002 to SQB-006: {@link SqlBuilder} without a real database, on a DataSource whose connection reports a given product name
  * (the connection to the real PostgreSQL is SqlBuilderConnectionTest). PostgreSQL is the one product the builder writes SQL for:
  * every statement is PostgreSQL's, and a connection of any other product gets none.
  */
+@VeridgerKind("INT")
 class SqlBuilderTest {
 
     private static final List<String> COLUMNS = List.of("project_id", "kind_code", "next_no");
@@ -80,6 +83,7 @@ class SqlBuilderTest {
                 .isEqualTo(statement + " ORDER BY id FETCH FIRST ? ROWS ONLY");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0503")
     @Test
     @DisplayName("SQB-002 the product is read from the connection once; later calls do not ask the database again")
     void theProductIsResolvedOnce() throws SQLException {
@@ -121,6 +125,7 @@ class SqlBuilderTest {
         verify(database.metaData(), times(all.size())).getDatabaseProductName();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0504")
     @Test
     @DisplayName("SQB-003 requireSame accepts a PostgreSQL URL whose connection reports PostgreSQL, and refuses a connection of another product with both named")
     void requireSameComparesTheConfiguredAndTheConnectedProduct() {

@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentStore;
@@ -42,6 +44,7 @@ import org.veridger.domain.rule.UploadState;
  * reaper after the plan) ends it with an error and a rollback. The transaction must not take its own earlier writes (the first row of
  * the bundle, completed a moment before) for a finish that somebody else committed.
  */
+@VeridgerKind("INT")
 @AttachmentContext
 class UploadCompleteTest {
 
@@ -59,6 +62,7 @@ class UploadCompleteTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8785")
     @Test
     @DisplayName("a row of the bundle that is gone while the bundle is completed fails the completion and rolls it back: no Finished without files, no half completed bundle")
     void aGoneRowFailsTheCompletion(Scenario s) {

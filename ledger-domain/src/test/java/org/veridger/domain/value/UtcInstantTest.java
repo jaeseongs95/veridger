@@ -8,14 +8,16 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
 
 /** DOM-034: a time a caller gives, with a zone, and its text in UTC. */
+@VeridgerKind("UNIT")
 class UtcInstantTest {
 
     @DisplayName("DOM-034: time input needs a zone and output ends in z")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ValuesTest.dom034_timeInputNeedsAZoneAndOutputEndsInZ()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2224")
     void dom034_timeInputNeedsAZoneAndOutputEndsInZ() {
         UtcInstant z = UtcInstant.parse("t", "2026-11-05T10:00:00Z");
         UtcInstant offset = UtcInstant.parse("t", "2026-11-05T19:00:00+09:00");

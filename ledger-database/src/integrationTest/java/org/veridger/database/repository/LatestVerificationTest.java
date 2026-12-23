@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.VerificationQueryRepository.Counts;
 import org.veridger.database.repository.VerificationQueryRepository.Filter;
 import org.veridger.database.repository.VerificationQueryRepository.Row;
@@ -51,6 +52,7 @@ import org.veridger.domain.value.OperationKey;
  * The list and the counts of the latest records of the targets name exactly the records that a completion is decided on
  * ({@link VerificationRepository#latestStanding}), whichever filters narrow them.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class LatestVerificationTest {
 

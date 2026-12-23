@@ -56,6 +56,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ADM-041, DRV-015, DRV-016, ADM-063: the driver page of the console. It was a page of the setup mode; the setup mode now
@@ -65,6 +67,7 @@ import org.springframework.util.MultiValueMap;
  * driver whether it accepts the URL and never connects). As the console has a database, the registration is an audit row of
  * the owner's trail instead of the log line of the setup mode (ADM-072, DriverAuditTest).
  */
+@VeridgerKind("INT")
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, properties = {AdminTestSettings.TOKEN_PROPERTY,
     AdminTestSettings.AGENT_TOKEN_PROPERTY, AdminTestSettings.NO_GLOBAL_CAP, AdminTestSettings.INSECURE_COOKIE,
@@ -159,6 +162,7 @@ class DriverPageTest {
                 new Invalid("no class given", jar, ""));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7627")
     @Test
     @DisplayName("ADM-063: the failure of a refused jar or class tells the client nothing about the file: the same text for "
             + "every cause, no path in it (JSON client and browser page), the specific reason only in the server log")
@@ -196,6 +200,7 @@ class DriverPageTest {
         assertThat(output.getAll()).as("the specific reason is in the server log").contains("missing-63.jar");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7628")
     @ParameterizedTest
     @MethodSource("invalidRegistrations")
     @DisplayName("ADM-041/DRV-015: an invalid registration is 400 DRIVER_INVALID, needs the CSRF token and stores nothing "
@@ -215,6 +220,7 @@ class DriverPageTest {
         assertThat(auditRows()).as("no audit row of a refused registration").isEqualTo(rows);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7629")
     @Test
     @DisplayName("ADM-041/DRV-016: a valid registration is stored with the SHA-256 of the jar and the page says it takes effect "
             + "after the restart; the file is what Spring Boot binds to ledger.jdbc.driver; the audit row names the owner")

@@ -21,6 +21,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hookclient.ResidentAddress;
 import tools.jackson.databind.JsonNode;
 
@@ -35,6 +37,7 @@ import tools.jackson.databind.JsonNode;
  * are tested in {@link ResidentProgramTest}; the pass-through answer and the silence for an empty input of each host in
  * {@link StartupOutputTest}, {@code ClientCommandEmptyInputTest} of the client module and {@link ConfigurationIsolationTest}.
  */
+@VeridgerKind("CLI")
 @ExtendWith(HookExtension.class)
 class JarProcessTest {
 
@@ -61,6 +64,7 @@ class JarProcessTest {
         assertThat(run.document()).isEqualTo(host.denied(Refusal.RESERVED_FIELD));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1373")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-016 real jar: a stamped answer is one line of JSON, stderr is empty, exit 0, and its token verifies with the key in the key folder")
@@ -74,6 +78,7 @@ class JarProcessTest {
         assertThat(run.document()).isEqualTo(host.allowed(KOREAN_INPUT, stamp.token()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1374")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-016 real jar: Claude malformed JSON exits 2 with a stderr message and empty stdout; Codex and Antigravity deny on stdout, exit 0")
@@ -86,6 +91,7 @@ class JarProcessTest {
             "-Dfile.encoding=windows-949", "-Dstdout.encoding=windows-949", "-Dstderr.encoding=windows-949",
             "-Dsun.jnu.encoding=windows-949", "-Dstdin.encoding=windows-949", "-Duser.language=tr", "-Duser.country=TR");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1375")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-015 with another JVM default charset, locale and LC_ALL=C the output is the same UTF-8 text (the token, which differs with every signing time, is masked)")
@@ -116,6 +122,7 @@ class JarProcessTest {
         return run.out().replace(token, "<token>");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1376")
     @Test
     @DisplayName("HK-014 a 1 MB body through the real jar is signed and answered by the running program, twice (changed in 15.0.0: that the body is carried within the budget of a host call without a wait is HTD-06 on the clock of the test)")
     void oneMegabyteThroughTheJar(HookJar jar) throws IOException {
@@ -161,6 +168,7 @@ class JarProcessTest {
     static final String USAGE =
             "usage: java -jar ledger-client-hook.jar <claude|codex|antigravity> | host-key <server>";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1377")
     @ParameterizedTest
     @MethodSource("invalidArguments")
     @DisplayName("HK-020 the argument must be exactly claude, codex or antigravity (or host-key with a server): anything else exits 2 with the usage on stderr and nothing on stdout")
@@ -179,6 +187,7 @@ class JarProcessTest {
         assertThat(jar.keyDirectory()).as("no key is created for a usage error").doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1378")
     @Test
     @DisplayName("HK-021 on a JDK older than 25 the JVM refuses the client jar with UnsupportedClassVersionError (69.0), and the call is not answered (needs LEDGER_HOOK_OLDER_JAVA)")
     void olderJdkFailsClearly(HookJar jar) throws IOException {
@@ -214,6 +223,7 @@ class JarProcessTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1379")
     @Test
     @DisplayName("REM-008 ( / BLOCKING-L4; changed by; changed in 15.0.0: four concurrent host calls that find no program start one, on the clock of the test, is HTD-05): four light clients started at once as separate processes, with no resident program running (the recovery after a restart of the PC), take the start path (the word start) and start exactly one resident program through the startup lock between processes; then 4 concurrent calls are each answered with a valid attested answer by that same program")
     void rem008_concurrentStartsStartOneResidentProgram(HookJar jar) throws Exception {

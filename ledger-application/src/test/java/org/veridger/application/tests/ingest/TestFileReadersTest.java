@@ -18,6 +18,8 @@ import java.util.stream.IntStream;
 import java.util.zip.GZIPOutputStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.ingest.JUnitXmlReader.XmlCase;
 import org.veridger.application.tests.ingest.TestRecord.ResultLine;
 import org.veridger.application.tests.ingest.TestRecord.TestLine;
@@ -25,6 +27,7 @@ import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestResultPart;
 
+@VeridgerKind("UNIT")
 class TestFileReadersTest {
 
     /** A text that stands for what a file holds: no refusal and no record may carry it. */
@@ -104,6 +107,7 @@ class TestFileReadersTest {
             </testsuite></testsuites>
             """;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0575")
     @Test
     @DisplayName("TCM-ING-01 Surefire XML: each case number has the result of its test, a test of two cases gives two, one without a number gives none; a flaky failure passes on a retry, rerun failures add attempts, and only the message is kept, never the trace or the output")
     void surefire() {
@@ -124,6 +128,7 @@ class TestFileReadersTest {
         assertThat(results.toString()).doesNotContain(SECRET, "CartTest.java");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0578")
     @Test
     @DisplayName("TCM-ING-02 Gradle, jest-junit and pytest XML: a test written twice is one retry and keeps the number of either, two rows of one case are its parts and the one that passes hides no failure, a pytest rerun counts")
     void otherReporters() throws IOException {
@@ -198,6 +203,7 @@ class TestFileReadersTest {
                 .isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0577")
     @Test
     @DisplayName("TCM-ING-03 the converted results write and read back as the same v3 manifest lines, parts included, byte for byte the same each time")
     void roundTrip() throws IOException {
@@ -222,6 +228,7 @@ class TestFileReadersTest {
         assertThat(first).contains("\"flaky\":true,\"attempts\":2,\"duration_ms\":1234500");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0579")
     @Test
     @DisplayName("TCM-ING-04 XXE, billion laughs and any document type are refused before an entity is read, and the refusal holds no text of the file")
     void doctypeIsRefused() {
@@ -246,6 +253,7 @@ class TestFileReadersTest {
                 .isEqualTo(IngestProblem.MALFORMED_XML);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0574")
     @Test
     @DisplayName("TCM-ING-05 deep nesting, too many attributes, too many cases and a root that is no test suite are refused; an oversized text is cut, not kept whole")
     void xmlLimits() {
@@ -273,6 +281,7 @@ class TestFileReadersTest {
         assertThat(cases.getFirst().message()).hasSize(2000);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0580")
     @Test
     @DisplayName("TCM-ING-06 a gzip bomb stops at the expansion limit, a file over 64 MiB is refused, and a gzip file within the limits reads like the plain one")
     void compression() throws IOException {
@@ -309,6 +318,7 @@ class TestFileReadersTest {
                         e -> assertThat(e.problem()).isEqualTo(IngestProblem.UNKNOWN_SYNTAX));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0573")
     @Test
     @DisplayName("TCM-ING-07 manifest v3: bad UTF-8, a field named twice (also inside a nested object), a missing or another format version and an unknown kind are refused with the line")
     void manifestRefusals() {
@@ -340,6 +350,7 @@ class TestFileReadersTest {
         assertProblem(header + "{\"format_version\":3,\"kind\":\"result\",\"outcome\":\"PASS\"}", IngestProblem.BAD_KEY);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0576")
     @Test
     @DisplayName("TCM-ING-08 manifest v3: a project field, a name or a number given twice, a number of another kind, deep nesting and long strings are refused; a message masks ledger ids, and a field of a later version is skipped")
     void manifestLimits() {

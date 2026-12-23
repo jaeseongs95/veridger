@@ -14,6 +14,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.context.support.ResourceBundleMessageSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.RecordingOutput;
 import org.veridger.domain.rule.Deprecation;
@@ -25,6 +27,7 @@ import org.veridger.domain.rule.Deprecations;
  * the release that deprecated it, the major version that removes it and its replacement; the deprecations of this release
  * name commands and options that exist.
  */
+@VeridgerKind("UNIT")
 @ExtendWith(EnglishMessages.class)
 class CliDeprecationWarningTest {
 
@@ -86,6 +89,7 @@ class CliDeprecationWarningTest {
         return output.warnings();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6223")
     @Test
     @DisplayName("CMP-21 a deprecated command and its deprecated option warn, each once, and the command runs as before; an option deprecated for another command does not warn")
     void aDeprecatedCommandAndOptionWarnAndRun() {
@@ -99,6 +103,7 @@ class CliDeprecationWarningTest {
         assertThat(command.runs).containsExactly("a");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6224")
     @Test
     @DisplayName("CMP-21 a command that is not deprecated runs without a warning, also with an option of the same name as a deprecated one of another command")
     void anotherCommandDoesNotWarn() {
@@ -107,6 +112,7 @@ class CliDeprecationWarningTest {
         assertThat(command.runs).containsExactly("");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6225")
     @Test
     @DisplayName("CMP-22 every command and option that this release deprecates is a command and an option of ledger-cli")
     void theDeprecationsOfThisReleaseNameRealCommands() {

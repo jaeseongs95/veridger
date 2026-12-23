@@ -17,6 +17,8 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.UtcSessionCheck;
 import org.veridger.database.time.JvmZone;
 
@@ -29,6 +31,7 @@ import org.veridger.database.time.JvmZone;
  * <p>The zone of a JVM is read once, so the test starts a child JVM that runs what an entry point runs. Its host zone is not UTC:
  * it is {@code Asia/Seoul}, given by the same property the operating system's zone becomes.
  */
+@VeridgerKind("CLI")
 class JvmZoneTest {
 
     /** What the entry point of a program does first, and then the check of the database layer; the zone goes into the given file. */
@@ -69,6 +72,7 @@ class JvmZoneTest {
         return new Ran(process.exitValue(), output);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1396")
     @Test
     @DisplayName("a program whose host zone is Asia/Seoul runs in UTC after the entry point has pinned the zone: the database layer's JVM zone check passes")
     void theEntryPointPinsUtcWhateverTheHostZoneIs() throws Exception {
@@ -79,6 +83,7 @@ class JvmZoneTest {
         assertThat(zone).hasContent("UTC");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1397")
     @Test
     @DisplayName("the check itself is kept: a JVM whose zone is not UTC and that did not pin it is still refused (JVM_ZONE_NOT_UTC)")
     void theCheckStillRefusesAnUnpinnedZone() throws Exception {

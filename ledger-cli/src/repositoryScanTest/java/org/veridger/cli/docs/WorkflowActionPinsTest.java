@@ -17,12 +17,15 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Every action of every workflow of the repository is pinned to a full commit, as the signing workflow always did. So a
  * moved or stolen tag of an action cannot change what the checks and the release verification run. The rule is
  * read from the text of the files; the same helpers run on small samples, so that the rule is shown to catch what it says.
  */
+@VeridgerKind("UNIT")
 class WorkflowActionPinsTest {
 
     private static final String WORKFLOWS = ".github/workflows";
@@ -83,6 +86,7 @@ class WorkflowActionPinsTest {
         return Repository.files(WORKFLOWS, ".yml");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6215")
     @Test
     @DisplayName("every external action of every workflow file is pinned to a full commit with its version as a comment")
     void everyActionOfEveryWorkflowIsPinned() {
@@ -100,6 +104,7 @@ class WorkflowActionPinsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6216")
     @Test
     @DisplayName("one repository of actions is pinned to one commit in all workflows")
     void oneActionRepositoryHasOneCommit() {
@@ -110,6 +115,7 @@ class WorkflowActionPinsTest {
         commits.forEach((repository, shas) -> assertThat(shas).as("commits of %s", repository).hasSize(1));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6217")
     @Test
     @DisplayName("a tag, a branch, a short or upper case commit, a missing or incomplete version comment and a docker image are named, a pinned action, a local workflow and the list form are not")
     void unpinnedActionsAreNamed() {
@@ -177,6 +183,7 @@ class WorkflowActionPinsTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6218")
     @Test
     @DisplayName("the commits are grouped by action repository, a path of an action does not split it, two commits of one repository are visible")
     void commitsAreGroupedByRepository() {

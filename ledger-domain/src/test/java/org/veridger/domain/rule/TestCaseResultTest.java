@@ -13,8 +13,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The result of a test case in one run, and how the files of the run that hold the same case are merged. */
+@VeridgerKind("UNIT")
 class TestCaseResultTest {
 
     private static TestResultPart part(@Nullable String variant, @Nullable String name, TestOutcome outcome) {

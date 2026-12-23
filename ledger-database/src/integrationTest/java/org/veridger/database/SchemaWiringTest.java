@@ -27,6 +27,8 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.transaction.autoconfigure.TransactionAutoConfiguration;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * SCH-031: the schema services are components found by the scan of their configuration (not {@code @Bean} methods), and
@@ -34,6 +36,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  * on demand, the web applications import the guard and refuse to start on a schema that is not up to date. Tested with the
  * Spring Boot {@code ApplicationContextRunner} on the PostgreSQL of the test PC (a schema of its own per test).
  */
+@VeridgerKind("INT")
 class SchemaWiringTest {
 
     private static ApplicationContextRunner runner(DataSource pool, Class<?> configuration) {
@@ -50,6 +53,7 @@ class SchemaWiringTest {
                 .withPropertyValues("ledger.schema.name=" + schema, "ledger.schema.require-utc=false");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0110")
     @Test
     @DisplayName("SCH-031 / TXD-011 / RUN-029 the schema configuration makes the four services and no guard")
     void theServicesAreComponentsAndThereIsNoGuard() {
@@ -69,6 +73,7 @@ class SchemaWiringTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0111")
     @Test
     @DisplayName("SCH-031 the guard configuration adds the guard: it stops the start on a database that was never migrated (SCHEMA_HISTORY_MISSING) and lets an up-to-date schema start")
     void theGuardStopsOrLetsTheApplicationStart() {

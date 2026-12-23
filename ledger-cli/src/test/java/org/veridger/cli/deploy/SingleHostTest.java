@@ -14,6 +14,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 
@@ -21,6 +23,7 @@ import org.veridger.cli.UsageException;
  * PCS-020 to PCS-022: {@code --mcp-host} and {@code --admin-host} are one host name each (the name the operator's reverse proxy
  * passes in {@code Host}); the loopback names are always allowed; no list, no site and no renewal unit exist (PCS-002).
  */
+@VeridgerKind("UNIT")
 class SingleHostTest {
 
     private static Map<String, String> plain() {
@@ -37,6 +40,7 @@ class SingleHostTest {
 
     private static final String LOOPBACK = "    allowed-hosts:\n      - '127.0.0.1'\n      - 'localhost'\n";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6322")
     @Test
     @DisplayName("PCS-021 no public name: the allowed hosts of both services are the two loopback names, and no passkey block is written")
     void pcs021_noName() {
@@ -47,6 +51,7 @@ class SingleHostTest {
                 .doesNotContain("passkey:");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6323")
     @Test
     @DisplayName("PCS-021 one name for each service: the loopback names first, then that name once; the name of the other service is never in the settings of a service")
     void pcs021_oneNameForEachService() {
@@ -61,6 +66,7 @@ class SingleHostTest {
                 .doesNotContain("mcp.example.org");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6324")
     @Test
     @DisplayName("PCS-021 --mcp-host without --admin-host: the MCP server allows its name, the admin web keeps the loopback names")
     void pcs021_theMcpNameAlone() {
@@ -72,6 +78,7 @@ class SingleHostTest {
         assertThat(file(files, "/etc/veridger/admin.yaml")).contains(LOOPBACK + "    driver-file:");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6325")
     @Test
     @DisplayName("PCS-022 --admin-host: the relying party id of the passkeys is the name and the one origin is https:// that name")
     void pcs022_thePasskeyOfTheAdminName() {
@@ -82,6 +89,7 @@ class SingleHostTest {
                 "    passkey:\n      rp-id: 'admin.example.org'\n      origins:\n        - 'https://admin.example.org'\n");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6326")
     @Test
     @DisplayName("PCS-002 the files are the two service definitions and the three settings files: no nginx site and no renewal unit or timer, for either name option")
     void pcs002_noSiteAndNoRenewal() {
@@ -108,6 +116,7 @@ class SingleHostTest {
                 Arguments.of(DeployOptions.ADMIN_HOST, "mcp.example.org"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6327")
     @ParameterizedTest
     @MethodSource("badNames")
     @DisplayName("PCS-020 / a comma list, an empty entry or value, a name that is not plain, a name longer than 253 characters and a name of both options are refused naming the option, never the value")
@@ -123,6 +132,7 @@ class SingleHostTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6328")
     @Test
     @DisplayName("PCS-002 the options of the site and of the certificate are no options of the installer commands any more")
     void pcs002_noSiteOptions() {

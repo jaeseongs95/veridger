@@ -16,6 +16,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.history.Change;
@@ -37,6 +39,7 @@ import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.HistoryOp;
 
 /** SVC-LNK-01 to SVC-LNK-11: links and unlinks across issues, specs, tasks, criteria and relations. */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class LinkTest {
 
@@ -45,6 +48,7 @@ class LinkTest {
                 Scenario.REASON, remove));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8343")
     @Test
     @DisplayName("SVC-LNK-01: a relation is one link whatever the order of its two issues")
     void lnk01_relationOrder(Scenario s) {
@@ -61,6 +65,7 @@ class LinkTest {
                 .containsExactly(Map.entry("kind", new Change(null, "same_family")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8344")
     @Test
     @DisplayName("LDIR-04: a directed relation (caused_by, blocks) keeps the ends in the order of the caller, and the other order is another relation")
     void ldir04_directedRelationKeepsTheCallersOrder(Scenario s) {
@@ -78,6 +83,7 @@ class LinkTest {
         assertThat(blocks.id()).isEqualTo(i2.id() + "|" + i1.id() + "|blocks");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8345")
     @Test
     @DisplayName("LDIR-05: an unlink finds a directed relation with the same rule that stored it, and keeps the removed row")
     void ldir05_unlinkOfADirectedRelation(Scenario s) {
@@ -95,6 +101,7 @@ class LinkTest {
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_relation WHERE kind = 'caused_by' AND a IN (?, ?)").param(i1.id()).param(i2.id()).query(Long.class).single()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8346")
     @ParameterizedTest
     @ValueSource(strings = {"same_site", "same_family", "same_work_unit", "regression_of"})
     @DisplayName("LDIR-06: a relation kind without a direction (same_site, same_family, same_work_unit, regression_of) is one relation in either order and is stored in canonical order")
@@ -109,6 +116,7 @@ class LinkTest {
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_relation WHERE kind = ? AND a IN (?, ?)").param(kind).param(i1.id()).param(i2.id()).query(Long.class).single()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8347")
     @Test
     @DisplayName("LDIR-07: a relation kind added later declares its direction, and a retired directed kind is still unlinked in the stored order")
     void ldir07_newDirectedKind(Scenario s) {
@@ -129,6 +137,7 @@ class LinkTest {
         assertThat(link(s, plain, i2.id(), i1.id(), null).id()).isEqualTo(i1.id() + "|" + i2.id() + "|" + plain);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8348")
     @Test
     @DisplayName("LDIR-09: the direction of a relation kind cannot change while relations of it are stored")
     void ldir09_directionInUse(Scenario s) {
@@ -154,6 +163,7 @@ class LinkTest {
                 null, "GIVEN"), TestOwners.OWNER), "direction", ValidationReason.EXISTS_ONLY_FOR, "RELATION_KIND");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8349")
     @Test
     @DisplayName("SVC-LNK-02: issue_task, issue_spec and spec_task links and unlinks")
     void lnk02_workLinks(Scenario s) {
@@ -175,6 +185,7 @@ class LinkTest {
         return Stream.of("criterion_task", "criterion_issue", "criterion_spec");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8350")
     @ParameterizedTest
     @MethodSource("criterionKinds")
     @DisplayName("SVC-LNK-03: a criterion is linked to a task, an issue or a spec")
@@ -187,6 +198,7 @@ class LinkTest {
         assertThat(result.id()).isEqualTo(c.id() + "|" + target.id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8351")
     @Test
     @DisplayName("SVC-LNK-04: an unknown kind lists the kinds that exist")
     void lnk04_unknownKind(Scenario s) {
@@ -198,6 +210,7 @@ class LinkTest {
                 "criterion_issue", "criterion_spec");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8352")
     @Test
     @DisplayName("SVC-LNK-05: an inactive relation kind is refused for a new link")
     void lnk05_inactiveKind(Scenario s) {
@@ -208,6 +221,7 @@ class LinkTest {
         Expect.fails(() -> link(s, "old_kind", i1.id(), i2.id(), null), ValidationCode.CODE_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8353")
     @Test
     @DisplayName("SVC-LNK-06: removing a link records an UNLINK and keeps the removed row")
     void lnk06_remove(Scenario s) {
@@ -245,6 +259,7 @@ class LinkTest {
                         s.issueId(9), Scenario.REASON, null)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8354")
     @ParameterizedTest
     @MethodSource("missing")
     @DisplayName("SVC-LNK-07: a link to an unknown issue, spec, task or criterion")
@@ -256,6 +271,7 @@ class LinkTest {
                 LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8355")
     @Test
     @DisplayName("SVC-LNK-08: a relation between an issue and itself")
     void lnk08_self(Scenario s) {
@@ -263,6 +279,7 @@ class LinkTest {
         Expect.refused(() -> link(s, "blocks", i.id(), i.id(), null), "b", ValidationReason.MUST_DIFFER_FROM, "a");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8356")
     @ParameterizedTest
     @ValueSource(strings = {"same_site", "caused_by", "blocks", "same_family", "same_work_unit", "regression_of"})
     @DisplayName("SVC-LNK-09: every seeded relation kind is accepted")
@@ -272,6 +289,7 @@ class LinkTest {
         assertThat(link(s, kind, i1.id(), i2.id(), null).id()).endsWith("|" + kind);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8357")
     @Test
     @DisplayName("SVC-LNK-10: a code added with code-set is usable at once, without a restart")
     void lnk10_newKind(Scenario s) {
@@ -282,6 +300,7 @@ class LinkTest {
         assertThat(link(s, "test_relation", i1.id(), i2.id(), null).id()).endsWith("|test_relation");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8358")
     @Test
     @DisplayName("SVC-LNK-11: ids that contain the separator do not collide")
     void lnk11_pipeInIds(Scenario s) {
@@ -293,6 +312,7 @@ class LinkTest {
         assertThat(link(s, "issue_task", i.id(), pipeTask, true).removed()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8359")
     @Test
     @DisplayName("SVC-LNK-11: two criterion links whose ids split differently are both stored")
     void lnk11_aliasingPairs(Scenario s) {

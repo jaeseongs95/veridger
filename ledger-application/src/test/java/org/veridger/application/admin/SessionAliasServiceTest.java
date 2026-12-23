@@ -13,11 +13,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.database.repository.LedgerSessionRepository;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.testing.TestOwners;
 
+@VeridgerKind("UNIT")
 class SessionAliasServiceTest {
 
     @ParameterizedTest

@@ -39,10 +39,12 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.testing.files.InMemoryFileSystem;
 
 /** The failures of the directory stream boundary, with a stream that fails where a test asks for it, so on every host. */
+@VeridgerKind("UNIT")
 class SecureDirectoryStreamPinnedDirectoryTest {
 
     /** The stream of paths as a type of its own, which a proxy can implement. */

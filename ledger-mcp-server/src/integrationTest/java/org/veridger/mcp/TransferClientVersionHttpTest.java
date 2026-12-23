@@ -9,6 +9,7 @@ import java.net.http.HttpResponse;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
@@ -25,6 +26,7 @@ import tools.jackson.databind.JsonNode;
  * {@code CLIENT_VERSION_UNSUPPORTED} and the major version of the server, after the ticket was proven and before anything
  * of the transfer was stored; a client of the same major version and another minor or patch version is served.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class TransferClientVersionHttpTest {
 

@@ -13,6 +13,8 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.mcp.config.LedgerMcpProperties;
 import org.veridger.mcp.support.BrowserHttp;
@@ -24,6 +26,7 @@ import org.veridger.mcp.support.RawHttp.Reply;
  * Turning OAuth on does not turn dynamic client registration on: without {@code ledger.mcp.oauth.dcr-enabled} the
  * registration endpoint does not answer and the authorization server metadata does not name it.
  */
+@VeridgerKind("INT")
 @McpServerTest
 @TestPropertySource(properties = {
     "ledger.test.context=mcp-oauth-dcr-default",
@@ -50,6 +53,7 @@ class OAuthDcrDefaultOffTest {
     @Autowired
     private OAuthAdminService admin;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0991")
     @Test
     @DisplayName("OAS-12: with OAuth on and dynamic registration not set, registration is off: POST /oauth/register is 404 regardless of Content-Type or body syntax and registers nothing, and the authorization server metadata has no registration_endpoint")
     void dynamicRegistrationIsOffByDefault(RawHttp http) {

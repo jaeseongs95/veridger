@@ -21,17 +21,21 @@ import java.util.Random;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.domain.value.Sha256;
 
 /** Boundary, multi-chunk, concurrent-modification, and unreadable-stream tests for {@link PreparedFile}. */
+@VeridgerKind("UNIT")
 class PreparedFileBoundaryTest {
 
     @TempDir
     Path tmp;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6246")
     @Test
     @DisplayName("measures a multi-chunk file and falls back to application/octet-stream for unknown extensions")
     void measuresMultiChunkFileWithUnknownExtension() throws IOException {
@@ -47,6 +51,7 @@ class PreparedFileBoundaryTest {
         assertThat(prepared.mediaType()).isEqualTo("application/octet-stream");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6247")
     @Test
     @DisplayName("falls back to path string when a regular file path has no file name component")
     void fallsBackToPathStringWhenFileNameIsNull() throws IOException {
@@ -63,6 +68,7 @@ class PreparedFileBoundaryTest {
         assertThat(prepared.mediaType()).isEqualTo("application/octet-stream");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6248")
     @Test
     @DisplayName("rejects a file whose input stream fails with IOException during measurement, keeping the failure as the cause")
     void rejectsUnreadableInputStreamDuringHashPass() throws IOException {
@@ -85,6 +91,7 @@ class PreparedFileBoundaryTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6249")
     @Test
     @DisplayName("rejects a file whose byte count, attribute size, or modification time changes while being read")
     void rejectsFileModifiedDuringRead() throws IOException {

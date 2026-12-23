@@ -28,6 +28,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.ci.OidcJwtVerifier.OidcJwsAlgorithm;
 import org.veridger.application.ci.OidcJwtVerifier.ParsedJwt;
 import org.veridger.application.ci.OidcJwtVerifier.VerifiedToken;
@@ -43,6 +44,7 @@ import org.veridger.domain.value.JsonDocument;
 import org.veridger.testing.Waits;
 
 /** The rate limit of the OIDC exchange counts only tokens that a trust policy verified (per policy, no limit per address). */
+@VeridgerKind("UNIT")
 class CiOidcExchangeRateLimitTest {
 
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");

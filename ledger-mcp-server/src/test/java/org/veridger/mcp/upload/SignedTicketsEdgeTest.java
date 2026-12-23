@@ -9,12 +9,15 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Unit tests covering every validation, decoding, signature, JSON deserialization, and expiry boundary branch of
  * {@link SignedTickets}.
  */
+@VeridgerKind("UNIT")
 class SignedTicketsEdgeTest {
 
     private static final Instant NOW = Instant.ofEpochSecond(1_700_000_000L);
@@ -25,6 +28,7 @@ class SignedTicketsEdgeTest {
     private record SampleClaims(long expires) {
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6776")
     @Test
     @DisplayName("open accepts valid unexpired tickets and rejects exact-expiry, past-expiry, and foreign-key tickets")
     void expiryAndKeyBoundaries() {
@@ -43,6 +47,7 @@ class SignedTicketsEdgeTest {
         assertThat(issuer.open(issuer.seal(pastExpiry), SampleClaims.class, SampleClaims::expires)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6777")
     @Test
     @DisplayName("open rejects null, oversized, malformed, non-base64, tampered, and mismatched-JSON tickets")
     void malformedAndTamperedTickets() {

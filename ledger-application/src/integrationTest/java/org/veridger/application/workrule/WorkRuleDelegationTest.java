@@ -9,6 +9,8 @@ import static org.veridger.apptest.Refusals.refusal;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.GrantService.SyncCommand;
@@ -43,12 +45,14 @@ import org.veridger.testing.TestOwners;
  * ({@code rule_propose}), signed draft reads ({@code ledger_rule_drafts}), self-approval prevention, external override
  * protection, owner draft protection, stale proposal rejection, lockless pre-check sentinel stability, and revocation.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class WorkRuleDelegationTest {
 
     private static final String PROPOSER = "claude:rule-proposer";
     private static final String PUBLISHER = "codex:rule-publisher";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8876")
     @Test
     @DisplayName("Full delegated publish workflow: propose -> rule_drafts -> rule_decide -> rules_publish, self-approval, pre-check sentinel, and revocation")
     void delegatedPublishWorkflowAndGuards(Scenario s) {

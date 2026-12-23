@@ -16,6 +16,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.UploadCommands;
 import org.veridger.application.write.AdrSaveCommand;
 import org.veridger.application.write.BatchOpInput;
@@ -40,6 +42,7 @@ import org.veridger.mcp.tool.write.LedgerTestCaseSaveTool;
  * what the tools hand the application is made by the wire types, not by a branch of the tool (ARC-021): the
  * operations of {@code ledger_batch} and the files of {@code artifact_begin}.
  */
+@VeridgerKind("UNIT")
 class ToolInputsTest {
 
     private static SaveFields titledFields() {
@@ -47,6 +50,7 @@ class ToolInputsTest {
                 null, null, null, null, null, null, null, null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6641")
     @Test
     @DisplayName("the operations of a batch are each converted with the default reason where they have none, the reason "
             + "they have is kept, a missing entry and a missing fields object stay missing, an empty list is empty")
@@ -76,6 +80,7 @@ class ToolInputsTest {
                 .containsExactly(new BatchOpInput.Correct(1L, null, null));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6642")
     @Test
     @DisplayName("the files of artifact_begin are each converted, a missing list and a missing entry stay missing, "
             + "an empty list is empty, the operation key and the purpose are passed as given")

@@ -39,6 +39,7 @@ import javax.tools.ToolProvider;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Every place that throws an error of the ledger gives its text at least the arguments that the text shows. A text with a
@@ -50,6 +51,7 @@ import org.junit.jupiter.api.Test;
  * (the parameter of a {@code catch} around the call) or a list of allowed values written there. A place that passes a list made
  * elsewhere is not counted.
  */
+@VeridgerKind("UNIT")
 class ErrorTextArgumentsTest {
 
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{(\\d+)");

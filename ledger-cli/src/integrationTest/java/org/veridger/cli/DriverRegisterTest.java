@@ -41,6 +41,8 @@ import org.veridger.testing.OwnerOnlyFiles;
 import org.veridger.testing.database.TestDatabaseSettings;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * CLI-014 (the CLI part of DRV-001 to DRV-005, DRV-017, DRV-020, DRV-023) and CLI-043: {@code driver-register}. The checks are
@@ -49,6 +51,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
  * driver whether it accepts the URL; it does not connect. Without a registered driver (the state of a new installation) the
  * command works: it needs no database.
  */
+@VeridgerKind("INT")
 @ExtendWith({ OutputCaptureExtension.class, CliExtension.class, EnglishMessages.class })
 class DriverRegisterTest {
 
@@ -101,6 +104,7 @@ class DriverRegisterTest {
         return new DriverRegistrationFile(new DriverRegistrationFile.Location(file)).read();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8963")
     @Test
     @DisplayName("CLI-014/DRV-001 driver-register works without any registered driver: the registration holds the real path, the class, the SHA-256 of the jar (equal to an independent digest) and the time in UTC (ending in Z); the output shows path, class and digest and never the database password")
     void registersADriver(Cli cli, CapturedOutput captured) throws Exception {
@@ -123,6 +127,7 @@ class DriverRegisterTest {
         assertThat(captured.getAll()).doesNotContain(PASSWORD);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8964")
     @Test
     @DisplayName("CLI-014/DRV-002 a jar that does not exist, a directory, a relative path, or a path outside the allowed directory is DRIVER_INVALID (exit 1) and nothing is stored; a path with .. that leaves the allowed directory is outside, one that stays inside is its real path (changed by cli2: the CLI resolves .. and links as the admin web does, ADM-060)")
     void refusesUnusablePaths(Cli cli) throws Exception {
@@ -145,6 +150,7 @@ class DriverRegisterTest {
         assertThat(registered().orElseThrow().jar()).isEqualTo(jar.toString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8965")
     @Test
     @DisplayName("CLI-014/DRV-003 a text file renamed .jar, an empty file and a truncated jar are DRIVER_INVALID (exit 1) and nothing is stored")
     void refusesFilesThatAreNoArchives(Cli cli) throws Exception {
@@ -161,6 +167,7 @@ class DriverRegisterTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8966")
     @Test
     @DisplayName("CLI-014/DRV-004 a class that is not in the jar, a class that is no java.sql.Driver, and a blank class are refused (exit 1; the blank one as a usage error) and nothing is stored; the reason is in the log, the text is the fixed one of the admin web (changed by cli2: one text for the three cases, ADM-060)")
     void refusesWrongClasses(Cli cli, CapturedOutput captured) {
@@ -180,6 +187,7 @@ class DriverRegisterTest {
         assertThat(blank.code()).contains(ErrorCode.MISSING_OPTION_VALUE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8967")
     @Test
     @DisplayName("CLI-014/DRV-005 a driver that does not accept the configured JDBC URL is DRIVER_INVALID (exit 1); the password in the URL appears in no output, no log and no file")
     void refusesADriverThatDoesNotAcceptTheUrl(Cli cli, CapturedOutput captured) {
@@ -201,6 +209,7 @@ class DriverRegisterTest {
         assertThat(output.info()).doesNotContain("secret-value");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8968")
     @Test
     @DisplayName("CLI-014/DRV-023 a refused registration leaves an existing valid registration byte-identical")
     void aRefusalLeavesTheFileAsItWas(Cli cli) throws Exception {
@@ -213,6 +222,7 @@ class DriverRegisterTest {
         assertThat(Files.readAllBytes(file)).isEqualTo(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8969")
     @Test
     @DisplayName("CLI-014/DRV-020 a second registration replaces the first (no temporary file is left in the directory of the registration)")
     void aSecondRegistrationReplacesTheFirst(Cli cli) throws Exception {
@@ -228,6 +238,7 @@ class DriverRegisterTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8970")
     @Test
     @RequiresPosixPermissions
     @DisplayName("CLI-014/DRV-020 on a POSIX file system the registration file is readable by the owner and the group only (rw-r-----)")
@@ -238,6 +249,7 @@ class DriverRegisterTest {
         assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(file))).isEqualTo("rw-r-----");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8971")
     @Test
     @RequiresPosixPermissions
     @DisplayName("CLI-014/DRV-017 (changed by SFR-030) a jar in a directory that the group can write is registered as it is (the personal edition does not look at who may write the jar or its directory)")
@@ -252,6 +264,7 @@ class DriverRegisterTest {
         assertThat(file).exists();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8972")
     @Test
     @DisplayName("CLI-043 when the ledger database is reachable the registration is recorded in the owner audit trail as DRIVER_REGISTERED with the actor cli:<user>, the class as subject and the jar and the digest in the detail")
     void auditsTheRegistration(Cli cli) throws Exception {
@@ -279,6 +292,7 @@ class DriverRegisterTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8973")
     @Test
     @DisplayName("CLI-PRN-01 (F3) a transaction whose commit fails (the connection refuses it) leaves the registration file as the first registration wrote it, with no temporary file and no audit row of the failed run: DATABASE_FAILED, exit 1")
     void aFailedCommitLeavesTheFile(Cli cli) throws Exception {
@@ -301,6 +315,7 @@ class DriverRegisterTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8974")
     @Test
     @DisplayName("CLI-PRN-02 (F3) a registration file that cannot be replaced after the commit (its path is a directory that holds a file) is DRIVER_FILE_FAILED naming the path (exit 1): the audit row of the attempt is committed, the directory is as it was, no temporary file is left")
     void aMoveThatFailsIsAnErrorAndTheAttemptIsDocumented(Cli cli) throws Exception {

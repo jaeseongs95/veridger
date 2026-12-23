@@ -14,6 +14,8 @@ import static org.veridger.apptest.Refusals.refusal;
 import java.util.OptionalLong;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.write.WriteResult.CorrectResult;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.LookupCode;
@@ -22,12 +24,14 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.testing.TestOwners;
 
 /** VER-30 (unit): the owner's retraction finds the CREATE row of the record and corrects it as a console write. */
+@VeridgerKind("UNIT")
 class ConsoleRetractionServiceTest {
 
     private final CorrectOperation operation = mock(CorrectOperation.class);
     private final VerificationRepository verifications = mock(VerificationRepository.class);
     private final ConsoleRetractionService service = new ConsoleRetractionService(operation, verifications);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1506")
     @Test
     @DisplayName("VER-30: an unknown record is NOT_FOUND and corrects nothing; a malformed id is refused before any read")
     void unknownRecord() {
@@ -40,6 +44,7 @@ class ConsoleRetractionServiceTest {
         verifyNoInteractions(operation);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1505")
     @Test
     @DisplayName("VER-30: a known record is corrected through its CREATE row by the console with the owner's key and reason")
     void knownRecord() {

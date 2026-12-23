@@ -27,6 +27,8 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.session.AdminSessionCookies;
 import org.veridger.admin.session.ClientFingerprint;
@@ -56,6 +58,7 @@ import org.veridger.testing.SoftwarePasskey;
  * End-to-end MockMvc verification for persistent admin session expiration, transparent pre-expiry session
  * restoration, single-use rotating token theft detection, client binding, policy configuration, and revocation.
  */
+@VeridgerKind("INT")
 @AdminTest
 class AdminSessionWebTest {
 
@@ -97,6 +100,7 @@ class AdminSessionWebTest {
                 .param("at", java.sql.Timestamp.from(clock.instant())).update();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7521")
     @Test
     @DisplayName("Sessions page renders EN/KO, enforces owner access, updates expiration policy, and recovers inline on invalid values")
     void sessionsPageAndPolicyValidationWork() throws Exception {
@@ -135,6 +139,7 @@ class AdminSessionWebTest {
         assertThat(updatedHtml).contains("Current absolute lifetime: 2 hours");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7522")
     @Test
     @DisplayName("Pre-expiry cookie restores session across HttpSession loss, redirects GET /login to /, rotates tokens, and enforces HTTP method/auth boundaries")
     void preExpiryRestoreRedirectsLoginAndRotatesTokens() throws Exception {
@@ -216,6 +221,7 @@ class AdminSessionWebTest {
         assertCookieOpensNothing("/issues", thirdToken, CHROME_WIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7523")
     @Test
     @DisplayName("Enrolment one-time code never receives a persistent auth cookie or restores a cookie")
     void enrolmentSessionNeverReceivesPersistentCookie() throws Exception {
@@ -231,6 +237,7 @@ class AdminSessionWebTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.signIn").value("CODE"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7524")
     @Test
     @DisplayName("Token reuse past 5s grace and client mismatch trigger fail-closed family revocation and kill active victim session")
     void tokenTheftAndClientMismatchTriggerImmediateKillSwitch() throws Exception {
@@ -293,6 +300,7 @@ class AdminSessionWebTest {
                 .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7525")
     @Test
     @DisplayName("Expiration and downward policy shortening apply immediately; logout, single revoke, and revoke-all invalidate sessions")
     void expirationPolicyShorteningAndRevocationsWorkImmediately() throws Exception {
@@ -375,6 +383,7 @@ class AdminSessionWebTest {
         assertSessionEnded(sessionE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7526")
     @Test
     @DisplayName("closing a passkey from a session that signed in with a passkey ends that session in the same response: the server session is invalidated, LEDGER_ADMIN_SESSION and LEDGER_ADMIN_AUTH are expired (Max-Age=0) with the attributes of the issued cookie, the browser goes to /login?logout, and neither the old session nor the old cookie opens a page")
     void passkeyRevokeFromAPasskeySessionEndsItInTheResponse() throws Exception {
@@ -415,6 +424,7 @@ class AdminSessionWebTest {
                 .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7527")
     @Test
     @DisplayName("closing a passkey from a session that signed in otherwise (a TOKEN session family) keeps that session: the answer goes back to /passkeys with the flash, expires no cookie, and the session still opens pages, while the passkey sessions are closed")
     void passkeyRevokeFromAnotherSignInKeepsTheSession() throws Exception {
@@ -442,6 +452,7 @@ class AdminSessionWebTest {
                 .status()).isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7528")
     @Test
     @DisplayName("lowering the session lifetime below the age of the caller's own session ends that session in the same response: the policy is saved, the server session is invalidated, LEDGER_ADMIN_SESSION and LEDGER_ADMIN_AUTH are expired (Max-Age=0) with the attributes of the issued cookie, the browser goes to /login?logout with no flash, and neither the old session nor the old cookie opens a page")
     void loweringThePolicyBelowTheOwnSessionAgeEndsItInTheResponse() throws Exception {
@@ -475,6 +486,7 @@ class AdminSessionWebTest {
         assertCookieOpensNothing("/sessions", signedIn.authToken(), CHROME_WIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7529")
     @Test
     @DisplayName("lowering the session lifetime to a limit the caller's own session is still inside keeps that session: the answer goes back to /sessions with the flash, expires no cookie, and the session still opens /sessions; an older session of another browser is ended")
     void loweringThePolicyAboveTheOwnSessionAgeKeepsIt() throws Exception {
@@ -501,6 +513,7 @@ class AdminSessionWebTest {
                 .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7530")
     @Test
     @DisplayName("a sign-in restored from LEDGER_ADMIN_AUTH never lands under the id of the server session the request carries: that session loses the attributes it held before and gets a new id, and the sign-in and its session family are under the new id")
     void restoreReplacesTheCarriedServerSession() throws Exception {
@@ -523,6 +536,7 @@ class AdminSessionWebTest {
                 .SPRING_SECURITY_CONTEXT_KEY)).isNotNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7531")
     @Test
     @DisplayName("sessions that a lower lifetime ended stay ended when the lifetime is raised again: the caller that lowered it (ended in that response) and another browser signed in 20 minutes ago are ended for good; after a new session raises the lifetime to 1 day, the other browser's server session is sent to /login, neither cookie restores a session, and both families have ended")
     void sessionsEndedByALowerLifetimeStayEndedWhenItIsRaised() throws Exception {
@@ -563,6 +577,7 @@ class AdminSessionWebTest {
         raiser.browser().perform(withUa(raiser.browser().get("/sessions"), FIREFOX_LINUX)).andExpect(status().isOk());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7532")
     @Test
     @DisplayName("with the passkey sign-in (the default) a token family bound to the configured admin token and an OpenID Connect family restore nothing from their cookies (sent to /login) and are revoked as SIGN_IN_CHANGED, while the cookie of a passkey sign-in restores")
     void familiesOfAnotherSignInDoNotRestoreUnderThePasskeySignIn() throws Exception {
@@ -581,6 +596,7 @@ class AdminSessionWebTest {
                 .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, passkey.authToken()))).andExpect(status().isOk());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7533")
     @Test
     @DisplayName("FUP-10: with the passkey sign-in (the default), a live token family and a live OpenID Connect family are listed on /sessions until the revocation that runs when the admin web starts revokes them as SIGN_IN_CHANGED with one audit row of the server; after it /sessions lists neither, the passkey session is still listed and still opens it, and a second run revokes nothing and writes no row")
     void familiesOfAnotherSignInLeaveTheSessionsPageWhenTheServerStarts() throws Exception {

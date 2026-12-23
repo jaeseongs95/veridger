@@ -11,6 +11,7 @@ import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.TestReadService;
 import org.veridger.application.read.TestReadService.CaseRow;
 import org.veridger.application.support.Expect;
@@ -44,6 +45,7 @@ import org.veridger.testing.TestOwners;
  * The renumbering of the cases of an earlier release whose kind is not the one of their source: what the new number takes over, what
  * stays with the old one, and that a request is carried out once and whole.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class TestCaseMigrationTest {
 

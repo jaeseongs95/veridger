@@ -20,6 +20,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.mock.env.MockEnvironment;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.UsageException;
@@ -35,6 +37,7 @@ import tools.jackson.databind.json.JsonMapper;
  * OIDC token file type/size/blank validation, missing access_token/ingest_id answers, oversized/null/malformed/truncated
  * HTTP responses, and skipping chunk upload when the server marks an ingest already received or omits a ticket.
  */
+@VeridgerKind("INT")
 class CiUploadClientBoundaryTest {
 
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
@@ -48,6 +51,7 @@ class CiUploadClientBoundaryTest {
         return new CiUploadClient(endpoint, chunkUploader, new TransferHttp(MAPPER), MAPPER, env);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9110")
     @Test
     @DisplayName("Resolves credentials from fallback properties and skips chunk transfer when state != STAGED or upload_ticket is blank")
     void fallbackPropertiesAndSkippedChunkTransfer() throws Exception {
@@ -90,6 +94,7 @@ class CiUploadClientBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9111")
     @Test
     @DisplayName("Rejects missing/non-regular/oversized/blank OIDC token files and missing credentials")
     void rejectsInvalidOidcTokenFiles() throws Exception {
@@ -155,6 +160,7 @@ class CiUploadClientBoundaryTest {
         assertThat(CiUploadClient.operationKey("k".repeat(128))).isEqualTo("k".repeat(128));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9112")
     @Test
     @DisplayName("Rejects malformed, empty, oversized, truncated, and incomplete server answers")
     void rejectsMalformedOversizedAndIncompleteServerAnswers() throws Exception {

@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.DirectoryLinks;
 
 /**
@@ -25,6 +26,7 @@ import org.veridger.testing.DirectoryLinks;
  * child JVM that holds the file lock until told to let go. The second name leads through a folder link, or through a junction,
  * which cmd.exe makes where symbolic links are not allowed.
  */
+@VeridgerKind("CLI")
 class FileLocksProcessTest {
 
     @TempDir

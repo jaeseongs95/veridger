@@ -17,8 +17,10 @@ import java.time.Instant;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.DirectoryLinks;
 
+@VeridgerKind("UNIT")
 class PlainFileTest {
 
     @TempDir

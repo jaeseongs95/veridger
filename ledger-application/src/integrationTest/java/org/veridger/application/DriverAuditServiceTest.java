@@ -14,6 +14,8 @@ import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.DriverAuditService;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.support.Expect;
@@ -33,6 +35,7 @@ import org.veridger.domain.value.Sha256;
  * commits its own transaction. The caller (the admin web driver page, the command line tool) holds no transaction and the file
  * of the registration is replaced after the call has returned.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class DriverAuditServiceTest {
 
@@ -54,6 +57,7 @@ class DriverAuditServiceTest {
         return out;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8225")
     @Test
     @DisplayName("TXD-001: recordRegistered called with no transaction of the caller writes one committed DRIVER_REGISTERED row")
     void txd001_theRowIsCommittedByTheServiceItself(Scenario s) {
@@ -64,6 +68,7 @@ class DriverAuditServiceTest {
         assertThat(audit(s, driver)).containsExactly("DRIVER_REGISTERED token:owner jar=/drivers/a.jar sha256=aa");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8226")
     @Test
     @DisplayName("TXD-002: recordIfMissing writes the row of a registration once, and only when no row starts with its jar and digest")
     void txd002_aMissingRowIsWrittenOnce(Scenario s) {
@@ -104,6 +109,7 @@ class DriverAuditServiceTest {
         }
     };
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8227")
     @Test
     @DisplayName("TXF-004 (TX-03, principle 4.4): a run that looked at the trail before the other run committed (it sees no row) writes nothing: the key of the registration is unique, the claim breaks it and recordIfMissing ends with the translated DUPLICATE_KEY (not a raw exception, not 'already recorded, continue'); a registration with another time is another registration")
     void txf004_theUniqueKeyDecidesWhenTheReadMissedTheRow(Scenario s) {
@@ -127,6 +133,7 @@ class DriverAuditServiceTest {
         assertThat(audit(s, driver)).hasSize(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8228")
     @Test
     @DisplayName("TXF-004 (TX-03, principle 4.4): 8 calls of recordIfMissing for the same registration at the same time write exactly one row and exactly one of them answers true; each other call answers false (it read the committed row) or ends with the translated DUPLICATE_KEY, never a raw exception")
     void txf004_concurrentRunsWriteOneRow(Scenario s) {

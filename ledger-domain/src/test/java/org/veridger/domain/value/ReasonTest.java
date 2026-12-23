@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.DomainFixtures;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.ValidationCode;
@@ -22,6 +23,7 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 
 /** DOM-008, DOM-041: the audit reason of a change. */
+@VeridgerKind("UNIT")
 class ReasonTest {
 
     private static HistoryEntry create(String reason) {
@@ -33,7 +35,7 @@ class ReasonTest {
 
     @DisplayName("DOM-008: reason length counts characters after trim")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.IdentityTest.dom008_reasonLengthCountsCharactersAfterTrim()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2179")
     void dom008_reasonLengthCountsCharactersAfterTrim() {
         assertThat(Reason.of("x".repeat(10)).text()).hasSize(10);
         assertThat(Reason.of("x".repeat(1000)).text()).hasSize(1000);
@@ -46,7 +48,7 @@ class ReasonTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ValueKnowledgeTest.reasonBoundsAreOnePlace()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2147")
     @DisplayName("DOM-041 the reason rule lives in Reason")
     void reasonBoundsAreOnePlace() {
         assertThat(Reason.validated("  " + "x".repeat(Reason.MIN) + "  ")).isEqualTo("x".repeat(Reason.MIN));

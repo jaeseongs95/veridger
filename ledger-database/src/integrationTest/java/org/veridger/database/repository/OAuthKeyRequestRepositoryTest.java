@@ -14,10 +14,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.domain.model.OAuthKeyRequest;
 
 /** The requests for a new OAuth signing key. They belong to no project and the repository fulfils every pending one at once, so the tests of this class share a database of their own. */
+@VeridgerKind("INT")
 class OAuthKeyRequestRepositoryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-10T09:00:00Z");
@@ -77,6 +80,7 @@ class OAuthKeyRequestRepositoryTest {
         return request;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7444")
     @Test
     @DisplayName("without a request there is no pending one, no recent one and no latest time")
     void withoutARequestThereIsNothing() {
@@ -86,6 +90,7 @@ class OAuthKeyRequestRepositoryTest {
         assertThat(tx(() -> requests().fulfillAllPending(T0, "k1"))).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7445")
     @Test
     @DisplayName("pending requests are listed oldest first, a tie by id; recent ones newest first, as many as asked for; the latest time "
             + "is that of the newest request")
@@ -100,6 +105,7 @@ class OAuthKeyRequestRepositoryTest {
         assertThat(requests().latestRequestedAt()).contains(T0.plusSeconds(60).plusNanos(5_000));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7446")
     @Test
     @DisplayName("fulfilling marks every pending request with the time and the new key, and none after that; a fulfilled request stays "
             + "among the recent ones")

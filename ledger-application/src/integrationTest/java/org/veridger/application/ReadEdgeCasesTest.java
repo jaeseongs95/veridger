@@ -15,6 +15,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.history.HistoryKey;
@@ -51,6 +53,7 @@ import org.veridger.testing.TestOwners;
  * history row whose entity has a {@code |} or an {@code @} in its id, a null in the list of history ids, and the one
  * constructor of {@link DetailService}.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class ReadEdgeCasesTest {
 
@@ -60,6 +63,7 @@ class ReadEdgeCasesTest {
         return new CodeCommand(GROUP, code, "이름 " + code, "Name " + code, null, null, order, state);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8565")
     @Test
     @DisplayName("a cursor whose code was retired after the page was read goes on with the codes after it; a cursor that names no code is refused")
     void theCursorOfARetiredCodeStillHasItsPlace(Scenario s) {
@@ -118,6 +122,7 @@ class ReadEdgeCasesTest {
                 .link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), kind, a, b, Scenario.REASON, null)).id();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8566")
     @Test
     @DisplayName("the link of a criterion whose id continues the id of a criterion of another project with | is not a row of that project")
     void aCriterionLinkBelongsToTheProjectOfItsCriterion(Scenario s) {
@@ -133,6 +138,7 @@ class ReadEdgeCasesTest {
         assertThat(entityIds(s, s.projectId())).doesNotContain(linkId);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8567")
     @Test
     @DisplayName("the link of a spec whose id continues the id of a spec of another project with | is not a row of that project")
     void aSpecTaskLinkBelongsToTheProjectOfItsSpec(Scenario s) {
@@ -148,6 +154,7 @@ class ReadEdgeCasesTest {
         assertThat(entityIds(s, s.projectId())).doesNotContain(linkId);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8568")
     @Test
     @DisplayName("the deliverable of a spec whose id continues the id of a spec of another project with @ is not a row of that project")
     void aDeliverableBelongsToTheProjectOfItsSpec(Scenario s) {
@@ -179,6 +186,7 @@ class ReadEdgeCasesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8569")
     @ParameterizedTest
     @ValueSource(strings = {"dddddddddddddddddddddddddddddddddddddddd", "LONG"})
     @DisplayName("the deliverable of a spec belongs to the project of that spec, not to the project of a spec whose id is the spec: key prefix and the id")
@@ -195,6 +203,7 @@ class ReadEdgeCasesTest {
         assertThat(entityIds(s, other)).contains(keys.prefixed()).doesNotContain(keys.plain());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8570")
     @ParameterizedTest
     @ValueSource(strings = {"dddddddddddddddddddddddddddddddddddddddd", "LONG"})
     @DisplayName("the deliverable of a spec is a row of the version of that spec, not of the version of a spec whose id is the spec: key prefix and the id")
@@ -233,6 +242,7 @@ class ReadEdgeCasesTest {
                         command.checkedAt(), command.markDone(), command.attachmentId())));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8571")
     @ParameterizedTest
     @ValueSource(strings = {"spec", "task"})
     @DisplayName("a deliverable whose reference holds @ is a row of its own spec or task, not of one whose id continues the id with @<kind>:<text> in another project")
@@ -249,6 +259,7 @@ class ReadEdgeCasesTest {
         assertThat(entityIds(s, other)).doesNotContain(key);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8572")
     @ParameterizedTest
     @ValueSource(strings = {"spec", "task"})
     @DisplayName("a deliverable whose reference reads as the kind and the reference of a deliverable of a longer id in another project stays a row of its own project")
@@ -267,6 +278,7 @@ class ReadEdgeCasesTest {
         assertThat(entityIds(s, other)).contains(longKey).doesNotContain(plainKey);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8573")
     @ParameterizedTest
     @ValueSource(strings = {"spec", "task"})
     @DisplayName("the same deliverable is a row of the version of its own spec or task, not of the version of one whose id continues the id with @<kind>:<text>")
@@ -310,6 +322,7 @@ class ReadEdgeCasesTest {
                 null)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8574")
     @Test
     @DisplayName("the rows about an issue, a spec, a task and a criterion (cases, links, deliverables) are the rows of the project and of the milestone of the entity they are about, and of no other")
     void theRowsAboutAnEntityBelongToItsProjectAndVersion(Scenario s) {
@@ -353,6 +366,7 @@ class ReadEdgeCasesTest {
         assertThat(historyIds(s, other, "3.0.0")).containsAll(rowsB).doesNotContainAnyElementsOf(rowsA);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8575")
     @Test
     @DisplayName("the rows of the filter by milestone are the rows whose list of milestones names it (the filter and the list of a page read the same ownership)")
     void theFilterByVersionAndTheVersionsOfARowAgree(Scenario s) {
@@ -395,6 +409,7 @@ class ReadEdgeCasesTest {
                 .map(HistoryView::entityId).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8576")
     @Test
     @DisplayName("a null in the list of history ids is VALIDATION_FAILED on ids, not an internal error")
     void aNullIdIsAValidationFailure(Scenario s) {
@@ -409,6 +424,7 @@ class ReadEdgeCasesTest {
         assertThat(Expect.firstIssue(refused).reason()).isEqualTo(ValidationReason.REQUIRED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8577")
     @Test
     @DisplayName("DetailService has the one constructor that the container calls, none that leaves the criteria out")
     void detailServiceHasOneConstructor() {

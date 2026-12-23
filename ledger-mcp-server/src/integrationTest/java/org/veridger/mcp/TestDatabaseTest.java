@@ -14,11 +14,15 @@ import org.veridger.mcp.support.McpServerTest;
 import org.veridger.testplatform.database.ClonedDatabase;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Section 1.4a: the tests of this module run on the PostgreSQL of the test PC, on the real schema files. */
+@VeridgerKind("INT")
 @McpServerTest
 class TestDatabaseTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7506")
     @Test
     @DisplayName("TDB-001: the tests really run on PostgreSQL 18 or later, in the database copied for the context, session in UTC")
     void theDatabaseIsPostgreSql(@Autowired DataSource dataSource, @Autowired ClonedDatabase ledgerTestDatabase) throws SQLException {
@@ -34,6 +38,7 @@ class TestDatabaseTest {
         assertThat(zone).isEqualTo("UTC");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0727")
     @Test
     @DisplayName("1.4a: the schema of the copied template was built by the real V files, every attempt succeeded")
     void theSchemaIsBuiltByTheRealFiles(@Autowired DataSource dataSource) {

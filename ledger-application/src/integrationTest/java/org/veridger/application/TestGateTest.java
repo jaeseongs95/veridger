@@ -12,6 +12,8 @@ import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ItemStatusService;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.read.AttentionService;
@@ -56,6 +58,7 @@ import org.veridger.testing.TestOwners;
  * (after the last return by a reviewer), or with {@code tests_waived_reason}, which is kept with the counts it was decided on;
  * and a milestone whose published plan has an unmet case is not ready to close.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class TestGateTest {
 
@@ -107,6 +110,7 @@ class TestGateTest {
                 .filter(r -> MILESTONE.equals(r.name())).findFirst().orElseThrow();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8728")
     @Test
     @DisplayName("TCM-APP-09: with the gate on, a task whose scope has unmet cases is refused with TESTS_INCOMPLETE and the counts; a reason completes it and keeps the counts with the waiver; a met scope completes it; a project with the gate off completes without either")
     void gateRefusesAndWaives(Scenario s) {
@@ -229,6 +233,7 @@ class TestGateTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8729")
     @Test
     @DisplayName("TCM-APP-10: a result published before a reviewer returned the work does not count; a new result after the return completes it")
     void resultsBeforeReturnDoNotCount(Scenario s) {
@@ -298,6 +303,7 @@ class TestGateTest {
         assertThat(returned.reviewReturn()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8730")
     @Test
     @DisplayName("TCM-APP-11: the verification gate and the test gate are waived apart, on a transition, a deliverable marked done and a batch; the waiver of a batch refers to its history row")
     void bothGatesOnEveryPath(Scenario s) {
@@ -347,6 +353,7 @@ class TestGateTest {
                         testsWaiver))).results().getFirst();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8731")
     @Test
     @DisplayName("TCM-APP-12: a milestone whose published plan has an unmet case is blocked and refuses to close, even when its tasks were completed with a waiver reason; a case met or waived by a reviewer lets it close; with the gate off the cases do not count")
     void milestoneReadiness(Scenario s) {
@@ -386,6 +393,7 @@ class TestGateTest {
                 .isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8732")
     @Test
     @DisplayName("TCM-APP-16: a completion waits for a publication of results that is not committed yet and is decided on its results: a failure published at the same time refuses it with TESTS_INCOMPLETE")
     void completionWaitsForAPublication(Scenario s) throws Exception {
@@ -413,6 +421,7 @@ class TestGateTest {
         assertThat(s.task(task).state()).isNotEqualTo(TaskState.COMPLETED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8733")
     @Test
     @DisplayName("TCM-APP-17: a publication of results waits for a completion that is not committed yet, so its failure is a result after the completion; completions and publications of one milestone at the same time end in no deadlock")
     void publicationWaitsForACompletion(Scenario s) throws Exception {

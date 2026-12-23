@@ -11,6 +11,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAccessTokenCodec;
 import org.veridger.application.oauth.OAuthKeyStore;
 import org.veridger.application.support.LedgerServiceTest;
@@ -24,6 +26,7 @@ import org.veridger.domain.model.OAuthSigningKey;
  * and an issue time not ahead of the clock. A token that is not a compact JWS, whose header or claims are not a JSON
  * object, or whose key row holds no usable public key, is refused.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthAccessTokenClaimsTest {
 
@@ -50,6 +53,7 @@ class OAuthAccessTokenClaimsTest {
                 Instant.ofEpochSecond(NOW)).isPresent();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8386")
     @Test
     @DisplayName("OAP-15: only the claims the server writes for this issuer and resource, valid now, are accepted")
     void claimsAreChecked(Scenario s, @TempDir Path keys) {
@@ -92,6 +96,7 @@ class OAuthAccessTokenClaimsTest {
         assertThat(accepted(s, "not-a-jws")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8387")
     @Test
     @DisplayName("OAP-15: a token whose key row holds no usable public key is refused")
     void unusableKeyRowIsRefused(Scenario s, @TempDir Path keys) {

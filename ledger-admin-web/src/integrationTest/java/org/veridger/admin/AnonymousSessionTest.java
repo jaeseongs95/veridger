@@ -21,6 +21,8 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
@@ -37,6 +39,7 @@ import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
  * before the sign-in is still where the sign-in leads when the browser had a session to keep it in. The sign-in with the token
  * is used ({@code ledger.admin.sign-in=token}), the one whose success follows the page asked for.
  */
+@VeridgerKind("INT")
 @AdminTest
 class AnonymousSessionTest {
 
@@ -57,6 +60,7 @@ class AnonymousSessionTest {
     @Autowired
     private OAuthAdminService oauth;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7554")
     @Test
     @DisplayName("ANS-01: pages that need the sign-in, asked for by nobody signed in, make no session: a page of a browser is "
             + "sent to /login, a request that asks for anything or for JSON, or says that HTML is not acceptable, is refused "
@@ -81,6 +85,7 @@ class AnonymousSessionTest {
         assertNoSession(unknown, 404);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7555")
     @Test
     @DisplayName("ANS-02: forms sent by nobody signed in and without a session make no session and are refused 403, with or "
             + "without a token, a console form as the sign-in forms (token, one-time code): no sign-in follows even with the "
@@ -97,6 +102,7 @@ class AnonymousSessionTest {
                 .param("token", codes.issue()).accept(MediaType.TEXT_HTML)), 403);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7556")
     @Test
     @DisplayName("ANS-03: the sign-in page makes the session that keeps the token of its forms; with that session the token "
             + "signs in, while the same session without its CSRF token or with another one is refused 403 and stays signed out")
@@ -118,6 +124,7 @@ class AnonymousSessionTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.authenticated").value(true));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7557")
     @Test
     @DisplayName("ANS-04: with the session of the sign-in page, a page asked for before the sign-in is where the sign-in "
             + "leads; a page asked for without a session is not kept, and the sign-in leads to the overview")
@@ -136,6 +143,7 @@ class AnonymousSessionTest {
                 .andExpect(redirectedUrl("/"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7558")
     @Test
     @DisplayName("ANS-05: a signed-in owner keeps the CSRF token of the session: a console form with it is saved, without it "
             + "refused 403")
@@ -150,6 +158,7 @@ class AnonymousSessionTest {
                 .andExpect(status().is3xxRedirection());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7559")
     @Test
     @DisplayName("ANS-07: the entry page of an MCP client's authorization, opened by nobody signed in, keeps the session of "
             + "the sign-in, so its link to the consent page leads to the sign-in and the sign-in leads back to the consent page")

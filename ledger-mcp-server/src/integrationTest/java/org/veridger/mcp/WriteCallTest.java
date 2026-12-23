@@ -16,6 +16,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.write.WriteStatus;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
@@ -36,6 +38,7 @@ import org.veridger.mcp.tool.WriteOutputs.ProjectGrant;
 import org.veridger.mcp.tool.WriteOutputs.Whoami;
 
 /** MCW cases about calling the write tools: attestation, arguments, forms, results, errors, channels. */
+@VeridgerKind("INT")
 @McpServerTest
 class WriteCallTest {
 
@@ -43,6 +46,7 @@ class WriteCallTest {
 
     // ------------------------------------------------------------------------------------- MCW-003 .. MCW-006
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0707")
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#all")
     @DisplayName("MCW-003: every write tool refuses a call without _hostAttestation and writes nothing")
@@ -56,6 +60,7 @@ class WriteCallTest {
         assertThat(Ledger.history(session, seed.project())).hasSize(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0712")
     @Test
     @DisplayName("MCW-004: whoami takes no author_id any more (removed without a shim): it is refused as an unknown "
             + "argument, the author is the attestation and nothing else")
@@ -68,6 +73,7 @@ class WriteCallTest {
         assertThat(error.issues()).containsExactly(new ToolError.Issue("author_id", UNKNOWN_ARGUMENT, List.of()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0724")
     @Test
     @DisplayName("MCW-005: save with only author_id (no attestation) is VALIDATION_FAILED: author_id is not a known "
             + "argument any more, so it authorises nothing, and nothing is written")
@@ -118,6 +124,7 @@ class WriteCallTest {
                                 .with("fields", Args.of().with("title", "t").with("mentioned", List.of("title")))))));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1147")
     @ParameterizedTest(name = "{0}")
     @MethodSource("unknownArguments")
     @DisplayName("MCW-006: an unknown argument is VALIDATION_FAILED and names the argument")
@@ -131,6 +138,7 @@ class WriteCallTest {
         assertThat(Ledger.history(session, scenario.projectId())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0710")
     @Test
     void responseFieldsRequireAnArrayBeforeWrite(McpSession session, Scenario scenario) {
         Args call = Args.from(session.mapper(), Calls.IssueSave.create(scenario.projectId(), "t", Scenario.AUTHOR))
@@ -143,6 +151,7 @@ class WriteCallTest {
         assertThat(Ledger.history(session, scenario.projectId())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0720")
     @Test
     @DisplayName("MCW-006: all unknown arguments of one call are reported together")
     void allUnknownArgumentsAreReportedTogether(McpSession session, Scenario scenario) {
@@ -176,6 +185,7 @@ class WriteCallTest {
                 new BadOp("no op", Map.of("entity", "issue"), "is required", List.of()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1143")
     @ParameterizedTest(name = "{0}")
     @MethodSource("badOps")
     @DisplayName("MCW-027: a batch operation with an unknown or missing op names the key and the allowed ops, and "
@@ -194,6 +204,7 @@ class WriteCallTest {
         assertThat(everything).doesNotContain("org.veridger").doesNotContain("BatchOp");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0714")
     @Test
     @DisplayName("MCW-027: ops that are a text (JSON or not) are refused with the sentence of the reason bundle for "
             + "the wrong type, not the text of the JSON library")
@@ -207,6 +218,7 @@ class WriteCallTest {
         assertThat(error.issues()).containsExactly(new ToolError.Issue("ops", "must be of type List", List.of()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0706")
     @Test
     @DisplayName("MCW-006: an empty _hostAttestation is HOST_ATTESTATION_REQUIRED and a malformed author is AUTHOR_ID_FORMAT")
     void anEmptyAttestationIsRequiredAndMalformedIsAuthorIdFormat(McpSession session, Scenario scenario) {
@@ -221,6 +233,7 @@ class WriteCallTest {
 
     // ------------------------------------------------------------------------------------- MCW-007 .. MCW-009
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0704")
     @Test
     @DisplayName("MCW-007: flat ledger_issue_save is one write and a receipt replay of the same operation key")
     void flatSaveIsReplayed(McpSession session, Scenario scenario) {
@@ -239,6 +252,7 @@ class WriteCallTest {
         assertThat(Ledger.history(session, scenario.projectId())).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0717")
     @Test
     @DisplayName("MCW-008: ops as an array is one batch and a receipt replay of the same operation key; ops as the JSON "
             + "text form is VALIDATION_FAILED (wrong type) and changes nothing")
@@ -296,6 +310,7 @@ class WriteCallTest {
                 badOps("is an empty array", List.of()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1146")
     @ParameterizedTest(name = "{0}")
     @MethodSource("malformedStructures")
     @DisplayName("MCW-009: a structured argument of the wrong form is VALIDATION_FAILED and nothing is written")
@@ -308,6 +323,7 @@ class WriteCallTest {
 
     // ------------------------------------------------------------------------------------- MCW-010 .. MCW-013
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0709")
     @Test
     @DisplayName("E-06 / MCW-010: whoami of a granted attestation: session_user, author, author_format_ok, can_verify_login, "
             + "grants")
@@ -320,6 +336,7 @@ class WriteCallTest {
                 List.of(new ProjectGrant(scenario.projectId(), List.of("issue_create"), Map.of()))));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0718")
     @Test
     @DisplayName("MCW-010b: whoami of an attestation with live verify grant reports can_verify_login=true and ledger_reviewer")
     void whoamiOfAVerifyGrantedReviewer(McpSession session, Scenario scenario) {
@@ -333,6 +350,7 @@ class WriteCallTest {
         assertThat(session.tool("ledger_review").description()).contains("single MCP connection", "verify");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0726")
     @Test
     @DisplayName("MCW-011: whoami of an author without grants has none")
     void whoamiOfAnUngrantedAuthor(McpSession session) {
@@ -341,6 +359,7 @@ class WriteCallTest {
         assertThat(who).isEqualTo(new Whoami("ledger_author", Scenario.NOGRANT, true, false, List.of()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0713")
     @Test
     @DisplayName("MCW-011: whoami of a malformed attestation says the format is wrong")
     void whoamiOfAMalformedAttestation(McpSession session) {
@@ -349,6 +368,7 @@ class WriteCallTest {
         assertThat(who).isEqualTo(new Whoami("ledger_author", "claude", false, false, List.of()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0725")
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#all")
     @DisplayName("MCW-012: the result of a write tool uses the ApiResult.v1 envelope: structured content and text agree "
@@ -400,6 +420,7 @@ class WriteCallTest {
                         seed -> Calls.IssueSave.create(seed.project(), "t", Scenario.AUTHOR).withCategory("ZZZ")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1145")
     @ParameterizedTest(name = "{0}")
     @MethodSource("failures")
     @DisplayName("MCW-013: a failed call is isError with the token as code and as the start of the text, in English, "
@@ -421,6 +442,7 @@ class WriteCallTest {
 
     // ------------------------------------------------------------------------------------- MCW-015 .. MCW-019
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0711")
     @Test
     @DisplayName("MCW-015: ledger_review with only a source reference requires attachment_id")
     void reviewNeedsEvidence(McpSession session, Scenario scenario) {
@@ -433,6 +455,7 @@ class WriteCallTest {
         assertThat(error.issues()).containsExactly(new ToolError.Issue("attachment_id", "is required", List.of()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0719")
     @Test
     @DisplayName("VRF-007: ledger_record_deliverable and save on VERIFIED issue or spec are VERIFIED_ENTITY, the message "
             + "names the item and says that a reviewer reopens it first, and nothing is written")
@@ -489,6 +512,7 @@ class WriteCallTest {
                         "REASON_INVALID", List.of("reason")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1144")
     @ParameterizedTest(name = "{0}")
     @MethodSource("badValues")
     @DisplayName("MCW-018: a text, a fraction, a negative version, an empty operationKey and a short reason are refused "
@@ -506,6 +530,7 @@ class WriteCallTest {
         assertThat(Ledger.history(session, seed.project())).hasSize(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0721")
     @Test
     @DisplayName("MCW-019: a verification through ledger_transition is refused by the schema")
     void transitionCannotVerify(McpSession session, Scenario scenario) {
@@ -517,6 +542,7 @@ class WriteCallTest {
         assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0715")
     @Test
     @DisplayName("MCW-019: a verification in a batch (author channel) is VERIFY_NEEDS_REVIEWER_LOGIN")
     void batchCannotVerify(McpSession session, Scenario scenario) {
@@ -530,6 +556,7 @@ class WriteCallTest {
                 .containsExactly("RESOLVED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0716")
     @Test
     @DisplayName("MCW-019: ledger_review verifies an issue and a spec as the reviewer")
     void reviewVerifies(McpSession session, Scenario scenario) {
@@ -554,6 +581,7 @@ class WriteCallTest {
                         "COMPLETED", "VERIFIED", 3, 0, Scenario.REVIEWER, "ledger_reviewer", null));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0708")
     @Test
     void issueAndVerifyGrantsCanReturnACompletedTaskForRework(McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
@@ -573,6 +601,7 @@ class WriteCallTest {
         assertThat(session.ok("ledger_review", request, WriteOutputs.Transitioned.class)).isEqualTo(returned);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0723")
     @Test
     @DisplayName("MCW-019: ledger_correct refuses a verification row, ledger_review_correct corrects it")
     void correctionOfAVerificationRow(McpSession session, Scenario scenario) {
@@ -589,6 +618,7 @@ class WriteCallTest {
 
     // ------------------------------------------------------------------------------------------------ MCW-024
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0702")
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.ReadCase#all")
     @DisplayName("MCW-024: every read tool declares _hostAttestation, refuses unattested calls with HOST_ATTESTATION_REQUIRED, and succeeds with a valid attested read grant")

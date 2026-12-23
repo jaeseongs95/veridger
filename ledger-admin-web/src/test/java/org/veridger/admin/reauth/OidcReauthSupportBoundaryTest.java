@@ -50,6 +50,8 @@ import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationResp
 import org.springframework.security.oauth2.core.oidc.OidcIdToken;
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
 import org.springframework.web.servlet.i18n.FixedLocaleResolver;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.security.CorrelatedAuthorizationRequestRepository;
 import org.veridger.admin.security.OwnerActorResolver;
 import org.veridger.admin.session.AdminSessionCookies;
@@ -64,6 +66,7 @@ import tools.jackson.databind.json.JsonMapper;
  * anything of it is stored and leaves the browser signed in as it was, and every completed sign-in or refused step-up answers
  * with a page of this site that moves on to the target.
  */
+@VeridgerKind("UNIT")
 class OidcReauthSupportBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
@@ -316,6 +319,7 @@ class OidcReauthSupportBoundaryTest {
         assertThat(StepUpRefusal.messageKeyOf(null)).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5815")
     @Test
     @DisplayName("hasFreshAuthTime: without prior auth_time pre-request tokens before the step-up second are refused, with prior auth_time the minimal skew floor is inclusive and prior itself is refused, and future auth_time beyond skew or non-OIDC principals are refused")
     void hasFreshAuthTimeBoundaries() {

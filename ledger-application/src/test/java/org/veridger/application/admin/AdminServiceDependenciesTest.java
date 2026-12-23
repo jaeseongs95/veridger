@@ -11,11 +11,13 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.workrule.WorkRuleReadService;
 import tools.jackson.databind.json.JsonMapper;
 
 /** What the projects screen reads from the services beside it. */
+@VeridgerKind("UNIT")
 class AdminServiceDependenciesTest {
 
     @Test

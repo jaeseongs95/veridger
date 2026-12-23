@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.HistoryEntity;
@@ -18,6 +19,7 @@ import org.veridger.domain.value.IssueId;
 import org.veridger.domain.workrule.WorkRuleId;
 
 /** The link of an issue to a work rule, and the claim rules of a trust policy. */
+@VeridgerKind("UNIT")
 class IssueRuleLinkTest {
 
     private static void assertProtectedConditionOutOfRange(ValidationException e) {
@@ -27,7 +29,7 @@ class IssueRuleLinkTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.workrule.WorkRuleDomainBoundaryTest.oidcClaimRuleAndIssueRuleLinkBoundaries()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2208")
     @DisplayName("OidcClaimRule enforces 0..1 protected flag and exact-only protection, IssueRuleLink 2-arg ctor defaults createdBy")
     void oidcClaimRuleAndIssueRuleLinkBoundaries() {
         assertThatThrownBy(() -> new OidcClaimRule("ref", OidcClaimMatch.EXACT, "refs/heads/main", -1))
@@ -46,7 +48,7 @@ class IssueRuleLinkTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.workrule.WorkRuleDomainTest.issueRuleLinkContract()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2194")
     @DisplayName("IssueRuleLink exposes structural token issue_rule and ISSUE_RULE_LINK history entity")
     void issueRuleLinkContract() {
         IssueRuleLink link = new IssueRuleLink(IssueId.of("DEMO-I-0001"), WorkRuleId.of("DEMO-R-0001"), AuthorId.OWNER);

@@ -35,6 +35,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ContextConfiguration;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * REPO-060 (F7), as a {@code @JdbcTest} slice (principle 7.2: a repository is tested with the JDBC slice, on the PostgreSQL
@@ -44,6 +46,7 @@ import org.springframework.test.context.ContextConfiguration;
  */
 // The DataSource is the one of the test database support (the shared pool, every connection in the schema of this context), so
 // Boot's own replacement of the database is switched off (Replace.NONE).
+@VeridgerKind("INT")
 @JdbcTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ContextConfiguration(classes = SearchQueryRepositoryJdbcTest.Slice.class, initializers = ClonedDatabaseInitializer.class)
@@ -91,6 +94,7 @@ class SearchQueryRepositoryJdbcTest {
         return search.page(filter, MaxRows.DEFAULT, null).rows().stream().map(Hit::id).sorted().toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0490")
     @Test
     @DisplayName("REPO-060 excluded statuses are bind values named by position: a status that looks like SQL excludes nothing and breaks nothing")
     void anExcludedStatusNeverBecomesPartOfTheStatement() {
@@ -108,6 +112,7 @@ class SearchQueryRepositoryJdbcTest {
         assertThat(jdbc.sql("SELECT COUNT(*) FROM issue").query(Long.class).single()).isEqualTo(3L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0491")
     @Test
     @DisplayName("split multi-kind pagination walks timestamped kinds before criteria and resumes criteria at Instant.EPOCH")
     void splitMultiKindPaginationAcrossTimestampedAndCriteria() {

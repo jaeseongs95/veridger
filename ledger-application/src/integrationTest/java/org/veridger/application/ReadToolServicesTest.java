@@ -12,6 +12,8 @@ import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.AttentionService.AttentionQuery;
 import org.veridger.application.read.AttentionService.HydratedItem;
@@ -35,9 +37,11 @@ import org.veridger.domain.error.ValidationReason;
  * the read services that a tool calls once (ARC-021): the choice and the checks that the
  * {@code ledger_get}, {@code ledger_attention} and {@code ledger_projects} tools made themselves are made here.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class ReadToolServicesTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8622")
     @Test
     @DisplayName("get with details answers the lookup and the details of what was found; asked without them (false, null) it answers the lookup and no details")
     void getWithAndWithoutDetails(Scenario s) {
@@ -60,6 +64,7 @@ class ReadToolServicesTest {
         assertThat(service.get(ids, null)).isEqualTo(new GetWithDetailsService.Detailed(lookup, null, null));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8623")
     @Test
     @DisplayName("details for more than 10 ids are refused at ids before anything is read; 10 ids with details and any number without are accepted; an empty or missing list is refused as before")
     void theLimitOfIdsWithDetails(Scenario s) {
@@ -84,6 +89,7 @@ class ReadToolServicesTest {
         assertThat(empty).satisfies(refusal("ids", ValidationReason.MUST_HOLD_ITEMS, "1", "200"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8624")
     @Test
     @DisplayName("an attention page with context has the title, owner and update time of its items; asked without it (false, null) it has the items of the plain page and nothing is looked up")
     void attentionPageWithAndWithoutContext(Scenario s) {
@@ -124,6 +130,7 @@ class ReadToolServicesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8625")
     @Test
     @DisplayName("a project listing has the active milestones of each project when asked (a project without one has an empty list) and null milestones when not (false, null); the paging is that of the project list")
     void projectListingWithAndWithoutMilestones(Scenario s) {

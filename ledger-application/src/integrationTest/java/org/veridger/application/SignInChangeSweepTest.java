@@ -15,6 +15,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.AdminSessionService;
 import org.veridger.application.admin.AdminSessionService.ActiveSessionView;
 import org.veridger.application.admin.AdminSessionService.IssuedSession;
@@ -37,6 +39,7 @@ import org.veridger.testing.database.LockWaits;
  * starts and when one of them is restored, and records it in the owner's audit trail. The schema is shared with the other
  * service tests, so each test first revokes every live family (as the lock order tests do after each test).
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class SignInChangeSweepTest {
 
@@ -82,6 +85,7 @@ class SignInChangeSweepTest {
         return s.ctx().jdbc().sql("SELECT COALESCE(MAX(id), 0) FROM owner_audit").query(Long.class).single();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8714")
     @Test
     @DisplayName("FUP-06: with the admin token sign-in configured, the families of an earlier token, of OpenID Connect, of a passkey and a token family without a binding are revoked as SIGN_IN_CHANGED by the server in one operation with one audit row, and leave the list of active sessions; the family of the current token, an expired family and a revoked one are left as they are; a second run revokes nothing and writes no row")
     void fup06_familiesOfAnotherSignInAreRevokedOnceWithOneAuditRow(Scenario s) {
@@ -128,6 +132,7 @@ class SignInChangeSweepTest {
         assertThat(row(s, current).revokedAt()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8715")
     @Test
     @DisplayName("FUP-07: the revocation of the families of another sign-in takes the audit counter first: while a second connection holds the counter it waits and holds no session family row; after the counter is let go it revokes them")
     void fup07_theSweepTakesTheAuditCounterBeforeAnyFamilyRow(Scenario s) throws Exception {
@@ -153,6 +158,7 @@ class SignInChangeSweepTest {
                 .isEqualTo(AdminSessionRevocationReason.SIGN_IN_CHANGED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8716")
     @Test
     @DisplayName("FUP-13: a family that another transaction signs out while the server revokes it for a changed sign-in keeps the sign-out: the revocation at the start waits for its row and then neither revokes nor counts it (the audit row names only the one it revoked), and a restore that waits for it the same way is refused without an audit row")
     void fup13_aFamilySignedOutMeanwhileIsNeitherRevokedNorRecorded(Scenario s) throws Exception {
@@ -189,6 +195,7 @@ class SignInChangeSweepTest {
         assertThat(lastAuditId(s)).as("no audit row for a family the restore did not revoke").isEqualTo(beforeRestore);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8717")
     @Test
     @DisplayName("FUP-08: a family restored under a sign-in that no longer admits it is refused, revoked as SIGN_IN_CHANGED and recorded with one audit row of the server naming the family; a second restore of it writes no row")
     void fup08_aRestoreThatRevokesForAChangedSignInIsAudited(Scenario s) {

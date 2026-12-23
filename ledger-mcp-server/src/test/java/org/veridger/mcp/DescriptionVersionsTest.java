@@ -20,6 +20,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties;
 import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.context.support.StaticMessageSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.catalog.DescriptionVersions;
 import org.veridger.mcp.support.ToolNames;
 
@@ -30,6 +32,7 @@ import org.veridger.mcp.support.ToolNames;
  * ({@code ToolDescriptionFingerprintsTest}); the per-tool version declaration that a release used to move by hand for every tool
  * is gone and must not come back. The tests need no database.
  */
+@VeridgerKind("UNIT")
 class DescriptionVersionsTest {
 
     /** The end of the bundle key that every tool used to declare (and a release moved by hand). */
@@ -57,6 +60,7 @@ class DescriptionVersionsTest {
                 .isInstanceOf(NullPointerException.class).hasMessage("serverVersion");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6576")
     @Test
     @DisplayName("the marker is the product and the version of the server in brackets in front of the description")
     void theMarkerStandsInFrontOfTheDescription() {
@@ -67,6 +71,7 @@ class DescriptionVersionsTest {
         assertThat(versions.stamp("ledger_get", "Read it.")).isEqualTo("[Veridger 11.1.0] Read it.");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6577")
     @Test
     @DisplayName("no message bundle declares a version of a tool description, so a release moves no line per tool")
     void noBundleDeclaresAPerToolVersion() throws IOException {
@@ -75,6 +80,7 @@ class DescriptionVersionsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6578")
     @ParameterizedTest(name = "server version {0}")
     @ValueSource(strings = {"14.0.0", "14.0.1", "15.0.0-rc.1"})
     @DisplayName("the marker of every tool follows the version of the server alone, whatever the version is")

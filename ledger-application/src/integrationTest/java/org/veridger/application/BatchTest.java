@@ -16,6 +16,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.history.Snapshot;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
@@ -42,6 +44,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.OperationKey;
 
 /** SVC-BAT-01, SVC-BAT-02 and SVC-BAT-04 to SVC-BAT-12: batch execution, derived keys, receipts, and per-operation gate checks. */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class BatchTest {
 
@@ -53,6 +56,7 @@ class BatchTest {
         return s.bean(BatchService.class).batch(actor, operationKey, ops);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8107")
     @Test
     void milestoneCreationMetadataEditsAndItemLinksUseTheirOwnPermissions(Scenario s) {
         String creator = s.actorWith("milestone_create");
@@ -76,6 +80,7 @@ class BatchTest {
                 .isInstanceOfSatisfying(MilestoneResult.class, result -> assertThat(result.linked()).isEqualTo(1));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8108")
     @Test
     @DisplayName("SVC-BAT-01/04 & OPK-026: sequence visibility, missing grant, and null op validation")
     void bat01_04_opk026_sequenceGrantAndNullOp(Scenario s) {
@@ -104,6 +109,7 @@ class BatchTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8109")
     @Test
     @DisplayName("SVC-BAT-06: missing required key in later operation rolls earlier operations back")
     void bat06_missingKeyRollback(Scenario s) {
@@ -136,6 +142,7 @@ class BatchTest {
         return Stream.of(new Size(0, refused), new Size(1, null), new Size(200, null), new Size(201, refused));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8110")
     @ParameterizedTest
     @MethodSource("sizes")
     @DisplayName("SVC-BAT-07: 1 to 200 operations")
@@ -145,6 +152,7 @@ class BatchTest {
         Expect.ends(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), ops), size.expected());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8111")
     @Test
     @DisplayName("SVC-BAT-08 / SVC-BAT-02 / SVC-BAT-11 & OPK-005/019: derived operation keys, batch replay, and operation conflicts")
     void bat08_opk005_019_derivedKeysReplayAndConflicts(Scenario s) {
@@ -178,6 +186,7 @@ class BatchTest {
                 ConflictCode.OPERATION_CONFLICT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8112")
     @Test
     void aBatchRollsBackCreationIfASeparateEditScopeIsMissing(Scenario s) {
         String creator = s.actorWith("spec_create");
@@ -194,6 +203,7 @@ class BatchTest {
         assertThat(batch(s, creator, Scenario.uuid(), List.of(create)).count()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8113")
     @Test
     @DisplayName("SVC-BAT-09/10/12: multi-kind batch, per-operation gate checks, and chained edits of one row")
     void bat09_10_12_multiKindGatesAndChainedEdits(Scenario s) {
@@ -239,6 +249,7 @@ class BatchTest {
         assertThat(before.version()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8114")
     @Test
     @DisplayName("deferred batch case/history flush resolves positive surrogate IDs, preserves unlink before_data, and replays identically")
     void deferredFlushResolvesIdsAndReplaysIdentically(Scenario s) {

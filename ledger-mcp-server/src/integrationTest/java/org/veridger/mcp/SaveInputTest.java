@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.Calls;
@@ -28,6 +30,7 @@ import org.veridger.mcp.tool.WriteOutputs;
  * {@code ledger_criterion_save}) and {@code save} operations of {@code ledger_batch} treat omitted or JSON {@code null}
  * values as untouched and an empty string {@code ""} as clearing an optional field.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class SaveInputTest {
 
@@ -53,6 +56,7 @@ class SaveInputTest {
         return http.toolResult(http.callTool(sessionId, "ledger_issue_save", call, bearer));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0996")
     @Test
     @DisplayName("MCW-PRN-01: a parameter left out is not touched, a parameter written with JSON null counts as not given, "
             + "and an empty string clears an optional field with full history")
@@ -88,6 +92,7 @@ class SaveInputTest {
                 .containsExactly("CREATE", "EDIT", "EDIT", "EDIT");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0993")
     @Test
     @DisplayName("MCW-PRN-01 / OPK-021: an edit with a JSON null alone mentions no field and is VALIDATION_FAILED over "
             + "the real transport, and nothing is written")
@@ -107,6 +112,7 @@ class SaveInputTest {
         assertThat(Ledger.history(session, scenario.projectId())).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0995")
     @Test
     @DisplayName("MCW-PRN-01: a parameter belonging to another entity (purpose on ledger_issue_save, and fields.purpose "
             + "in a batch issue save) is VALIDATION_FAILED and nothing is written")
@@ -131,6 +137,7 @@ class SaveInputTest {
         assertThat(issue(session, created.id()).version()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0994")
     @Test
     @DisplayName("MCW-PRN-01: an unknown key in a batch save is VALIDATION_FAILED UNKNOWN_ARGUMENT on "
             + "ops[<i>].fields.<key>, nothing is written")
@@ -147,6 +154,7 @@ class SaveInputTest {
         assertThat(Ledger.history(session, scenario.projectId())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0992")
     @Test
     @DisplayName("MCW-PRN-01: the text form of fields in a batch save is refused as the wrong type, and nothing is written")
     void theTextFormOfFieldsIsRefused(McpSession session, Scenario scenario) {

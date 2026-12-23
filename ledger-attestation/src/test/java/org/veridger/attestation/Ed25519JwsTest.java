@@ -22,9 +22,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.AttestationException.Reason;
 
 /** OAUTH-ATT-01, OAP-19: the compact Ed25519 JWS of the OAuth access tokens, in plain JDK code. */
+@VeridgerKind("UNIT")
 class Ed25519JwsTest {
 
     private static final byte[] HEADER = "{\"alg\":\"EdDSA\",\"typ\":\"at+jwt\",\"kid\":\"k1\"}".getBytes(StandardCharsets.UTF_8);
@@ -35,6 +37,7 @@ class Ed25519JwsTest {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1787")
     @Test
     @DisplayName("OAUTH-ATT-01 a signed JWS is three canonical segments, verifies with the key of the signer and gives back the header "
             + "and the payload; its text form shows neither")
@@ -48,6 +51,7 @@ class Ed25519JwsTest {
         assertThat(verified.toString()).doesNotContain("oauth:s1").contains(HEADER.length + "B");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1786")
     @Test
     @DisplayName("OAUTH-ATT-01 a changed payload, another key and no key are SIGNATURE_INVALID")
     void tamperedPayloadOrWrongKeyFailsVerification() {
@@ -59,6 +63,7 @@ class Ed25519JwsTest {
         assertRefused(() -> Ed25519Jws.verify(SIGNED, _ -> null), Reason.SIGNATURE_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1785")
     @ParameterizedTest
     @ValueSource(strings = {"", "opaque-token-value", "a.b", "a.b.c.d", ".b.c", "a..c", "a.b.", "a=.b.c", "a.b.c=", "=QQ.QQ.QQ"})
     @DisplayName("OAP-19 a text that is not three non-empty unpadded segments is MALFORMED")
@@ -66,6 +71,7 @@ class Ed25519JwsTest {
         assertRefused(() -> Ed25519Jws.verify(bad, _ -> SIGNER.getPublic()), Reason.MALFORMED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5862")
     @Test
     @DisplayName("OAP-19 the quick shape check takes exactly three non-empty segments of at most 4096 characters")
     void theShapeCheckAtItsBoundaries() {
@@ -80,7 +86,7 @@ class Ed25519JwsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.attestation.Ed25519JwsEdgeTest.malformedSegments()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1769")
     @DisplayName("OAP-19 a signature that is not 64 bytes and a segment that is not the canonical base64url of its bytes are MALFORMED")
     void aShortSignatureOrANonCanonicalSegmentIsMalformed() {
         String shortSignature = SIGNED.substring(0, SIGNED.lastIndexOf('.') + 1) + segment(new byte[32]);
@@ -91,6 +97,7 @@ class Ed25519JwsTest {
         assertRefused(() -> Ed25519Jws.verify(nonCanonical, _ -> SIGNER.getPublic()), Reason.MALFORMED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1788")
     @Test
     @DisplayName("OAUTH-ATT-01 a private key round trips through its PKCS#8 text; the JWK x is the raw 32-byte key and the key id 32 hex "
             + "characters of the fingerprint; no text, bad base64 and a key that is not canonical are KEY_INVALID")
@@ -119,7 +126,7 @@ class Ed25519JwsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.attestation.Ed25519JwsEdgeTest.foreignKeys()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1770")
     @DisplayName("OAP-19 a key of another algorithm cannot sign or verify a JWS and has no Ed25519 JWK, nor has a key that only claims to "
             + "be Ed25519; a private key that cannot be exported has no text")
     void aKeyOfAnotherAlgorithmIsRefused() {
@@ -142,7 +149,7 @@ class Ed25519JwsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.attestation.Ed25519JwsEdgeTest.verifiedEquality()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1771")
     @DisplayName("OAP-19 verified tokens are equal, with equal hash codes, exactly when their header and payload bytes are")
     void verifiedTokensAreEqualByTheirBytes() {
         byte[] otherPayload = "{\"n\":2}".getBytes(StandardCharsets.UTF_8);

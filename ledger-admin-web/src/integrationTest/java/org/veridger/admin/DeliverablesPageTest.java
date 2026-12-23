@@ -33,12 +33,15 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.util.HtmlUtils;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * DLM-09 to DLM-14: the deliverables menu, the list of the deliverables of every project and the page of one deliverable, on an
  * installation without attachment settings (the files of an attachment are not read; the inline files are in
  * {@link AttachmentPagesTest}).
  */
+@VeridgerKind("INT")
 @AdminTest
 class DeliverablesPageTest {
 
@@ -106,6 +109,7 @@ class DeliverablesPageTest {
         return row.group();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7615")
     @Test
     @DisplayName("DLM-09: the menu has Deliverables between Release gates and History in the work group, current on the list and on "
             + "the page of one deliverable, with the breadcrumb of its name, in English and in Korean")
@@ -126,6 +130,7 @@ class DeliverablesPageTest {
         assertThat(page(browser, "/history")).doesNotContain("href=\"/deliverables\" aria-current");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7616")
     @Test
     @DisplayName("DLM-10: the list of a project shows each deliverable newest first with its time linked to its page (the list address "
             + "in from), the project, the target badge with the id linked to the target and its title, the kind, the summary as text, "
@@ -162,6 +167,7 @@ class DeliverablesPageTest {
         assertThat(list).contains("<dialog id=\"modal-history-attachment\"", "data-attachment-body");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7617")
     @Test
     @DisplayName("DLM-11: each filter of the form narrows the list and is kept in the form; the kinds, checks with No check and the "
             + "attachment choices are offered; a filter with no match shows the empty state with the reset link; a filter value "
@@ -206,6 +212,7 @@ class DeliverablesPageTest {
         browser.perform(browser.get("/deliverables?milestone=1.0")).andExpect(status().isBadRequest());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7618")
     @Test
     @DisplayName("DLM-12: the page of one deliverable has its number, the target badge, id link and title, the project, who recorded it "
             + "and when, the deliverable card, the note that no file is archived, the way back to the list it came from and the "
@@ -234,6 +241,7 @@ class DeliverablesPageTest {
                 "서버에 보관된 파일 없음");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7619")
     @Test
     @DisplayName("DLM-13: the way back from the page of one deliverable is the list it came from only for an address of the "
             + "deliverable list; another page, another site, a scheme-relative or a backslash address is the first page of the list; "
@@ -263,6 +271,7 @@ class DeliverablesPageTest {
                 .doesNotContain("없거나 손상");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7620")
     @Test
     @DisplayName("DLM-14: the list and the page of one deliverable need the sign-in; an id that is not a number is 400 and an unknown "
             + "id is 404 (a page for a browser, a problem for a client)")

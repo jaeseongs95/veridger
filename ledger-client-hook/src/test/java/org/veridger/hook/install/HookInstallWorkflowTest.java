@@ -23,6 +23,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.Client;
 import org.veridger.hook.install.HookAutostart.SchedulerKind;
 import org.veridger.hook.install.HookInstallEnvironment.CommandStyle;
@@ -34,6 +35,7 @@ import org.veridger.hook.install.HookWrapperWriter.WrapperKind;
 import org.veridger.testing.DirectoryLinks;
 import tools.jackson.databind.json.JsonMapper;
 
+@VeridgerKind("UNIT")
 class HookInstallWorkflowTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();

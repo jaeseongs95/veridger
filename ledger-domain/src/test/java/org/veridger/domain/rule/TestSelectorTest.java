@@ -9,9 +9,11 @@ import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.rule.TestSelector.Candidate;
 
 /** The selectors that pick the test cases of a scope. */
+@VeridgerKind("UNIT")
 class TestSelectorTest {
 
     @Test
@@ -38,7 +40,7 @@ class TestSelectorTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.TestCaseDomainTest.selectors()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2197")
     @DisplayName("TCM-DOM-04 a scope is what its includes select by number, tag and kind, minus its excludes")
     void selectors() {
         Candidate a = new Candidate("ACME-TC-UNIT-0001", Set.of("smoke"), "UNIT");

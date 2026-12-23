@@ -13,6 +13,8 @@ import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.TestMethodOrder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.write.WriteStatus;
 import org.veridger.mcp.error.ToolError;
@@ -37,6 +39,7 @@ import org.veridger.mcp.tool.WriteOutputs.Transitioned;
  * deliverable, and independently verified; a task moves through ACTIVE, REPORTED_DONE, and VERIFIED; a milestone
  * criterion is created and evaluated MET; links, batch writes, observed cases, and history corrections are exercised.
  */
+@VeridgerKind("INT")
 @McpServerTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
@@ -83,6 +86,7 @@ class WriteScenarioTest {
         return new Saved(WriteStatus.COMMITTED, entity, id, version, 0, Scenario.AUTHOR, AUTHOR_LOGIN, null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0832")
     @Test
     @Order(1)
     @DisplayName("MCW-025 step 01: the author creates an issue and gets the next <CODE>-I-NNNN id")
@@ -98,6 +102,7 @@ class WriteScenarioTest {
         this.firstIssueHistoryId = result.historyId();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0833")
     @Test
     @Order(2)
     @DisplayName("MCW-025 step 02: the same operation key again is a replay of the same result")
@@ -112,6 +117,7 @@ class WriteScenarioTest {
                 .isEqualTo(savedByTheAuthor("issue", issue, 1));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0834")
     @Test
     @Order(3)
     @DisplayName("MCW-025 step 03: a stale version is refused, the current version edits")
@@ -127,6 +133,7 @@ class WriteScenarioTest {
         advance(edited.historyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0835")
     @Test
     @Order(4)
     @DisplayName("MCW-025 step 04: RESOLVED needs a deliverable; recording the deliverable moves the issue to RESOLVED")
@@ -144,6 +151,7 @@ class WriteScenarioTest {
         advance(deliverable.historyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0836")
     @Test
     @Order(5)
     @DisplayName("MCW-025 step 05: the author session cannot self-verify, and a session without any grant is not told that the issue exists")
@@ -157,6 +165,7 @@ class WriteScenarioTest {
         assertThat(ungranted.code()).isEqualTo("NOT_FOUND");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0837")
     @Test
     @Order(6)
     @DisplayName("MCW-025 step 06: the reviewer verifies the issue through ledger_review")
@@ -170,6 +179,7 @@ class WriteScenarioTest {
         advance(verified.historyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0838")
     @Test
     @Order(7)
     @DisplayName("MCW-025 step 07: a specification is created, completed with a deliverable, refused self-review, and verified by an independent reviewer")
@@ -198,6 +208,7 @@ class WriteScenarioTest {
         advance(verified.historyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0839")
     @Test
     @Order(8)
     @DisplayName("MCW-025 step 08: a task is created, moved to ACTIVE and COMPLETED, and verified by the reviewer")
@@ -226,6 +237,7 @@ class WriteScenarioTest {
         advance(verified.historyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0840")
     @Test
     @Order(9)
     @DisplayName("MCW-025 step 09: a milestone criterion is created and evaluated MET")
@@ -244,6 +256,7 @@ class WriteScenarioTest {
         advance(met.historyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0841")
     @Test
     @Order(10)
     @DisplayName("MCW-025 step 10: the issue, spec, and task are linked, and a duplicate link is refused")
@@ -262,6 +275,7 @@ class WriteScenarioTest {
         advance(specTask.historyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0842")
     @Test
     @Order(11)
     @DisplayName("MCW-025 step 11: a batch saves an issue and links it to the task in one transaction")
@@ -285,6 +299,7 @@ class WriteScenarioTest {
         advance(Objects.requireNonNull(batch.results().getLast().historyId()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0843")
     @Test
     @Order(12)
     @DisplayName("MCW-025 step 12: an observed case is recorded under the issue")
@@ -298,6 +313,7 @@ class WriteScenarioTest {
         advance(recorded.historyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0844")
     @Test
     @Order(13)
     @DisplayName("MCW-025 step 13: a history row is marked wrong with a CORRECT row")
@@ -311,6 +327,7 @@ class WriteScenarioTest {
         advance(corrected.historyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0845")
     @Test
     @Order(14)
     @DisplayName("MCW-025 step 14: the reader sees the verified issue, verified spec, verified task, met criterion, and history")
@@ -334,6 +351,7 @@ class WriteScenarioTest {
         assertThat(Ledger.history(session, scenario.projectId())).extracting(ReadOutputs.History::authorId)
                 .doesNotContain(Scenario.NOGRANT);
     }
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0846")
     @Test
     @Order(15)
     void mcpSeparatelyEnforcesIssueAndSpecificationCreationAndEditing() {

@@ -19,6 +19,8 @@ import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.ChoiceLists.MilestoneFilter;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
@@ -82,6 +84,7 @@ import org.veridger.testing.TestOwners;
  * the screen services of the console (ARC-021): what a page is made of and the page that a refusal shows
  * again are the decision of one service method that the handler calls once.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class ConsoleScreensTest {
 
@@ -108,6 +111,7 @@ class ConsoleScreensTest {
 
     private static final DateRange NO_DATES = DateRange.NONE;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8161")
     @Test
     @DisplayName("the choice is the project asked for, else the first (a blank is none); the version filter lists the versions and says whether the selected one is among them; the codes are the active ones, all codes the retired too")
     void choices(Scenario s) {
@@ -136,6 +140,7 @@ class ConsoleScreensTest {
         assertThat(choices.projectName(s.projectId())).isNotBlank();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8162")
     @Test
     @DisplayName("the codes page has every code and the closed sets of the form; saving registers the page of a refusal (with the form as typed) before it saves, saves a valid code and refuses an unknown group")
     void codes(Scenario s) {
@@ -167,6 +172,7 @@ class ConsoleScreensTest {
                 .map(code -> ((CodeView) code).code()).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8163")
     @Test
     @DisplayName("the projects page lists the projects; a refusal of an add, a rename or an edit registers the list with its form as typed, and the rename form has the title the project has")
     void projects(Scenario s) {
@@ -205,6 +211,7 @@ class ConsoleScreensTest {
                 project.title(), null));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8164")
     @Test
     @DisplayName("ChoiceLists excludes inactive projects from active selectors while preserving ordered list, direct URL fallback, and history display names")
     void choiceListsPrefersActiveProject(Scenario s) {
@@ -269,6 +276,7 @@ class ConsoleScreensTest {
                 .containsKey(inactiveId);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8165")
     @Test
     @DisplayName("the milestones page is the choice and the milestones of the project; adding registers the page with the form first; the workspace has the kinds, the project name and a fresh operation key, the issue tab also the codes; a refused attach names the item")
     void milestones(Scenario s) {
@@ -317,6 +325,7 @@ class ConsoleScreensTest {
                 .toString()).doesNotContain(spec.id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8166")
     @Test
     @DisplayName("the list screens answer the rows of the project asked for with the lists of the filters, the milestones of the rows, the roll-ups and link counts of the criteria and the sessions of the history; without a project there are no rows")
     void lists(Scenario s) {
@@ -362,6 +371,7 @@ class ConsoleScreensTest {
         assertThat(history.sessions()).isNotNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8167")
     @Test
     @DisplayName("AWM-03: the specification and task list screens read the milestones of their rows once (the list query), not again beside the rows, and each row still names its milestones")
     void awm03_rowMilestonesAreReadOnce(Scenario s) {
@@ -396,6 +406,7 @@ class ConsoleScreensTest {
                 .filter(sql -> sql.contains("SELECT mi.item_id, m.id, m.name FROM milestone m")).count();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8168")
     @Test
     @DisplayName("AWM-04: the criteria screen of an archived milestone named in the filter shows its roll-up beside its criteria and does not call it a custom milestone")
     void awm04_archivedMilestoneKeepsItsRollup(Scenario s) {
@@ -419,6 +430,7 @@ class ConsoleScreensTest {
         assertThat((List<?>) unnamed.data().get("rollups")).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8169")
     @Test
     @DisplayName("without a selected project (no project in the ledger) each list screen answers no page and no milestone list, and does not read the rows")
     void noProject() {
@@ -441,6 +453,7 @@ class ConsoleScreensTest {
         verifyNoInteractions(lists, history, sessions);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8170")
     @Test
     @DisplayName("a detail page has the record, its milestones, the choices of its state and a fresh operation key; a move registers the page first (with the form and the key as sent), moves the record, and a refusal leaves it")
     void details(Scenario s) {
@@ -498,6 +511,7 @@ class ConsoleScreensTest {
         assertThat((String) moved.read().attributes().get("statusOperationKey")).isNotBlank();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8171")
     @Test
     @DisplayName("the access page lists the sessions with their live grants and the counts of the list, narrowed by the text, the host and the scopes; each change registers the page the owner was on (the same narrowing) with the session of the form named; sync, revoke and delete change the access, and a deletion needs the name of the session typed again")
     void grants(Scenario s) {

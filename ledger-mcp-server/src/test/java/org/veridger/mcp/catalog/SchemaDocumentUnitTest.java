@@ -9,14 +9,18 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Direct unit tests for {@link SchemaDocument} covering deep copies, {@code $ref} resolution, array item paths,
  * {@code additionalProperties} closing, enum restriction, description rewriting, nullability, and {@code ApiResult.v1}
  * envelope wrapping.
  */
+@VeridgerKind("UNIT")
 class SchemaDocumentUnitTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6656")
     @Test
     @DisplayName("MCP-SCH-01 SchemaDocument handles $ref, array items, missing paths, closeObjects, allowNull, and wrapAsApiResult")
     void exercisesAllSchemaDocumentOperations() {
@@ -76,6 +80,7 @@ class SchemaDocumentUnitTest {
         assertThat(minimal.toSdk()).doesNotContainKey("$schema").doesNotContainKey("$defs");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6657")
     @Test
     @DisplayName("every map of a copy is an object of the document, whatever maps the SDK hands over (immutable ones included): edits reach the nested objects before and after the envelope is made, and the original is never changed")
     void copiesEveryNestedMapSoThatEditsReachIt() {

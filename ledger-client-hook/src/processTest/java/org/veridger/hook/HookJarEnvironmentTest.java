@@ -9,12 +9,15 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ChildEnvironment;
 
 /**
  * The environment that {@link HookJar} gives the light client holds one variable of each name, whatever the case in which the
  * test or the shell that started the tests wrote the names.
  */
+@VeridgerKind("CLI")
 @ExtendWith(HookExtension.class)
 class HookJarEnvironmentTest {
 
@@ -22,6 +25,7 @@ class HookJarEnvironmentTest {
         return environment.keySet().stream().filter(name::equalsIgnoreCase).sorted().toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1347")
     @Test
     @DisplayName("HEI-03 the variables that a test gives the light client in another case than the ones of HookJar (ledger_hook_key_dir, Logging_Level_Org_Veridger_Hook_Resident) replace them: one name of each is left, with the value of the test, and no JVM option variable is left in any case")
     void oneVariableOfEachName(HookJar jar, TestWorkspace workspace) {
@@ -38,6 +42,7 @@ class HookJarEnvironmentTest {
         assertThat(ChildEnvironment.JVM_OPTION_VARIABLES).allSatisfy(name -> assertThat(namesLike(environment, name)).isEmpty());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1348")
     @Test
     @DisplayName("HEI-11 the light client started without the key folder variable gets no LEDGER_HOOK_KEY_DIR and no other variable that could carry a setting (LEDGER_*, SPRING_*, LOGGING_*, DEBUG, TRACE in any case) but the start line level of the test, and its key folder is the default one of the home")
     void withoutTheKeyFolderVariable(HookJar jar, TestWorkspace workspace) {

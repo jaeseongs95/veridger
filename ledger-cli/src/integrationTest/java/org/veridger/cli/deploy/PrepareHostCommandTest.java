@@ -29,6 +29,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.ExitStatus;
 import org.veridger.cli.support.CliExtension;
@@ -50,6 +52,7 @@ import org.veridger.files.WellKnownAccounts;
  * another account. So the Linux tests play the service user with the account that runs the test (the names that are asked for
  * are checked), and the Windows test of the real ACLs runs only in an elevated prompt.
  */
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class PrepareHostCommandTest {
 
@@ -95,6 +98,7 @@ class PrepareHostCommandTest {
         return PosixFilePermissions.toString(Files.getPosixFilePermissions(path));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9180")
     @Test
     @RequiresPosixPermissions
     @DisplayName("INS-044 Linux: the directories get their mode (lib 0755, etc 0750, drivers 0755, secrets 0700) and the service user as owner where the service uses them; the jars and the driver are copied with 0644; the files are rendered; the service user and its group are looked up by the name of the instance")
@@ -140,6 +144,7 @@ class PrepareHostCommandTest {
         assertThat(output.info()).contains("Prepared the host for the instance veridger");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9181")
     @Test
     @RequiresPosixPermissions
     @DisplayName("INS-044 Linux: a re-run is an upgrade: a directory with the wrong mode gets the right one, a jar is replaced, a file that this command did not render is kept as <file>.backup")
@@ -171,6 +176,7 @@ class PrepareHostCommandTest {
         assertThat(Files.readString(unit.resolveSibling("veridger.service.backup"))).isEqualTo(FOREIGN_UNIT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9182")
     @Test
     @RequiresPosixPermissions
     @DisplayName("Linux: a run that fails after it changed the mode of a directory puts the mode back as it found it, as the Windows platform does with the ACLs: the services that were stopped for the run can start again")
@@ -195,6 +201,7 @@ class PrepareHostCommandTest {
     /** A unit that this command did not render (it has no marker of the renderer). */
     private static final String FOREIGN_UNIT = "[Unit]\nDescription=hand-written\n";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9183")
     @Test
     @RequiresPosixPermissions
     @DisplayName("Linux: after a rollback the foreign unit is in place again and its backup <unit>.backup is still there with the same bytes: prepare-host goes on, the backup is kept as it is and the rendered unit is written")
@@ -218,6 +225,7 @@ class PrepareHostCommandTest {
         assertThat(output.info()).contains("already holds the same bytes").doesNotContain("Kept the previous file");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9184")
     @Test
     @RequiresPosixPermissions
     @DisplayName("Linux: a foreign unit and a backup with other bytes: HOST_FAILED (exit 1) naming both files and no raw FileAlreadyExistsException; the unit and the backup are unchanged")
@@ -246,6 +254,7 @@ class PrepareHostCommandTest {
                 Arguments.of("a service user that does not exist", new String[] { "--name=no-such-user-x1" }, ErrorCode.HOST_FAILED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9185")
     @ParameterizedTest(name = "[{index}] {0}")
     @MethodSource("refusals")
     @RequiresPosixPermissions
@@ -257,6 +266,7 @@ class PrepareHostCommandTest {
         assertThat(Files.exists(tmp.resolve("root"))).as(label).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9186")
     @Test
     @DisplayName("INS-044 a missing jar is HOST_FAILED naming the file, a missing option is a usage error: nothing is created")
     void ins044_missingInputs(Cli cli) throws IOException {
@@ -275,6 +285,7 @@ class PrepareHostCommandTest {
         assertThat(Files.exists(tmp.resolve("root"))).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9187")
     @Test
     @RequiresNonPosixFileSystem
     @DisplayName("INS-044 a Linux instance on a file system without POSIX permissions is HOST_UNSUPPORTED (decided by the attribute views, not by the name of the system): nothing is created")
@@ -286,6 +297,7 @@ class PrepareHostCommandTest {
         assertThat(Files.exists(tmp.resolve("root"))).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9188")
     @Test
     @RequiresPosixPermissions
     @DisplayName("INS-044 a Windows instance on a file system without ACLs is HOST_UNSUPPORTED: nothing is created")
@@ -306,6 +318,7 @@ class PrepareHostCommandTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9189")
     @Test
     @RequiresNonPosixFileSystem
     @DisplayName("INS-044 (changed by PCS-034) Windows (in an elevated prompt): the home is closed to every account but SYSTEM and Administrators, its folders are closed and give the service account LocalService its access, the two secret folders are the installing user's with read for LocalService, the jars, the two WinSW executables and the driver are copied, the files are rendered")

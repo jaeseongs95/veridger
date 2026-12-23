@@ -43,6 +43,8 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthConsentService;
 import org.veridger.application.oauth.OAuthConsentService.ApprovalHandoff;
 import org.veridger.application.oauth.OAuthConsentService.ApproveCommand;
@@ -83,6 +85,7 @@ import org.veridger.mcp.tool.WriteOutputs;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
+@VeridgerKind("INT")
 @McpServerTest
 @TestPropertySource(properties = {
     "ledger.test.context=mcp-oauth-flow",
@@ -197,6 +200,7 @@ class OAuthServerFlowTest {
         throw new IllegalStateException("No code parameter in " + locationUri);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0661")
     @Test
     @DisplayName("OAUTH-MCP-01: RFC 9728/8414/JWKS discovery, DCR, RequestSizeFilter on /oauth/*, PKCE exchange, CallerScope tools without _hostAttestation, session isolation, and immediate revocation")
     void fullOAuthMcpTransportCoexistenceSessionIsolationAndRevocation(Scenario scenario, McpSession hookSession,
@@ -410,6 +414,7 @@ class OAuthServerFlowTest {
         assertThat(readAfterRevoke.status()).isEqualTo(401);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0660")
     @Test
     @DisplayName("POST /oauth/token and /oauth/revoke reject URL query parameters, accept chunked form bodies within max-request-size, and return 413 when oversized")
     void queryParametersAreRefusedAndChunkedFormBodiesWork() throws Exception {
@@ -462,6 +467,7 @@ class OAuthServerFlowTest {
         assertThat(oversizedReply).startsWith("HTTP/1.1 413 ").contains("PAYLOAD_TOO_LARGE");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0662")
     @Test
     @DisplayName("OAuth 2.1 MCP session unconditionally refuses a valid host-signed _hostAttestation and never executes as another author")
     void oauthSessionRejectsValidHostSignedAttestation(Scenario scenario, McpSession hookSession, RawHttp rawHttp)
@@ -517,6 +523,7 @@ class OAuthServerFlowTest {
         assertThat(Objects.requireNonNull(readSpoofResult.error()).code()).isEqualTo("ATTESTATION_BINDING_MISMATCH");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0663")
     @Test
     @DisplayName("OAuth 2.1 caller with project Scope.READ accesses tools, MCP work-rules resource, and prompt for granted project only and is refused on uploads and ungranted projects")
     void oauthReadScopeCoversToolsResourcesAndPromptsWithProjectIsolation(Scenario projA) throws Exception {

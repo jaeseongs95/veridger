@@ -15,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.repository.TestMilestonePin;
@@ -33,6 +34,7 @@ import org.veridger.testing.database.LockWaits;
  * repositories that moved to the keyed writes and had a race of their own ({@link TestMilestonePin#pin},
  * {@link TestRunRepository#ensureSummary}) are run here the same way. The text of the other products is SqlBuilderTest's.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class SqlBuilderKeyedWriteTest {
 

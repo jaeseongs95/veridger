@@ -20,6 +20,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
 import org.veridger.database.repository.SchemaHistoryRepository.Row;
@@ -32,6 +33,7 @@ import org.veridger.domain.value.Sha256;
  * Verifies that pre-18.0.0 released digests for the 11 comment-edited migrations are accepted as {@link Verdict#INTACT},
  * while tampered digests and mismatched version/file pairs are rejected with {@link InfrastructureCode#SCHEMA_DIGEST_MISMATCH}.
  */
+@VeridgerKind("UNIT")
 class PriorMigrationDigestsTest {
 
     private static final Instant T0 = Instant.parse("2026-12-21T00:00:00Z");

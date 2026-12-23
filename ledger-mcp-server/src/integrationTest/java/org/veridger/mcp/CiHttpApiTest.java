@@ -25,6 +25,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.ci.CiOidcExchangeService;
@@ -58,6 +59,7 @@ import tools.jackson.databind.json.JsonMapper;
  * cross-surface isolation rejecting CI credentials on {@code /mcp} and {@code /api/ci/tests/sync}, and the sync of an
  * OIDC credential that a protected trust policy allows to sync.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class CiHttpApiTest {
 

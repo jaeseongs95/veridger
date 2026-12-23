@@ -9,6 +9,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.DomainFixtures;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.ValidationCode;
@@ -23,6 +24,7 @@ import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 
 /** DOM-024: a row of the history. */
+@VeridgerKind("UNIT")
 class HistoryEntryTest {
 
     private static final OperationKey REQUEST = new OperationKey(UUID.randomUUID().toString());
@@ -63,7 +65,7 @@ class HistoryEntryTest {
 
     @DisplayName("DOM-024: history entry invariants")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.LinksAndHistoryTest.dom024_historyEntryInvariants()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2252")
     void dom024_historyEntryInvariants() {
         JsonDocument before = JsonDocument.of("{\"version\":1}");
         author(HistoryOp.TRANSITION, "RESOLVED", null, before);
@@ -102,7 +104,7 @@ class HistoryEntryTest {
 
     /** The entity id of a history row is 300 characters (code points, as the column counts them), not 300 UTF-16 units. */
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.LinksAndHistoryTest.theEntityIdOfAHistoryRowIsCountedInCharacters()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2256")
     void theEntityIdOfAHistoryRowIsCountedInCharacters() {
         String longest = "r".repeat(HistoryEntry.MAX_ENTITY_ID_LENGTH);
         assertThat(HistoryEntry.MAX_ENTITY_ID_LENGTH).isEqualTo(300);
@@ -116,7 +118,7 @@ class HistoryEntryTest {
 
     /** the owner of a history row is one entity id (1 to 300 characters) or none; a row built without one has none. */
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.LinksAndHistoryTest.theOwnerOfAHistoryRowIsOneEntityIdOrNone()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2255")
     @DisplayName("the owner of a history row is one entity id of 1 to 300 characters or none")
     void theOwnerOfAHistoryRowIsOneEntityIdOrNone() {
         assertThat(ownedEntry("S1").ownerKey()).isEqualTo("S1");
@@ -131,7 +133,7 @@ class HistoryEntryTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.LinksAndHistoryTest.projectIdAllowsNullOrOneToSixtyFourCodePoints()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2257")
     @DisplayName("HistoryEntry projectId allows null or 1..64 code points and defaults to null on the 20-arg constructor")
     void projectIdAllowsNullOrOneToSixtyFourCodePoints() {
         assertThat(HistoryEntry.MAX_PROJECT_ID_LENGTH).isEqualTo(64);

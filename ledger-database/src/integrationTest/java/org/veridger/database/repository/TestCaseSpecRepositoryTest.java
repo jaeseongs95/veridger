@@ -13,6 +13,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.TestCaseSpecRepository.Link;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
@@ -22,6 +23,7 @@ import org.veridger.database.support.TestCaseRows;
 import org.veridger.domain.model.Project;
 
 /** The specifications that the test cases check, read from both sides. */
+@VeridgerKind("INT")
 @DatabaseTest
 class TestCaseSpecRepositoryTest {
 

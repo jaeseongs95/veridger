@@ -25,9 +25,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.AttestationException.Reason;
 
 /** The text form of a host attestation token: ATT-001 to ATT-008, ATT-035, OPK-015, PCS-040, CMP-01, CMP-02. */
+@VeridgerKind("UNIT")
 class AttestationTokenTest {
 
     private static final String OTHER_ARGUMENTS = ArgumentsDigest.of(Map.of("a", 1));
@@ -37,6 +39,7 @@ class AttestationTokenTest {
     private static final String[] PARTS = SIGNED.split("\\.", -1);
     private static final String SIGNATURE = PARTS[8];
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1758")
     @Test
     @DisplayName("ATT-001 a signed token has the text ala5.<client version>.<author>.<tool>.<operation key>.<arguments digest>.<issued "
             + "at>.<key id>.<signature> and parses back to the same claims (OPK-015: the fifth part is the operation key; CMP-01: the "
@@ -59,6 +62,7 @@ class AttestationTokenTest {
         parsed.verify(SIGNER.getPublic());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1763")
     @Test
     @DisplayName("OPK-015 an operation key of any content (dots, spaces, line feeds, non-ASCII, 128 characters, empty) is the fifth part, "
             + "round trips and verifies")
@@ -75,6 +79,7 @@ class AttestationTokenTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1752")
     @Test
     @DisplayName("ATT-006 an empty operation key and an empty author are empty parts and round trip; non-ASCII values round trip")
     void emptyAndNonAsciiValues() {
@@ -89,6 +94,7 @@ class AttestationTokenTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1756")
     @Test
     @DisplayName("ATT-002 the signature verifies with the key of the signer and with no other key")
     void verifiesOnlyWithTheSignersKey() {
@@ -98,6 +104,7 @@ class AttestationTokenTest {
         assertRefused(() -> token.verify(OTHER_SIGNER.getPublic()), Reason.SIGNATURE_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1762")
     @Test
     @DisplayName("ATT-002 a key that is no Ed25519 key cannot sign a token, and a token checked with such a key is KEY_INVALID")
     void aKeyOfAnotherAlgorithmIsRefused() {
@@ -121,6 +128,7 @@ class AttestationTokenTest {
                 new AttestationClaims("claude:s1", "ledger_save", "r1", EMPTY_ARGUMENTS, 1_700_000_000L, KEY_ID, nextMinor));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1749")
     @ParameterizedTest(name = "{0}")
     @MethodSource("tampered")
     @DisplayName("ATT-003 and ATT-035 a token whose author, tool, operation key, arguments digest, time, key id or client version "
@@ -163,6 +171,7 @@ class AttestationTokenTest {
                 SIGNED + "x".repeat(2100));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1757")
     @ParameterizedTest
     @MethodSource("malformed")
     @DisplayName("ATT-007 text that is not a canonical token (wrong shape, older or later format, bad or non-canonical encoding, a "
@@ -178,6 +187,7 @@ class AttestationTokenTest {
         assertRefused(() -> AttestationToken.parse(none), Reason.MALFORMED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5860")
     @Test
     @DisplayName("ATT-007 a token of exactly the longest length is read; one character more is MALFORMED before anything else is read")
     void theLongestTokenIsRead() {
@@ -202,6 +212,7 @@ class AttestationTokenTest {
         return new AttestationClaims(author, "ledger_save", operationKey, EMPTY_ARGUMENTS, 1_700_000_000L, KEY_ID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1753")
     @Test
     @DisplayName("ATT-007 bytes that are not UTF-8 in the author part are MALFORMED")
     void authorMustBeUtf8() {
@@ -210,6 +221,7 @@ class AttestationTokenTest {
         assertRefused(() -> AttestationToken.parse(replaced(2, notUtf8)), Reason.MALFORMED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1751")
     @Test
     @DisplayName("PCS-040 a text of an earlier version (pgla1 without an arguments digest, ala3 without a key id) is MALFORMED like any "
             + "other text, and never accepted")
@@ -223,6 +235,7 @@ class AttestationTokenTest {
         assertRefused(() -> AttestationToken.parse("pgla1."), Reason.MALFORMED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1755")
     @Test
     @DisplayName("ATT-008 toString shows the claims and neither the signature nor the text of the token; a refused text is not repeated "
             + "in the message")
@@ -234,7 +247,7 @@ class AttestationTokenTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.attestation.ProductVersionTest.otherGenerationClient()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1733")
     @DisplayName("CMP-02 a token of a format before this one names a client older than 15.0.0, a later format the version in its second "
             + "part; this format, other texts and a later format without a version name none")
     void otherGenerationClient() {
@@ -257,6 +270,7 @@ class AttestationTokenTest {
         assertThat(AttestationToken.otherGenerationClient(null)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5861")
     @Test
     @DisplayName("CMP-02 the version of a later format is read from a text of exactly the longest length, and not from a longer one")
     void otherGenerationClientStopsAtTheLongestLength() {

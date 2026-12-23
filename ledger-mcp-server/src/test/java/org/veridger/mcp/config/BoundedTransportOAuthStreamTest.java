@@ -51,6 +51,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.servlet.function.HandlerFunction;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.mcp.oauth.OAuthEndpointPolicy;
 import org.veridger.application.oauth.OAuthTokenService.AuthenticatedOAuthCaller;
@@ -65,6 +67,7 @@ import tools.jackson.databind.json.JsonMapper;
  * stream opened with an OAuth access token and releases the stream when the family is no longer live, or when the
  * check fails; a stream of a live family, and a stream opened with the static token, are sent to as before.
  */
+@VeridgerKind("UNIT")
 class BoundedTransportOAuthStreamTest {
 
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
@@ -102,6 +105,7 @@ class BoundedTransportOAuthStreamTest {
         SecurityContextHolder.clearContext();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6690")
     @Test
     @DisplayName("OAP-10: a notification is not sent to the stream of a revoked family, which is released; streams of a live family and of the static token receive it")
     void notificationReleasesTheStreamOfARevokedFamily() throws Exception {
@@ -125,6 +129,7 @@ class BoundedTransportOAuthStreamTest {
         verify(hook, never()).releaseListeningStream();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6691")
     @Test
     @DisplayName("OAP-10: a failing family check releases the stream instead of sending to it")
     void failingCheckReleasesTheStream() throws Exception {
@@ -142,6 +147,7 @@ class BoundedTransportOAuthStreamTest {
         verify(session).releaseListeningStream();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6692")
     @Test
     @DisplayName("OAP-10: the keep-alive ping releases the stream of a revoked family without pinging it")
     void keepAliveReleasesTheStreamOfARevokedFamily() throws Exception {
@@ -157,6 +163,7 @@ class BoundedTransportOAuthStreamTest {
         verify(session, never()).sendRequest(eq("ping"), isNull(), ArgumentMatchers.any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6693")
     @Test
     @DisplayName("OAP-10: the family check is the isFamilyLive of the token service with the existing-token lifetime of the OAuth policy")
     void tokenServiceIsTheCheck() throws Exception {
@@ -195,6 +202,7 @@ class BoundedTransportOAuthStreamTest {
         verifyNoInteractions(tokens);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6694")
     @Test
     @DisplayName("Shortening dynamic accessTokenTtl via OAuthEndpointPolicy keeps existing refresh-less SSE streams alive using the retention window")
     void dynamicAccessTokenTtlShorteningKeepsRefreshlessSseStreamAlive() throws Exception {
@@ -234,6 +242,7 @@ class BoundedTransportOAuthStreamTest {
         return endpointPolicy;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6695")
     @Test
     @DisplayName("MSC-07: a stream that the same caller opens with a new token family while the family of its earlier stream is checked is not released for the earlier family, and a later revocation of its own family still ends it")
     void aStreamOpenedDuringTheCheckOfTheEarlierOneKeepsItsOwnCheck() throws Exception {

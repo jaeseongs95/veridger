@@ -40,6 +40,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.servlet.function.HandlerFunction;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.application.oauth.OAuthTokenService.AuthenticatedOAuthCaller;
 import org.veridger.domain.rule.OAuthOperationalState;
@@ -54,6 +56,7 @@ import tools.jackson.databind.json.JsonMapper;
  * invalid/overlong session IDs, null factory recovery refusal, multi-session per-principal LRU eviction, and concurrent
  * pending principal admissions.
  */
+@VeridgerKind("UNIT")
 class BoundedTransportRecoveryEdgeBoundaryTest {
 
     private static final String INITIALIZE = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\","
@@ -71,6 +74,7 @@ class BoundedTransportRecoveryEdgeBoundaryTest {
         SecurityContextHolder.clearContext();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6696")
     @Test
     @DisplayName("OAuth OFF policy rejects session recovery without asking the token service, and null factory or overlong session IDs return 404")
     void oauthOffNullFactoryAndOverlongSessionIdRejectRecovery() throws Exception {
@@ -108,6 +112,7 @@ class BoundedTransportRecoveryEdgeBoundaryTest {
         verifyNoInteractions(tokenService);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6697")
     @Test
     @DisplayName("Per-principal cap evicts oldest idle session among multiple idle sessions and handles concurrent pending initializations")
     void perPrincipalEvictionAndConcurrentPendingAdmissions() throws Exception {

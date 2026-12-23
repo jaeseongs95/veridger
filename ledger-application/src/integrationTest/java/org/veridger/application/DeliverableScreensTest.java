@@ -15,6 +15,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.DeliverableScreens;
@@ -60,6 +62,7 @@ import org.veridger.testing.TestOwners;
  * DLM-01 to DLM-07: the deliverables of every project as the console lists them and shows one of them; the project of a row is the
  * project of its target, and the list reads no attachment file.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class DeliverableScreensTest {
 
@@ -136,6 +139,7 @@ class DeliverableScreensTest {
         return page.items().stream().map(DeliverableItem::id).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8197")
     @Test
     @DisplayName("DLM-01: the list of a project holds its deliverables newest first, each with its target, the project and title of "
             + "the target, kind, check and attachment; every filter narrows it; without a project every project is listed; the "
@@ -205,6 +209,7 @@ class DeliverableScreensTest {
                 .as("a blank project is every project").containsExactly(r.specRow());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8198")
     @Test
     @DisplayName("DLM-02: the project of a deliverable is the project of its target: a spec with a free-form id that names the first "
             + "project, moved to another project, lists its deliverable under the other project only")
@@ -229,6 +234,7 @@ class DeliverableScreensTest {
         assertThat(Objects.requireNonNull(moved.page()).items().getFirst().projectId()).isEqualTo(target);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8199")
     @Test
     @DisplayName("DLM-03: a milestone of the project narrows the list to the deliverables of its issues, specs and tasks; an "
             + "unknown milestone is an empty page; a milestone without a project is refused; the milestones of the project are "
@@ -257,6 +263,7 @@ class DeliverableScreensTest {
                         .issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED_WHEN_SET));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8200")
     @Test
     @DisplayName("DLM-04: the pages of the list follow each other by cursor (newest first, each row once, the count on every page); "
             + "a cursor with other filters (another target kind, another milestone), of another list, or damaged is refused")
@@ -306,6 +313,7 @@ class DeliverableScreensTest {
                 .satisfies(failure -> assertThat(((ValidationException) failure).issues().getFirst().reason()).isEqualTo(reason));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8201")
     @Test
     @DisplayName("DLM-05: a filter value that is not one of its closed set, a kind that is not a code, a code that is no deliverable "
             + "kind (naming the kinds, the retired one too) and a target id over 120 characters are refused; a retired kind and a "
@@ -343,6 +351,7 @@ class DeliverableScreensTest {
                 null), NO_DATES);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8202")
     @Test
     @DisplayName("DLM-06: a date range keeps the deliverables recorded from its first instant and before its end")
     void dlm06_dateRange() {
@@ -359,6 +368,7 @@ class DeliverableScreensTest {
                 from))).containsExactly(r.taskRow(), r.specRow());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8203")
     @Test
     @DisplayName("DLM-07: the page of one deliverable has its target, the project and title of the target, the card of the "
             + "deliverable and the panel of its attachment with the sessions of the recorder; a deliverable without an attachment "

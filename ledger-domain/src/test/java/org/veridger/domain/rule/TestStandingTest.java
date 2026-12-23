@@ -8,12 +8,14 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The standing of a test case from its latest results. */
+@VeridgerKind("UNIT")
 class TestStandingTest {
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.TestCaseDomainTest.standing()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2202")
     @DisplayName("TCM-DOM-06 a case is met by a pass, waived, or unmet, and passing on retry too often makes it unstable")
     void standing() {
         assertThat(TestStanding.of(TestOutcome.PASS, false, 4, false)).isEqualTo(TestStanding.MET);

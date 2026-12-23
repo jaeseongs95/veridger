@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.Client;
 import org.veridger.testing.DirectoryLinks;
 import tools.jackson.core.StreamReadConstraints;
@@ -26,6 +27,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.cfg.JsonNodeFeature;
 import tools.jackson.databind.json.JsonMapper;
 
+@VeridgerKind("UNIT")
 class HookConfigMergerTest {
 
     private static final JsonMapper JSON = JsonMapper.builder(

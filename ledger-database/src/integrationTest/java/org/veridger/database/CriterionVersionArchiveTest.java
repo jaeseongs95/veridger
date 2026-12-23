@@ -24,6 +24,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.CriterionVersionArchiveRepository;
 import org.veridger.database.repository.CriterionVersionArchiveRepository.Archived;
 import org.veridger.database.repository.CriterionVersionArchiveRepository.SourceKind;
@@ -45,6 +47,7 @@ import org.veridger.testing.database.TestSchemaServices;
  * application account may only read it, and the archive repository reads and writes what it is given (including {@code history}
  * {@code LINK}/{@code UNLINK} rows and {@code criterion_version_link} on V60).
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class CriterionVersionArchiveTest {
 
@@ -94,6 +97,7 @@ class CriterionVersionArchiveTest {
                 + ":op, 'subject')").param("id", id).param("at", Timestamp.from(T0)).param("op", operation).update();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0435")
     @Test
     @DisplayName("CVL-01: a V38 database with projects, milestones, a criterion and audit rows migrates to V39 with every row unchanged and an empty archive; the audit CHECK written again takes every earlier operation and the two new ones (CRIT_LINK_RESTORED, CRIT_LINK_DISCARDED) and refuses an unknown one")
     void anEarlierDatabaseMigratesAndTheAuditCheckTakesTheNewOperations() {
@@ -146,6 +150,7 @@ class CriterionVersionArchiveTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0431")
     @Test
     @DisplayName("CVL-02: the archive keeps its rules by itself: one row per project, criterion and version name; the criterion, the project and a milestone of that same project must exist; the source is BACKUP (no history row) or HISTORY_KEEP / HISTORY (with one); the version name is not empty")
     void theArchiveKeepsItsRules() {
@@ -179,6 +184,7 @@ class CriterionVersionArchiveTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0434")
     @Test
     @DisplayName("CVL-03: after the upgrade of a granted V38 database the application account has no right on the archive until the grant step runs; then it has SELECT on it and nothing else (it cannot insert, change or delete a row), and its rights on every earlier table are those it had before")
     void theApplicationAccountMayOnlyReadTheArchive() {
@@ -227,6 +233,7 @@ class CriterionVersionArchiveTest {
                         ((SQLException) refused.getMostSpecificCause()).getSQLState()).as(sql).isEqualTo("42501"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0433")
     @Test
     @DisplayName("CVL-04: the archive repository inserts a row with every value, reads it back by project and by criterion, tells whether a row of a key exists (case of the name included), and reads the criterion LINK / UNLINK history rows in order, of one project or of all; audited() finds an audit row only of its operation and exact subject")
     void theArchiveRepositoryReadsAndWritesWhatItIsGiven() {

@@ -12,12 +12,15 @@ import org.junit.jupiter.api.Test;
 import org.veridger.cli.deploy.DeployLayout.Platform;
 import org.veridger.cli.secret.ProcessUser;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * CLI-PRN-05 (plan 2.3): every {@code Platform} has exactly one {@code ServicePlatform} component, chosen by the enum in one
  * place ({@code ServicePlatforms}); a context that lacks one, or has two for one platform, does not start and names the
  * platform. The context is made with an {@code ApplicationContextRunner} over the real components.
  */
+@VeridgerKind("INT")
 class ServicePlatformTest {
 
     /** A platform that does nothing: what a context has when somebody adds a second component for a platform. */
@@ -59,6 +62,7 @@ class ServicePlatformTest {
                         WindowsAccess.class, SystemHostAccounts.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9205")
     @Test
     @DisplayName("CLI-PRN-05 with both platform components the context starts and every Platform finds its own, by the enum in one place; --platform names each by its option")
     void everyPlatformHasItsComponent() {
@@ -77,6 +81,7 @@ class ServicePlatformTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9206")
     @Test
     @DisplayName("CLI-PRN-05 a platform without a component stops the start and names the platform")
     void aMissingPlatformStopsTheStart() {
@@ -87,6 +92,7 @@ class ServicePlatformTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9207")
     @Test
     @DisplayName("CLI-PRN-05 two components for one platform stop the start and name the platform")
     void aDoublePlatformStopsTheStart() {

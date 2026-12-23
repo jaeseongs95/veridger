@@ -12,6 +12,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.application.support.StoreFixture;
 import org.veridger.domain.error.InfrastructureCode;
@@ -26,6 +28,7 @@ import org.veridger.testing.DirectoryLinks;
  * specific if the existing file is replaced or this method fails" (the JDK documentation of {@code Files.move}); the Windows
  * provider and the rename of Linux both replace it, so the comment "a name that exists is never overwritten" was true of neither.
  */
+@VeridgerKind("UNIT")
 class AttachmentStoreMoveTest {
 
     private static final byte[] FIRST = "the file that was quarantined".getBytes(StandardCharsets.UTF_8);
@@ -45,6 +48,7 @@ class AttachmentStoreMoveTest {
         fixture.close();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0815")
     @Test
     @DisplayName("restoring a quarantined file to a name that exists fails and replaces nothing")
     void aMoveNeverReplacesAFileOfThatName() throws Exception {
@@ -62,6 +66,7 @@ class AttachmentStoreMoveTest {
         assertThat(store.listQuarantined()).as("the quarantined file is still there").hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0816")
     @Test
     @DisplayName("a move to a name that is free works as before: quarantine and restore")
     void aMoveToAFreeNameWorks() throws Exception {

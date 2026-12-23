@@ -12,6 +12,8 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.WorkRuleReadRepository.RuleVerRow;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
@@ -30,6 +32,7 @@ import org.veridger.domain.workrule.WorkRuleSetKind;
 import org.veridger.domain.workrule.WorkRuleSetState;
 
 /** The reads of the work rules: their sets and the links of projects to them, the rules, their versions and the published revisions, the revision of a project, drafts, proposals and acknowledgements. */
+@VeridgerKind("INT")
 @DatabaseTest
 class WorkRuleReadRepositoryTest {
 
@@ -88,6 +91,7 @@ class WorkRuleReadRepositoryTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7495")
     @Test
     @DisplayName("the sets are found by code, the set of a project by its project, the shared ones and those of every active project "
             + "apart; a project links to sets in its order")
@@ -118,6 +122,7 @@ class WorkRuleReadRepositoryTest {
         assertThat(rules.allProjectIds()).contains(pid);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7496")
     @Test
     @DisplayName("a rule points to its latest version; its versions read back with their phases in canonical order; the rules of a "
             + "set are by id")
@@ -141,6 +146,7 @@ class WorkRuleReadRepositoryTest {
         assertThat(rules.findLatestRuleVer("none")).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7497")
     @Test
     @DisplayName("the revisions of a set are the newest first; one is found by number; the rules of a revision are in their sort order, "
             + "and of no revision there are none")
@@ -164,6 +170,7 @@ class WorkRuleReadRepositoryTest {
         assertThat(rules.rulesOfSetRev(own, 0)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7498")
     @Test
     @DisplayName("the head of a project names its revision; the revision holds its sets in their position and their rules; a "
             + "project without a revision has none")
@@ -195,6 +202,7 @@ class WorkRuleReadRepositoryTest {
         assertThat(rules.sentinelValue()).isNotNegative();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7499")
     @Test
     @DisplayName("the proposals of a set and of a project are the newest first, all or in one state; a draft of a set is listed in its "
             + "order and found by its rule")
@@ -238,6 +246,7 @@ class WorkRuleReadRepositoryTest {
                 WorkRuleReadRepository.DraftRow::phases).containsExactly(own + "-RP-0001", List.of(WorkRulePhase.BEFORE_REVIEW));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7500")
     @Test
     @DisplayName("an acknowledgement is found for its project, author and revision; the latest one per author is the highest revision")
     void acknowledgements() {

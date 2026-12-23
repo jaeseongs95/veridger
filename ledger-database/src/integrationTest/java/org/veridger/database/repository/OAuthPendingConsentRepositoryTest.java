@@ -15,6 +15,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.OAuthClientRepository.ClientRow;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.domain.model.OAuthPendingConsent;
@@ -23,6 +25,7 @@ import org.veridger.domain.rule.OAuthRegistrationKind;
 import org.veridger.domain.value.JsonDocument;
 
 /** The consents of the owner that an OAuth client waits for. The repository counts and clears them over every client, so the tests of this class share a database of their own. */
+@VeridgerKind("INT")
 class OAuthPendingConsentRepositoryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-10T09:00:00Z");
@@ -91,6 +94,7 @@ class OAuthPendingConsentRepositoryTest {
         return consent;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7447")
     @Test
     @DisplayName("a consent reads back whole by its id, a state of the client or none, every time in UTC; another id finds nothing")
     void aConsentReadsBackWhole() {
@@ -102,6 +106,7 @@ class OAuthPendingConsentRepositoryTest {
         assertThat(consents().findByConsentId("c3")).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7448")
     @Test
     @DisplayName("a live consent is unconsumed and expires after the moment asked about: counted over every client and per client")
     void liveConsentsAreCounted() {
@@ -117,6 +122,7 @@ class OAuthPendingConsentRepositoryTest {
         assertThat(consents().countLive(T0.plusSeconds(120))).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7449")
     @Test
     @DisplayName("a consent is consumed once, only by its owner and only before it expires")
     void aConsentIsConsumedOnce() {
@@ -131,6 +137,7 @@ class OAuthPendingConsentRepositoryTest {
         assertThat(stored.consumedAt()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7450")
     @Test
     @DisplayName("clearing removes every unconsumed consent and keeps the consumed ones")
     void clearingKeepsTheConsumedOnes() {
@@ -144,6 +151,7 @@ class OAuthPendingConsentRepositoryTest {
         assertThat(consents().findByConsentId("c1")).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7451")
     @Test
     @DisplayName("pruning removes the consumed and the expired consents, the earliest expiry first and at most as many as asked for; a "
             + "batch of none removes nothing")

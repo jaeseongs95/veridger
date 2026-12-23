@@ -8,11 +8,15 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.keys.HostKeyStore;
 
 /** SEC-SYS-09: HookCli enforces a bounded stdin cap and exits with code 2 instead of exhausting heap. */
+@VeridgerKind("UNIT")
 class HookCliStdinLimitTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6449")
     @Test
     @DisplayName("SEC-SYS-09: oversized stdin fails closed with exit code 2 before invoking LedgerHook")
     void oversizedStdinFailsClosedWithExit2() {

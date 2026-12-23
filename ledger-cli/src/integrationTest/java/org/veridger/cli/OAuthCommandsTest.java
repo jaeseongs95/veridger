@@ -11,6 +11,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
 import org.veridger.cli.support.CliExtension.Outcome;
@@ -21,12 +23,14 @@ import org.veridger.cli.support.TestLedgerDatabase;
  * OAUTH-CLI-01: verifies {@code oauth-client-add}, {@code oauth-client-list}, {@code oauth-grant-revoke}, and
  * {@code oauth-client-revoke} against a migrated ledger database.
  */
+@VeridgerKind("INT")
 @ExtendWith(CliExtension.class)
 class OAuthCommandsTest {
 
     @TempDir
     Path tmp;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9026")
     @Test
     @DisplayName("OAUTH-CLI-01: owner CLI commands add public and confidential OAuth clients, list live clients, revoke token families, and cascade client revocation")
     void oauthCli01_manualClientAndFamilyLifecycle(Cli cli) {
@@ -87,6 +91,7 @@ class OAuthCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9027")
     @Test
     @DisplayName("OAW-13: oauth-grant-list prints one line per live token family with its family ID, author, client and "
             + "scopes, filtered by --client; revoked families are not listed and an empty list is said once")
@@ -126,6 +131,7 @@ class OAuthCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9028")
     @Test
     @DisplayName("OAW-14: a second oauth-grant-revoke and a second oauth-client-revoke fail (exit 1, NO_LIVE_OAUTH_GRANT, "
             + "NO_LIVE_OAUTH_CLIENT) without a second audit row; an unknown ID fails the same way and audits nothing")
@@ -164,6 +170,7 @@ class OAuthCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9029")
     @Test
     @DisplayName("OAW-15: oauth-client-add without --auth-method registers a public client (auth none, no secret printed, "
             + "no secret hash stored); a redirect URI the policy refuses fails with exit 1 (LEDGER_REFUSED) and registers "
@@ -202,6 +209,7 @@ class OAuthCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9030")
     @Test
     @DisplayName("Local OAuth recovery CLI commands: oauth-setting inspects and narrows to PAUSED/OFF while refusing ON; oauth-grant-revoke --all revokes every active family with audit; oauth-key-rotate queues rotation and enforces cooldown")
     void localOAuthRecoveryCommandsWorkWithoutAdminWeb(Cli cli) {

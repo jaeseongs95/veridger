@@ -22,6 +22,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.ingest.IngestFormatException;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.ExitStatus;
@@ -42,6 +44,7 @@ import tools.jackson.databind.json.JsonMapper;
  * of {@code /tests/ingest-chunk} plays one staged file and records what the client sends: the signed ticket of the staged file is
  * the only credential, it is read from the saved answer and never from the command line, and no output holds it.
  */
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class TestsUploadCommandTest {
 
@@ -127,6 +130,7 @@ class TestsUploadCommandTest {
                 mapper.writeValueAsString(Map.of("ok", true, "data", Map.of("state", "OPEN", "upload", upload))));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9324")
     @Test
     @DisplayName("TCM-CLI-05 plan reads a file as the server will and prints its size, SHA-256, format and results; JUnit XML files are merged into one file of results at --out; a manifest of tests, a file with no results and several files with no --out are refused before anything is sent")
     void planChecksTheFileFirst(Cli cli) throws Exception {
@@ -219,6 +223,7 @@ class TestsUploadCommandTest {
         assertThat(linkRefused.refusal().orElseThrow().getCause()).isInstanceOf(IOException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9325")
     @Test
     @DisplayName("TCM-CLI-06 send resumes from the chunk the server holds and sends with the ticket of the saved answer alone; a file that is not the declared one, or a saved answer with no ticket, is refused before a byte is sent; tests-status reads where the transfer stands; no output holds the ticket")
     void sendResumesWithTheTicketAlone(Cli cli) throws Exception {

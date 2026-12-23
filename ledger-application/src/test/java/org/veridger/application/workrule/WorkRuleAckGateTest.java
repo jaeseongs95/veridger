@@ -15,6 +15,7 @@ import java.util.ResourceBundle;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.database.repository.WorkRuleReadRepository.HeadRow;
 import org.veridger.domain.error.TransitionCode;
@@ -26,6 +27,7 @@ import org.veridger.domain.workrule.RulesEnforce;
 import org.veridger.domain.workrule.WorkRuleText;
 
 /** What an author who did not acknowledge the current work rules is told. */
+@VeridgerKind("UNIT")
 class WorkRuleAckGateTest {
 
     private static final String SHA = "ab".repeat(32);

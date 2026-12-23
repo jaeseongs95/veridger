@@ -11,6 +11,8 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.GrantService;
@@ -28,6 +30,7 @@ import org.veridger.domain.value.OwnerIdentity;
 /**
  * SVC-GRT-07, SVC-GRT-08, SVC-CC-11: the owner operations record who did them.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OwnerAuditTest {
 
@@ -43,6 +46,7 @@ class OwnerAuditTest {
                 + "WHERE subject = :subject ORDER BY id").param("subject", subject).query(String.class).list();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8465")
     @Test
     @DisplayName("SVC-GRT-07: grant and revoke with an identity record one audit row each, in the transaction of the call")
     void grt07_grantAndRevokeAreAudited(Scenario s) {
@@ -62,6 +66,7 @@ class OwnerAuditTest {
                 .isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8466")
     @Test
     @DisplayName("SVC-GRT-07: the identity of another owner is recorded as given; a refused grant leaves no audit row")
     void grt07_otherOwnerAndRefused(Scenario s) {
@@ -76,6 +81,7 @@ class OwnerAuditTest {
         assertThat(audit(s, author + "|nowhere")).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8467")
     @Test
     @DisplayName("SVC-GRT-08: an owner identity is 1 to 300 characters without a control character")
     void grt08_identity() {
@@ -86,6 +92,7 @@ class OwnerAuditTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8468")
     @Test
     @DisplayName("SVC-CC-11: a code that is added or changed is audited with the identity; an identical set and another owner behave as specified")
     void cc11_codeChangesAreAudited(Scenario s) {
@@ -102,6 +109,7 @@ class OwnerAuditTest {
                 "CODE_SET token:owner changed state=INACTIVE", "CODE_SET oidc:https://issuer.example#sub-1 changed state=ACTIVE");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8469")
     @Test
     @DisplayName("SVC-GRT-09: every owner operation of the services takes the owner identity")
     void grt09_noActorlessOperation() {
@@ -115,6 +123,7 @@ class OwnerAuditTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8470")
     @Test
     @DisplayName("SVC-GRT-10 (audit2 N3): adding a project records PROJECT_ADDED with the actor, the project id as subject and the code in the detail, in the transaction of the insert; a refused duplicate leaves no second row")
     void grt10_aNewProjectIsAudited(Scenario s) {

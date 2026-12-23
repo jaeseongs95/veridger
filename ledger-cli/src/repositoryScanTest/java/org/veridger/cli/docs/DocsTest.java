@@ -38,6 +38,8 @@ import org.veridger.cli.seed.InstallDefaults;
 import org.veridger.cli.seed.PackagedSeed;
 import org.veridger.domain.rule.ToolContract;
 import org.springframework.core.io.ClassPathResource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * DOC-001 to DOC-029 (and the documentation part of ARC-031): the READMEs, the release note format and the release notes
@@ -45,6 +47,7 @@ import org.springframework.core.io.ClassPathResource;
  * their syntax, modules, client directories, configuration keys) is derived from the code here and never copied. One case
  * is one invocation of a parameterized test.
  */
+@VeridgerKind("UNIT")
 class DocsTest {
 
     private static final String LEGACY_MARKER = "1.x";
@@ -191,6 +194,7 @@ class DocsTest {
 
     // ---- README pair ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6081")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("DOC-001 README.md and README.ko.md exist and each links the other one near the top")
@@ -203,6 +207,7 @@ class DocsTest {
 
     // ---- MCP tools ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6082")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("DOC-002 the tables of MCP tools list exactly the tools of ToolContract: every write and read tool, nothing else")
@@ -214,6 +219,7 @@ class DocsTest {
         assertThat(documented).containsExactlyInAnyOrderElementsOf(ToolContract.all());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6083")
     @ParameterizedTest
     @MethodSource("removedToolCases")
     @DisplayName("DOC-003 a removed tool (execute_sql_reader, search_objects_reader) is named only in lines that say it is removed, never in a table of tools")
@@ -231,6 +237,7 @@ class DocsTest {
         return languageAnd(REMOVED_TOOLS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6084")
     @Test
     @DisplayName("DOC-004 the premise of DOC-002: the names of the @McpTool registrations of the server sources are exactly ToolContract")
     void theRegistrationsOfTheServerAreTheContract() {
@@ -247,6 +254,7 @@ class DocsTest {
 
     // ---- ledger-cli commands ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6085")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("DOC-005 the tables of ledger-cli commands list exactly the commands of CliCommand")
@@ -262,6 +270,7 @@ class DocsTest {
         return languageAnd(cliCommandNames());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6086")
     @ParameterizedTest
     @MethodSource("commandCases")
     @DisplayName("DOC-006 the row of each command shows the syntax of its usage line (the usage text of ledger-cli is the source) as the second cell")
@@ -281,6 +290,7 @@ class DocsTest {
                 .map(term -> Arguments.argumentSet(language + " " + term.label(), language, term)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6087")
     @ParameterizedTest
     @MethodSource("legacyTermCases")
     @DisplayName("DOC-007 legacy tooling and PostgreSQL server administration appear only in the 1.x layout note")
@@ -306,6 +316,7 @@ class DocsTest {
         assertThat(offending).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6088")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("DOC-009 (ARC-031) no list of databases: a line names at most one DBMS")
@@ -322,6 +333,7 @@ class DocsTest {
         assertThat(offending).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6089")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("DOC-010 (ARC-031) no DBMS is named as supported, compatible or certified (naming the one tested DBMS is allowed)")
@@ -337,6 +349,7 @@ class DocsTest {
                 .map(phrase -> Arguments.argumentSet(language + " " + phrase, language, phrase)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6090")
     @ParameterizedTest
     @MethodSource("requiredPhraseCases")
     @DisplayName("DOC-011 (ARC-031) the README states the DBMS wording (JDBC driver attached by the user and not bundled, ANSI SQL only, no DBMS-specific feature, UTC) and the install procedure (sudo deploy/install.sh)")
@@ -344,6 +357,7 @@ class DocsTest {
         assertThat(language.guide().text()).contains(phrase);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6091")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("DOC-030 the README no longer says that the installer is planned")
@@ -369,6 +383,7 @@ class DocsTest {
         return languageAnd(names);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6092")
     @ParameterizedTest
     @MethodSource("installerNameCases")
     @DisplayName("DOC-031 the README names the two services and documents every option of the installer (the options of deploy/install.sh and of render-deploy, derived from the code) as a code span")
@@ -379,6 +394,7 @@ class DocsTest {
         assertThat(documented).as("a code span of the README for %s", name).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6093")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("PCS-023 (replaces) the README option table shows --mcp-host and --admin-host as one host name each, no comma list")
@@ -394,6 +410,7 @@ class DocsTest {
         return languageAnd(INSTALL_NOTE_TERMS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6094")
     @ParameterizedTest
     @MethodSource("installNoteCases")
     @DisplayName("DOC-032 each part of the 2.0.0 note names the two installers, their Java commands, the grant template and the settings home")
@@ -401,6 +418,7 @@ class DocsTest {
         assertThat(note().part(language.partHeading()).text()).contains(term);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6095")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("DOC-032 the limitations that no installer exists and that the servers share one database account by default are gone from the 2.0.0 note")
@@ -416,6 +434,7 @@ class DocsTest {
         return languageAnd(modules());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6096")
     @ParameterizedTest
     @MethodSource("moduleCases")
     @DisplayName("DOC-012 every Gradle module of settings.gradle.kts is named in the README as a code span")
@@ -427,6 +446,7 @@ class DocsTest {
         return languageAnd(Repository.subdirectories("clients").stream().map(directory -> "clients/" + directory).toList());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6097")
     @ParameterizedTest
     @MethodSource("clientCases")
     @DisplayName("DOC-013 every client directory below clients/ is named in the README")
@@ -434,6 +454,7 @@ class DocsTest {
         assertThat(language.guide().text()).contains(directory);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6098")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("DOC-014 the README names the one hook jar of the three clients")
@@ -441,6 +462,7 @@ class DocsTest {
         assertThat(language.guide().text()).contains("ledger-client-hook.jar");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6099")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("DOC-015 every configuration key written as a code span exists: its prefix is a @ConfigurationProperties prefix and each further segment is a component of the declaring file")
@@ -456,6 +478,7 @@ class DocsTest {
         return languageAnd(REQUIRED_KEYS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6100")
     @ParameterizedTest
     @MethodSource("requiredKeyCases")
     @DisplayName("DOC-016 the deploy settings are documented: tokens, agent-token, driver directory, OIDC owners, global-delay, JDBC url, schema name")
@@ -465,6 +488,7 @@ class DocsTest {
 
     // ---- licence (DOC-033) ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6101")
     @Test
     @DisplayName("DOC-033 LICENSE is the text of the GNU Affero General Public License version 3 and not the MIT License")
     void licenseIsTheAgplText() {
@@ -475,6 +499,7 @@ class DocsTest {
                 .doesNotContain("MIT License");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6102")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("DOC-033 the README links the license and the guide documents AGPL-3.0-or-later, earlier MIT releases, and copyright")
@@ -488,6 +513,7 @@ class DocsTest {
         assertThat(section.lines().filter(line -> !line.isBlank()).toList()).hasSizeGreaterThan(3);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6103")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("DOC-033 each part of the 2.0.0 note names AGPL-3.0-or-later and the MIT License")
@@ -497,6 +523,7 @@ class DocsTest {
         assertThat(part).contains("`AGPL-3.0-or-later`").contains("MIT");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6104")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("the License section of the README and each part of the 2.0.0 note say that the admin web links to the source code through ledger.source.url, which a modified version points at its own source")
@@ -509,6 +536,7 @@ class DocsTest {
 
     // ---- the old environment file, the Java runtime and the build instruction (DOC-034) ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6105")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("DOC-034 no text of the docs names pg-ledger-mcp.env")
@@ -517,6 +545,7 @@ class DocsTest {
         assertThat(note().part(language.partHeading()).text()).doesNotContain("pg-ledger-mcp.env");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6106")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("both READMEs list --java=<path> among the options of install.sh and say that the Java runtime is at a path every account can execute, not under /home; so does each part of the 2.0.0 note")
@@ -527,6 +556,7 @@ class DocsTest {
         assertThat(note().part(language.partHeading()).text()).contains("`--java=<path>`").contains("`/home`");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6107")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("DOC-034 the jars for an installation are built with ./gradlew assemble (no test database needed); ./gradlew build stays in Build and test")
@@ -541,6 +571,7 @@ class DocsTest {
 
     // ---- both languages say the same ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6108")
     @Test
     @DisplayName("DOC-017 README.md and README.ko.md have the same number of sections")
     void readmesHaveTheSameSections() {
@@ -548,6 +579,7 @@ class DocsTest {
         assertThat(Language.KO.guide().headings()).hasSameSizeAs(Language.EN.guide().headings());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6109")
     @Test
     @DisplayName("DOC-018 README.md and README.ko.md name the same code (the same set of code spans: tools, commands, keys, values)")
     void readmesNameTheSameCode() {
@@ -555,6 +587,7 @@ class DocsTest {
         assertThat(Language.KO.guide().codeSpans()).isEqualTo(Language.EN.guide().codeSpans());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6110")
     @Test
     @DisplayName("DOC-019 README.md and README.ko.md hold the same code blocks (commands and examples are language neutral)")
     void readmesHoldTheSameCodeBlocks() {
@@ -564,6 +597,7 @@ class DocsTest {
 
     // ---- links and build instructions ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6111")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("DOC-020 every relative link in the README and guide points to a file or directory of the repository")
@@ -590,6 +624,7 @@ class DocsTest {
         return languageAnd(documents);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6112")
     @ParameterizedTest
     @MethodSource("documentCases")
     @DisplayName("DOC-021 the guide links every release note and the release note format")
@@ -597,6 +632,7 @@ class DocsTest {
         assertThat(language.guide().links()).contains(document.substring("docs/".length()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6113")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("DOC-022 the README gives the build command (./gradlew build) and the JDK of the Gradle toolchain")
@@ -610,6 +646,7 @@ class DocsTest {
 
     // ---- release note format and release notes ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6114")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("DOC-023 RELEASE_NOTES_FORMAT.md holds an English and a Korean part in one file, each with a table of sections, each in its own language")
@@ -621,6 +658,7 @@ class DocsTest {
         assertThat(part.hasHangul()).isEqualTo(language.writtenInHangul());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6115")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("DOC-024 the format names the sections of a release note: Highlights, Upgrading & Breaking Changes, Security, Added, Changed, Deprecated, Removed, Fixed, Compatibility & Full Changelog (and the same nine in Korean)")
@@ -630,6 +668,7 @@ class DocsTest {
         assertThat(sections).containsExactlyElementsOf(language.sections());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6116")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("DOC-025 the 2.0.0 note has an English and a Korean part in one file, each with a summary paragraph and sections of the format in its order, none of them empty")
@@ -641,6 +680,7 @@ class DocsTest {
                 language.sections().getLast());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6117")
     @Test
     @DisplayName("DOC-026 the 2.0.0 note starts with the title of the version it is named after, with the release date in ISO form")
     void noteStartsWithItsTitle() {
@@ -654,6 +694,7 @@ class DocsTest {
         return languageAnd(terms);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6118")
     @ParameterizedTest
     @MethodSource("noteTermCases")
     @DisplayName("DOC-027 each part of the 2.0.0 note names the contract changes, the migration commands, the new settings and every structured read tool")
@@ -661,6 +702,7 @@ class DocsTest {
         assertThat(note().part(language.partHeading()).text()).contains(term);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6119")
     @Test
     @DisplayName("DOC-028 the English and the Korean part of the 2.0.0 note name the same code (the same set of code spans)")
     void notePartsNameTheSameCode() {
@@ -668,6 +710,7 @@ class DocsTest {
                 .isEqualTo(note().part(Language.EN.partHeading()).codeSpans());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6120")
     @Test
     @DisplayName("DOC-029 the English and the Korean part of the 2.0.0 note hold the same code blocks")
     void notePartsHoldTheSameCodeBlocks() {
@@ -675,6 +718,7 @@ class DocsTest {
                 .isEqualTo(note().part(Language.EN.partHeading()).fences());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6121")
     @Test
     @DisplayName("3.0.0 release note follows RELEASE_NOTES_FORMAT.md in both languages with identical code spans and code blocks")
     void v300NoteFollowsFormatAndMatchesBothLanguages() {
@@ -692,6 +736,7 @@ class DocsTest {
                 .isEqualTo(v3.part(Language.EN.partHeading()).fences());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6122")
     @Test
     @DisplayName("4.0.0 release note follows RELEASE_NOTES_FORMAT.md in both languages with identical code spans and code blocks")
     void v400NoteFollowsFormatAndMatchesBothLanguages() {
@@ -709,6 +754,7 @@ class DocsTest {
                 .isEqualTo(v400.part(Language.EN.partHeading()).fences());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6123")
     @Test
     @DisplayName("4.0.1 release note follows RELEASE_NOTES_FORMAT.md in both languages with identical code spans and code blocks")
     void v401NoteFollowsFormatAndMatchesBothLanguages() {
@@ -726,6 +772,7 @@ class DocsTest {
                 .isEqualTo(v401.part(Language.EN.partHeading()).fences());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6124")
     @Test
     @DisplayName("4.1.0 release note follows RELEASE_NOTES_FORMAT.md in both languages with identical code spans and code blocks")
     void v410NoteFollowsFormatAndMatchesBothLanguages() {
@@ -743,6 +790,7 @@ class DocsTest {
                 .isEqualTo(v410.part(Language.EN.partHeading()).fences());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6125")
     @Test
     @DisplayName("4.2.0 release note follows RELEASE_NOTES_FORMAT.md in both languages with identical code spans and code blocks")
     void v420NoteFollowsFormatAndMatchesBothLanguages() {
@@ -761,6 +809,7 @@ class DocsTest {
                 .isEqualTo(v420.part(Language.EN.partHeading()).fences());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6126")
     @Test
     @DisplayName("4.3.0 release note follows RELEASE_NOTES_FORMAT.md in both languages with identical code spans and code blocks")
     void v430NoteFollowsFormatAndMatchesBothLanguages() {
@@ -778,6 +827,7 @@ class DocsTest {
                 .isEqualTo(v430.part(Language.EN.partHeading()).fences());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6127")
     @Test
     @DisplayName("4.3.1 release note follows RELEASE_NOTES_FORMAT.md in both languages with identical code spans and code blocks")
     void v431NoteFollowsFormatAndMatchesBothLanguages() {
@@ -795,6 +845,7 @@ class DocsTest {
                 .isEqualTo(v431.part(Language.EN.partHeading()).fences());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6128")
     @Test
     @DisplayName("4.3.2 release note follows RELEASE_NOTES_FORMAT.md in both languages with identical code spans and code blocks")
     void v432NoteFollowsFormatAndMatchesBothLanguages() {
@@ -812,6 +863,7 @@ class DocsTest {
                 .isEqualTo(v432.part(Language.EN.partHeading()).fences());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6129")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("FUP-INS-02 the Windows argument table of each README starts with the optional --stdin, and the header of install.cmd shows it right after the required --java in its usage line")
@@ -825,6 +877,7 @@ class DocsTest {
                 .contains("Usage: deploy\\install.cmd --java ^<path-to-java.exe^> [--stdin]");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6130")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("PCS-051 the READMEs and the header of install.cmd say that the secrets of Windows are the installing user's with read for LocalService, that nothing is handed over, and that the installer is run again as the same user; none says that another administrator is kept out")
@@ -837,6 +890,7 @@ class DocsTest {
         assertThat(Repository.read("deploy/install.cmd")).contains("Run it again as the same user").contains("nothing is handed over");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6131")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("SPL-009 the READMEs and the 2.0.0 note tell the folders of the secrets (name, who reads, folder), the key folder beside the secret directory, that the file permissions do not separate the two services (one operating system user), and that the per-client lock settings are gone; the headers of both installers name the folders")
@@ -869,6 +923,7 @@ class DocsTest {
         assertThat(readme).doesNotContain(language == Language.EN ? "the admin token is 256 bits from" : "관리 토큰은 `SecureRandom` 256비트");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6132")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("PCS-050 the README defines the personal edition (one person, their own computer or server, the whole installation target trusted, loopback only, the network exposure the operator's) and names no reverse proxy, certificate authority, nginx, ACME, tls-issue, tls-renew or seal-host")
@@ -880,6 +935,7 @@ class DocsTest {
                 "cloudflare", "tls-issue", "tls-renew", "seal-host", "--tls-acme", "--nginx-conf", "--tls-certificate", "--tls-key");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6133")
     @ParameterizedTest
     @MethodSource("clientCases")
     @DisplayName("client plugin READMEs (EN and KO) describe the host key signed attestation: the host-key command, its registration by the owner, the key folder and the refusals of an unregistered or unsigned call; no per-session key")
@@ -899,6 +955,7 @@ class DocsTest {
                 .doesNotContain("`key-register`");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6134")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("the guide describes the signed attestation: token ala5, the host key and its commands, the key folder, and every refusal of the host proof; it never says that the hook stamps a plain <vendor>:<session-id>")
@@ -915,6 +972,7 @@ class DocsTest {
                 .doesNotContain("host-stamped");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6135")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("the README of each language says that the line of --stdin is UTF-8 and how Windows PowerShell 5.1 pipes text ($OutputEncoding: ASCII unless changed; UTF-8 without a byte order mark)")
@@ -924,6 +982,7 @@ class DocsTest {
         assertThat(readme).contains("$OutputEncoding", "UTF8Encoding]::new($false)", "INVALID_ENCODING");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6136")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("the README of each language names the settings directory of each host as the default of ledger.secrets.home (/etc/<name> on Linux, C:/ProgramData/<name>/etc on Windows)")
@@ -934,6 +993,7 @@ class DocsTest {
         assertThat(readme).doesNotContain("(the Windows installer gives its own)").doesNotContain("(Windows 설치기는 자기 것을 지정합니다)");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6137")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("the README of each language says that the programs set their own JVM to UTC, so a command needs no -Duser.timezone")
@@ -943,6 +1003,7 @@ class DocsTest {
         assertThat(readme).contains("-Duser.timezone=UTC");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6138")
     @Test
     @DisplayName("SECURITY.md and SECURITY.ko.md exist, cross-link each other, prohibit public issue reports, point to GitHub PVR, and are linked from READMEs")
     void securityPolicyExistsAndIsLinkedInBothLanguages() {
@@ -967,6 +1028,7 @@ class DocsTest {
         assertThat(licenseHeadingKo).contains("](SECURITY.ko.md)");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6139")
     @Test
     @DisplayName("CONTRIBUTING and ADDITIONAL-TERMS document the no-external-PR/no-CLA policy and commercial licensing in both languages and are linked from READMEs")
     void contributingAndCommercialLicensePolicyAreDocumentedAndLinked() {
@@ -996,6 +1058,7 @@ class DocsTest {
         assertThat(licenseHeadingKo).contains("](CONTRIBUTING.ko.md)").contains("](ADDITIONAL-TERMS.ko.md#상용-라이선스)");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6140")
     @Test
     @DisplayName("Every internal Markdown #anchor link across root docs and docs/**/*.md resolves to a GitHub-slugified heading in its target file")
     void internalMarkdownAnchorsResolve() {
@@ -1057,6 +1120,7 @@ class DocsTest {
                 .doesNotContain("windows-설치기의-알려진-제한");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5865")
     @Test
     @DisplayName("v17 upgrade path, attested tool counts, CLI message bundles, and documented NDJSON examples match live code constants")
     void v17DocsAndMessagesMatchCodeConstants() throws IOException {

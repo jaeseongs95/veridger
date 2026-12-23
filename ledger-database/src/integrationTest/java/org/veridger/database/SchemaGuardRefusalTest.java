@@ -18,6 +18,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
 import org.veridger.database.repository.SchemaHistoryRepository.Row;
 import org.veridger.database.schema.LedgerSchemaGuardConfiguration;
@@ -35,6 +37,7 @@ import org.veridger.testing.database.TestSchemaServices;
  * web import) does not start on a schema that has a pending (unapplied) file or a FAILED row, and the refused start writes
  * nothing to the old schema: the history and the tables are what they were.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class SchemaGuardRefusalTest {
 
@@ -86,6 +89,7 @@ class SchemaGuardRefusalTest {
         SchemaFiles.startGuard(pool, clock, dir);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0100")
     @DisplayName("SCH-010: a pending file makes the start fail with SCHEMA_PENDING naming the version and the file, and the old schema has no new table, no new history row and no changed row")
     @Test
     void sch010_pendingFileRefusesTheStartAndWritesNothing() {
@@ -106,6 +110,7 @@ class SchemaGuardRefusalTest {
         assertThat(JdbcClient.create(pool).sql("SELECT COUNT(*) FROM code_revision").query(Integer.class).single()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0099")
     @DisplayName("SCH-010: a FAILED row makes the start fail with SCHEMA_RECORDED_FAILED; the refused start changes neither the history nor the tables")
     @Test
     void sch010_failedRowRefusesTheStartAndWritesNothing() {

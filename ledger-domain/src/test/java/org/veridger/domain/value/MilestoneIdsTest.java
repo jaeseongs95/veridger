@@ -8,6 +8,8 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
@@ -16,6 +18,7 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.Scope;
 
 /** MSO-20: the id of a milestone as a caller gives it. */
+@VeridgerKind("UNIT")
 class MilestoneIdsTest {
 
     private static ValidationIssue refusal(String field, @Nullable String raw) {
@@ -23,6 +26,7 @@ class MilestoneIdsTest {
                 .getFirst();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2273")
     @Test
     @DisplayName("MSO-20: a milestone id is required and kept as given; blank is REQUIRED, more than 200 characters is MUST_BE_AT_MOST_CHARS, a control character is CONTAINS_CONTROL_CHAR, each on the field named; optional takes blank as none; a milestone row is created with milestone_create and edited with milestone_update; a criterion names its milestone by name or by id")
     void theRuleOfAMilestoneId() {

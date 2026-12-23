@@ -27,6 +27,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.gate.WriteGate;
@@ -96,6 +98,7 @@ import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Reason;
 import org.veridger.domain.value.Sha256;
 
+@VeridgerKind("UNIT")
 class TestOperationsBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-01T12:00:00Z");
@@ -129,6 +132,7 @@ class TestOperationsBoundaryTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1034")
     @Test
     void testResultsOperationCoversUploadEntriesBeginReplayReopenAndPublishIngestErrors() {
         WriteGate gate = mock(WriteGate.class);
@@ -304,6 +308,7 @@ class TestOperationsBoundaryTest {
                 .hasMessage("a sealed run lacks shards: ACME-TR-0002");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1033")
     @Test
     void testWaiverOperationCoversAllRequestWithdrawAndGuardBranches() {
         WriteGate gate = mock(WriteGate.class);

@@ -21,11 +21,14 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.core.io.ClassPathResource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * CLH-03 to CLH-06: what {@link CliHelp} answers in the process of the test (the answer of the real entry point, in a JVM of
  * its own, is {@code HelpEntryPointTest}).
  */
+@VeridgerKind("UNIT")
 class CliHelpTest {
 
     private static final CliHelp.Program PROGRAM = new CliHelp.Program("ledger-cli", null, List.of(CliCommand.values()),
@@ -65,6 +68,7 @@ class CliHelpTest {
                 Arguments.of((Object) new String[] { "help" }), Arguments.of((Object) new String[] { "--help", "migrate" }));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6228")
     @ParameterizedTest(name = "{0}")
     @MethodSource("everyCommand")
     @DisplayName("CLH-03 a help word in front is answered with the header and the line of every command, in the order of the commands, in English")
@@ -74,6 +78,7 @@ class CliHelpTest {
         assertThat(answer(PROGRAM, args)).containsExactlyElementsOf(usage(bundle("messages.properties"), CliCommand.values()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6229")
     @Test
     @DisplayName("CLH-03 the same in Korean: the Korean header and the Korean line of every command")
     void aHelpWordListsEveryCommandInKorean() throws IOException {
@@ -82,6 +87,7 @@ class CliHelpTest {
         assertThat(answer(PROGRAM, "--help")).containsExactlyElementsOf(usage(bundle("messages_ko.properties"), CliCommand.values()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6230")
     @Test
     @DisplayName("CLH-04 a command followed by --help is answered with the header and the line of that command only")
     void aCommandWithHelpShowsItsLine() throws IOException {
@@ -102,6 +108,7 @@ class CliHelpTest {
                 Arguments.of((Object) new String[] { "migrate", "--version" }));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6231")
     @ParameterizedTest(name = "{0}")
     @MethodSource("noRequest")
     @DisplayName("CLH-05 any other command line is no request: nothing is printed and the application gets it (a wrong one stays a usage error there)")
@@ -109,6 +116,7 @@ class CliHelpTest {
         assertThat(answer(PROGRAM, args)).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6232")
     @Test
     @DisplayName("CLH-06 --version alone prints the name and the version of the jar, and a text that says the version is unknown when the program does not run from its jar")
     void theVersion() {
@@ -122,6 +130,7 @@ class CliHelpTest {
         assertThat(answer(PROGRAM, "--version")).containsExactly("ledger-cli (버전 알 수 없음: 릴리스 jar로 시작하지 않음)");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6233")
     @Test
     @DisplayName("CLH-06 the usage text without a command is the general header only, and the program keeps copies of its lists")
     void theTextWithoutACommandAndTheCopies() {
@@ -135,6 +144,7 @@ class CliHelpTest {
         assertThat(program.basenames()).containsExactly("messages");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6234")
     @Test
     @DisplayName("CLH-06 the help of ledger-cli reads the bundles of spring.messages.basename of the application and lists every command")
     void theProgramOfTheTool() throws IOException {

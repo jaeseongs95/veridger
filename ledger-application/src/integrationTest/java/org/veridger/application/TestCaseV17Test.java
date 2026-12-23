@@ -15,6 +15,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.MilestoneService;
@@ -62,6 +64,7 @@ import org.veridger.testing.TestOwners;
  * {@code test_case_milestone} linkage and {@code linked_seq} stale-result guards, Anti-Gaming hard refusals with admin console
  * overrides, and {@code CommonCodeService} {@code TEST_CASE_KIND} and reserved link token validation.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class TestCaseV17Test {
 
@@ -151,6 +154,7 @@ class TestCaseV17Test {
                 .query(String.class).single();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7387")
     @Test
     @DisplayName("V17-01: TestCaseSaveOperation creates cases with every text field, enforces optimistic lock and immutable kind, clears optional fields, and preserves ledger IDs in QA prose")
     void testCaseSaveCreateEditAndProsePreservation(Scenario s) {
@@ -243,6 +247,7 @@ class TestCaseV17Test {
         assertThat(byKind.cases()).extracting(TestReadService.CaseRow::id).containsExactly(first.id(), second.id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7388")
     @Test
     @DisplayName("V17-02: multi-milestone lifecycle via ledger_link(test_case_milestone), ledger_batch(test_case_save + link), independent standings, and unlink/relink linked_seq stale-result guard")
     void multiMilestoneLinkBatchAndStaleResultGuard(Scenario s) {
@@ -298,6 +303,7 @@ class TestCaseV17Test {
         assertThat(standings.of(s.projectId(), ms1Id).get(existing.id())).isEqualTo(TestStanding.MET);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7389")
     @Test
     @DisplayName("V17-03: Anti-Gaming hard refuses Channel.AUTHOR on unlink, disable and retire (TEST_CASE_UNMET_PROTECTED and TEST_SCOPE_REDUCED) while Channel.ADMIN console overrides succeed")
     void antiGamingAuthorHardRefusalsAndAdminOverrides(Scenario s) {
@@ -328,6 +334,7 @@ class TestCaseV17Test {
         assertThat(s.bean(TestCaseRepository.class).findMilestoneLink(s.projectId(), c1.id(), ms1Id)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7390")
     @Test
     @DisplayName("V17-04: CommonCodeService rejects lowercase TEST_CASE_KIND and reserved structural link tokens in RELATION_KIND, while accepting custom uppercase TEST_CASE_KIND")
     void commonCodeValidationForTestCaseKindAndRelationKind(Scenario s) {
@@ -454,6 +461,7 @@ class TestCaseV17Test {
                 ValidationReason.REQUIRED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7393")
     @Test
     @DisplayName("V17-07: Inactive milestone protection, reactivation stale-result reset, save no-op guard, and sync idempotency")
     void inactiveMilestoneProtectionResetNoOpAndIdempotentSync(Scenario s) {

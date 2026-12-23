@@ -15,6 +15,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.HistoryQueryRepository.Filter;
 import org.veridger.database.repository.HistoryQueryRepository.PageMeta;
 import org.veridger.database.repository.HistoryQueryRepository.Position;
@@ -45,6 +46,7 @@ import org.veridger.domain.value.TaskId;
  * their owner and project from the migrations ({@link HistoryOwnerKeyFill}, {@link HistoryProjectIdFill}) wherever exactly one
  * entity could own them.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class HistoryOwnerReadTest {
 

@@ -18,10 +18,13 @@ import org.veridger.mcp.support.RawHttp.Reply;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.WriteOutputs.Whoami;
 import org.springframework.test.context.TestPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The request size limit (4 KB in this context).
  */
+@VeridgerKind("INT")
 @McpServerTest
 @TestPropertySource(properties = "ledger.mcp.max-request-size=4KB")
 class PayloadLimitTest {
@@ -44,6 +47,7 @@ class PayloadLimitTest {
                 .isEqualTo(Scenario.AUTHOR);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0941")
     @Test
     @DisplayName("MCW-022: a body above the configured limit is HTTP 413 PAYLOAD_TOO_LARGE, nothing is written, the server keeps serving")
     void anOversizeBodyIsRefused(RawHttp http, McpSession session, Scenario scenario) {
@@ -73,6 +77,7 @@ class PayloadLimitTest {
                 .isEqualTo(401);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0939")
     @Test
     @DisplayName("MCW-026: a chunked body above the limit (no Content-Length) is HTTP 413 PAYLOAD_TOO_LARGE, nothing is written, the server keeps serving")
     void anOversizeChunkedBodyIsRefused(RawHttp http, McpSession session, Scenario scenario) {
@@ -84,6 +89,7 @@ class PayloadLimitTest {
         assertNothingWrittenAndStillServing(session, scenario);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0940")
     @Test
     @DisplayName("MCW-026: a chunked body of exactly the limit is accepted and one byte more is refused")
     void theChunkedLimitIsInclusive(RawHttp http) {
@@ -98,6 +104,7 @@ class PayloadLimitTest {
         assertThat(http.postChunkedText("/mcp", overLimit, bearer).status()).isEqualTo(413);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0938")
     @Test
     @DisplayName("MCC-019: an oversize frame inside a session is a client error, writes nothing and the session keeps serving")
     void anOversizeFrameInASessionIsAnError(RawHttp http, McpSession session, Scenario scenario) {

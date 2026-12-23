@@ -15,6 +15,7 @@ import org.springframework.format.support.DefaultFormattingConversionService;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.bind.ServletRequestDataBinder;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.setup.DriverController.DriverForm;
 
 /**
@@ -22,6 +23,7 @@ import org.veridger.admin.setup.DriverController.DriverForm;
  * A record is built by the names of its components alone, and a parameter without a component is dropped without a word: a
  * renamed component would lose what the owner typed.
  */
+@VeridgerKind("UNIT")
 class FormBindingTest {
 
     /** The parameters of one request, as a query, and the record they give. */

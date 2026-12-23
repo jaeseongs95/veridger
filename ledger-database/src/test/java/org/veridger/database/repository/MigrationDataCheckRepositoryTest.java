@@ -24,12 +24,16 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaProperties;
 
 /** Which tables {@link MigrationDataCheckRepository#lockTablesOf} locks and in which order, and the checks of each file. */
+@VeridgerKind("UNIT")
 class MigrationDataCheckRepositoryTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6525")
     @Test
     @DisplayName("before V59 the two tables its checks read are locked in one fixed order")
     void theTablesOfAFileAreLockedInOrder() {
@@ -104,6 +108,7 @@ class MigrationDataCheckRepositoryTest {
         return new LinkedHashSet<>(sql.getAllValues());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6526")
     @Test
     @DisplayName("for every shipped schema file with data checks, each table that its checks read is locked before them (V57, V59, V64)")
     void everyTableThatTheChecksOfAFileReadIsLocked() {

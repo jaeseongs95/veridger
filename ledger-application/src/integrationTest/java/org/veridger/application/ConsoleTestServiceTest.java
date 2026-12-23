@@ -10,6 +10,8 @@ import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
@@ -57,6 +59,7 @@ import org.veridger.testing.TestOwners;
  * preserving MCP agent SAME_SESSION and TEST_REVIEW enforcement), and keyset unmet preview including flaky/unstable
  * detection.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class ConsoleTestServiceTest {
 
@@ -84,6 +87,7 @@ class ConsoleTestServiceTest {
                 Scenario.uuid()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7382")
     @Test
     @DisplayName("Console case creation, editing, multi-milestone linking, bulk link, and carry-over validate inputs and enforce project/milestone guards")
     void consoleCaseCreationEditingAndBulkLink(Scenario s) {
@@ -192,6 +196,7 @@ class ConsoleTestServiceTest {
                 TransitionCode.MILESTONE_NOT_ACTIVE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7383")
     @Test
     @DisplayName("Console owner overrides Anti-Gaming unlinks/retires and decides case waivers while MCP agent rules stay enforced")
     void consoleOwnerOverridesAndWaiverDecisions(Scenario s) {
@@ -345,6 +350,7 @@ class ConsoleTestServiceTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8172")
     @Test
     @DisplayName("Keyset unmetPreview and scoped standings distinguish MET, WAIVED, FAIL, NOT_RUN, occasional flaky pass, and UNSTABLE")
     void unmetPreviewAndScopedStandings(Scenario s) {

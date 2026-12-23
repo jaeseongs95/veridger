@@ -8,14 +8,16 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
 
 /** DOM-004: the code and the id of a project. */
+@VeridgerKind("UNIT")
 class ProjectCodeTest {
 
     @DisplayName("DOM-004: project codes")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.IdentityTest.dom004_projectCodes()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2177")
     void dom004_projectCodes() {
         for (String ok : List.of("E2E", "A", "A" + "B".repeat(31))) {
             assertThat(ProjectCode.of(ok).value()).isEqualTo(ok);

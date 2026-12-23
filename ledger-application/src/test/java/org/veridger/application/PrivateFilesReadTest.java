@@ -16,6 +16,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentKeys.Key;
 import org.veridger.application.attachment.AttachmentProperties;
@@ -38,6 +40,7 @@ import org.veridger.testing.BroadAccess;
  * <p>The owner of an existing file that is not the process account cannot be set without a privilege, so the case "another owner"
  * has no test here: the code no longer reads the owner, and the absence of the check is the rule (SFR-001 names the limit).
  */
+@VeridgerKind("UNIT")
 class PrivateFilesReadTest {
 
     private StoreFixture fixture;
@@ -52,6 +55,7 @@ class PrivateFilesReadTest {
         fixture.close();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1458")
     @Test
     @DisplayName("SFR-001: a key folder, a key file, a storage folder and its files that other accounts may reach are read and written: the key is returned, the start check passes, an upload is stored and read (no refusal for broad permissions)")
     void sfr001_broadAccessIsNotRefused() throws Exception {
@@ -81,6 +85,7 @@ class PrivateFilesReadTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1460")
     @Test
     @DisplayName("SFR-002: a key file that is a link to a valid key file, a key folder that is a link and a storage folder that is a link are read and used (a link is not refused); the case is skipped where this process cannot make links")
     void sfr002_linksAreFollowed() throws Exception {
@@ -166,6 +171,7 @@ class PrivateFilesReadTest {
         FileChannel open(Path file) throws IOException;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1462")
     @Test
     @DisplayName("SFR-003 (design edition 11): a directory where the key file is expected is ARTIFACT_STORAGE_UNSAFE; an empty key file, a key file of another length and a missing key file are ARTIFACT_KEY_MISSING; a file where the key folder or the storage folder belongs is ARTIFACT_STORAGE_UNSAFE")
     void sfr003_notRegularOrEmptyIsRefused() throws Exception {
@@ -220,6 +226,7 @@ class PrivateFilesReadTest {
         assertThat(fileAsStorage).as("the file is not replaced").hasContent("not a folder");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1461")
     @Test
     @DisplayName("SFR-006: ensureDirectory on <tmp>/a/b/attachments where a and b do not exist makes both (the product makes its own folders, as the data folder of a fresh home) and the last folder owner-only; the key folder of AttachmentKeys.create does the same")
     void sfr006_missingAncestorsAreMade() {
@@ -242,6 +249,7 @@ class PrivateFilesReadTest {
         assertThat(BroadAccess.ownerAndServiceRead(keyDirectory.resolve(keyId))).as("the key file is owner-only").isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1463")
     @Test
     @DisplayName("SFR-004: what the product creates stays owner-only (POSIX rwx------ / rw-------, or an ACL whose every entry is the owner's): the key folder, a new key file, the storage folder, its sub folder and a stored file, even when the folder above them is open to every account")
     void sfr004_creationIsOwnerOnly() throws Exception {
@@ -268,6 +276,7 @@ class PrivateFilesReadTest {
                 .as("stored file").isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1459")
     @Test
     @DisplayName("PCS-033: on a file system with ACLs the key folder, a key file, the attachment folder and a file in it have exactly two ALLOW entries, the owner (everything) and the service account LocalService (read only), even when the folder above is open to every account (the entries that the parent hands down are replaced)")
     void pcs033_ownerAndServiceReadOnly() throws Exception {

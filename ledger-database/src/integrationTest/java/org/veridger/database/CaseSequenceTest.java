@@ -22,11 +22,14 @@ import org.veridger.domain.rule.IssueStatus;
 import org.veridger.testing.database.LockWaits;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * REPO-039, REPO-040: the number of the next case is one conditional UPDATE of the issue row, which a merge of
  * the same row is decided against.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class CaseSequenceTest {
 
@@ -54,6 +57,7 @@ class CaseSequenceTest {
                         LedgerTestContext.START.plusSeconds(60)))));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0437")
     @DisplayName("REPO-039: next case seq works on live issues and leaves version and time alone")
     @Test
     void repo039_nextCaseSeqWorksOnLiveIssuesAndLeavesVersionAndTimeAlone() {
@@ -74,6 +78,7 @@ class CaseSequenceTest {
         assertThat(caseSeq(live)).as("the read-only counter is not overwritten by a save").isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0436")
     @DisplayName("REPO-040: a merge waits for the case that wrote the row")
     @Test
     void repo040_aMergeWaitsForTheCaseThatWroteTheRow() throws Exception {

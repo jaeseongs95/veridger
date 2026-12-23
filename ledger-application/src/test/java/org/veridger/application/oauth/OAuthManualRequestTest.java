@@ -22,6 +22,8 @@ import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.oauth.OAuthAdminService.ManualClientCommand;
@@ -40,6 +42,7 @@ import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OwnerIdentity;
 
 /** The owner's own registration checks its input before the owner audit lock, and is never limited like dynamic ones. */
+@VeridgerKind("UNIT")
 class OAuthManualRequestTest {
 
     private static final List<String> REDIRECTS = List.of("http://127.0.0.1:51234/oauth/callback");
@@ -68,6 +71,7 @@ class OAuthManualRequestTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0724")
     @Test
     @DisplayName("OAS-29: an owner registration without a command or a name, or with a name over 200 characters, is refused before the audit; a valid one (including a manual path wildcard) goes to the audit with the stripped name and is not counted against the dynamic registration limit")
     void manualRegistrationChecks() {
@@ -88,6 +92,7 @@ class OAuthManualRequestTest {
         verifyNoInteractions(clients);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0725")
     @Test
     @DisplayName("manual client edit validates input before lookup, refuses missing/revoked/DCR clients, and audits OAUTH_CLIENT_EDITED for a live MANUAL client")
     void manualUpdateChecks() {

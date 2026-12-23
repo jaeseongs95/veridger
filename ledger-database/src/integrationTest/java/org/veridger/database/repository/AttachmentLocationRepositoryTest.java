@@ -10,9 +10,12 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.LedgerTestContext;
 
 /** The directory that the attachments are stored in. It is one row of the installation, so the tests of this class share a database of their own. */
+@VeridgerKind("INT")
 class AttachmentLocationRepositoryTest {
 
     private static @Nullable LedgerTestContext ctx;
@@ -44,6 +47,7 @@ class AttachmentLocationRepositoryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7423")
     @Test
     @DisplayName("a new installation has no active directory and none registered; selecting a directory registers it once and makes it "
             + "the active one; selecting none keeps the registered ones and leaves no active one")

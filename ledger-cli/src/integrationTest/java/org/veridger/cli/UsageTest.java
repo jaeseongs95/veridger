@@ -26,11 +26,14 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.core.io.ClassPathResource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * CLI-001, CLI-002 and CLI-039: the command line itself. No database is involved: the usage and the refusals of the
  * arguments come before any database work.
  */
+@VeridgerKind("INT")
 @ExtendWith({ OutputCaptureExtension.class, CliExtension.class })
 class UsageTest {
 
@@ -49,6 +52,7 @@ class UsageTest {
         return cli.run(tmp.resolve("secrets"), null, new RecordingOutput(), args);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9092")
     @Test
     @DisplayName("CLI-001 no argument is MISSING_COMMAND, an unknown command (also the dropped category-add) is UNKNOWN_COMMAND: exit 2 and the usage text lists every command, in English")
     void usageListsEveryCommandInEnglish(Cli cli, CapturedOutput captured) throws IOException {
@@ -72,6 +76,7 @@ class UsageTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9093")
     @Test
     @DisplayName("CLI-001 the usage text of the Korean bundle lists every command too")
     void usageListsEveryCommandInKorean(Cli cli, CapturedOutput captured) throws IOException {
@@ -91,6 +96,7 @@ class UsageTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9094")
     @Test
     @DisplayName("FIX-DOC-02 no Korean usage line runs a closing bracket of the options into the first word of its text")
     void koreanUsageLinesHaveASpaceAfterTheClosingBracket() throws IOException {
@@ -124,6 +130,7 @@ class UsageTest {
                 Arguments.of(new String[] { "secret-set", "name", "--force" }, ErrorCode.UNKNOWN_OPTION)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9095")
     @ParameterizedTest(name = "{0} is {1}")
     @MethodSource("refusedKnownCommands")
     @DisplayName("FUP-USG-01 / FUP-USG-05 a usage error after the command is known prints the usage line of that command only, in English (FUP-USG-04: the deploy commands and the commands of the database too)")
@@ -142,6 +149,7 @@ class UsageTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9096")
     @ParameterizedTest(name = "{0} is {1}")
     @MethodSource("refusedKnownCommands")
     @DisplayName("FUP-USG-02 the same in Korean: the Korean header and the Korean usage line of that command only")
@@ -159,6 +167,7 @@ class UsageTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9097")
     @ParameterizedTest(name = "{0}")
     @MethodSource("noKnownCommand")
     @DisplayName("FUP-USG-03 / FUP-USG-05 without a command, or with a word that is no command, the list of every command is shown (the user has to choose one)")
@@ -189,6 +198,7 @@ class UsageTest {
                 Arguments.of(new String[] { "secret-get", "x" }, ErrorCode.UNKNOWN_COMMAND));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9098")
     @Test
     @DisplayName("CLI-001 the usage text names the commands of the owner tool (changed by install, INS-029: token-generate follows secret-set and render-deploy ends the list; INS-044: prepare-host ends the list; PCS: seal-host is gone; SETUP: setup follows migrate and install-default ends the list; PCS: tls-issue and tls-renew are gone; PSK: passkey-code follows token-list; ATA: the three attachment commands follow grants; TCM: tests-convert follows attachments-download, tests-upload, tests-status and tests-sync follow it; CVL: criterion-version-links follows setup; PAT: project-attr-set follows project-add)")
     void theCommandSetIsTheOneOfThePlan() {
@@ -201,6 +211,7 @@ class UsageTest {
                 "mcp-check", "render-deploy", "prepare-host", "install-default", "install", "host-update");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9099")
     @Test
     @DisplayName("CLI-002 a command starts no web server: the application is not a web application and has no server port")
     void noServerPort(Cli cli) {
@@ -309,6 +320,7 @@ class UsageTest {
                 Arguments.of(new String[] { "mcp-check", "--force" }, ErrorCode.UNKNOWN_OPTION));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9100")
     @ParameterizedTest(name = "{0} is {1}")
     @MethodSource("refusedCommandLines")
     @DisplayName("CLI-039 a wrong command line of the new commands is a usage error (exit 2) before any database or network work")

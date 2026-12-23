@@ -12,6 +12,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
@@ -38,6 +40,7 @@ import org.veridger.domain.rule.HistoryOp;
  * the worker reporting the same result again. The same for an issue, a specification and a task; a criterion restores
  * the reported state (it has the verdict NOT_MET to be undone with MET already).
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class ReviewReversalTest {
 
@@ -74,6 +77,7 @@ class ReviewReversalTest {
         s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit(kind.token(), id, 3, titleChange(kind)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8671")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("a reviewer verifies at once what its own return sent back, without a new report")
@@ -100,6 +104,7 @@ class ReviewReversalTest {
         assertThat(row.involvesVerification()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8672")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK", "CRITERION"})
     @DisplayName("a reviewer restores the reported state, and may verify it afterwards")
@@ -197,6 +202,7 @@ class ReviewReversalTest {
                         Scenario.REASON, "repo/e2e", "more", null, null, null, Boolean.FALSE, null)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8673")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("the session that did the work cannot undo the return into a verification")
@@ -211,6 +217,7 @@ class ReviewReversalTest {
         assertThat(s.stateOf(kind, record.id())).isEqualTo(working(kind));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8674")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("the reversal needs evidence like the return and the verification do")
@@ -226,6 +233,7 @@ class ReviewReversalTest {
         assertThat(s.stateOf(kind, record.id())).isEqualTo(working(kind));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8675")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("after a change of the worker the return no longer stands and a new report is needed")
@@ -243,6 +251,7 @@ class ReviewReversalTest {
         assertThat(s.stateOf(kind, record.id())).isEqualTo(working(kind));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8676")
     @Test
     @DisplayName("a deliverable or an observation recorded after the return ends the reversal of an issue")
     void aDeliverableOrACaseEndsTheReversal(Scenario s) {
@@ -265,6 +274,7 @@ class ReviewReversalTest {
                 TransitionCode.TRANSITION_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8677")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("a record that was never returned stays unreachable for a verification from the working state")
@@ -285,6 +295,7 @@ class ReviewReversalTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8678")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("an author-channel session cannot undo the return, the reviewer channel alone can")
@@ -299,6 +310,7 @@ class ReviewReversalTest {
                 s.move(kind.token(), record.id(), 3, reported(kind), EVIDENCE))), TrustCode.SESSION_NOT_GRANTED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8679")
     @Test
     @DisplayName("a correction of a reviewer keeps the reversal open, a correction of the author closes it")
     void corrections(Scenario s) {
@@ -322,6 +334,7 @@ class ReviewReversalTest {
                 .isEqualTo("VERIFIED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8680")
     @Test
     @DisplayName("the row of a reversal is a review decision: only a reviewer corrects it; the replay answers the same")
     void historyAndReplay(Scenario s) {
@@ -340,6 +353,7 @@ class ReviewReversalTest {
         assertThat(reviews.reviewCorrect(reviewer, correction).corrects()).isEqualTo(restored.historyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8681")
     @Test
     @DisplayName("a second return of the restored record can be undone again; an ordinary reopening is not a return")
     void aSecondReturn(Scenario s) {

@@ -20,6 +20,8 @@ import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.workrule.WorkRuleModels.LinkedSetView;
 import org.veridger.application.workrule.WorkRuleModels.ProposalView;
 import org.veridger.application.workrule.WorkRuleModels.RuleSetView;
@@ -50,11 +52,13 @@ import org.veridger.domain.workrule.WorkRuleSetState;
  * ({@code findRules}, {@code findLatestRuleVers}, {@code latestSetRevs}, {@code linkedProjectCountsOfSets},
  * {@code findSets}, {@code liveAuthorsOfProject}, {@code ackedAuthorsAtRev}, {@code hasLiveScopeOnProject}).
  */
+@VeridgerKind("UNIT")
 class WorkRuleReadBatchQueryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-14T10:00:00Z");
     private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1416")
     @Test
     @DisplayName("listSharedSets, linkedSetsOfProject, unackedAuthorCount, hasLiveRulePublishGrant, and enrichProposals use constant batch queries")
     void usesBatchQueriesWithoutPerRowLookups() {

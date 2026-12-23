@@ -15,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
@@ -40,6 +41,7 @@ import org.veridger.domain.rule.TestSelectorMode;
  * A change of one rule of a test scope looks only at the cases that the rule matches. After every change the stored scope is the
  * one that all its rules give over all the cases of the milestone.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class TestScopeRuleChangeTest {
 

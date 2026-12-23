@@ -16,6 +16,8 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.DetailService.CaseView;
 import org.veridger.application.read.DetailService.CriterionDetail;
@@ -61,6 +63,7 @@ import org.veridger.domain.value.OperationKey;
  * each id alone gives: input order, repeated ids, the id that is not found, the last change that skips imports, the cases of
  * a merge chain in their order.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class DetailBatchTest {
 
@@ -91,6 +94,7 @@ class DetailBatchTest {
         return s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("spec", null, fields));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8215")
     @Test
     @DisplayName("the details of three issues, two specs, two tasks and two criteria in one call give each id its own links, relations, deliverables, cases, versions and children, as the detail of the id alone does")
     void everyIdGetsItsOwnRows(Scenario s) {
@@ -226,6 +230,7 @@ class DetailBatchTest {
         assertThat(k2).isEqualTo(service.criterion(c2.id()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8216")
     @Test
     @DisplayName("a repeated id repeats its detail, no ids of a kind give an empty list, and the first id that is not found is refused whatever kind the other ids are")
     void repeatedAndMissingIds(Scenario s) {
@@ -266,6 +271,7 @@ class DetailBatchTest {
         Expect.fails(() -> service.issue(s.issueId(97)), LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8217")
     @Test
     @DisplayName("the newest five changes of each id are read by the id, and the last change skips the imports (a read of its own only when the newest five are all imports)")
     void recentChangesOfSeveralIds(Scenario s) {
@@ -344,6 +350,7 @@ class DetailBatchTest {
         return s.ctx().spy().statements().size();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8218")
     @Test
     @DisplayName("the statements of the details are one set for each kind plus one history digest for each issue, spec and criterion (4 ids, or 20 ids)")
     void statementsDoNotFollowTheIds(Scenario s) {
@@ -391,6 +398,7 @@ class DetailBatchTest {
                 .containsExactly(caseIds.getFirst(), caseIds.getLast());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8219")
     @Test
     @DisplayName("the versions of items of two projects in one call are read for each project, and each item gets the versions that hold it")
     void versionsOfTwoProjects(Scenario s) {
@@ -451,6 +459,7 @@ class DetailBatchTest {
                 .containsOnlyNulls();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8220")
     @Test
     @DisplayName("the cases of an issue and of the issues merged into it, down a chain of depth three, are in the order of the observed instant, the case id and the issue, and a merged symptom has its own place")
     void casesOfAMergeChain(Scenario s) {
@@ -484,6 +493,7 @@ class DetailBatchTest {
         return s.ctx().spy().statements().size();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8221")
     @Test
     @DisplayName("the number of statements of the cases does not follow the number of issues merged into the issue (one source, or six)")
     void statementsDoNotFollowTheSources(Scenario s) {
@@ -497,6 +507,7 @@ class DetailBatchTest {
         assertThat(forSix).as("statements with 6 merged issues, against %s with 1", forOne).isEqualTo(forOne);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8222")
     @Test
     @DisplayName("the root of a chain and the issue merged into it asked in one call: each has the cases of its own chain, in the order of the detail of the id alone")
     void casesOfChainsAskedTogether(Scenario s) {
@@ -519,6 +530,7 @@ class DetailBatchTest {
                 .containsExactly("x d1");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8223")
     @Test
     @DisplayName("the cases of several chains in one call, each chain with its own cases only")
     void severalChainsInOneCall(Scenario s) {
@@ -536,6 +548,7 @@ class DetailBatchTest {
         assertThat(details.issues().get(1).cases()).hasSize(7);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8224")
     @Test
     @DisplayName("the merge chains of several roots are read together: three chains of the same depth need the statements of one chain plus one history digest for each added root")
     void chainsAreFollowedTogether(Scenario s) {

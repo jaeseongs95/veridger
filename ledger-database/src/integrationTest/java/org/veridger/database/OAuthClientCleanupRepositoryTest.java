@@ -9,6 +9,8 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.OAuthAuthCodeRepository;
@@ -30,6 +32,7 @@ import org.veridger.domain.value.Sha256;
  * of this test are dated decades before any other test's rows of the shared schema, so the cleanup cutoffs here reach only
  * them.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class OAuthClientCleanupRepositoryTest {
 
@@ -42,6 +45,7 @@ class OAuthClientCleanupRepositoryTest {
                 "dcr:anonymous", revokedAt, revokedAt == null ? null : "passkey:owner");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0368")
     @Test
     @DisplayName("OAS-08: only live dynamically registered clients are counted, and the cleanup deletes, oldest first and in batches, the dynamically registered clients older than the cutoff that no code or family refers to, never a manual one")
     void countAndCleanupOfDynamicClients(LedgerTestContext ctx) {

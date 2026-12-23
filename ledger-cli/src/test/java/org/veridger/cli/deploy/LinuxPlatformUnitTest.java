@@ -13,6 +13,8 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.deploy.DeployLayout.Platform;
@@ -22,6 +24,7 @@ import org.veridger.files.WellKnownAccount;
  * Unit tests for {@link LinuxPlatform} covering layout rules, path resolution, option validation, and systemd unit
  * generation.
  */
+@VeridgerKind("UNIT")
 class LinuxPlatformUnitTest {
 
     private static final HostAccounts UNUSED_ACCOUNTS = new HostAccounts() {
@@ -44,6 +47,7 @@ class LinuxPlatformUnitTest {
     private final ServicePlatform linux = new LinuxPlatform(UNUSED_ACCOUNTS, new HostFiles(new DeployFiles()),
             new DeployFiles());
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6316")
     @Test
     @DisplayName("DEP-LP-01 LinuxPlatform validates layout, hostPath, java option, and renders both systemd unit files")
     void layoutHostPathValidationAndServiceDefinitions(@TempDir Path root) {

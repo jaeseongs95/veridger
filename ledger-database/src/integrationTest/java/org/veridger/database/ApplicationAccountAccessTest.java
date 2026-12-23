@@ -18,6 +18,8 @@ import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
 import org.springframework.jdbc.datasource.AbstractDataSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * SET-021: whether the application account can use the schema, asked over a connection of that account (the login of
@@ -25,6 +27,7 @@ import org.springframework.jdbc.datasource.AbstractDataSource;
  * the account can read the schema history table as the servers do at their start; false, without an exception, in every other
  * case: no right to use the schema (the step of the operator), no table grants, no connection, no account.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class ApplicationAccountAccessTest {
 
@@ -55,6 +58,7 @@ class ApplicationAccountAccessTest {
         return access(appAccount(), applicationConnections(schema), schema);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0397")
     @Test
     @DisplayName("SET-021 without the right to use the schema, or with it but without the table grants, the answer is no; with both it is yes")
     void theSchemaAndTheGrantsAreBothNeeded(Databases databases) {
@@ -76,6 +80,7 @@ class ApplicationAccountAccessTest {
         TestSchemaServices.grants(schema.dataSource()).apply(appAccount());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0396")
     @Test
     @DisplayName("SET-021 an account that cannot connect, and no account at all, are no (not an exception)")
     void noConnectionAndNoAccount(Databases databases) {

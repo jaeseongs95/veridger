@@ -21,6 +21,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
@@ -29,6 +30,7 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
  * Rules of the container files and of the workflows that need the module list or the sources of the whole repository: every image is
  * pinned by digest, the repository checks run every module on both systems, and a published image moves no tag backwards.
  */
+@VeridgerKind("UNIT")
 class ContainerAndWorkflowRulesTest {
 
     private static final Path ROOT = BuildScriptRulesTest.repoRoot();

@@ -26,6 +26,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.OidcTrustRepository;
@@ -37,6 +39,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Deterministic stub tests proving every SSRF, redirect, cross-host, private-IP, size-cap, cache-TTL, and kid-miss
  * cooldown protection of {@link HttpOidcKeySource} without real network traffic.
  */
+@VeridgerKind("UNIT")
 class HttpOidcKeySourceTest {
 
     private static final String ISSUER = "https://idp.example.test";
@@ -44,6 +47,7 @@ class HttpOidcKeySourceTest {
     private static final String JWKS_URI = ISSUER + "/.well-known/jwks.json";
     private static final LedgerJson JSON = new LedgerJson(JsonMapper.builder().build());
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0920")
     @Test
     @DisplayName("unregistered issuer makes zero outbound HTTP requests and is rejected")
     void unregisteredIssuerMakesZeroOutboundCalls() {
@@ -64,6 +68,7 @@ class HttpOidcKeySourceTest {
         assertThat(calls.get()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0918")
     @Test
     @DisplayName("blocks non-https issuer, 3xx redirects, cross-host jwks_uri, and IO/size failures")
     void blocksHttpsViolationsRedirectsCrossHostAndIoErrors() {
@@ -98,6 +103,7 @@ class HttpOidcKeySourceTest {
         assertRejected(() -> ioError.resolveKeys(ISSUER, "k1", false));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0921")
     @Test
     @DisplayName("blocks loopback, link-local, RFC1918, CGNAT, ULA, and IPv4-mapped loopback unless policy explicitly allows private JWKS")
     void blocksPrivateAddressesUnlessExplicitlyAllowed() throws Exception {
@@ -135,6 +141,7 @@ class HttpOidcKeySourceTest {
         assertRejected(() -> privateAllowed.resolveKeys(ISSUER, "k-rsa", false));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0919")
     @Test
     @DisplayName("caches keys up to 1 hour and rate-limits kid-miss refreshes by cooldown")
     void cachesKeysAndRateLimitsKidMissRefresh() throws Exception {

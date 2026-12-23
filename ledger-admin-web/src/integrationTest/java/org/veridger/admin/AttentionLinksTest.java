@@ -19,12 +19,15 @@ import org.veridger.application.write.TransitionService;
 import org.veridger.domain.error.ValidationException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ADM-PRN-10: the rows of the attention list of the overview go to the page of their kind, and the kind decides it as an enum, not
  * by comparing text: an issue to {@code /issues/<id>}, a task to {@code /tasks/detail?id=<id>} (the id of a task is a query
  * parameter because it may contain a {@code /}), a specification to {@code /specs/detail?id=<id>}.
  */
+@VeridgerKind("INT")
 @AdminTest
 class AttentionLinksTest {
 
@@ -37,6 +40,7 @@ class AttentionLinksTest {
     @Autowired
     private TransitionService transitions;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7587")
     @Test
     @DisplayName("ADM-PRN-10: the overview links the attention row of an issue to /issues/<id> and the one of a task to /tasks/detail?id=<id>")
     void theOverviewLinksTheRowsByTheKindOfTheirEntity() throws Exception {
@@ -54,6 +58,7 @@ class AttentionLinksTest {
                 .doesNotContain("href=\"/defects/");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7588")
     @Test
     @DisplayName("ADM-PRN-10: the page of an item is decided by the entity kind: issue, spec and task have their pages; a text that is no kind is refused, a kind without a page is a programming error")
     void thePageIsDecidedByTheKind() {

@@ -20,6 +20,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -28,8 +30,10 @@ import org.veridger.domain.error.InfrastructureException;
  * The grant template read as the one list of the tables of the application account: what the grant step applies is what the
  * start check reads. Then the start check of a configured schema that the account of the connection may not use.
  */
+@VeridgerKind("UNIT")
 class GrantTemplateTablesTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6528")
     @Test
     @DisplayName("FUP-33: the tables of the packaged template are those its statements grant, each once, in the order of the template; the text for an account replaces the placeholder and nothing else")
     void thePackagedTemplateListsItsTables() {
@@ -64,6 +68,7 @@ class GrantTemplateTablesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6529")
     @Test
     @DisplayName("FUP-33: a template statement that is no plain grant to the placeholder account, or a template that grants nothing, is refused when it is read, so no table can be skipped; a template that cannot be read is an I/O failure naming it")
     void aStatementThatIsNoPlainGrantIsRefused() {
@@ -141,6 +146,7 @@ class GrantTemplateTablesTest {
                 new SchemaProperties(directory.toUri().toString(), true, "ledger"), GrantTemplate.packaged());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6530")
     @Test
     @DisplayName("FUP-31: with a configured schema the connection must be in it: in it (in any letter case) the check goes on; in no schema or another one while the schema is there it is SCHEMA_NOT_USABLE naming the account and the schema, before the history is looked for; with the schema missing it is SCHEMA_HISTORY_MISSING; without a configured schema the connection is not asked")
     void aConfiguredSchemaMustBeTheSchemaOfTheConnection(@TempDir Path directory) {

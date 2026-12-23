@@ -18,11 +18,14 @@ import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.validation.autoconfigure.ValidationAutoConfiguration;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ADM-052 and ADM-055 (security audit D3, D9): settings that must stop the start. The properties are bound exactly as the
  * application binds them, with Bean Validation; the failure names the key and never prints a secret.
  */
+@VeridgerKind("INT")
 class ConfigBindingTest {
 
     private static final String SECRET_IN_URL = "secret-pw-0123";
@@ -55,6 +58,7 @@ class ConfigBindingTest {
                         "ledger.admin.agent-token=" + AdminTestSettings.TOKEN));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7595")
     @ParameterizedTest
     @MethodSource("unusableAgentTokens")
     @DisplayName("ADM-052: no agent token, a blank, a short one or the admin token stops the start, names the key and "
@@ -68,6 +72,7 @@ class ConfigBindingTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7596")
     @Test
     @DisplayName("ADM-052: an agent token that differs from the admin token and has 16 characters binds")
     void adm052_aUsableAgentTokenBinds() {
@@ -81,6 +86,7 @@ class ConfigBindingTest {
                 "http:/health");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7597")
     @ParameterizedTest
     @MethodSource("unusableHealthUrls")
     @DisplayName("ADM-055: a health URL with user information, without a host or that is not http(s) stops the start; the "
@@ -94,6 +100,7 @@ class ConfigBindingTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7598")
     @ParameterizedTest
     @ValueSource(strings = {"http://127.0.0.1:8765/healthz", "https://example.test/healthz",
         "http://localhost:1/other?probe=1"})
@@ -103,6 +110,7 @@ class ConfigBindingTest {
                 "ledger.admin.mcp.health-url=" + url).run(context -> assertThat(context).hasNotFailed());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7599")
     @Test
     @DisplayName("ADM-055: without a health URL the settings bind")
     void adm055_noHealthUrlBinds() {
@@ -110,6 +118,7 @@ class ConfigBindingTest {
                 .run(context -> assertThat(context.getBean(LedgerAdminProperties.class).mcp().healthUrl()).isNull());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7600")
     @Test
     @DisplayName("LGN-011: the settings of the limit are the window, the global budget and the global delay; the removed keys max-failures and lock-period are ignored like any unknown key")
     void lgn011_theLockSettingsAreGone() {
@@ -126,6 +135,7 @@ class ConfigBindingTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7601")
     @ParameterizedTest
     @ValueSource(strings = {"ledger.admin.lockout.global-max-failures=0", "ledger.admin.lockout.global-delay=-1s"})
     @DisplayName("LGN-011: a global budget below 1 or a negative delay stops the start and names the setting")
@@ -147,6 +157,7 @@ class ConfigBindingTest {
         return runner().withPropertyValues(AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7602")
     @Test
     @DisplayName("PSK-CFG-01: a new installation (nothing chosen, no OpenID Connect setting) signs in with a passkey")
     void psk_defaultIsPasskey() {
@@ -154,6 +165,7 @@ class ConfigBindingTest {
                 .isEqualTo(org.veridger.admin.app.SignInMethod.PASSKEY));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7603")
     @Test
     @DisplayName("PSK-CFG-02: OpenID Connect settings without a sign-in choice stop the start and name ledger.admin.sign-in (nothing is guessed)")
     void psk_oidcSettingsNeedAChoice() {
@@ -164,6 +176,7 @@ class ConfigBindingTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7604")
     @Test
     @DisplayName("PSK-CFG-03: sign-in=oidc needs the owner e-mail and the issuer, and binds with both")
     void psk_oidcNeedsTheOwner() {
@@ -175,6 +188,7 @@ class ConfigBindingTest {
                 "ledger.admin.oidc.owner-email=owner@example.test").run(context -> assertThat(context).hasNotFailed());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7605")
     @Test
     @DisplayName("PCS-042: a list ledger.admin.oidc.owners is no setting of the product (no release had it): it is ignored like any unknown setting, the one owner e-mail binds")
     void pcs_noRefusalOfAnOwnersList() {
@@ -188,6 +202,7 @@ class ConfigBindingTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7606")
     @Test
     @DisplayName("PSK-CFG-05: a passkey sign-in with an explicit choice binds; the passkey settings default to nothing (the host is derived at start)")
     void psk_explicitPasskeyBinds() {
@@ -199,6 +214,7 @@ class ConfigBindingTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7607")
     @Test
     @DisplayName("UPD-CFG-01: ledger.admin.update binds defaults and rejects invalid repository or API URL with userinfo")
     void upd_settingsValidation() {
@@ -219,6 +235,7 @@ class ConfigBindingTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7608")
     @Test
     @DisplayName("UPD-CFG-02: the packaged application properties carry the Gradle project version")
     void updateVersionResourceMatchesProjectVersion() throws Exception {
@@ -231,6 +248,7 @@ class ConfigBindingTest {
                 .isEqualTo(System.getProperty("ledger.test.project-version"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7609")
     @Test
     @DisplayName("ADM-SES-CFG: ledger.admin.sessions binds defaults (30d/6h) and rejects short retention or non-positive prune interval")
     void sessionPruningPropertiesValidation() {

@@ -14,10 +14,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
 /** Which entries of a schema location are schema files: a readable file with a name, even an empty one with an extension; not a directory and not an empty file without an extension. */
+@VeridgerKind("UNIT")
 class MigrationFileTest {
 
     @TempDir
@@ -27,6 +30,7 @@ class MigrationFileTest {
         return MigrationFile.load(new PathMatchingResourcePatternResolver(), location.toUri().toString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5877")
     @Test
     @DisplayName("the files of a location load in version order with LF line ends; a directory and an empty file without an extension "
             + "are passed over, an empty schema file is kept")
@@ -45,6 +49,7 @@ class MigrationFileTest {
         assertThat(MigrationFile.latestVersion(new PathMatchingResourcePatternResolver(), location.toUri().toString())).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5878")
     @Test
     @DisplayName("a file with content and another name is an error, not passed over")
     void aFileWithAnotherNameIsAnError() throws IOException {
@@ -55,6 +60,7 @@ class MigrationFileTest {
                 error -> assertThat(error.code()).isEqualTo(InfrastructureCode.SCHEMA_FILE_NAME_INVALID));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5879")
     @Test
     @DisplayName("two files of one version are an error")
     void twoFilesOfOneVersionAreAnError() throws IOException {
@@ -65,6 +71,7 @@ class MigrationFileTest {
                 error -> assertThat(error.code()).isEqualTo(InfrastructureCode.SCHEMA_VERSION_DUPLICATE));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5880")
     @Test
     @DisplayName("an empty location has no files and version 0")
     void anEmptyLocationHasNoFiles() {

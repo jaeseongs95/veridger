@@ -30,8 +30,11 @@ import org.veridger.database.support.SqlText.Banned;
 import org.veridger.database.support.SqlText.Group;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** ANSI-001 to ANSI-015, REPO-004 and ARC-012 (text part): static checks of every SQL file and SQL string. */
+@VeridgerKind("UNIT")
 class AnsiRulesTest {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnsiRulesTest.class);
@@ -144,6 +147,7 @@ class AnsiRulesTest {
                 .filter(s -> !SQL_BUILDER.equals(s.name()) && !"SchemaPlacementRepository.java".equals(s.name())));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6450")
     @Test
     @DisplayName("SQB-007 / RUN-031: the row-limit clause of the products is written in SqlBuilder only, no other repository holds one")
     void onlyTheSqlBuilderHoldsRowLimitSyntax() {
@@ -152,6 +156,7 @@ class AnsiRulesTest {
                 .containsExactly(SQL_BUILDER);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6451")
     @Test
     @DisplayName("every repository call to applyLimit supplies an ORDER BY clause and SqlBuilder rejects queries without one")
     void applyLimitAlwaysCarriesOrderBy() {
@@ -176,6 +181,7 @@ class AnsiRulesTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6452")
     @ParameterizedTest
     @MethodSource("sqlOfTheApplication")
     @DisplayName("ANSI-001 / RUN-031/002: no vendor syntax in repository SQL and schema files")
@@ -188,6 +194,7 @@ class AnsiRulesTest {
         assertThat(sql.findings(Group.VENDOR_SYNTAX)).as(sql.name()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6453")
     @ParameterizedTest
     @MethodSource("schemaAndTemplateFiles")
     @DisplayName("ANSI-003/012: schema files hold only tables, indexes, rows (insert, update, delete), table changes and grants")
@@ -204,6 +211,7 @@ class AnsiRulesTest {
                 .allMatch(s -> DROP.matcher(s).matches());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6454")
     @ParameterizedTest
     @MethodSource("schemaFiles")
     @DisplayName("ANSI-015: ALTER TABLE only adds a column of a plain type, gives a column another plain type, adds a constraint of plain clauses, or drops a column or a constraint, under plain names")
@@ -229,6 +237,7 @@ class AnsiRulesTest {
         return UNIQUE_DEFINITION.matcher(definition).matches() || FOREIGN_KEY_DEFINITION.matcher(definition).matches();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6455")
     @ParameterizedTest
     @MethodSource("sqlWithoutTheGuard")
     @DisplayName("ANSI-014: no database-side time function or default in SQL (the UTC guard is the one exception)")
@@ -236,6 +245,7 @@ class AnsiRulesTest {
         assertThat(sql.findings(Group.TIME_FUNCTION)).as(sql.name()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6456")
     @Test
     @DisplayName("ANSI-014: the guard reads the session clock with exactly one statement")
     void theGuardIsTheOnlyReaderOfTheSessionClock() {
@@ -245,6 +255,7 @@ class AnsiRulesTest {
                 .containsExactly("SessionClockRepository.java");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6457")
     @ParameterizedTest
     @MethodSource("tableDefiningFiles")
     @DisplayName("ANSI-005: identifiers are lower case, at most 30 characters, unquoted and not reserved")
@@ -256,6 +267,7 @@ class AnsiRulesTest {
         assertThat(names.stream().filter(RESERVED::contains)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6458")
     @ParameterizedTest
     @MethodSource("schemaFiles")
     @DisplayName("ANSI-006: only VARCHAR, the long text type (the placeholder), INTEGER, BIGINT, TIMESTAMP and DECIMAL columns")
@@ -264,6 +276,7 @@ class AnsiRulesTest {
                 .map(DdlModel.Column::type)).allMatch(type -> PLAIN_COLUMN_TYPE.matcher(type).matches());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6459")
     @ParameterizedTest
     @MethodSource("schemaFiles")
     @DisplayName("ANSI-007: every column of a key is NOT NULL and an index is a plain list of columns, each of which may be DESC")
@@ -278,6 +291,7 @@ class AnsiRulesTest {
                 c -> IDENTIFIER.matcher(c.endsWith(" DESC") ? c.substring(0, c.length() - " DESC".length()) : c).matches());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6460")
     @ParameterizedTest
     @MethodSource("schemaFiles")
     @DisplayName("ANSI-008 / REPO-004: CHECK clauses use only lists, comparisons and NULL tests")
@@ -287,6 +301,7 @@ class AnsiRulesTest {
                 .noneMatch(body -> FUNCTION_CALL.matcher(body).find() || body.contains("~"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6461")
     @Test
     @DisplayName("ANSI-013: one set of files, no per-DBMS variant and no placeholder but the long text type")
     void oneTextForEveryDbms() {
@@ -296,6 +311,7 @@ class AnsiRulesTest {
                 .noneMatch(text -> text.contains("${") || text.toLowerCase(Locale.ROOT).contains("dbms:"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6462")
     @ParameterizedTest
     @MethodSource("repositorySources")
     @DisplayName("ANSI-009 / RUN-031: values are bind parameters, never pasted into the SQL text")
@@ -304,6 +320,7 @@ class AnsiRulesTest {
                 .doesNotContainPattern("'\"\\s*\\+\\s*\\w");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6463")
     @ParameterizedTest
     @MethodSource("repositorySources")
     @DisplayName("ARC-011 (text part): no statement updates or deletes history rows or the schema history, but the one that turns the own row of an attempt to SUCCEEDED (RUN-011)")
@@ -316,6 +333,7 @@ class AnsiRulesTest {
                 .doesNotContainPattern("(UPDATE|DELETE\\s+FROM|TRUNCATE\\s+TABLE)\\s+(SCHEMA_)?HISTORY\\b");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6464")
     @Test
     @DisplayName("RUN-011 (text part): the history of the migration is changed by one statement only, the update of the own row of an attempt, and never deleted from")
     void theHistoryIsChangedByOneStatement() {
@@ -327,6 +345,7 @@ class AnsiRulesTest {
         assertThat(all.stream().map(s -> s.raw().toUpperCase(Locale.ROOT))).noneMatch(text -> text.contains("DELETE FROM SCHEMA_HISTORY"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6465")
     @ParameterizedTest
     @MethodSource("sqlLiteralsOutsideTheRepositoryPackage")
     @DisplayName("ARC-012 / RUN-031 (text part): SQL strings live only in the repository package")
@@ -387,6 +406,7 @@ class AnsiRulesTest {
                 new Corpus(Banned.CURRENT_TIME_FUNCTION, "SELECT CURRENT_TIMESTAMP FROM t"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6466")
     @ParameterizedTest
     @MethodSource("corpus")
     @DisplayName("ANSI-010: the checker reports a real use, in any case and over several lines")
@@ -400,6 +420,7 @@ class AnsiRulesTest {
     }
 
     /** ATA-017: an attachment is written once. No SQL of the product (every module's main sources and the schema files) changes or deletes it. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6467")
     @Test
     @DisplayName("ATA-017: no UPDATE or DELETE statement names the tables attachment and attachment_file and no foreign key names them")
     void noStatementChangesOrDeletesAnAttachment() {
@@ -425,6 +446,7 @@ class AnsiRulesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6468")
     @ParameterizedTest
     @MethodSource("corpus")
     @DisplayName("ANSI-010: the checker ignores the same text in a comment or a string literal")
@@ -439,6 +461,7 @@ class AnsiRulesTest {
                 .contains(sample.banned())).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6469")
     @ParameterizedTest
     @MethodSource("cleanStatements")
     @DisplayName("ANSI-010: clean SQL has no finding (no false positive on identifiers that contain a banned word)")
@@ -486,6 +509,7 @@ class AnsiRulesTest {
                         "SELECT a FROM t WHERE a LIKE 'x%'"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6470")
     @ParameterizedTest
     @MethodSource("candidates")
     @DisplayName("ANSI-011: candidate additional bans are reported as warnings and do not fail the build")
@@ -496,6 +520,7 @@ class AnsiRulesTest {
                 .forEach(sql -> LOG.warn("ANSI-011 candidate ban '{}' is used in {}", candidate.name(), sql.name()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6471")
     @ParameterizedTest
     @EnumSource(Banned.class)
     @DisplayName("ANSI-010: every ban has a sample in the corpus")

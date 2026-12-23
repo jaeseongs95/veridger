@@ -15,6 +15,9 @@ const VeridgerVitestReporter = require('./veridger-vitest-reporter.js');
 const discover = require('./veridger-js-discover.js');
 const sdk = require('./veridger-sdk.js');
 const nodeReporter = require('./veridger-node-reporter.js');
+const { veridgerKind } = require('./veridger-sdk.js');
+
+veridgerKind('UNIT');
 
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'veridger-js-adapter-test-'));
 let passed = 0;

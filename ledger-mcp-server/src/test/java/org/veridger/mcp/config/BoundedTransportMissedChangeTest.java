@@ -48,6 +48,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.servlet.function.HandlerFunction;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthTokenService.AuthenticatedOAuthCaller;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.mcp.oauth.OAuthCallerAuthentication;
@@ -61,6 +63,7 @@ import tools.jackson.databind.json.JsonMapper;
  * goes out twice. The session orders the opening of a stream and a notification, so the notification reaches the old
  * stream or the new one and is never lost in between.
  */
+@VeridgerKind("UNIT")
 class BoundedTransportMissedChangeTest {
 
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
@@ -90,6 +93,7 @@ class BoundedTransportMissedChangeTest {
                         McpSchema.Implementation.builder("veridger-test", "1.0.0").build()).build())));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6683")
     @Test
     @DisplayName("MSC-01: list changes made before the listening stream opens are sent once it opens, once per list with the latest params; other notifications are not kept")
     void changesBeforeTheStreamAreSentWhenItOpens() throws Exception {
@@ -115,6 +119,7 @@ class BoundedTransportMissedChangeTest {
         verify(session, never()).sendNotification(McpSchema.METHOD_NOTIFICATION_MESSAGE, Map.of("level", "info"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6684")
     @Test
     @DisplayName("MSC-01: a change sent on an open stream is not sent again when the stream is opened again; a stream opened with nothing missed gets nothing")
     void aSentChangeIsNotRepeated() throws Exception {
@@ -133,6 +138,7 @@ class BoundedTransportMissedChangeTest {
         verify(session, times(1)).sendNotification(anyString(), any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6685")
     @Test
     @DisplayName("MSC-01: a change whose send fails, or that comes while the stream is released, is kept and sent on the next stream")
     void aFailedOrReleasedChangeIsKeptForTheNextStream() throws Exception {
@@ -164,6 +170,7 @@ class BoundedTransportMissedChangeTest {
         verify(session, times(5)).sendNotification(anyString(), any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6686")
     @Test
     @DisplayName("MSC-01: a missed change whose send fails on the new stream stays kept for the stream after it")
     void aMissedChangeThatFailsOnTheNewStreamStaysKept() throws Exception {
@@ -183,6 +190,7 @@ class BoundedTransportMissedChangeTest {
         verify(session, times(2)).sendNotification(TOOLS_CHANGED, null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6687")
     @Test
     @DisplayName("MSC-01: a change that finds the stream of a revoked token family releases it and is kept; the stream opened again with a live family gets it")
     void aChangeForARevokedStreamIsKeptForTheNextOne() throws Exception {
@@ -203,6 +211,7 @@ class BoundedTransportMissedChangeTest {
         verify(session).sendNotification(TOOLS_CHANGED, null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6688")
     @Test
     @DisplayName("MSC-02: a stream that opens while a change is being sent on the old one waits for that send; when the send fails the change goes to the new stream")
     void aStreamOpeningDuringAFailingSendGetsTheChange() throws Exception {
@@ -231,6 +240,7 @@ class BoundedTransportMissedChangeTest {
         verify(session, times(2)).listeningStream(any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6689")
     @Test
     @DisplayName("MSC-02: a change made while a stream is opening waits for the opening and is then sent on it, once")
     void aChangeDuringTheOpeningIsSentOnTheNewStream() throws Exception {

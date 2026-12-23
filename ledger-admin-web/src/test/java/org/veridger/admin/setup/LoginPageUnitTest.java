@@ -19,12 +19,15 @@ import org.springframework.security.oauth2.client.registration.ClientRegistratio
 import org.springframework.security.oauth2.client.registration.InMemoryClientRegistrationRepository;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.AdminMode;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.web.QueryFlags;
 import org.veridger.domain.error.AdminCode;
 
+@VeridgerKind("UNIT")
 class LoginPageUnitTest {
 
     /** A provider of {@code repo}, or of no repository when it is {@code null}. */
@@ -66,6 +69,7 @@ class LoginPageUnitTest {
                         Path.of("update"), Duration.ofSeconds(10), "0.0.0", null));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5818")
     @Test
     @DisplayName("LoginPage resolves OIDC/AdminCode/unknown error keys, setup mode suppression, providers, and query flags")
     void loginPageModelAndQueryFlagBoundaries() {

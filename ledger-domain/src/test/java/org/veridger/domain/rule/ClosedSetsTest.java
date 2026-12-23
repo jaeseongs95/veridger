@@ -13,6 +13,7 @@ import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
@@ -28,6 +29,7 @@ import org.veridger.domain.workrule.WorkRuleCheckStatus;
 import org.veridger.domain.workrule.WorkRuleFormat;
 
 /** DOM-020: the closed sets of the ledger and their tokens. */
+@VeridgerKind("UNIT")
 class ClosedSetsTest {
 
     private static <E extends Enum<E>> Set<String> names(Class<E> type) {
@@ -36,7 +38,7 @@ class ClosedSetsTest {
 
     @DisplayName("DOM-020: enums cover all universal ledger states")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.EnumsAndCodesTest.dom020_enumsCoverAllUniversalLedgerStates()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2246")
     void dom020_enumsCoverAllUniversalLedgerStates() {
         assertThat(names(IssueStatus.class)).containsExactlyInAnyOrder("OPEN", "RESOLVED", "VERIFIED",
                 "NOT_AN_ISSUE", "DISPUTED", "MERGED");
@@ -70,7 +72,7 @@ class ClosedSetsTest {
 
     @DisplayName("DOM-020: unknown tokens fail with the allowed list")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.EnumsAndCodesTest.dom020_unknownTokensFailWithTheAllowedList()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2248")
     void dom020_unknownTokensFailWithTheAllowedList() {
         ValidationException e = org.assertj.core.api.Assertions.catchThrowableOfType(ValidationException.class,
                 () -> Tokens.parse("scope", "FIXED", Scope.values()));
@@ -89,7 +91,7 @@ class ClosedSetsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.rule.DomainEnumAndCauseTest.closedSetEnumsParseAndReject()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2243")
     @DisplayName("Closed-set enums parse valid wire tokens and reject unknown inputs")
     void closedSetEnumsParseAndReject() {
         assertThat(TestCaseState.parse("state", " active ")).isEqualTo(TestCaseState.ACTIVE);
@@ -150,7 +152,7 @@ class ClosedSetsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.rule.DomainEnumAndCauseTest.attributeParsersPreserveUnderlyingCause()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2244")
     @DisplayName("AttributeFormat and CodeAttributes preserve underlying exception causes, and ProjectAttrInput names the attribute")
     void attributeParsersPreserveUnderlyingCause() {
         assertThatThrownBy(() -> AttributeFormat.INTEGER.normalize("atrb01", "not-a-number"))
@@ -182,6 +184,7 @@ class ClosedSetsTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5901")
     @Test
     @DisplayName("the views of the tests, the states of runs, waivers and tags, the kinds of waivers and the ends of a relation have their tokens")
     void theTokensOfTheTestSets() {

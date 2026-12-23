@@ -16,6 +16,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.TestCaseRepository.Case;
 import org.veridger.database.repository.TestCaseRepository.CaseFilter;
 import org.veridger.database.repository.TestCaseRepository.CaseMilestone;
@@ -33,6 +35,7 @@ import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Sha256;
 
 /** The test case catalog of a project: its cases found by id, reference hash and prior id, changed under their version, and linked to milestones. */
+@VeridgerKind("INT")
 @DatabaseTest
 class TestCaseRepositoryTest {
 
@@ -83,6 +86,7 @@ class TestCaseRepositoryTest {
                 disabled, 0, Seed.ALICE.value(), T0)).toList()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7459")
     @Test
     @DisplayName("a case is found by its id, in its project or anywhere, by its reference hash, and by its prior id; several are "
             + "found by id and by hash")
@@ -115,6 +119,7 @@ class TestCaseRepositoryTest {
         assertThat(stored).hasSize(4);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7461")
     @Test
     @DisplayName("a case is changed only at the version it was read at, and its version then moves on")
     void aCaseIsChangedUnderItsVersion() {
@@ -209,6 +214,7 @@ class TestCaseRepositoryTest {
                 .as("the reference of an earlier release").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7462")
     @Test
     @DisplayName("the links of a milestone are listed by case and found one by one; the enabled active cases of a milestone leave "
             + "out disabled links and retired cases; the milestones of several cases are grouped by case")

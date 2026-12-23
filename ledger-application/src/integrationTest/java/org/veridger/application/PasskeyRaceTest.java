@@ -17,6 +17,8 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.application.admin.PasskeyService.IssuedCode;
 import org.veridger.application.admin.PasskeyService.NewPasskey;
@@ -39,6 +41,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * {@code pg_stat_activity}, and the second connection commits. An operation that checked first and locked later has then
  * done its check on the state that the other one has not yet committed.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class PasskeyRaceTest {
 
@@ -97,6 +100,7 @@ class PasskeyRaceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8471")
     @Test
     @DisplayName("two passkeys revoked at the same time leave one live; the other revocation is PASSKEY_LAST_KEY")
     void theLastPasskeyIsKeptWhenTwoAreRevokedTogether(Scenario s) throws Exception {
@@ -112,6 +116,7 @@ class PasskeyRaceTest {
                 AdminException.class, e -> assertThat(e.code()).isEqualTo(AdminCode.PASSKEY_LAST_KEY));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8472")
     @Test
     @DisplayName("one passkey revoked twice at the same time is revoked once; the other call is NOT_FOUND, not a duplicate key")
     void theSamePasskeyRevokedTwiceIsRevokedOnce(Scenario s) throws Exception {
@@ -127,6 +132,7 @@ class PasskeyRaceTest {
                 LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8473")
     @Test
     @DisplayName("two codes asked for at the same time leave one code that can be spent: the later one ends the earlier")
     void aNewCodeEndsTheEarlierOneWhenTwoAreAskedForTogether(Scenario s) throws Exception {
@@ -147,6 +153,7 @@ class PasskeyRaceTest {
         assertThat(spendable).as("one code is open at a time").isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8474")
     @Test
     @DisplayName("PSK-RACE-01 / PSK-RACE-02: two passkeys registered at the same time leave one live: the other registration is PASSKEY_ALREADY_REGISTERED and leaves no row of its own")
     void onlyOnePasskeyIsLiveWhenTwoAreRegisteredTogether(Scenario s) throws Exception {

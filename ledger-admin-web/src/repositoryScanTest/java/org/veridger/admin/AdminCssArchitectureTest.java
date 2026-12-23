@@ -23,6 +23,8 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.console.McpStatus;
 import org.veridger.admin.console.SafeMarkdown;
 import org.veridger.domain.rule.AdrStatus;
@@ -43,6 +45,7 @@ import org.veridger.domain.rule.VerificationVerdict;
  * Static architecture checks for the six-layer admin stylesheet, design tokens, light/dark WCAG 2.2 AA contrast ratios,
  * responsive breakpoint allow-list, single JS breakpoint boundary, and template-to-CSS class coverage.
  */
+@VeridgerKind("UNIT")
 class AdminCssArchitectureTest {
 
     private static final Path RESOURCES = Path.of("src", "main", "resources");
@@ -133,6 +136,7 @@ class AdminCssArchitectureTest {
             "\\.(?:set|toggle)Attribute\\(\\s*\"(data-[a-z0-9-]+)\"([^;]*)");
     private static final Pattern JS_COMPARISON = Pattern.compile("[!=]==?\\s*\"[^\"]*\"");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5980")
     @Test
     @DisplayName("the admin stylesheet is split into the six ordered @layer files and admin.css no longer exists")
     void sixLayerStylesheetsExistInOrder() throws IOException {
@@ -156,6 +160,7 @@ class AdminCssArchitectureTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5981")
     @Test
     @DisplayName("fragments.html loads theme-init.js synchronously before the six CSS files in exact layer order")
     void fragmentsLoadsThemeInitAndSixCssFilesInOrder() throws IOException {
@@ -175,6 +180,7 @@ class AdminCssArchitectureTest {
         assertThat(head).doesNotContain("/css/admin.css");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5982")
     @Test
     @DisplayName("sidebar organizes existing routes into five groups without /codes (direct /codes URL stays active) and bottom nav exposes five compact tabs")
     void navigationGroupsAndBottomTabsPreserveRoutes() throws IOException {
@@ -198,6 +204,7 @@ class AdminCssArchitectureTest {
                 .contains("@{/verifications}").contains("id=\"bottom-nav-menu\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5983")
     @Test
     @DisplayName("width @media queries use only the four mobile-first min-width breakpoints and pages.css has none")
     void widthMediaQueriesFollowAllowListAndPagesHasNone() throws IOException {
@@ -220,6 +227,7 @@ class AdminCssArchitectureTest {
         assertThat(violations).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5984")
     @Test
     @DisplayName("JavaScript has exactly one width matchMedia boundary: (min-width: 75rem) in admin/shell.js and zero innerWidth breakpoints")
     void jsUsesSingleWidthMatchMediaBoundary() throws IOException {
@@ -245,6 +253,7 @@ class AdminCssArchitectureTest {
                 .isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5985")
     @Test
     @DisplayName("tokens.css defines dark theme tokens once under :root[data-theme=\"dark\"] without media duplication")
     void darkTokensDefinedOnce() throws IOException {
@@ -257,6 +266,7 @@ class AdminCssArchitectureTest {
         assertThat(second).as("single dark token block").isEqualTo(-1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5986")
     @Test
     @DisplayName("all light and dark design token pairs satisfy WCAG 2.2 AA contrast (>= 4.5:1 text, >= 3.0:1 UI)")
     void lightAndDarkTokenContrastMeetsWcagAa() throws IOException {
@@ -332,6 +342,7 @@ class AdminCssArchitectureTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5987")
     @Test
     @DisplayName("CSS obeys typography, viewport-unit, and non-matrix table min-width invariants")
     void cssTypographyViewportAndTableInvariants() throws IOException {
@@ -374,6 +385,7 @@ class AdminCssArchitectureTest {
         assertThat(failures).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5988")
     @Test
     @DisplayName("every CSS class used by templates or scripts is defined, and no defined CSS class is unused")
     void templateAndScriptClassesMatchStylesheets() throws IOException {

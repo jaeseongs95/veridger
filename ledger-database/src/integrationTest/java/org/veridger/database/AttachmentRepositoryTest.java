@@ -26,12 +26,15 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
 import org.springframework.dao.DuplicateKeyException;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Schema and repository checks for the four attachment bundle tables ({@code upload_staging}, {@code attachment},
  * {@code attachment_file}, {@code attachment_storage}): bundle uniqueness, conditional advance, bundle expiry extension,
  * highest-rev lookup, replacement detection, and ATA-033 primary key violation on {@code (attachment_id, seq, rev)}.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class AttachmentRepositoryTest {
 
@@ -46,6 +49,7 @@ class AttachmentRepositoryTest {
                 T0.plusSeconds(600), T0, T0);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0203")
     @Test
     void bundleStagingTracksPerFileRowsExtendsBundleExpiryAndEnforcesOperationKeyUniqueness(LedgerTestContext ctx) {
         UploadStagingRepository uploads = ctx.bean(UploadStagingRepository.class);
@@ -126,6 +130,7 @@ class AttachmentRepositoryTest {
     }
 
     /** ATA-033: two rekeys that read the same current copy insert the same (attachment_id, seq, rev); the second fails. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0208")
     @Test
     void ata033_theSecondRekeyOfTheSameFileEndsWithThePrimaryKeyViolation(LedgerTestContext ctx) {
         AttachmentStorageRepository storages = ctx.bean(AttachmentStorageRepository.class);
@@ -164,6 +169,7 @@ class AttachmentRepositoryTest {
      * the check reads the bundles in keyset pages of the primary key: the records after an id, the files and the current
      * copies of an id range (open below, closed above), the highest revision of each file.
      */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0204")
     @Test
     @DisplayName("the bundle records, the files and the current copies are read by keyset pages and id ranges of the primary key")
     void bundlesAreReadByKeysetPagesAndIdRanges(LedgerTestContext ctx) {
@@ -220,6 +226,7 @@ class AttachmentRepositoryTest {
         assertThat(storages.currentsInRange(ids[3], ids[3])).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0207")
     @Test
     @DisplayName("batch storage key lookups resolve held keys, rows, current/replaced statuses, and staging keys")
     void batchStorageKeyLookupsResolveHeldRowsAndStatuses(LedgerTestContext ctx) {

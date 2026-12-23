@@ -10,9 +10,11 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.value.Tokens;
 
 /** The roles a work rule applies to. */
+@VeridgerKind("UNIT")
 class WorkRuleRoleTest {
 
     private static List<WorkRuleRole> matching(@Nullable WorkRuleRole filter) {
@@ -20,7 +22,7 @@ class WorkRuleRoleTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.workrule.WorkRuleDomainBoundaryTest.roleApplicabilityAndFilterMatrix()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2207")
     @DisplayName("WorkRuleRole author applicability and role filter matching honor ALL wildcard and exclusivity")
     void roleApplicabilityAndFilterMatrix() {
         assertThat(WorkRuleRole.AUTHOR.appliesToAuthor()).isTrue();

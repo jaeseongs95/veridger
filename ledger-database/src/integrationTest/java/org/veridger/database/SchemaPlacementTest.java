@@ -33,6 +33,7 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.TransactionManager;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.MigrationDataCheckRepository;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SqlBuilder;
@@ -50,6 +51,7 @@ import org.veridger.testplatform.database.SchemaDataSource;
 import org.veridger.testplatform.database.TestDatabases;
 
 /** Integration tests for schema placement, ownership checks, moves from {@code public}, rollback and concurrency. */
+@VeridgerKind("INT")
 class SchemaPlacementTest {
 
     private static final int RELEASE_17_0_2_VERSION = 56;

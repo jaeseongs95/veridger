@@ -35,8 +35,11 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.time.UtcTime;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** REPO-015, REPO-016, REPO-020 and the grant part of SVC-TZ-03. */
+@VeridgerKind("INT")
 @DatabaseTest
 class GrantStateTest {
 
@@ -90,6 +93,7 @@ class GrantStateTest {
                         false, false));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1104")
     @DisplayName("REPO-015: the conditional update admits only live grants")
     @ParameterizedTest
     @MethodSource("admissions")
@@ -108,6 +112,7 @@ class GrantStateTest {
                 .isEqualTo(admission.stamp());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0097")
     @Test
     void repo015_liveGrantsOfAnAuthorAreListedByProjectAndScope() {
         Project project = seed.project();
@@ -159,6 +164,7 @@ class GrantStateTest {
                 .containsExactly(GRANTED, GRANTED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0096")
     @Test
     void aProjectScopedReadReturnsOnlyLiveGrantsForTheExactAuthorAndProject() {
         Project project = seed.project();
@@ -188,6 +194,7 @@ class GrantStateTest {
                 new Expiry(Instant.parse("2026-11-06T00:00:00Z"), Instant.parse("2026-11-06T00:00:00Z"), false));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1105")
     @ParameterizedTest
     @MethodSource("expiries")
     void svcTz03_expiryDependsOnUtcInstantsOnly(Expiry expiry) {
@@ -197,6 +204,7 @@ class GrantStateTest {
                 .isEqualTo(expiry.admitted());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0093")
     @DisplayName("REPO-016: a revocation waits for the writer that used the grant")
     @Test
     void repo016_aRevocationWaitsForTheWriterThatUsedTheGrant() throws Exception {
@@ -223,6 +231,7 @@ class GrantStateTest {
         assertThat(ctx.tx(() -> grants.markUsed(Seed.ALICE, project.id(), Scope.ISSUE_CREATE, NOW))).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0091")
     @DisplayName("REPO-016: a committed revocation makes the check fail")
     @Test
     void repo016_aCommittedRevocationMakesTheCheckFail() {
@@ -244,6 +253,7 @@ class GrantStateTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0094")
     @DisplayName("REPO-020: a live grant exists once per key and revoked ones pile up")
     @Test
     void repo020_aLiveGrantExistsOncePerKeyAndRevokedOnesPileUp() {

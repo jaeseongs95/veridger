@@ -17,6 +17,8 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.CliException;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -31,6 +33,7 @@ import org.veridger.testing.database.TestSchemaServices;
  * The readiness check of the owner commands on a ledger schema that the application account, which those commands connect
  * as, may not use: the operator's step, named with the account and the schema, instead of a raw failure of the database.
  */
+@VeridgerKind("INT")
 class SchemaReadinessAccessTest {
 
     private static SchemaReadiness readiness(DataSource app, String schema) {
@@ -47,6 +50,7 @@ class SchemaReadinessAccessTest {
         return texts;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9128")
     @Test
     @DisplayName("FUP-34: an owner command on a migrated and granted schema that the application account may not use stops with the operator step SCHEMA_NOT_USABLE (exit code 3) naming the account and the schema, whose guidance in both languages names migrate --app-account; once the account may use the schema the check passes")
     void anUnusableSchemaIsTheOperatorsStep() throws IOException {
@@ -73,6 +77,7 @@ class SchemaReadinessAccessTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9129")
     @Test
     @DisplayName("FUP-34: any other failure of the schema check stays SCHEMA_NOT_READY with the failure as its cause")
     void anyOtherFailureIsNotReady() {

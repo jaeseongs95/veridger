@@ -24,6 +24,8 @@ import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
@@ -67,9 +69,11 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.testing.database.LockWaits;
 
 /** SVC-RCP-01 to SVC-RCP-08, SVC-RCP-12 to SVC-RCP-18, OPK-001 to OPK-004, OPK-020: idempotency of the write services. */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class ReceiptTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8629")
     @Test
     @DisplayName("SVC-RCP-16 (TXA-04): reserve answers one of two kinds that differ in shape, not an Optional: its answer is a sealed type with exactly the records Reserved and Replayed")
     void rcp16_reserveAnswersASealedResult() {
@@ -88,6 +92,7 @@ class ReceiptTest {
     record Answer(String text) {
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8630")
     @Test
     @DisplayName("SVC-RCP-17 (TXF-001, principle 4.4): a reserve of an operation key that has a receipt reads it first and answers Replayed with the stored response")
     void rcp17_aStoredReceiptIsReplayedFromTheRead(Scenario s) {
@@ -232,6 +237,7 @@ class ReceiptTest {
         return s.issueCountInProject();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8631")
     @Test
     @DisplayName("SVC-RCP-01 (OPK-003): the same request again (the same operation key) returns the stored response and writes nothing")
     void rcp01_replay(Scenario s) {
@@ -258,6 +264,7 @@ class ReceiptTest {
                         c.expectedVersion(), Fields.of("title", "other title"), c.reason())));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8632")
     @ParameterizedTest
     @MethodSource("changedSaves")
     @DisplayName("SVC-RCP-02 (OPK-004): the same operation key with another payload is a conflict")
@@ -275,6 +282,7 @@ class ReceiptTest {
         assertThat(s.historyCount()).isEqualTo(history);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8633")
     @Test
     @DisplayName("SVC-RCP-03 (OPK-004): the same operation key for another operation is a conflict")
     void rcp03_anotherOperation(Scenario s) {
@@ -285,6 +293,7 @@ class ReceiptTest {
                 ConflictCode.OPERATION_CONFLICT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8634")
     @Test
     @DisplayName("SVC-RCP-04 (OPK-004, OPK-020): the same operation key from another author writes its own write and has its own receipt")
     void rcp04_anotherAuthor(Scenario s) {
@@ -297,6 +306,7 @@ class ReceiptTest {
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND author_id = ?").param(id).param(Scenario.ISSUE_ONLY).query(Long.class).single()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8635")
     @Test
     @DisplayName("SVC-RCP-04 (OPK-004): the same operation key and payload of the same author through the other channel (reviewer) is still a conflict")
     void rcp04_anotherChannel(Scenario s) {
@@ -331,6 +341,7 @@ class ReceiptTest {
                 }));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8636")
     @ParameterizedTest
     @MethodSource("samePayloadSpelledDifferently")
     @DisplayName("SVC-RCP-05 / SVC-NORM-04: the same payload spelled differently is a replay")
@@ -341,6 +352,7 @@ class ReceiptTest {
         assertThat(issues(s)).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8637")
     @Test
     @DisplayName("SVC-RCP-06: a failed version check leaves no receipt, the corrected retry works")
     void rcp06_versionConflict(Scenario s) {
@@ -354,6 +366,7 @@ class ReceiptTest {
         assertThat(receipts(s, id)).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8638")
     @Test
     @DisplayName("SVC-RCP-06: a not-found failure leaves no receipt, the corrected retry works")
     void rcp06_notFound(Scenario s) {
@@ -367,6 +380,7 @@ class ReceiptTest {
                 i.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, null, null))).to()).isEqualTo("DISPUTED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8639")
     @Test
     @DisplayName("SVC-RCP-06: a grant failure leaves no receipt, the retry after the grant works")
     void rcp06_grant(Scenario s) {
@@ -379,6 +393,7 @@ class ReceiptTest {
         assertThat(s.bean(SaveService.class).save(actor, create(s, id, "i")).version()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8640")
     @Test
     @DisplayName("SVC-RCP-07: a transition is replayed after the version moved on")
     void rcp07_transition(Scenario s) {
@@ -391,6 +406,7 @@ class ReceiptTest {
         assertThat(s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, dispute))).isEqualTo(first);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8641")
     @Test
     @DisplayName("SVC-RCP-07 / SVC-CAS-09: a case is replayed after its issue was merged")
     void rcp07_caseAfterMerge(Scenario s) {
@@ -403,6 +419,7 @@ class ReceiptTest {
         assertThat(s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, observed))).isEqualTo(first);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8642")
     @Test
     @DisplayName("SVC-RCP-07: a deliverable is replayed after the issue was verified")
     void rcp07_deliverable(Scenario s) {
@@ -415,6 +432,7 @@ class ReceiptTest {
                 .isEqualTo(first);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8643")
     @Test
     @DisplayName("SVC-RCP-07: a link is replayed after it was removed")
     void rcp07_link(Scenario s) {
@@ -427,6 +445,7 @@ class ReceiptTest {
         assertThat(s.bean(LinkService.class).link(Scenario.AUTHOR, link)).isEqualTo(first);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8644")
     @Test
     @DisplayName("SVC-RCP-08 (OPK-001): without an operation key a call is refused with REQUIRED at operationKey and writes nothing")
     void rcp08_noOperationKey(Scenario s) {
@@ -444,6 +463,7 @@ class ReceiptTest {
         assertThat(s.historyCount()).isEqualTo(history);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8645")
     @ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {"", " ", "   ", "\t\n"})
     @DisplayName("SVC-RCP-12 (OPK-002): an operation key that is empty or blank is refused (MUST_BE_CHARS_RANGE 1..128 at operationKey)")
@@ -451,6 +471,7 @@ class ReceiptTest {
         assertRefusedAsLength(s, operationKey);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8646")
     @Test
     @DisplayName("SVC-RCP-12 (OPK-002): an operation key of 129 characters is refused, one of 128 is written")
     void rcp12_operationKeyLength(Scenario s) {
@@ -461,6 +482,7 @@ class ReceiptTest {
         assertThat(receipts(s, longest)).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8647")
     @ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {"not-a-uuid", "12345", "0123456789012345678901234567890123456", "k", "ключ-操作 key"})
     @DisplayName("SVC-RCP-12: any other text of 1 to 128 characters is an operation key, not only a UUID")
@@ -480,6 +502,7 @@ class ReceiptTest {
         assertThat(s.requestReceiptCount()).isEqualTo(receipts);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8648")
     @Test
     @DisplayName("SVC-RCP-13: the stored response survives a restart of the application")
     void rcp13_restart(Scenario s) {
@@ -490,6 +513,7 @@ class ReceiptTest {
         assertThat(issues(s)).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8649")
     @Test
     @DisplayName("SVC-RCP-14 (OPK-005): a batch replay returns the stored results, and every operation replays on its own under its derived key")
     void rcp14_batch(Scenario s) {
@@ -562,6 +586,7 @@ class ReceiptTest {
                         List.of(new BatchOpInput.Save("issue", Fields.of(s.issueFields("i")), reason, null, null)))));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8650")
     @ParameterizedTest
     @MethodSource("keyedWrites")
     @DisplayName("OPK-003 (service): the same operation key with the same arguments returns the same answer and writes exactly once")
@@ -578,6 +603,7 @@ class ReceiptTest {
         assertThat(s.requestReceiptCount()).isEqualTo(receipts);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8651")
     @ParameterizedTest
     @MethodSource("keyedWrites")
     @DisplayName("OPK-004 (service): the same operation key with other arguments is OPERATION_CONFLICT and nothing more is written")
@@ -594,6 +620,7 @@ class ReceiptTest {
         assertThat(s.requestReceiptCount()).isEqualTo(receipts);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8652")
     @Test
     @DisplayName("OPK-004 (service): an operation key already bound to one write service is OPERATION_CONFLICT for any other write service")
     void opk004_anotherServiceWithTheSameKey(Scenario s) {
@@ -616,6 +643,7 @@ class ReceiptTest {
         return s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND author_id = ?").param(operationKey).param(author).query(Long.class).single();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8653")
     @Test
     @DisplayName("OPK-020 (service): a key that author A used first is free for author B")
     void opk020_anotherAuthorWritesItsOwn(Scenario s) {
@@ -636,6 +664,7 @@ class ReceiptTest {
         assertThat(issues(s)).as("the replays write nothing").isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8654")
     @Test
     @DisplayName("OPK-020 (service): the same author with other content under the key is OPERATION_CONFLICT")
     void opk020_theSameAuthorWithOtherContent(Scenario s) {
@@ -654,6 +683,7 @@ class ReceiptTest {
         assertThat(s.historyCount()).isEqualTo(history);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8655")
     @Test
     @DisplayName("OPK-020 (service): the same holds for the batch key")
     void opk020_theBatchKey(Scenario s) {
@@ -683,6 +713,7 @@ class ReceiptTest {
         assertThat(issues(s)).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8656")
     @ParameterizedTest
     @MethodSource("keyedWrites")
     @DisplayName("OPK-001 (service): a write service called without an operation key is VALIDATION_FAILED, REQUIRED at operationKey, and writes nothing")
@@ -701,6 +732,7 @@ class ReceiptTest {
         assertThat(s.requestReceiptCount()).isEqualTo(receipts);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8657")
     @ParameterizedTest
     @MethodSource("keyedWrites")
     @DisplayName("OPK-002 (service): an operation key that is empty, blank or 129 characters long is VALIDATION_FAILED")

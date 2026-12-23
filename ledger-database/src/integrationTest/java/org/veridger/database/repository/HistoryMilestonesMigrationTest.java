@@ -21,6 +21,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.Databases;
@@ -34,6 +35,7 @@ import org.veridger.testplatform.database.ClonedDatabase;
  * The upgrade over V62 on a database with history: the rows get the owner, the project and the milestones that they had when they
  * were written, and what the ledger did not record stays empty.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class HistoryMilestonesMigrationTest {
 

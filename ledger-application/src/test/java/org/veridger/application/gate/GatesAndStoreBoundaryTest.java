@@ -29,6 +29,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceAccessMode;
 import org.junit.jupiter.api.parallel.ResourceLock;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentStore;
@@ -56,11 +58,13 @@ import org.veridger.domain.value.ProjectId;
  * Unit boundary tests for {@link WriteGate}, {@link ReadGate}, {@link GateSession}, {@link SignedAttestationVerifier},
  * and {@link AttachmentStore#folder(String)}.
  */
+@VeridgerKind("UNIT")
 class GatesAndStoreBoundaryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-13T10:00:00Z");
     private static final Clock FIXED_CLOCK = Clock.fixed(T0, ZoneOffset.UTC);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1492")
     @Test
     @DisplayName("WriteGate enforces authorizeAnyOnProject refusal and requireWorkRulesAcknowledged short-circuit branches")
     void writeGateAuthorizeAnyAndWorkRuleAckGuards() {
@@ -98,6 +102,7 @@ class GatesAndStoreBoundaryTest {
         assertThat(consoleSession.ci()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1491")
     @Test
     @DisplayName("ReadGate enforces live READ grants on openProjectRead and openAnyRead, rejects blank projects, and returns allowedProjectsOf")
     void readGateCoversProjectValuesAndBlankGuards() {
@@ -186,6 +191,7 @@ class GatesAndStoreBoundaryTest {
         verify(grants, times(1)).findLive(any(), any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1489")
     @Test
     @ResourceLock(value = SignedAttestationVerifierDummyKeyTest.VERIFIER_LOG, mode = ResourceAccessMode.READ)
     @DisplayName("SignedAttestationVerifier treats host-attested tokens claiming ci/ci-oidc namespaces as malformed authors")
@@ -206,6 +212,7 @@ class GatesAndStoreBoundaryTest {
                 malformed -> assertThat(malformed.text()).isEqualTo("ci:tok-123"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1490")
     @Test
     @DisplayName("AttachmentStore.folder rejects null, invalid names, and reserved orphans folder")
     void attachmentStoreFolderValidatesNames() {

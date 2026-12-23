@@ -30,12 +30,15 @@ import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.testing.GrantSets;
 import org.veridger.testing.TestOwners;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Verifies the v4.0.0 public-internet MCP perimeter: {@code ledger.mcp.token} is the sole accepted Bearer token (no
  * per-session {@code lgt_...} token is accepted), {@code _hostAttestation} is required as a plain
  * {@code <vendor>:<session_id>}, and full issue/spec/deliverable/independent-review/attachment isolation holds.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class StandardBearerAuthTest {
 
@@ -47,6 +50,7 @@ class StandardBearerAuthTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0780")
     @Test
     @DisplayName("STD-001: shared MCP Bearer token + direct session grants complete full issue/spec/review/attachment lifecycle with author isolation")
     void sharedBearerLifecycleAndIsolation(McpSession session, Scenario scenario,
@@ -161,6 +165,7 @@ class StandardBearerAuthTest {
         assertThat(specDetail.status()).isEqualTo("VERIFIED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0779")
     @Test
     @DisplayName("STD-002: retired lgt_... tokens and wrong Bearer tokens are rejected 401 on /mcp, and omitted _hostAttestation is refused")
     void perimeterRejectsNonServerTokensAndMissingAttestation(McpSession session, Scenario scenario, RawHttp http) {

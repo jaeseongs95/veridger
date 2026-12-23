@@ -7,9 +7,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.Arrays;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.rule.DeliverableTarget;
 
 /** Every target kind of a verification record has its own column. */
+@VeridgerKind("UNIT")
 class VerificationTargetKindTest {
 
     @Test

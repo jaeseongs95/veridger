@@ -23,6 +23,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.admin.ProjectService;
@@ -78,6 +80,7 @@ import org.veridger.testing.TestOwners;
  * End-to-end PG18 tests for project CI upload tokens, vendor-neutral OIDC trust policies, RS256/ES256 JWT exchange,
  * jti replay refusal, per-policy 60/min rate limit, and test_ci_gate=N/Y test gate enforcement.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class CiAuthAndGateIntegrationTest {
 
@@ -87,6 +90,7 @@ class CiAuthAndGateIntegrationTest {
                 tests, "main", Scenario.REASON);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0024")
     @Test
     @DisplayName("CI upload token: hash-only storage, milestone/project scoping, test_sync refusal, immediate revoke, and test_ci_gate toggle")
     void uploadTokenScopingRevokeAndCiGateToggle(Scenario s) {
@@ -185,6 +189,7 @@ class CiAuthAndGateIntegrationTest {
                 Scenario.REASON)), TrustCode.CI_CREDENTIAL_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0027")
     @Test
     @DisplayName("OIDC trust policy validation, RS256/ES256 verification, jti replay refusal, 60/min per-policy limit, and CI metadata recording")
     void oidcPolicyVerificationExchangeAndRateLimit(Scenario s) throws Exception {
@@ -330,6 +335,7 @@ class CiAuthAndGateIntegrationTest {
                 new OidcJwtVerifier(keys, s.bean(LedgerJson.class), s.bean(Clock.class)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0026")
     @Test
     @DisplayName("jti-less OIDC JWT rejects padded and flipped-trailing-bit Base64URL replay variants without issuing a second token")
     void jtiLessOidcJwtRejectsNonCanonicalBase64UrlReplay(Scenario s) throws Exception {
@@ -376,6 +382,7 @@ class CiAuthAndGateIntegrationTest {
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_ci_exchange WHERE trust_id = ?").param(policy.id()).query(Long.class).single()).isEqualTo(1L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0025")
     @Test
     @DisplayName("ProjectService.edit refreshes test standings and milestone close gate when test_ci_gate toggles Y->N and N->Y")
     void projectServiceEditRefreshesTestStandingsInBothDirections(Scenario s) {

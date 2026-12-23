@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.admin.SessionAliasService;
@@ -17,6 +18,7 @@ import org.veridger.database.repository.LedgerSessionRepository;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.model.LedgerSession.Flag;
 
+@VeridgerKind("UNIT")
 class SessionNamesTest {
 
     private static final Instant T1 = Instant.parse("2026-11-01T00:00:00Z");

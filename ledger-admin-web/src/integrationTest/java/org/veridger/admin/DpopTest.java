@@ -19,11 +19,14 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ADM-057 (security audit U3): a {@code DPoP} header, or the {@code DPoP} authorization scheme, never turns the token of
  * an MCP agent into the owner. The admin knows the bearer scheme only; a DPoP proof here is text without a meaning.
  */
+@VeridgerKind("INT")
 @AdminTest
 class DpopTest {
 
@@ -43,6 +46,7 @@ class DpopTest {
                 .header(HttpHeaders.AUTHORIZATION, authorization).header("DPoP", PROOF));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7622")
     @Test
     @DisplayName("ADM-057: the agent token with a DPoP header is still AGENT_TOKEN_FORBIDDEN")
     void adm057_agentBearerWithAProof() throws Exception {
@@ -50,6 +54,7 @@ class DpopTest {
                 .andExpect(jsonPath("$.code").value("AGENT_TOKEN_FORBIDDEN"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7623")
     @Test
     @DisplayName("ADM-057: the DPoP authorization scheme is not accepted at all, for the agent token and for the admin token")
     void adm057_dpopSchemeIsNotAccepted() throws Exception {
@@ -58,6 +63,7 @@ class DpopTest {
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7624")
     @Test
     @DisplayName("ADM-057: an agent cannot issue a grant: by bearer, also with a DPoP header, it is 401; in the DPoP scheme "
             + "the request is no bearer request and the CSRF check refuses it with 403")

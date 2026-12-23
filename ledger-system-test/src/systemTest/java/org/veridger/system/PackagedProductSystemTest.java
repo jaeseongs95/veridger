@@ -72,6 +72,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import org.veridger.testing.Waits;
 import java.util.concurrent.atomic.AtomicReference;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * End-to-end system tests of the packaged product against the real DBMS along the installation
@@ -83,6 +85,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * <p>Install steps that are not run here are listed in section 21 of the test cases ({@code prepare-host} needs an elevated
  * prompt for the ACLs, WinSW and {@code sc.exe} are not run).
  */
+@VeridgerKind("E2E")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class PackagedProductSystemTest {
@@ -188,6 +191,7 @@ class PackagedProductSystemTest {
 
     // ---- the installation path -----------------------------------------------------------------------------------
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0011")
     @Test
     @Order(1)
     @DisplayName("SYS-001 / SPL-008: render-deploy writes the settings and the service definition of an instance")
@@ -211,6 +215,7 @@ class PackagedProductSystemTest {
         serverArguments.set(rendered);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0012")
     @Test
     @Order(2)
     @DisplayName("SYS-002 / SPL-008: token-generate stores the token of the agents in the secret directory and keeps it")
@@ -228,6 +233,7 @@ class PackagedProductSystemTest {
         token.set(generated);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0013")
     @Test
     @Order(3)
     @DisplayName("SYS-003: driver-register registers the PostgreSQL driver jar from the driver directory")
@@ -246,6 +252,7 @@ class PackagedProductSystemTest {
         assertThat(registration).contains("org.postgresql.Driver").containsIgnoringCase(sha256);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0014")
     @Test
     @Order(4)
     @DisplayName("SYS-004: migrate as the owner account creates the schema, applies the files and grants the application account")
@@ -270,6 +277,7 @@ class PackagedProductSystemTest {
         assertThat(privileges("spec")).contains("SELECT", "INSERT", "UPDATE").doesNotContain("DELETE");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0015")
     @Test
     @Order(5)
     @DisplayName("SYS-005: the owner sets up the project, registers the host key that the hook printed and grants directly for two sessions with the commands of the product")
@@ -327,6 +335,7 @@ class PackagedProductSystemTest {
 
     // ---- the server ----------------------------------------------------------------------------------------------
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0016")
     @Test
     @Order(6)
     @DisplayName("SYS-006: the packaged server starts with the registered driver, the schema guard and the application account; mcp-check passes")
@@ -339,6 +348,7 @@ class PackagedProductSystemTest {
         assertThat(check.out()).contains("/mcp");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0017")
     @Test
     @Order(7)
     @DisplayName("SYS-007: direct hook-stamped writes, independent spec verification across two sessions, whoami and read tools work against the packaged server")
@@ -427,6 +437,7 @@ class PackagedProductSystemTest {
         assertThat(call(client, "ledger_projects", hooked("ledger_projects", Map.of())).path("items").toString()).contains(projectId);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0018")
     @Test
     @Order(8)
     @DisplayName("Uploads 95 original files through Spring Boot multipart and seals one attachment with MCP")
@@ -556,6 +567,7 @@ class PackagedProductSystemTest {
 
     // ---- the descriptions of the tools against what the server does -------------------------------------------------
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0019")
     @Test
     @Order(9)
     @DisplayName("tools/list of the packaged server, in English and in Korean locale, gives the same descriptions of the attachment tools, each starting with the marker of the version of the build, and the Korean bundle quotes the same numbers")
@@ -591,6 +603,7 @@ class PackagedProductSystemTest {
         descriptions.set(ToolDescriptionContract.contract(served));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0020")
     @Test
     @Order(10)
     @DisplayName("the limits that the attachment descriptions quote are the limits the server applies: the bytes of a chunk and of a page, the characters of a base64 chunk, the size of a file, the minutes of the upload and of the two tickets, the error codes")
@@ -680,6 +693,7 @@ class PackagedProductSystemTest {
         assertThat(incompleteFinish()).as("finish of an upload that lacks its bytes").isEqualTo("ARTIFACT_INCOMPLETE").isIn(named);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0021")
     @Test
     @Order(11)
     @DisplayName("the ledger-cli commands and options that the descriptions tell to run exist in the packaged CLI, and the steps in the order of the descriptions (plan, artifact_begin, send, artifact_finish; artifact_read, attachments-download) upload and return the same bytes, with the fields that the descriptions name")
@@ -861,6 +875,7 @@ class PackagedProductSystemTest {
         throw new AssertionError("messages/ledger-errors.properties is not in the domain library of " + mcpJar);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0022")
     @Test
     @Order(12)
     @DisplayName("SYS-008: the rows, one receipt per write and the before_data are in the database as the writes made them")
@@ -906,6 +921,7 @@ class PackagedProductSystemTest {
         receiptsAfterWrites = receipts.size();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0023")
     @Test
     @Order(13)
     @DisplayName("SYS-009: migrate as the application account is refused, nothing is created and schema_history does not change")
@@ -918,6 +934,7 @@ class PackagedProductSystemTest {
         assertThat(schemaHistory(schema)).isEqualTo(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0024")
     @Test
     @Order(14)
     @DisplayName("SYS-010: a write with the shared gate token and without the attestation of the hook, and one with a plain <vendor>:<session-id>, are refused by the packaged server and write nothing")
@@ -955,6 +972,7 @@ class PackagedProductSystemTest {
 
     // ---- the deployed server: secrets, restarts, races and logs (E2E-001 .. E2E-013, SEC-009, ADM-025) ----------------------
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0025")
     @Test
     @Order(15)
     @DisplayName("E2E-005: the token of the admin web and the bearer token of the MCP server are different values, and the admin token is refused by the MCP server (401) while its own bearer is not")
@@ -973,6 +991,7 @@ class PackagedProductSystemTest {
         assertThat(bearerStatus(token.get())).as("the bearer token of the MCP server").isNotEqualTo(401);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0026")
     @Test
     @Order(16)
     @DisplayName("SEC-009: a secret rotated with secret-set is in force after the restart: the old bearer is refused (401), the new one is accepted, and a session with it works")
@@ -999,6 +1018,7 @@ class PackagedProductSystemTest {
         assertThat(who.path("author").asString()).isEqualTo(author);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0027")
     @Test
     @Order(17)
     @DisplayName("E2E-013: the server stops and starts while a client holds a session: a new session works, no row is lost or written twice, and the same operation key replays the first answer")
@@ -1028,6 +1048,7 @@ class PackagedProductSystemTest {
         assertThat(owner.issuesSummary(schema)).filteredOn(row -> RESTART_TITLE.equals(row.get("title"))).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0028")
     @Test
     @Order(18)
     @DisplayName("E2E-007: after migrate and setup are run again and the server is restarted, the rows of every table are identical (digest by table), the bearer token and the admin token are unchanged, the bearer is still accepted and the receipt of the earlier write replays")
@@ -1060,6 +1081,7 @@ class PackagedProductSystemTest {
         assertThat(tableDigests()).as("the replay writes nothing").isEqualTo(digestsBefore);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0029")
     @Test
     @Order(19)
     @DisplayName("ADM-025: a code set by another process (here code-set of the command line tool) while an MCP session is open is announced to the session as tools/list_changed, and the new tools/list shows UI_UX in the schema of ledger_issue_save")
@@ -1082,6 +1104,7 @@ class PackagedProductSystemTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0030")
     @Test
     @Order(20)
     @DisplayName("E2E-006: a merge and a case recorded on the same issue from two client connections against the deployed server: the merge always commits, and the case is either refused with MERGED_ISSUE or recorded before the merge and then visible as a case of the target")
@@ -1134,6 +1157,7 @@ class PackagedProductSystemTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0031")
     @Test
     @Order(21)
     @DisplayName("E2E-001 / E2E-011: with the settings, the registered driver and the secrets of the instance both the MCP server and the admin web start and answer UP on /healthz, mcp-check passes, and neither listens on an address other than loopback")
@@ -1164,6 +1188,7 @@ class PackagedProductSystemTest {
         assertLoopbackOnly(adminPort);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0032")
     @Test
     @Order(22)
     @DisplayName("E2E-012: after the whole run no log and no output of a process holds a token or a password, and none holds a stack trace (the refusals of the run are expected errors: an unsigned write, a wrong bearer, a migrate by the application account)")
@@ -1235,6 +1260,7 @@ class PackagedProductSystemTest {
 
     // ---- the end -------------------------------------------------------------------------------------------------
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0033")
     @Test
     @Order(30)
     @DisplayName("SYS-011: the server process ends and the schemas are dropped")
@@ -1248,6 +1274,7 @@ class PackagedProductSystemTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0034")
     @Test
     @Order(31)
     @DisplayName("SYS-012: no file of the instance and no output of a process holds a password")

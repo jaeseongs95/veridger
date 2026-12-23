@@ -14,6 +14,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.GrantStateRepository;
@@ -37,6 +39,7 @@ import org.veridger.domain.value.AuthorId;
  * and GrantStateRepository), and APP-03 (chunked IN queries above 500 IDs in EntityLookupRepository and
  * MergeChainRepository).
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class SecurityRepositoryTest {
 
@@ -49,6 +52,7 @@ class SecurityRepositoryTest {
         seed = new Seed(ctx);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9483")
     @Test
     @DisplayName("SEC-AW-01: PasskeyRepository advances signatureCount monotonically and (APP-02) enforces exact-case credential lookup")
     void aw01_andApp02_passkeyCounterAndExactCase() throws Exception {
@@ -102,6 +106,7 @@ class SecurityRepositoryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9484")
     @Test
     @DisplayName("SEC-APP-02: GrantStateRepository verifies exact-case author and active_key on findLive, hasLive, markUsed, and revokeLive")
     void app02_grantStateExactCase() {
@@ -135,6 +140,7 @@ class SecurityRepositoryTest {
         assertThat(repo.findLive(author, now)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9485")
     @Test
     @DisplayName("SEC-APP-03: EntityLookupRepository and MergeChainRepository handle >500 IDs cleanly via chunking")
     void app03_largeInClausesAreChunked() {

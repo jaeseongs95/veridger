@@ -36,6 +36,8 @@ import org.veridger.mcp.upload.AttachmentDownloadTickets;
 import org.veridger.testing.TestOwners;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -45,6 +47,7 @@ import tools.jackson.databind.node.ObjectNode;
  * and not one byte of the file, and a page request outside the contract is refused or answered with an empty page, never with
  * data outside the file.
  */
+@VeridgerKind("INT")
 @McpServerTest
 @Import(MovableClock.InTheContext.class)
 class AttachmentDownloadChunkTest {
@@ -157,6 +160,7 @@ class AttachmentDownloadChunkTest {
         return ticket.substring(0, split + 1) + Base64.getUrlEncoder().withoutPadding().encodeToString(signature);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0790")
     @Test
     @DisplayName("ATA-049 a forged signature differs from the real one in its decoded bytes, whatever the last character is")
     void aForgedSignatureIsAnotherSignature() {
@@ -179,6 +183,7 @@ class AttachmentDownloadChunkTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0791")
     @Test
     @DisplayName("ATA-050 a tampered, truncated, malformed or re-claimed ticket is VALIDATION_FAILED at downloadTicket and returns no data")
     void aForgedTicketIsRefused(McpSession session, Scenario scenario) {
@@ -210,6 +215,7 @@ class AttachmentDownloadChunkTest {
         assertThat(page(session, ticket, 0, 16).size()).isEqualTo(16);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0787")
     @Test
     @DisplayName("ATA-051 an upload ticket and the ticket of another kind are refused as download tickets")
     void aTicketOfAnotherPurposeIsRefused(McpSession session, Scenario scenario) {
@@ -228,6 +234,7 @@ class AttachmentDownloadChunkTest {
         invalidAt(session, stored, call(stored.attachmentId(), 0, 16), "downloadTicket");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0788")
     @Test
     @DisplayName("ATA-052 a signed ticket for an attachment the reader may not read, one that does not exist or a file that is not there is ARTIFACT_NOT_FOUND")
     void aTicketForAnotherAttachmentIsRefused(McpSession session, Scenario scenario,
@@ -271,6 +278,7 @@ class AttachmentDownloadChunkTest {
         invalidAt(session, stored, call(withClaim(session, ticket, "expiry", Long.MAX_VALUE / 2), 0, 16), "downloadTicket");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0794")
     @Test
     @DisplayName("ATA-054 a revoked author is SESSION_NOT_GRANTED with the ticket still alive, and no data")
     void aRevokedAuthorIsRefused(McpSession session, Scenario scenario) {
@@ -286,6 +294,7 @@ class AttachmentDownloadChunkTest {
         refused(session, stored, call(ticket, 0, null), "SESSION_NOT_GRANTED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0792")
     @Test
     @DisplayName("ATA-055 maxBytes: 1 and 262144 are pages of that size, none means 262144; 0, negative, 262145 and a value that is no int are VALIDATION_FAILED at maxBytes")
     void theBoundsOfMaxBytes(McpSession session, Scenario scenario) {
@@ -308,6 +317,7 @@ class AttachmentDownloadChunkTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0795")
     @Test
     @DisplayName("ATA-056 offsetBytes: negative and missing are VALIDATION_FAILED at offsetBytes; the end of the file and past it are an empty page that names the total")
     void theBoundsOfOffsetBytes(McpSession session, Scenario scenario) {
@@ -336,6 +346,7 @@ class AttachmentDownloadChunkTest {
         invalidAt(session, stored, call(ticket, null, 16), "offsetBytes");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0789")
     @Test
     @DisplayName("ATA-057 the pages that a client asks for in turn make up the original, and the first page past the end tells the total")
     void thePagesMakeUpTheOriginal(McpSession session, Scenario scenario) {
@@ -357,6 +368,7 @@ class AttachmentDownloadChunkTest {
         assertThat(AttachmentCalls.sha256(joined.toByteArray())).isEqualTo(AttachmentCalls.sha256(stored.body()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0796")
     @Test
     @DisplayName("ATA-058 an argument the tool does not declare is VALIDATION_FAILED at that argument, with no data")
     void anUndeclaredArgumentIsRefused(McpSession session, Scenario scenario) {

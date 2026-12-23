@@ -28,12 +28,15 @@ import org.springframework.context.annotation.ConditionContext;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * DRV-050 to DRV-054: the one condition of the admin web and the command line tool, tested with the Spring Boot
  * {@code ApplicationContextRunner} (principle 7.2: the condition of a bean is tested with the runner): a bean behind it
  * exists only with a registered driver that the loader accepts, and the driver is loaded once per context.
  */
+@VeridgerKind("INT")
 class DriverRegisteredConditionTest {
 
     /** What a configuration behind the condition makes: there exactly when the condition holds. */
@@ -93,12 +96,14 @@ class DriverRegisteredConditionTest {
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner().withUserConfiguration(Guarded.class);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0304")
     @Test
     @DisplayName("DRV-050 nothing registered: the database is not made (a new installation is a normal state)")
     void nothingRegistered() {
         runner.run(context -> assertThat(context).hasNotFailed().doesNotHaveBean("database"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0305")
     @Test
     @DisplayName("DRV-052 a registered driver that the loader accepts: the database is made")
     void aUsableRegistration() {
@@ -107,6 +112,7 @@ class DriverRegisteredConditionTest {
                 .run(context -> assertThat(context).hasNotFailed().hasBean("database"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0301")
     @Test
     @DisplayName("DRV-053 a registration the loader refuses (the jar is not the one registered, or is missing, or the class is not in it): the database is not made, and the context still starts")
     void anUnusableRegistration() {
@@ -164,6 +170,7 @@ class DriverRegisteredConditionTest {
         assertThat(jar.loads()).as("the failed load was not tried again").hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0302")
     @Test
     @DisplayName("the embedded profile is gone: with that profile active and nothing registered the database is not made, and no case of this class is left over from the profile")
     void theEmbeddedProfileIsGone() {
@@ -181,6 +188,7 @@ class DriverRegisteredConditionTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0303")
     @Test
     @DisplayName("DRV-054 a program that does not need the database for what it runs gets none, even with a usable registration")
     void theProgramMayNotNeedTheDatabase() {

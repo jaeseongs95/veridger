@@ -20,6 +20,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.servlet.FlashMap;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
@@ -37,6 +39,7 @@ import org.veridger.testing.TestOwners;
  * a refusal shows the same page again with the form open; the dangerous changes need the name typed again, also when the
  * browser's check is passed by.
  */
+@VeridgerKind("INT")
 @AdminTest
 class GrantsOAuthFormsTest {
 
@@ -52,6 +55,7 @@ class GrantsOAuthFormsTest {
     @Autowired
     private SessionAliasService aliases;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7696")
     @Test
     @DisplayName("GRX-14: every change of the grants page goes back to the page it was sent from with the session of the form selected (a deletion without one), and puts the focus on the control that started it; another address, a path that is not the list or an unknown parameter goes back to the list without a narrowing")
     void grx14_changesGoBackToThePageTheyCameFrom() throws Exception {
@@ -98,6 +102,7 @@ class GrantsOAuthFormsTest {
         assertThat(aliases.sessionsFor(List.of(author))).extracting(LedgerSession::alias).containsOnly("Form one");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7697")
     @Test
     @DisplayName("GRX-15: a refused change shows the page it was sent from again with its form open and the narrowing kept; a deletion needs the name of the session typed again, checked by the server: another name, none, or a stale generation deletes nothing; it needs the CSRF token")
     void grx15_refusalsKeepThePageAndDeletionNeedsTheName() throws Exception {
@@ -169,6 +174,7 @@ class GrantsOAuthFormsTest {
         assertThat(grants.live(author)).as("a deleted session is granted again only with a name").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7698")
     @Test
     @DisplayName("GRX-16: the OAuth console names the refused lines of the redirect URIs and keeps the registration open; it shows the credentials once and never caches the page; the client list shows the active clients by default and every one with all, a page at a time; a revocation of a client needs its name, and every form goes back to the page of the console it came from")
     void grx16_oauthConsoleForms() throws Exception {

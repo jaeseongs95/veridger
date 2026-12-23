@@ -16,6 +16,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.ingest.TestRecord.TestLine;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -23,6 +24,7 @@ import org.veridger.cli.tests.LanguageDiscovery.Tool;
 import org.veridger.testing.files.FaultFileSystem;
 import org.veridger.testing.files.FaultFileSystem.Operation;
 
+@VeridgerKind("UNIT")
 class LanguageDiscoveryTest {
 
     @TempDir

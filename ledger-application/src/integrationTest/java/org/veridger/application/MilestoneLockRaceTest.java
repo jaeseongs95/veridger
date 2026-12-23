@@ -12,6 +12,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.HeldTransaction;
@@ -41,6 +43,7 @@ import org.veridger.testing.TestOwners;
  * (Tier 1) waits for the first transaction and then sees what it committed. A save that does not pin it reads the state before the
  * first transaction committed, and the outcome that the assertions refuse is stored.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class MilestoneLockRaceTest {
 
@@ -50,6 +53,7 @@ class MilestoneLockRaceTest {
 
     // ---- MILESTONE_NOT_ACTIVE against a close of the milestone (the close holds the Tier-1 pin of the project) ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8362")
     @Test
     @DisplayName("a criterion transition that meets the close of its milestone waits for it and is refused with MILESTONE_NOT_ACTIVE")
     void transitionWaitsForTheCloseOfItsMilestone(Scenario s) throws Exception {
@@ -65,6 +69,7 @@ class MilestoneLockRaceTest {
                 .isEqualTo(NEW_STATE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8363")
     @Test
     @DisplayName("a criterion link that meets the close of its milestone waits for it and is refused with MILESTONE_NOT_ACTIVE")
     void linkWaitsForTheCloseOfItsMilestone(Scenario s) throws Exception {
@@ -79,6 +84,7 @@ class MilestoneLockRaceTest {
         assertThat(criterionLinks(s, criterion.id())).as("a link was added to a criterion of a closed milestone").isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8364")
     @Test
     @DisplayName("a batch criterion transition that meets the close of its milestone waits for it and is refused with MILESTONE_NOT_ACTIVE")
     void batchTransitionWaitsForTheCloseOfItsMilestone(Scenario s) throws Exception {
@@ -95,6 +101,7 @@ class MilestoneLockRaceTest {
                 .isEqualTo(NEW_STATE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8365")
     @Test
     @DisplayName("a batch criterion link that meets the close of its milestone waits for it and is refused with MILESTONE_NOT_ACTIVE")
     void batchLinkWaitsForTheCloseOfItsMilestone(Scenario s) throws Exception {
@@ -111,6 +118,7 @@ class MilestoneLockRaceTest {
 
     // ---- the save paths that create a record in a milestone, against a close of that milestone ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8366")
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"issue", "spec", "task"})
     @DisplayName("a create that names a milestone and meets the close of that milestone waits for it and is refused with MILESTONE_NOT_ACTIVE; the closed milestone gets no record")
@@ -132,6 +140,7 @@ class MilestoneLockRaceTest {
         assertThat(storedWithTitle(s, title)).as("the refused create stored its record").isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8367")
     @Test
     @DisplayName("a criterion create that meets the close of its milestone waits for it and is refused with MILESTONE_NOT_ACTIVE; the closed milestone gets no criterion")
     void criterionCreateWaitsForTheCloseOfItsMilestone(Scenario s) throws Exception {
@@ -149,6 +158,7 @@ class MilestoneLockRaceTest {
 
     // ---- a batch against a move of its criterion to a project that the batch did not pin ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8368")
     @Test
     @DisplayName("a batch criterion transition whose criterion moves to another project before the batch pins it is refused with CONCURRENT_MODIFICATION")
     void batchTransitionRefusesACriterionMovedToAnUnpinnedProject(Scenario s) throws Exception {
@@ -166,6 +176,7 @@ class MilestoneLockRaceTest {
                 .isEqualTo(NEW_STATE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8369")
     @Test
     @DisplayName("a batch criterion link whose criterion moves to another project before the batch pins it is refused with CONCURRENT_MODIFICATION")
     void batchLinkRefusesACriterionMovedToAnUnpinnedProject(Scenario s) throws Exception {
@@ -182,6 +193,7 @@ class MilestoneLockRaceTest {
         assertThat(criterionLinks(s, criterion.id())).as("the batch linked a criterion of a project it had not pinned").isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8370")
     @Test
     @DisplayName("a batch criterion edit whose criterion moves to another project before the batch pins it is refused with CONCURRENT_MODIFICATION")
     void batchEditRefusesACriterionMovedToAnUnpinnedProject(Scenario s) throws Exception {
@@ -200,6 +212,7 @@ class MilestoneLockRaceTest {
 
     // ---- a move of a task to another project against a milestone link in the project it leaves ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8371")
     @Test
     @DisplayName("a task move that meets a milestone link of the task waits for it and leaves no link in the project it left")
     void taskMoveWaitsForAMilestoneLinkOfTheTask(Scenario s) throws Exception {
@@ -222,6 +235,7 @@ class MilestoneLockRaceTest {
         assertThat(linksOutside(s, task.id(), target)).as("a milestone link of the project the task left").isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8372")
     @Test
     @DisplayName("a milestone link that meets a move of its task waits for it and is refused, so no link is left in the project the task left")
     void milestoneLinkWaitsForAMoveOfItsTask(Scenario s) throws Exception {
@@ -238,6 +252,7 @@ class MilestoneLockRaceTest {
         assertThat(linksOutside(s, task.id(), target)).as("a milestone link of the project the task left").isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8373")
     @Test
     @DisplayName("a milestone link by name that read its task before a move of the task committed is refused with CONCURRENT_MODIFICATION")
     void milestoneLinkByNameRechecksTheProjectOfItsTask(Scenario s) throws Exception {
@@ -254,6 +269,7 @@ class MilestoneLockRaceTest {
         assertThat(linksOutside(s, task.id(), target)).as("a milestone link of the project the task left").isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8374")
     @Test
     @DisplayName("a batch task move that meets a milestone link of the task waits for it and leaves no link in the project it left")
     void batchTaskMoveWaitsForAMilestoneLinkOfTheTask(Scenario s) throws Exception {

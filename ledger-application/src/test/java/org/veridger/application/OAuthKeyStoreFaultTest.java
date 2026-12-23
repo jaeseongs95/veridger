@@ -30,6 +30,8 @@ import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthKeyStore;
 import org.veridger.application.oauth.OAuthKeyStore.LoadedKey;
 import org.veridger.application.support.OwnerOnly;
@@ -47,6 +49,7 @@ import org.veridger.files.ProcessAccount;
  * names the kind of failure or what is unsafe, never a stack trace or a half-written key, and nothing signs after it.
  * Where the host's kind of file system decides (POSIX modes or ACLs), the test states what each kind does.
  */
+@VeridgerKind("UNIT")
 class OAuthKeyStoreFaultTest {
 
     /** Whether the volume of the temporary folder of the tests has ACLs (else it has POSIX modes). */
@@ -99,6 +102,7 @@ class OAuthKeyStoreFaultTest {
         return keys;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0975")
     @Test
     @DisplayName("OCV-12: a key directory that is a symbolic link is OAUTH_KEY_STORAGE_UNSAFE before anything is made in it or behind it")
     void aLinkedKeyDirectoryIsUnsafe() throws IOException {
@@ -113,6 +117,7 @@ class OAuthKeyStoreFaultTest {
         nothingSigns(store);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0971")
     @Test
     @DisplayName("OCV-13: a key directory that cannot be created is OAUTH_KEY_STORAGE_IO_ERROR naming IOException, and no directory is left")
     void aKeyDirectoryThatCannotBeMadeIsAnIoError() {
@@ -126,6 +131,7 @@ class OAuthKeyStoreFaultTest {
         nothingSigns(store);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0980")
     @Test
     @DisplayName("OCV-14: a key directory that cannot be listed is OAUTH_KEY_STORAGE_IO_ERROR; the key in it stays as it was and no new key is made")
     void aKeyDirectoryThatCannotBeListedIsAnIoError() throws IOException {
@@ -141,6 +147,7 @@ class OAuthKeyStoreFaultTest {
         nothingSigns(store);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0977")
     @Test
     @DisplayName("OCV-15: a key file that is a symbolic link is OAUTH_KEY_STORAGE_UNSAFE and is not read")
     void aLinkedKeyFileIsUnsafe() {
@@ -154,6 +161,7 @@ class OAuthKeyStoreFaultTest {
         nothingSigns(store);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0976")
     @Test
     @DisplayName("OCV-16: a key file that cannot be read is OAUTH_KEY_STORAGE_IO_ERROR naming IOException, and no other key is made in its place")
     void anUnreadableKeyFileIsAnIoError() throws IOException {
@@ -167,6 +175,7 @@ class OAuthKeyStoreFaultTest {
         nothingSigns(store);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0973")
     @Test
     @DisplayName("OCV-17: a new key whose file cannot be made, looked at or moved into place is OAUTH_KEY_STORAGE_IO_ERROR and leaves neither a temporary file nor a key file")
     void aNewKeyThatCannotBeStoredLeavesNothing() throws IOException {
@@ -227,6 +236,7 @@ class OAuthKeyStoreFaultTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0974")
     @Test
     @DisplayName("OCV-18: a new key file that stays readable by another account after its access was set is OAUTH_KEY_STORAGE_UNSAFE, and the file is removed before the key is used")
     void aNewKeyFileThatStaysExposedIsRemoved() throws IOException {
@@ -241,6 +251,7 @@ class OAuthKeyStoreFaultTest {
         nothingSigns(store);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0981")
     @Test
     @DisplayName("OCV-19: an existing key directory that stays readable by another account is OAUTH_KEY_STORAGE_UNSAFE on every file system; on an ACL host a directory whose wider ACL can be replaced is tightened and accepted")
     void anExposedKeyDirectory() throws IOException {
@@ -264,6 +275,7 @@ class OAuthKeyStoreFaultTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0982")
     @Test
     @DisplayName("real directory links or NTFS junctions at the key directory or an ancestor are OAUTH_KEY_STORAGE_UNSAFE without touching the outside target")
     void realDirectoryLinkOrJunctionIsRefusedAtTargetAndAncestor() throws IOException {
@@ -292,6 +304,7 @@ class OAuthKeyStoreFaultTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0972")
     @Test
     @DisplayName("an existing key file with exposed permissions or a non-regular entry named *.ed25519 is OAUTH_KEY_STORAGE_UNSAFE and nothing signs")
     void exposedOrNonRegularExistingKeyFileIsRefused() throws IOException {
@@ -331,6 +344,7 @@ class OAuthKeyStoreFaultTest {
         org.veridger.testing.DirectoryLinks.createDirectoryLink(link, target);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0979")
     @Test
     @DisplayName("OCV-20: with ACLs, an account of the key ACL that the file system does not know is OAUTH_KEY_STORAGE_UNSAFE naming it (this process, the service) and a lookup that fails is OAUTH_KEY_STORAGE_IO_ERROR; on POSIX no account is looked up and a key is made")
     void accountsOfTheKeyAcl() {
@@ -371,6 +385,7 @@ class OAuthKeyStoreFaultTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0978")
     @Test
     @DisplayName("prepareOnDisk creates missing parent directories, ignores non-key files, and rejects non-directory or reparse targets and canonical mismatches")
     void prepareOnDiskCreatesMissingParentsAndRejectsNonDirectoryOtherAndCanonicalMismatches() throws IOException {

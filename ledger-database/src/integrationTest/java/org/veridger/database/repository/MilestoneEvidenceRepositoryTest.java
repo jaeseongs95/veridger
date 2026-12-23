@@ -15,12 +15,15 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.Project;
 
 /** The traces of milestones in the history and in the stored batch answers, which the milestone repair reads. The stored answers belong to no project, so the tests of this class share a database of their own. */
+@VeridgerKind("INT")
 class MilestoneEvidenceRepositoryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-10T09:00:00.123456Z");
@@ -88,6 +91,7 @@ class MilestoneEvidenceRepositoryTest {
         return key;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7433")
     @Test
     @DisplayName("the stored answers of a batch that name a milestone are read with their author, key and time; other answers and "
             + "other operations are not")
@@ -101,6 +105,7 @@ class MilestoneEvidenceRepositoryTest {
                         T0));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7434")
     @Test
     @DisplayName("the mentions of a milestone are the creations and links (with their history row id) of issues, specs, tasks and "
             + "criteria whose changes name one, in the project asked for")
@@ -121,6 +126,7 @@ class MilestoneEvidenceRepositoryTest {
                         "{\"milestone\":[null,\"1.0\"]}", T0.plusSeconds(1)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7435")
     @Test
     @DisplayName("a milestone was created at its first creation row of the project")
     void aMilestoneWasCreatedAtItsFirstCreation() {
@@ -133,6 +139,7 @@ class MilestoneEvidenceRepositoryTest {
         assertThat(evidence().creations(project)).containsExactly(entry("m1", T0));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7436")
     @Test
     @DisplayName("the criteria of a project are read with their milestone")
     void theCriteriaOfAProjectAreReadWithTheirMilestone() {

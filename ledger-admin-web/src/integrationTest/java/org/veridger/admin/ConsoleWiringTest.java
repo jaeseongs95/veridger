@@ -22,6 +22,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * the console of the admin tests exists by the production path, not by a profile. The test registers
@@ -30,6 +32,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
  * {@code CONSOLE} because a {@code DataSource} exists, and the DataSource is the one of the test database. {@link
  * AdminMode} follows the {@code DataSource} and nothing else.
  */
+@VeridgerKind("INT")
 @AdminTest
 class ConsoleWiringTest {
 
@@ -42,6 +45,7 @@ class ConsoleWiringTest {
     @Autowired
     private Ui ui;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7610")
     @Test
     @DisplayName("a registered driver and the test's own DataSource: the mode is CONSOLE, the DataSource is the test one, and the DataSource configuration of the product is not in the context")
     void theConsoleExistsByTheProductionCondition() {
@@ -67,6 +71,7 @@ class ConsoleWiringTest {
         return new ApplicationContextRunner().withUserConfiguration(AdminBeansConfiguration.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7611")
     @Test
     @DisplayName("AdminMode is CONSOLE with a DataSource in the context and SETUP without one")
     void theModeFollowsTheDataSource() {

@@ -20,6 +20,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.PublicKeys;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
@@ -34,6 +36,7 @@ import org.veridger.cli.support.TestLedgerDatabase;
  * schema of its own in the PostgreSQL of the test PC that the real migrator built; the test reads {@code host_key} and
  * {@code owner_audit} afterward.
  */
+@VeridgerKind("INT")
 @ExtendWith({ OutputCaptureExtension.class, CliExtension.class, EnglishMessages.class })
 class HostKeyCommandsTest {
 
@@ -85,6 +88,7 @@ class HostKeyCommandsTest {
         return run(cli, output, "host-key-register", label, PublicKeys.encode(pair.getPublic()), fingerprint(pair));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8981")
     @Test
     @DisplayName("CLI-HK-01 host-key-register on the real wiring stores one live host_key row with the label, the fingerprint, the canonical key and cli:<process user>, and prints them")
     void storesTheKey(Cli cli) {
@@ -105,6 +109,7 @@ class HostKeyCommandsTest {
         assertThat(output.info()).contains(LABEL).contains(fingerprint(pair));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8982")
     @Test
     @DisplayName("CLI-HK-02 the registration is in the owner audit trail: actor cli:<process user>, operation HOST_KEY_REGISTERED, the label as subject and the fingerprint in the detail")
     void auditsTheRegistration(Cli cli) {
@@ -120,6 +125,7 @@ class HostKeyCommandsTest {
         assertThat((String) audit.getFirst().get("detail")).contains(fingerprint(pair));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8983")
     @Test
     @DisplayName("CLI-HK-03 the whole block of the hook command host-key (server, public-key, fingerprint) is accepted in place of the key, and the server is shown next to the fingerprint")
     void acceptsTheBlock(Cli cli) {
@@ -133,6 +139,7 @@ class HostKeyCommandsTest {
         assertThat(output.info()).contains("test.ledger").contains(fingerprint(pair));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8984")
     @Test
     @DisplayName("CLI-HK-04 a fingerprint that is not the one of the key is FINGERPRINT_MISMATCH (exit 1) showing the fingerprint of the key; the fingerprint may be in upper case; nothing is stored or audited")
     void refusesAWrongFingerprint(Cli cli, CapturedOutput captured) {
@@ -154,6 +161,7 @@ class HostKeyCommandsTest {
         assertThat(database.jdbc().sql(LIVE_KEYS).query().listOfRows()).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8985")
     @Test
     @DisplayName("CLI-HK-05 a text that is not an Ed25519 key is INVALID_PUBLIC_KEY and a block with a missing or extra line is INVALID_KEY_BLOCK (exit 1); nothing is stored")
     void refusesBadKeysAndBlocks(Cli cli) {
@@ -179,6 +187,7 @@ class HostKeyCommandsTest {
         assertThat(database.jdbc().sql(AUDIT).query().listOfRows()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8986")
     @Test
     @DisplayName("CLI-HK-06 registering the same key under the same label again succeeds and changes nothing: one live row, one audit row")
     void isIdempotent(Cli cli) {
@@ -195,6 +204,7 @@ class HostKeyCommandsTest {
         assertThat(output.info()).contains("nothing was changed");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8987")
     @Test
     @DisplayName("CLI-HK-07 the same key under another label, and another key under a live label, are HOST_KEY_IN_USE (exit 1); no second row, no audit row")
     void refusesDuplicates(Cli cli) {
@@ -212,6 +222,7 @@ class HostKeyCommandsTest {
         assertThat(database.jdbc().sql(AUDIT).query().listOfRows()).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8988")
     @Test
     @DisplayName("CLI-HK-08 a label that is not a label (a space, a colon, the form of a fingerprint) is INVALID_HOST_LABEL (exit 1) and registers nothing")
     void refusesAnInvalidLabel(Cli cli) {
@@ -226,6 +237,7 @@ class HostKeyCommandsTest {
         assertThat(database.jdbc().sql(AUDIT).query().listOfRows()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8989")
     @Test
     @DisplayName("CLI-HK-09 the number of operands is checked: fewer than three is MISSING_ARGUMENT and more than three is TOO_MANY_ARGUMENTS (usage, exit 2)")
     void checksTheOperands(Cli cli) {
@@ -241,6 +253,7 @@ class HostKeyCommandsTest {
         assertThat(database.jdbc().sql(LIVE_KEYS).query().listOfRows()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8990")
     @Test
     @DisplayName("CLI-HK-10 host-key-revoke closes the key by its fingerprint (any letter case) or by its label: the row stays, closed, HOST_KEY_REVOKED is audited with cli:<process user>; a second revoke is NO_LIVE_HOST_KEY; the label can be used again")
     void revokes(Cli cli) {
@@ -271,6 +284,7 @@ class HostKeyCommandsTest {
         assertThat(register(cli, new RecordingOutput(), LABEL, pair()).exitCode()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8991")
     @Test
     @DisplayName("CLI-HK-11 host-key-revoke needs exactly one operand: none is MISSING_ARGUMENT, two are TOO_MANY_ARGUMENTS; an unknown key is NO_LIVE_HOST_KEY and nothing is audited")
     void revokeChecksItsOperands(Cli cli) {
@@ -285,6 +299,7 @@ class HostKeyCommandsTest {
         assertThat(database.jdbc().sql(AUDIT).query().listOfRows()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8992")
     @Test
     @DisplayName("CLI-HK-12 host-key-list prints one line per live key (label, fingerprint, time, registrar) ordered by label, no closed key and no public key; none is said once")
     void lists(Cli cli) {

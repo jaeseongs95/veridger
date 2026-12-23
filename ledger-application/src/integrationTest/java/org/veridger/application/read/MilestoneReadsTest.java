@@ -10,6 +10,8 @@ import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.ListScreens;
 import org.veridger.application.admin.ListScreens.IssueRequest;
@@ -39,6 +41,7 @@ import org.veridger.domain.rule.HistoryEntity;
  * the project does not have is {@code NOT_FOUND} in each of them; the reads that list the milestones of a project give each its
  * id and its place in the order of the project.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class MilestoneReadsTest {
 
@@ -66,6 +69,7 @@ class MilestoneReadsTest {
                         milestoneId)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8871")
     @Test
     @DisplayName("MSO-17: each of the eight reads narrowed to a milestone finds it by its id after a rename, is NOT_FOUND for an unknown name and an unknown id, VALIDATION_FAILED (MUST_MATCH, the current name) for an id with another name, and REQUIRED_WHEN_SET without a project")
     void theReadsNarrowedToAMilestoneTakeItsIdAndRefuseAnUnknownOne(Scenario s) {
@@ -126,6 +130,7 @@ class MilestoneReadsTest {
         assertThat(attentionNoProject.reasonArgs()).containsExactly("milestone");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8872")
     @Test
     @DisplayName("MSO-18: a project listing gives the milestones in their order with their ids; an issue detail gives its milestones as id and name; the console list shows the newest first and its selectors by name; a console list narrowed to a milestone the project does not have is an empty page, not an error")
     void theListingsGiveTheOrderAndTheIds(Scenario s) {

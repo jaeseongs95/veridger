@@ -22,6 +22,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.CodingScan;
 
 /**
@@ -29,6 +31,7 @@ import org.veridger.testing.CodingScan;
  * mutated with UPDATE or DELETE in repository SQL, schemas contain no multi-tenant/multi-user columns, and every
  * production module declared in {@code settings.gradle.kts} passes shared {@link CodingScan} checks.
  */
+@VeridgerKind("UNIT")
 class SqlRulesTest {
 
     private static final String DML_GRANTS_PATH = "ledger-database/src/main/resources/db-templates/dml-grants.sql";
@@ -218,6 +221,7 @@ class SqlRulesTest {
                 && "schema_history".equals(mutation.table());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1706")
     @Test
     @DisplayName("Repository and migration code never issues UPDATE or DELETE on append-only tables derived from dml-grants.sql")
     void appendOnlyTablesHaveNoUpdateOrDeleteInMainJava() throws IOException {
@@ -246,6 +250,7 @@ class SqlRulesTest {
         assertThat(problems).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1705")
     @Test
     @DisplayName("Schema migrations contain no multi-tenant or multi-user scoping columns")
     void schemasStaySingleOwnerWithoutMultiTenantColumns() throws IOException {
@@ -264,6 +269,7 @@ class SqlRulesTest {
         assertThat(problems).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1704")
     @Test
     @DisplayName("Production source across all included modules in settings.gradle.kts passes shared CodingScan string and catch rules")
     void productionSourcesPassCodingScan() throws IOException {
@@ -347,6 +353,7 @@ class SqlRulesTest {
                 """)).containsExactlyInAnyOrder("history", "owner_audit", "test_result");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1707")
     @Test
     @DisplayName("Negative control: append-only SQL scan catches test_completion_waiver and owner_audit mutations and CodingScan flags variable.equals without false-positiving on Objects.equals")
     void negativeControlsCatchAppendOnlyMutationsAndStringIssues(@TempDir Path dir) throws IOException {

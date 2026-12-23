@@ -10,6 +10,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.value.AuthorId;
@@ -17,6 +18,7 @@ import org.veridger.domain.value.Evidence;
 import org.veridger.domain.value.SessionKey;
 
 /** DOM-017, DOM-018, DOM-050, VRF-014: the transitions of a task and who reported it. */
+@VeridgerKind("UNIT")
 class TaskTransitionTest {
 
     private static final Evidence EVIDENCE = Evidence.of("https://ci.example/run/1", null);
@@ -36,7 +38,7 @@ class TaskTransitionTest {
 
     @DisplayName("DOM-050: a task without owner and a task owned by another session agree")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.TransitionPolicyTest.dom017_aTaskWithoutOwnerAndATaskOwnedByAnotherSessionAgree()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2159")
     void dom017_aTaskWithoutOwnerAndATaskOwnedByAnotherSessionAgree() {
         TaskReports none = new TaskReports(List.of());
         assertThatCode(() -> TaskState.COMPLETED.requireTransitionTo(TaskState.VERIFIED, EVIDENCE,
@@ -53,7 +55,7 @@ class TaskTransitionTest {
 
     @DisplayName("VRF-014: the verifier is no registrant and no reporter of the task at any time")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.TransitionPolicyTest.vrf014_theVerifierIsNoRegistrantAndNoReporterOfTheTaskAtAnyTime()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2161")
     void vrf014_theVerifierIsNoRegistrantAndNoReporterOfTheTaskAtAnyTime() {
         AuthorId creator = AuthorId.of("claude:creator");
         AuthorId owner = AuthorId.of("codex:owner");
@@ -85,7 +87,7 @@ class TaskTransitionTest {
 
     @DisplayName("DOM-050: reports answer whether a session reported the task")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.TransitionPolicyTest.dom018_reportsAnswerWhetherASessionReportedTheTask()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2167")
     void dom018_reportsAnswerWhetherASessionReportedTheTask() {
         TaskReports history = new TaskReports(List.of(
                 new TaskTransition(TaskState.ACTIVE, TaskState.COMPLETED, ME),
@@ -97,7 +99,7 @@ class TaskTransitionTest {
 
     @DisplayName("DOM-017: task policy")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.TransitionPolicyTest.dom017_taskPolicy()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2162")
     void dom017_taskPolicy() {
         TaskReports none = new TaskReports(List.of());
         Expect.assertFailsWith(TransitionCode.TRANSITION_INVALID,
@@ -126,7 +128,7 @@ class TaskTransitionTest {
 
     @DisplayName("DOM-018: reporter is the latest report that did not come from verified")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.TransitionPolicyTest.dom018_reporterIsTheLatestReportThatDidNotComeFromVerified()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2172")
     void dom018_reporterIsTheLatestReportThatDidNotComeFromVerified() {
         TaskReports history = new TaskReports(List.of(
                 new TaskTransition(TaskState.ACTIVE, TaskState.COMPLETED, ME),

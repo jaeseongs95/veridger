@@ -68,11 +68,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ADM-047: every sentence the owner sees comes from the message bundles, in Korean or English by the one locale resolver
  * of the application; a language that is not supported shows the English text.
  */
+@VeridgerKind("INT")
 @AdminTest
 class MessagesTest {
 
@@ -94,6 +97,7 @@ class MessagesTest {
         return bundle;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7745")
     @Test
     @DisplayName("ADM-047: the Korean and the English bundle have the same keys")
     void bundlesHaveTheSameKeys() throws IOException {
@@ -103,6 +107,7 @@ class MessagesTest {
         assertThat(korean).isEqualTo(english);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7746")
     @Test
     @DisplayName("ADM-047: every message key a template names, also the ones made from an enum, is in both bundles; "
             + "no template has a sentence that is not a key")
@@ -288,6 +293,7 @@ class MessagesTest {
                 && (name.endsWith(".java") || name.endsWith(".html") || name.endsWith(".js"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7747")
     @Test
     @DisplayName("No template combines th:replace with th:if or th:unless on the same element")
     void noTemplateCombinesThReplaceWithConditionalOnSameElement() throws IOException {
@@ -309,6 +315,7 @@ class MessagesTest {
         assertThat(violations).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7748")
     @ParameterizedTest
     @ValueSource(strings = {"ko", "ko-KR,ko;q=0.9,en;q=0.5", "en-US,en;q=0.9", "fr-FR,fr;q=0.9", "de"})
     @DisplayName("ADM-047: the language of the page and of the problem follows Accept-Language; any other language is English")

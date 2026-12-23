@@ -12,6 +12,8 @@ import java.util.concurrent.Callable;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Parallel;
@@ -25,6 +27,7 @@ import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LedgerException;
 
 /** SVC-RCP-09 to SVC-RCP-11: concurrent duplicates on PostgreSQL with real threads. */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class ReceiptConcurrencyTest {
 
@@ -36,6 +39,7 @@ class ReceiptConcurrencyTest {
         return Optional.ofNullable(outcome.failure()).map(e -> ((LedgerException) e).code());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8626")
     @Test
     @DisplayName("SVC-RCP-09: 16 threads with the same operation key and payload commit once and every other one replays it (no DUPLICATE_KEY: the receipt is reserved by a keyed insert that waits for the first)")
     void rcp09_sameRequestSamePayload(Scenario s) {
@@ -52,6 +56,7 @@ class ReceiptConcurrencyTest {
         assertThat(s.requestReceiptCountForKey(id)).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8627")
     @Test
     @DisplayName("SVC-RCP-10: 16 threads with 4 payloads under one operation key: the payload of the winner replays, every other one is OPERATION_CONFLICT")
     void rcp10_sameRequestFourPayloads(Scenario s) {
@@ -77,6 +82,7 @@ class ReceiptConcurrencyTest {
         assertThat(outcomes.stream().filter(Outcome::succeeded).map(Outcome::value).distinct()).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8628")
     @Test
     @DisplayName("SVC-RCP-11: of 8 saves with 4 bodies under one key the two of the winning body answer and the other six are OPERATION_CONFLICT, all of 200 mixed writes beside them succeed, and every receipt of the author is complete")
     void rcp11_everyReceiptIsComplete(Scenario s) {

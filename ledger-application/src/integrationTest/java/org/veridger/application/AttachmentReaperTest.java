@@ -46,6 +46,8 @@ import org.veridger.domain.rule.UploadState;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
 import org.springframework.test.context.TestPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ATA-007 (the expiry is counted from the last chunk; the reaper removes the row and then the file) and ATA-011 (the reaper's conditional
@@ -60,6 +62,7 @@ import org.springframework.test.context.TestPropertySource;
  * so that the service steps can be held; the invariant is asserted by the effect: no row without its file, no attachment without its
  * file, and no upload that completed is gone.
  */
+@VeridgerKind("INT")
 @AttachmentContext
 @TestPropertySource(properties = "ledger.attachments.reaper-interval=1m")
 class AttachmentReaperTest {
@@ -85,6 +88,7 @@ class AttachmentReaperTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-007
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8046")
     @Test
     @DisplayName("ATA-007: the expiry is counted from the last chunk; before it the reaper leaves the row and the file, after it one conditional DELETE removes the row and then the file")
     void ata007_theExpiryIsCountedFromTheLastChunk(Scenario s) {
@@ -118,6 +122,7 @@ class AttachmentReaperTest {
         assertThat(Uploads.fileOf(ctx, row.storageKey())).as("and then its file").doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8047")
     @Test
     @DisplayName("ATA-007: the row of a finished upload is removed by the reaper and the file stays, because it belongs to the attachment")
     void ata007_aFinishedUploadKeepsItsFile(Scenario s) {
@@ -199,6 +204,7 @@ class AttachmentReaperTest {
         return future.get(60, TimeUnit.SECONDS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8048")
     @Test
     @DisplayName("ATA-011 (a): the reaper's DELETE is first and a chunk second: the chunk waits for the delete, the row is gone, then the file is gone, and the chunk answers that the upload does not exist")
     void ata011_theReaperDeletesBeforeTheChunk(Scenario s) throws Exception {
@@ -228,6 +234,7 @@ class AttachmentReaperTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8049")
     @Test
     @DisplayName("ATA-011 (b): a chunk is first and the reaper's DELETE second: the delete waits for the chunk, sees the moved expiry and affects no row; the row and the file stay")
     void ata011_theChunkRecordsBeforeTheReaper(Scenario s) throws Exception {
@@ -274,6 +281,7 @@ class AttachmentReaperTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8050")
     @Test
     @DisplayName("ATA-011 (c): a finish is first and the reaper's DELETE second: the delete waits, sees the upload completed and affects no row; the attachment exists with its file and reads")
     void ata011_theFinishCompletesBeforeTheReaper(Scenario s) throws Exception {
@@ -300,6 +308,7 @@ class AttachmentReaperTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8051")
     @Test
     @DisplayName("ATA-011 (d): the reaper's DELETE is first and a finish second: the finish waits, finds the row gone and answers that the upload does not exist; no attachment, no row, no file")
     void ata011_theReaperDeletesBeforeTheFinish(Scenario s) throws Exception {

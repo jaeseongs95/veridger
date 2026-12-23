@@ -9,6 +9,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.IssueRepository;
 import org.veridger.database.repository.StatsQueryRepository;
 import org.veridger.database.support.DatabaseTest;
@@ -18,6 +20,7 @@ import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.IssueStatus;
 
 /** the issue counts by status and by severity from one grouped read equal the two single-dimension counts. */
+@VeridgerKind("INT")
 @DatabaseTest
 class StatsBreakdownSqlTuningTest {
 
@@ -35,6 +38,7 @@ class StatsBreakdownSqlTuningTest {
                 .param("s", severity).param("id", id).update());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0379")
     @Test
     @DisplayName("one grouped read gives both dimensions of one project and of the whole ledger; an empty "
             + "project gives empty maps and another project is not counted")

@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
@@ -39,6 +40,7 @@ import org.veridger.testing.database.LockWaits;
  * The milestones of a history row are the ones that its records were linked to when it was written, by the names of that time; the
  * links and names of later writes change nothing in it.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class HistoryMilestonesTest {
 

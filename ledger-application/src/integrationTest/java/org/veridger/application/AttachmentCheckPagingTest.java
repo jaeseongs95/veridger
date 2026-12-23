@@ -28,6 +28,8 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
 import org.springframework.test.context.TestPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * (SQL candidate 14): the attachment check reads the bundles in keyset pages by id and not every row of three tables at once.
@@ -36,6 +38,7 @@ import org.springframework.test.context.TestPropertySource;
  * file without a copy) and {@code damaged} (a bundle without a file row), and the report lists them as it always did, by the creation
  * time of the bundle and then by id (the ids and the creation times run in opposite directions here).
  */
+@VeridgerKind("INT")
 @AttachmentContext
 @TestPropertySource(properties = "ledger.attachments.orphan-grace=25h")
 class AttachmentCheckPagingTest {
@@ -72,6 +75,7 @@ class AttachmentCheckPagingTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8011")
     @Test
     @DisplayName("a walk by pages of any size gives the same entries as one page, the current copy is the highest revision, a bundle without a file row has one entry without file and copy")
     void pagesOfAnySizeGiveTheSameEntries(Scenario s) {
@@ -114,6 +118,7 @@ class AttachmentCheckPagingTest {
         return seen;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8012")
     @Test
     @DisplayName("the check over more than two pages counts every bundle once and lists missing and damaged bundles by creation time, then id")
     void theCheckListsEveryBundleInCreationOrder(Scenario s) {

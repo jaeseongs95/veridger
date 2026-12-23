@@ -11,6 +11,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
@@ -18,12 +19,13 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Scope;
 
 /** The presets of the grants. */
+@VeridgerKind("UNIT")
 class GrantPresetTest {
 
     private static final Instant T0 = Instant.parse("2026-12-15T00:00:00Z");
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.GrantPresetTest.canonicalOrderAndSensitiveFlags()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2861")
     @DisplayName("GrantPreset canonicalizes assignable scope order, deduplicates, and reports sensitive scopes accurately")
     void canonicalOrderAndSensitiveFlags() {
         GrantPreset preset = new GrantPreset("p1", "Reviewer", "Independent audit",
@@ -63,7 +65,7 @@ class GrantPresetTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.GrantPresetTest.normalizeNameKey()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2862")
     @DisplayName("normalizeNameKey applies NFC, collapses Unicode whitespace, trims edges, and lowercases with Locale.ROOT")
     void normalizeNameKey() {
         assertThat(GrantPreset.normalizeNameKey(null)).isEmpty();

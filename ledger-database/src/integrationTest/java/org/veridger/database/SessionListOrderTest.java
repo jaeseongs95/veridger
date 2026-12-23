@@ -12,6 +12,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.database.repository.IdAllocator;
@@ -35,6 +37,7 @@ import org.veridger.domain.value.AuthorId;
  * after the place of the last session of the page before, with equal values and sessions without a value; the narrowing by
  * the status of the live grants and by one exact session. Each test gives its sessions a host of its own.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class SessionListOrderTest {
 
@@ -100,6 +103,7 @@ class SessionListOrderTest {
         throw new AssertionError("the pages did not end");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0382")
     @Test
     @DisplayName("GRX-01: the latest use orders the sessions most recent first, equal uses by author, never-used sessions last by author; every page size reads each session exactly once")
     void grx01_recentOrderPagesWithoutGapsOrRepeats() {
@@ -126,6 +130,7 @@ class SessionListOrderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0383")
     @Test
     @DisplayName("GRX-02: the earliest end of a live grant orders the sessions soonest first, equal ends by author, sessions without an ending live grant last; a revoked or ended grant does not count; alias order compares the alias in any case; every page size reads each session once")
     void grx02_expiryAndAliasOrdersPageWithoutGapsOrRepeats() {
@@ -162,6 +167,7 @@ class SessionListOrderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0381")
     @Test
     @DisplayName("GRX-03: the status narrowing keeps sessions with a live grant, without one, or with a live grant that ends within 30 days, in the counts too; the author narrowing keeps exactly one session and none when it does not pass the other narrowing")
     void grx03_statusAndOneSession() {

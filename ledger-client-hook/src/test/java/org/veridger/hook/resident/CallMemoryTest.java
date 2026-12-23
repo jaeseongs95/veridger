@@ -9,8 +9,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hookclient.Wire;
 
+@VeridgerKind("UNIT")
 class CallMemoryTest {
 
     private static final long MIB = 1024L * 1024L;

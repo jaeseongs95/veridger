@@ -13,6 +13,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
@@ -23,6 +24,7 @@ import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.value.ActorId;
 
 /** The definitions of the attributes of a project. */
+@VeridgerKind("UNIT")
 class ProjectAttrDefTest {
 
     private static final ActorId AUTHOR = ActorId.ofStored("owner");
@@ -30,7 +32,7 @@ class ProjectAttrDefTest {
     private static final Instant NOW = Instant.parse("2026-12-01T00:00:00Z");
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.model.ProjectAttributesDomainBoundaryTest.projectAttrDefRejectsInvalidFlagsTypeCombinationsMaxCountAndShowWhen()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2222")
     void projectAttrDefRejectsInvalidFlagsTypeCombinationsMaxCountAndShowWhen() {
         assertThat(Expect.brokenRules(new ProjectAttrDef("x", "엑스", "X", AttributeFormat.TEXT, null,
                 2, 0, 0, 0, 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW))).extracting(ValidationIssue::reason)
@@ -100,7 +102,7 @@ class ProjectAttrDefTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.model.ProjectAttributesDomainBoundaryTest.projectAttrDefSameFormDetectsEveryStructuralChange()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2223")
     void projectAttrDefSameFormDetectsEveryStructuralChange() {
         ProjectAttrDef base = ProjectAttrDef.of("kind", "유형", "Kind", AttributeFormat.CODE, CodeGroup.PROJECT_KIND,
                 true, true, false, true, 5, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW);
@@ -137,6 +139,7 @@ class ProjectAttrDefTest {
         return catchThrowableOfType(ValidationException.class, call).issues().getFirst();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5883")
     @Test
     @DisplayName("the flags read back as booleans, an absent English name is the Korean one, an absent state is active, and only an "
             + "active definition is active")
@@ -152,6 +155,7 @@ class ProjectAttrDefTest {
         assertThat(none.maxCount()).as("a single value holds one").isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5884")
     @Test
     @DisplayName("a multi-use attribute holds 1 to 50 values; multiple values are for codes only; a definition may not show only when it "
             + "is set itself; a flag is 0 or 1")

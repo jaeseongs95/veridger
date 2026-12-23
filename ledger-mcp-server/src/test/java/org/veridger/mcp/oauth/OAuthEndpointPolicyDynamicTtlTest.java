@@ -37,6 +37,8 @@ import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.server.resource.BearerTokenError;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthSettingService;
 import org.veridger.application.oauth.OAuthSettingService.EffectiveSetting;
 import org.veridger.application.oauth.OAuthTokenPolicyService;
@@ -48,6 +50,7 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.OAuthTokenLifetimes;
 import org.veridger.mcp.config.LedgerMcpProperties;
 
+@VeridgerKind("UNIT")
 @Isolated("captures the shared log of the OAuth entry point, which the other OAuth tests write to")
 class OAuthEndpointPolicyDynamicTtlTest {
 
@@ -106,6 +109,7 @@ class OAuthEndpointPolicyDynamicTtlTest {
                         Duration.ofDays(7)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6735")
     @Test
     @DisplayName("OAuthEndpointPolicy.tokenPolicy() caches reads within TTL, refreshes without restart, and preserves retired-key retention window")
     void tokenPolicyCachesRefreshesAndPreservesRetentionWindow() {
@@ -162,6 +166,7 @@ class OAuthEndpointPolicyDynamicTtlTest {
         verify(policyService, times(2)).resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6736")
     @Test
     @DisplayName("OAuthBearerEntryPoint advertises RFC 9728 metadata when OAuth is enabled and logs structured challenge reasons")
     void bearerEntryPointAdvertisesMetadataAndClassifiesChallengeReasons() {
@@ -248,6 +253,7 @@ class OAuthEndpointPolicyDynamicTtlTest {
                 + "scope=\"mcp:tools\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6737")
     @Test
     @DisplayName("OAuthCallerAuthentication exposes verified caller attributes and isolates sessionKey by author and client")
     void callerAuthenticationExposesCallerAttributes() {

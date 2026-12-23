@@ -18,6 +18,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.oauth.OAuthAdminService;
@@ -54,6 +56,7 @@ import org.veridger.testing.database.LockWaits;
  * deadlock.</li>
  * </ul>
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthConcurrencyTest {
 
@@ -79,6 +82,7 @@ class OAuthConcurrencyTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8405")
     @Test
     @DisplayName("OAP-11: a client revocation that runs while a code exchange of the client is under way leaves no live family: the revocation waits for the exchange and revokes the family it made")
     void revocationDuringExchangeRevokesTheNewFamily(Scenario s, @TempDir Path keys) throws Exception {
@@ -97,6 +101,7 @@ class OAuthConcurrencyTest {
                 .isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8406")
     @Test
     @DisplayName("OAP-11: a code exchange that starts while a client revocation is under way waits for it and is refused as invalid_client; its code stays unused and no family is made")
     void exchangeDuringRevocationIsRefused(Scenario s, @TempDir Path keys) throws Exception {
@@ -116,6 +121,7 @@ class OAuthConcurrencyTest {
                 .query(Long.class).single()).isEqualTo(1L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8407")
     @Test
     @DisplayName("OAP-12: the pruning and the revocation of every family of a client lock the shared family rows in one order and never deadlock, even when the database reads the rows of one by their ids and of the other by their expiry")
     void pruneAndClientRevocationNeverDeadlock(Scenario s) throws Exception {
@@ -135,6 +141,7 @@ class OAuthConcurrencyTest {
         assertThat(expired.ids()).allSatisfy(id -> assertThat(families.findFamily(id)).isEmpty());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8408")
     @Test
     @DisplayName("OAP-18: pruning locks and re-verifies each oauth_token_family row before deleting child refresh tokens so a concurrent revocation entering the retention window preserves both family and refresh tokens")
     void pruneConcurrentWithRevocationPreservesFamilyAndRefreshTokens(Scenario s) throws Exception {
@@ -169,6 +176,7 @@ class OAuthConcurrencyTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8409")
     @Test
     @DisplayName("OAP-19: multi-project OAuth consent closes every expired session_grant that was never revoked across all projects before acquiring Counter.SESSION_GRANT so id_counter is never held while waiting for a later project's grant row")
     void consentApproveAcquiresAllSessionGrantLocksBeforeCounter(Scenario s, @TempDir Path keys) throws Exception {
@@ -210,6 +218,7 @@ class OAuthConcurrencyTest {
         assertThat(outcome(approving).issuedGrants()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8410")
     @Test
     @DisplayName("refresh token exchange acquires the parent token family lock before rotating the child refresh token so concurrent pruning and refresh never invert locks or deadlock")
     void refreshAndPruneShareFamilyBeforeTokenLockOrder(Scenario s, @TempDir Path keys) throws Exception {

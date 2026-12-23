@@ -16,6 +16,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.AttestationToken;
 import org.veridger.attestation.PublicKeys;
 import org.veridger.hook.keys.HostKeyException.Reason;
@@ -25,6 +27,7 @@ import org.veridger.hook.keys.HostKeyException.Reason;
  * HK-024 to HK-040 cover the same behavior through real files; this class pins each refusal reason of the format. The key
  * file belongs to a server of the PC account: there is no author in its name or its content.
  */
+@VeridgerKind("UNIT")
 class HostKeyFileTest {
 
     private static final String SERVER = "ledger";
@@ -69,6 +72,7 @@ class HostKeyFileTest {
         return refusal(() -> FILE.parse(content)).reason();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1906")
     @Test
     @DisplayName("HK-044 the file name is the lower-case hex SHA-256 of the server plus .key: one file per server, whatever the author")
     void fileName() {
@@ -77,6 +81,7 @@ class HostKeyFileTest {
         assertThat(new HostKeyFile(SERVER).fileName()).isEqualTo(FILE.fileName());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1911")
     @Test
     @DisplayName("HK-044 the content is three UTF-8 lines in this order: server=, private-key= (PKCS#8 base64), public-key= (X.509 base64)")
     void encodedContent() {
@@ -89,6 +94,7 @@ class HostKeyFileTest {
         assertThat(lines[3]).as("ends with a line feed").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1903")
     @Test
     @DisplayName("encode zeroes the intermediate PKCS#8 private-key DER buffer on both normal return and failure")
     void encodeZeroesPrivateKeyDerBuffer() {
@@ -154,6 +160,7 @@ class HostKeyFileTest {
         assertThat(failureDer).containsOnly((byte) 0);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1909")
     @Test
     @DisplayName("HK-044 encode then parse gives the same key: same public key and server, the same fingerprint as the key id of its tokens")
     void roundTrip() {
@@ -168,6 +175,7 @@ class HostKeyFileTest {
         assertThat(key.info().fingerprint()).isEqualTo(key.keyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1907")
     @Test
     @DisplayName("HK-044 a key signs an attestation for an author of any session with its key id in the claims, and only its public key verifies it")
     void keySignsAndNamesItself() {
@@ -184,6 +192,7 @@ class HostKeyFileTest {
                 .isEqualTo(token.claims().keyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1904")
     @Test
     @DisplayName("HK-044 a server that is empty or holds a line break is SERVER_INVALID, before any file is touched")
     void serverInvalid() {
@@ -192,6 +201,7 @@ class HostKeyFileTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1914")
     @Test
     @DisplayName("HK-044 a file of the wrong shape is CORRUPT: another number of lines, a wrong prefix, text that is not UTF-8, an empty file")
     void corruptShapes() {
@@ -222,6 +232,7 @@ class HostKeyFileTest {
         assertThat(FILE.parse(bytes(content(base64(der), publicKey))).publicKey()).isEqualTo(pair.getPublic());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1905")
     @Test
     @DisplayName("HK-044 a file of another server (a copied key file) is SERVER_MISMATCH")
     void mismatch() {
@@ -229,6 +240,7 @@ class HostKeyFileTest {
         assertThat(refusal(() -> new HostKeyFile("other").parse(content)).reason()).isEqualTo(Reason.SERVER_MISMATCH);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1913")
     @ParameterizedTest
     @ValueSource(strings = {"not base64 !!", "AAAA"})
     @DisplayName("HK-044 a private key text that is not base64 or not a key is CORRUPT; for the bad base64 the cause is dropped (its message names a character of the key text)")
@@ -241,6 +253,7 @@ class HostKeyFileTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1910")
     @Test
     @DisplayName("HK-044 a public key that is not a key is CORRUPT; a private and a public key of two pairs are KEY_MISMATCH")
     void badPublicKeyAndPairs() {
@@ -252,6 +265,7 @@ class HostKeyFileTest {
                 .isEqualTo(Reason.KEY_MISMATCH);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1912")
     @Test
     @DisplayName("HK-044 the private key never appears in the text of the key, nor in the exception of a refused file")
     void privateKeyStaysInside() {
@@ -262,6 +276,7 @@ class HostKeyFileTest {
         assertThat(refused.getMessage()).doesNotContain(privateText);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1908")
     @Test
     @DisplayName("HK-044 the exception names the reason and nothing else: no key material, no file name")
     void exceptionIsTheReason() {

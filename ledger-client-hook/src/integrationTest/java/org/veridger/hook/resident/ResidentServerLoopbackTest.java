@@ -26,6 +26,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.HookBeans;
 import org.veridger.hook.HookCli;
 import org.veridger.hookclient.AddressFile;
@@ -41,8 +43,10 @@ import org.veridger.testing.Waits;
  * Direct loopback tests for {@link SecretAuthenticator}, {@link CallHandler}, {@link StopHandler}, and
  * {@link ResidentServer}.
  */
+@VeridgerKind("INT")
 class ResidentServerLoopbackTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9464")
     @Test
     @DisplayName("HKS-AUTH-01 SecretAuthenticator enforces exact username and constant-time secret comparison")
     void secretAuthenticatorChecksUserAndSecret() {
@@ -54,6 +58,7 @@ class ResidentServerLoopbackTest {
         assertThat(auth.checkCredentials("other", "wrong-secret")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9465")
     @Test
     @DisplayName("HKS-SRV-01 ResidentServer enforces auth, 405/411/413/400/200 on /call, lock exclusivity, and clean /stop")
     void residentServerHandlesAllHttpBranchesAndCleanShutdown(@TempDir Path home) throws Exception {

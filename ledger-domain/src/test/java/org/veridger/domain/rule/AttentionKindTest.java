@@ -7,12 +7,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** DOM-040: the kinds of the attention list. */
+@VeridgerKind("UNIT")
 class AttentionKindTest {
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ValueKnowledgeTest.attentionKindEntity()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2138")
     @DisplayName("DOM-040 attention kinds cover issue, spec, and task")
     void attentionKindEntity() {
         assertThat(AttentionKind.OPEN_WITH_DELIVERABLE.entity()).isEqualTo(HistoryEntity.ISSUE);

@@ -37,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.mock.env.MockEnvironment;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.UsageException;
@@ -53,6 +54,7 @@ import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.PosixAccess;
 import org.veridger.testing.DirectoryLinks;
 
+@VeridgerKind("UNIT")
 class InstallPlatformAndMetadataTest {
 
     @TempDir

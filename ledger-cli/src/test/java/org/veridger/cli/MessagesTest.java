@@ -13,7 +13,10 @@ import java.util.Properties;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("UNIT")
 class MessagesTest {
 
     private static Properties load(String name) throws IOException {
@@ -24,6 +27,7 @@ class MessagesTest {
         return properties;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6237")
     @Test
     @DisplayName("CLI-001 every error code, command and fixed text has a message in the default and the Korean bundle")
     void everyKeyIsDefinedInBothBundles() throws IOException {
@@ -46,6 +50,7 @@ class MessagesTest {
         assertThat(korean.stringPropertyNames()).isEqualTo(base.stringPropertyNames());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6238")
     @Test
     @DisplayName("SFR-016 the messages of the refusals of the read rule name the path or the secret ({0}) in both languages, and the owner of an existing file is no reason of a refusal any more (no FOREIGN_OWNER)")
     void readRuleMessagesNameTheirSubject() throws IOException {
@@ -57,6 +62,7 @@ class MessagesTest {
         assertThat(load("messages.properties").stringPropertyNames()).doesNotContain("error.FOREIGN_OWNER");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6239")
     @Test
     @DisplayName("CLI-OAUTH-01 the OAuth refusals tell the failed server metadata and the failed browser sign-in apart in both languages, and the unusable private storage is a warning that names the folder and the reason ({0}, {1})")
     void oauthFailureKindsAreToldApart() throws IOException {
@@ -79,6 +85,7 @@ class MessagesTest {
                 .doesNotContain("메타데이터");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6240")
     @Test
     @DisplayName("PCS-001 the removed commands leave no error code and no key in either bundle: no seal-host, tls-issue, tls-renew and no TLS error")
     void pcs001_noKeyOfTheRemovedCommands() throws IOException {

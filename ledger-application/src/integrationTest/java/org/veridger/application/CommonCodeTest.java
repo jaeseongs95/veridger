@@ -22,6 +22,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CodeScreens;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
@@ -56,6 +58,7 @@ import org.veridger.domain.value.CodeValue;
 import org.veridger.testing.TestOwners;
 
 /** SVC-CC-01 to SVC-CC-11, SVC-CC-14, SVC-CC-17 and SVC-CC-18: extensible common codes. */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class CommonCodeTest {
 
@@ -71,6 +74,7 @@ class CommonCodeTest {
         return Stream.of("ISSUE_CATEGORY", "ISSUE_SEVERITY", "DELIVERABLE_KIND", "RELATION_KIND");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8146")
     @ParameterizedTest
     @MethodSource("codeGroups")
     @DisplayName("SVC-CC-01: all four extensible code groups are accepted")
@@ -80,6 +84,7 @@ class CommonCodeTest {
                 .isEqualTo(group);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8147")
     @Test
     @DisplayName("SVC-CC-01: any other group is refused")
     void cc01_otherGroup(Scenario s) {
@@ -87,6 +92,7 @@ class CommonCodeTest {
                 ValidationReason.UNKNOWN_VALUE, "X");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8148")
     @Test
     @DisplayName("SVC-CC-02: a new code is active, bumps the revision and is usable at once")
     void cc02_newCode(Scenario s) {
@@ -102,6 +108,7 @@ class CommonCodeTest {
                 .isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8149")
     @Test
     @DisplayName("SVC-CC-03: an inactive code stays, is refused for new writes and kept by existing rows")
     void cc03_inactive(Scenario s) {
@@ -122,6 +129,7 @@ class CommonCodeTest {
         assertThat(Objects.requireNonNull(s.issue(issue.id()).category()).value()).isEqualTo(category);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8150")
     @Test
     @DisplayName("SVC-CC-04: the same key updates text and state; the service has no delete and no rename")
     void cc04_neverDeleted(Scenario s) {
@@ -166,6 +174,7 @@ class CommonCodeTest {
                 new Limit("code with dash", named("LIM-G", "k", "x", null), noCode));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8151")
     @ParameterizedTest
     @MethodSource("limits")
     @DisplayName("SVC-CC-05: text and code limits")
@@ -173,6 +182,7 @@ class CommonCodeTest {
         Expect.ends(() -> s.bean(CommonCodeService.class).set(limit.command(), TestOwners.OWNER), limit.expected());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8152")
     @Test
     @DisplayName("SVC-CC-06: omitted English text falls back to Korean text")
     void cc06_englishFallback(Scenario s) {
@@ -182,6 +192,7 @@ class CommonCodeTest {
         assertThat(result.code().descriptionEn()).isEqualTo("설명");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8153")
     @Test
     @DisplayName("SVC-CC-07/08: unchanged set does not bump revision; rollback leaves revision unchanged")
     void cc07_08_revisionAndRollback(Scenario s) {
@@ -200,6 +211,7 @@ class CommonCodeTest {
         assertThat(s.bean(CommonCodeRepository.class).find(CodeGroup.RELATION_KIND, CodeValue.of(rbName))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8154")
     @Test
     @DisplayName("SVC-CC-09: list is ordered by sort order and code and starts with seed")
     void cc09_ordering(Scenario s) {
@@ -211,6 +223,7 @@ class CommonCodeTest {
                         "same_work_unit", "regression_of");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8155")
     @Test
     @DisplayName("SVC-CC-10: with no category an issue cannot be created and message points at codes")
     void cc10_noCategories() {
@@ -225,6 +238,7 @@ class CommonCodeTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8156")
     @ParameterizedTest
     @ValueSource(strings = {"1LEADING", "WITH SPACE"})
     @DisplayName("SVC-CC-05: code pattern refusal")
@@ -242,6 +256,7 @@ class CommonCodeTest {
         return s.ctx().jdbc().sql("SELECT COUNT(*) FROM common_code WHERE code = ?").param(name).query(Long.class).single();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8157")
     @Test
     @DisplayName("SVC-CC-14 & SVC-CC-17 & SVC-CC-18 & SET-023: a set that lost the race is VERSION_CONFLICT, a seed with an invalid code adds nothing, addIfAbsent never overwrites, reactivation needs the confirmation")
     void cc11_to_16_concurrencyAndSeed(Scenario s) {
@@ -304,6 +319,7 @@ class CommonCodeTest {
         assertThat(real.set(reactivate, true, TestOwners.OWNER).code().state()).isEqualTo(CodeState.ACTIVE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8158")
     @Test
     @DisplayName("Changing a declared operational attribute requires explicit confirmation with exact affected project count, records audit detail, does not block non-operational edits, and CodeScreens batches counts")
     void operationalAttributeChangeRequiresConfirmationAndCodeScreensBatchCounts(Scenario s) {

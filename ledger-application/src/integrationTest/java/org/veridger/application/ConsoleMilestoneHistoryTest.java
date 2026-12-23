@@ -9,6 +9,8 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.MilestoneScreens;
@@ -30,12 +32,14 @@ import org.veridger.domain.value.AuthorId;
  * is recorded in the history of the record like a link or an unlink by {@code ledger_batch(op=milestone)}: the same changes and the
  * project of the milestone, written by the owner through the admin channel. A request that changes no link records nothing.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class ConsoleMilestoneHistoryTest {
 
     private static final FailurePage<PageModel> NO_PAGE = _ -> {
     };
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8159")
     @Test
     @DisplayName("a link and an unlink in the milestone workspace record LINK and UNLINK history rows in the form of op=milestone")
     void workspaceLinkAndUnlinkAreRecorded(Scenario s) {
@@ -63,6 +67,7 @@ class ConsoleMilestoneHistoryTest {
         assertRecordedByTheOwner(rows, s.projectId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8160")
     @Test
     @DisplayName("attaching and detaching a milestone in the panel of a record record LINK and UNLINK history rows in the form of op=milestone")
     void recordPanelLinkAndUnlinkAreRecorded(Scenario s) {

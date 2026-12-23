@@ -23,6 +23,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.web.servlet.ModelAndView;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.PageModel;
@@ -47,6 +49,7 @@ import org.veridger.domain.rule.MilestoneStatus;
  * Verifies {@link OverviewService} (M-2 stats-derived attention counts, empty attention skip, H-1 scoped page sessions)
  * and {@link OverviewController} (scoped page sessions).
  */
+@VeridgerKind("UNIT")
 class OverviewServiceAndControllerTest {
 
     private static final Instant NOW = Instant.parse("2026-11-10T00:00:00Z");
@@ -59,6 +62,7 @@ class OverviewServiceAndControllerTest {
             AttentionKind.DONE_TESTS_WAIVED,
             AttentionKind.DONE_THEN_FAILED);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5993")
     @Test
     @DisplayName("OverviewService derives spec/task attention counts from Stats, skips attention query when all counts are 0, and caps at 1000")
     void overviewDerivesStatsAndSkipsEmptyAttention() {
@@ -172,6 +176,7 @@ class OverviewServiceAndControllerTest {
         assertThat(all.getModel()).containsEntry("milestoneReadiness", List.of());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5994")
     @Test
     @DisplayName("AWM-07: the overview puts blocked milestones first, then the newest by the order of the project (the highest sort order first, whatever the names), and the cap of six hides the oldest")
     void awm07_overviewOrdersTheNewestFirstByTheOrderOfTheProject() {
@@ -197,6 +202,7 @@ class OverviewServiceAndControllerTest {
         assertThat(model).containsEntry("totalActiveMilestones", 7).containsEntry("hiddenMilestoneCount", 1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5995")
     @Test
     @DisplayName("OverviewService defaults blank project to configured defaultProjectId, supports explicit all-projects sentinel without colliding with valid project IDs, filters attentionKind without wasted queries, and serves localized inline attentionDrilldown")
     void overviewDefaultProjectAllTokenAndInlineAttentionDrilldown() {

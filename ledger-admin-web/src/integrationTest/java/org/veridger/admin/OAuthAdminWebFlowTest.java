@@ -32,6 +32,8 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -49,6 +51,7 @@ import org.veridger.domain.value.Sha256;
  * {@code code:enroll}), CSRF-protected consent with initial project grants, plaintext-free single-use handoff
  * redemption, and the {@code /oauth} management console.
  */
+@VeridgerKind("INT")
 @AdminTest
 @TestPropertySource(properties = "ledger.admin.oauth.enabled=true")
 class OAuthAdminWebFlowTest {
@@ -72,6 +75,7 @@ class OAuthAdminWebFlowTest {
     @Autowired
     private JdbcClient jdbc;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7778")
     @Test
     @DisplayName("OAUTH-WEB-01: GET /oauth/authorize validates client, redirect_uri, PKCE S256, and resource before rendering the public entry page without redirecting to untrusted URIs")
     void oauthWeb01_entryPageValidatesUpFrontWithoutOpenRedirect() throws Exception {
@@ -140,6 +144,7 @@ class OAuthAdminWebFlowTest {
                 .andExpect(status().isBadRequest());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7779")
     @Test
     @DisplayName("OAUTH-WEB-02: anonymous users redirect to /login and code:enroll passkey-enrollment sessions are strictly forbidden on consent, complete, and /oauth")
     void oauthWeb02_ownerAuthorityEnforcedAndEnrollmentBlocked() throws Exception {
@@ -175,6 +180,7 @@ class OAuthAdminWebFlowTest {
                 .andExpect(status().isForbidden());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7780")
     @Test
     @DisplayName("OAUTH-WEB-03: consent requires CSRF, stores zero plaintext authorization codes before /oauth/complete, enforces owner binding and single-use handoff, and issues initial grants + audit")
     void oauthWeb03_consentPlaintextFreeHandoffAndDeny() throws Exception {
@@ -360,6 +366,7 @@ class OAuthAdminWebFlowTest {
                 .isEqualTo(CALLBACK_URI + "?error=access_denied&state=deny-state");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7781")
     @Test
     @DisplayName("OAUTH-WEB-04: /oauth console registers manual clients (one-time secret display), revokes token families, and cascades client revocation in EN and KO")
     void oauthWeb04_consoleClientAndFamilyManagement() throws Exception {
@@ -437,6 +444,7 @@ class OAuthAdminWebFlowTest {
                 .query(String.class).single()).isEqualTo("CLIENT_REVOKED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7782")
     @Test
     @DisplayName("OAW-04: with ledger.admin.oauth.enabled=true the menu of the console has the OAuth entry and the anonymous "
             + "entry route is open (the routes themselves: OAUTH-WEB-01 .. 04)")
@@ -456,6 +464,7 @@ class OAuthAdminWebFlowTest {
                 .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7783")
     @Test
     @DisplayName("OAW-16: the token family table of /oauth shows each family ID (the ID oauth-grant-revoke takes) with a copy "
             + "button, in English and Korean; revoking a family that is revoked already is refused (404 on the console "
@@ -492,6 +501,7 @@ class OAuthAdminWebFlowTest {
                 .param("s", "oauth:id-web|" + clientId).query(Integer.class).single()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7784")
     @Test
     @DisplayName("OAW-17: owner can edit a manual client's name and redirect URIs (including trailing /* path pattern) without changing credentials, and /oauth/authorize distinguishes format vs unregistered mismatch")
     void oaw17_editManualClientAndAuthorizeTrailingPathWildcard() throws Exception {

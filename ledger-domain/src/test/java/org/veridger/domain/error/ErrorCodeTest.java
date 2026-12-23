@@ -14,8 +14,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** DOM-026, SQB-001: every error code, its exception type and its details. */
+@VeridgerKind("UNIT")
 class ErrorCodeTest {
 
     static List<ErrorCode> allCodes() {
@@ -54,7 +56,7 @@ class ErrorCodeTest {
 
     @DisplayName("DOM-026: every code maps to one exception subtype of its category")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.BatchAndErrorsTest.dom026_everyCodeMapsToOneExceptionSubtypeOfItsCategory()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2093")
     void dom026_everyCodeMapsToOneExceptionSubtypeOfItsCategory() {
         List<ErrorCode> codes = allCodes();
         // 62, the 8 passkey codes (PSK-DOM-01) and the 15 codes of the attachments (ATA-001 ..; common table 3.2):
@@ -110,7 +112,7 @@ class ErrorCodeTest {
     }
 
     @ParameterizedTest
-    @VeridgerCase(testRef = "org.veridger.domain.BatchAndErrorsTest.dom026_withDetailsKeepsTypeCodeAndArguments(ErrorCode)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2097")
     @MethodSource("allCodes")
     void dom026_withDetailsKeepsTypeCodeAndArguments(ErrorCode code) {
         LedgerException original = exceptionFor(code);
@@ -124,7 +126,7 @@ class ErrorCodeTest {
 
     @DisplayName("DOM-048: with details keeps the cause of every subtype")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.BatchAndErrorsTest.dom026_withDetailsKeepsTheCauseOfEverySubtype()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2100")
     void dom026_withDetailsKeepsTheCauseOfEverySubtype() {
         Throwable cause = new IllegalStateException("the failure behind");
         java.util.Map<String, List<String>> extra = java.util.Map.of("op_index", List.of("1"));
@@ -150,7 +152,7 @@ class ErrorCodeTest {
 
     @DisplayName("DOM-049: the 23 schema codes are infrastructure codes with an English and a Korean message that take the arguments in the same positions")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.BatchAndErrorsTest.dom026_theSchemaFailuresAreInfrastructureCodesWithAMessageEach()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2096")
     void dom026_theSchemaFailuresAreInfrastructureCodesWithAMessageEach() {
         List<String> schema = List.of("SCHEMA_FILE_NAME_INVALID", "SCHEMA_VERSION_DUPLICATE", "SCHEMA_VERSION_GAP",
                 "SCHEMA_FILES_UNREADABLE", "SCHEMA_DATABASE_UNREACHABLE", "SCHEMA_HISTORY_MISSING",
@@ -192,7 +194,7 @@ class ErrorCodeTest {
     /** SQB-001: the failures about the database product and its version are INFRASTRUCTURE codes with a message in both bundles. */
     @DisplayName("SQB-001: the database product failures are infrastructure codes with a message each")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.BatchAndErrorsTest.sqb001_theDatabaseProductFailuresAreInfrastructureCodesWithAMessageEach()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6537")
     void sqb001_theDatabaseProductFailuresAreInfrastructureCodesWithAMessageEach() {
         ResourceBundle en = ResourceBundle.getBundle("messages/ledger-errors", Locale.ROOT);
         ResourceBundle ko = ResourceBundle.getBundle("messages/ledger-errors", Locale.KOREAN);

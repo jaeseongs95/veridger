@@ -19,6 +19,8 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Configuration;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.driver.DriverLoader;
 import org.veridger.database.driver.DriverRegistration;
 import org.veridger.database.driver.DriverRegistrationFile;
@@ -35,6 +37,7 @@ import org.veridger.domain.error.InfrastructureException;
  * configuration ({@code ProductionDatabaseConfiguration} of the server, {@code ConsoleDatabaseConfiguration} of the admin web,
  * {@code CliDriverDataSourceConfiguration} of the command line tool).
  */
+@VeridgerKind("INT")
 class DriverRegistrationConfigImportTest {
 
     private static final DriverRegistration REGISTERED = new DriverRegistration(Path.of("/drivers/postgresql.jar"),
@@ -55,6 +58,7 @@ class DriverRegistrationConfigImportTest {
                         "logging.level.root=WARN").run();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0120")
     @Test
     @DisplayName("DRV-021: the file written by the owner's tools is read back through spring.config.import into ledger.jdbc.driver.* with the binding of Spring Boot, with every key as it was written")
     void drv021_theWrittenFileIsReadThroughConfigImport() {
@@ -68,6 +72,7 @@ class DriverRegistrationConfigImportTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0122")
     @Test
     @DisplayName("DRV-021: the registration file holds the driver keys only and no secret: no password, secret, token or account")
     void drv021_theFileHoldsNoSecret() throws IOException {
@@ -81,6 +86,7 @@ class DriverRegistrationConfigImportTest {
                 "credential");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0124")
     @Test
     @DisplayName("DRV-021: a malformed yaml file stops the start and the failure carries the line and column of the error in the file (Spring Boot does not name the file)")
     void drv021_aMalformedFileStopsTheStart() throws IOException {
@@ -94,6 +100,7 @@ class DriverRegistrationConfigImportTest {
                 .hasMessageContaining("line 4, column 10");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0123")
     @Test
     @DisplayName("DRV-021: an incomplete registration fails fast and names the missing key (jar, class-name or sha256); nothing registered is DRIVER_NOT_CONFIGURED")
     void drv021_anIncompleteRegistrationNamesTheMissingKey() {
@@ -125,6 +132,7 @@ class DriverRegistrationConfigImportTest {
         return (InfrastructureException) failure;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0121")
     @Test
     @DisplayName("DRV-021: no part of the product that starts an application reads the registration with a parser of its own: only the registration file class of the owner's tools uses a YAML library")
     void drv021_noParserOfOurOwnOnTheStartPath() throws IOException {

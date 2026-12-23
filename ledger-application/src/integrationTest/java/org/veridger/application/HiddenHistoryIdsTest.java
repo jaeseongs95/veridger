@@ -12,6 +12,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.HistoryService.HistoryPage;
 import org.veridger.application.read.HistoryService.HistoryQuery;
@@ -32,6 +33,7 @@ import org.veridger.domain.rule.Scope;
  * The history of a project shows every row of the project to whoever may read it, with {@code (hidden)} in the place of the id
  * of a record or project that the reader may not read, wherever the ledger itself writes ids.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class HiddenHistoryIdsTest {
 

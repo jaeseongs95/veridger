@@ -10,6 +10,8 @@ import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthProtocolError;
 import org.veridger.application.oauth.OAuthTokenService;
@@ -31,6 +33,7 @@ import org.veridger.domain.value.Sha256;
  * {@code pg_stat_activity}, the second is seen waiting for the first, and then the row is let go, so the first always
  * goes first. Nothing is timed and no deadlock or failure is retried.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthConcurrentUseTest {
 
@@ -56,6 +59,7 @@ class OAuthConcurrentUseTest {
                 new ClientCredentials(null, clientId, null), OAuthFlows.POLICY));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8411")
     @Test
     @DisplayName("OCV-01: one authorization code exchanged twice at the same time issues tokens once; the second exchange is refused as invalid_grant and revokes the family of the first as CODE_REPLAY")
     void oneCodeExchangedTwiceAtOnce(Scenario s, @TempDir Path keys) throws Exception {
@@ -84,6 +88,7 @@ class OAuthConcurrentUseTest {
                 .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8412")
     @Test
     @DisplayName("OCV-02: one refresh token used twice at the same time rotates once; the second use is refused as invalid_grant and revokes the whole family as REUSE_DETECTED, so the tokens the first use issued stop working too")
     void oneRefreshTokenUsedTwiceAtOnce(Scenario s, @TempDir Path keys) throws Exception {
@@ -109,6 +114,7 @@ class OAuthConcurrentUseTest {
                 .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8413")
     @Test
     @DisplayName("OCV-03: a token revocation (RFC 7009) that reaches the family before a refresh of the same token wins: the refresh is refused as invalid_grant, issues no refresh token and the family stays TOKEN_REVOKED")
     void revocationBeforeRefreshWins(Scenario s, @TempDir Path keys) throws Exception {
@@ -129,6 +135,7 @@ class OAuthConcurrentUseTest {
         assertThat(accepted(s, start.issued().accessToken())).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8414")
     @Test
     @DisplayName("OCV-04: a token revocation (RFC 7009) that waits behind a refresh of the same token revokes the family after it, so the tokens the refresh issued stop working at once")
     void revocationAfterRefreshRevokesItsTokens(Scenario s, @TempDir Path keys) throws Exception {
@@ -153,6 +160,7 @@ class OAuthConcurrentUseTest {
                 .as("a refused refresh of a revoked family changes nothing").isEqualTo(OAuthRevocationReason.TOKEN_REVOKED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8415")
     @Test
     @DisplayName("OCV-05: a pruning that waits behind the revocation of every family of a client neither deadlocks nor removes them: the families the revocation revoked are kept for their retention")
     void pruneBehindClientRevocationKeepsTheRevokedFamilies(Scenario s) throws Exception {

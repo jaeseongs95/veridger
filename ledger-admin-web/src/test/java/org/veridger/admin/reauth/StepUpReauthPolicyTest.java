@@ -29,6 +29,7 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.console.WorkRuleConsoleService;
@@ -51,6 +52,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * OAuth and CI actions through the {@link StepUpState} argument of their controllers), and the proof expires after
  * {@link ReauthSession#REAUTH_TTL} on the injected clock.
  */
+@VeridgerKind("UNIT")
 class StepUpReauthPolicyTest {
 
     private static final Instant NOW = Instant.parse("2026-12-13T10:00:00Z");

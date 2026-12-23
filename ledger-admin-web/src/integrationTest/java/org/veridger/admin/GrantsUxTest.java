@@ -26,12 +26,15 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Verifies the v4.0.0 session-centric /grants access console: direct 1-step session grants without keys/tokens,
  * unified session cards in EN & KO, atomic single-transaction /grants/sync (add + remove + no-op + clear), CSRF
  * enforcement, and HTML 4xx recovery with preserved input.
  */
+@VeridgerKind("INT")
 @AdminTest
 class GrantsUxTest {
 
@@ -53,6 +56,7 @@ class GrantsUxTest {
         return "agent:" + prefix + "-" + SEQUENCE.incrementAndGet();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7712")
     @Test
     @DisplayName("GUX-01: /grants groups granted sessions into session cards in EN and KO without key or token ceremony")
     void gux01_sessionCardsRenderInEnAndKo() throws Exception {
@@ -82,6 +86,7 @@ class GrantsUxTest {
                 "aria-label=\"검증 권한 도움말\"", "완료 보고된 명세·작업·출시 기준을 진행 중으로");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7713")
     @Test
     @DisplayName("GRX-17: the detail of a session shows the decision record permissions as a group of its own, in the table of"
             + " each project and in the editor, in English and Korean")
@@ -160,6 +165,7 @@ class GrantsUxTest {
                 .getContentAsString();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7714")
     @Test
     @DisplayName("GRX-18: the detail of a session shows the verification record permission as a group of its own, in the table"
             + " of each project and in the editor, in English and Korean")
@@ -185,6 +191,7 @@ class GrantsUxTest {
                 .contains("data-scope-group=\"verification\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7715")
     @Test
     @DisplayName("GUX-02: POST /grants/sync atomically adds new scopes, revokes removed scopes, keeps unchanged grant IDs, and records both audit entries")
     void gux02_syncAtomicallyAddsAndRevokesScopes() throws Exception {
@@ -221,6 +228,7 @@ class GrantsUxTest {
         assertThat(ops).containsExactly("GRANT_ISSUED", "GRANT_REVOKED", "GRANT_ISSUED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7716")
     @Test
     @DisplayName("GUX-03: POST /grants/sync handles no-op without audit churn and allows clearing all scopes")
     void gux03_syncNoOpAndClearAll() throws Exception {
@@ -300,6 +308,7 @@ class GrantsUxTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7717")
     @Test
     @DisplayName("GUX-04: POST /grants/sync enforces CSRF (403 without token) and owner authentication")
     void gux04_syncRequiresCsrfAndOwnerSession() throws Exception {
@@ -318,6 +327,7 @@ class GrantsUxTest {
                 .andExpect(status().isUnauthorized());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7718")
     @Test
     @DisplayName("GUX-05: POST /grants/author returns HTML 404 on unknown project with preserved author input and zero grants")
     void gux05_grantAuthorHtmlRecoveryOnUnknownProject() throws Exception {
@@ -333,6 +343,7 @@ class GrantsUxTest {
         assertThat(grants.live(badProjSession)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7719")
     @Test
     @DisplayName("GUX-06: /grants renders split host and sessionId inputs for a grant, strips duplicate host prefix, revokes only a named session, and preserves custom host on 4xx")
     void gux06_splitHostAndSessionIdInputs() throws Exception {

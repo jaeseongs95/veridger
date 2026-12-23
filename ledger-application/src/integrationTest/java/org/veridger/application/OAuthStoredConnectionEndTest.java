@@ -11,6 +11,8 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthPruner;
 import org.veridger.application.oauth.OAuthTokenService;
@@ -30,6 +32,7 @@ import org.veridger.domain.value.Sha256;
  * check of the listening streams says so at once. The cleanup run stores that end as its expiry, so the connection lists
  * (which read the expiry) agree. A connection with an unused refresh token keeps its expiry.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthStoredConnectionEndTest {
 
@@ -62,6 +65,7 @@ class OAuthStoredConnectionEndTest {
         return stored;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8451")
     @Test
     @DisplayName("MSC-09: the family check ends a stored connection without an unused refresh token when its last access token expires; one with an unused refresh token stays live")
     void theFamilyCheckEndsAStoredConnectionWithItsLastAccessToken(Scenario s) {
@@ -80,6 +84,7 @@ class OAuthStoredConnectionEndTest {
         assertThat(service.isFamilyLive(stored.refreshable(), ACCESS)).as("an unused refresh token").isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8452")
     @Test
     @DisplayName("MSC-09: the cleanup run stores the end of a stored connection without an unused refresh token as its expiry, so the live connection list drops it then; it leaves one with an unused refresh token as it is")
     void theCleanupStoresTheEndAsTheExpiry(Scenario s) {
@@ -110,6 +115,7 @@ class OAuthStoredConnectionEndTest {
                 .isEqualTo(end);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8453")
     @Test
     @DisplayName("MSC-09: the cleanup run refuses an access-token lifetime that is missing, zero or negative")
     void anAccessTokenLifetimeMustBePositive(Scenario s) {

@@ -34,8 +34,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** ADM-005, 019 to 024, 034, 043: the forms of the owner (projects, grants, common codes) and what they refuse. */
+@VeridgerKind("INT")
 @AdminTest
 class FormsTest {
 
@@ -75,6 +78,7 @@ class FormsTest {
                 new Invalid("title of 201 characters", Form.of("id", "okid", "code", "ABC", "title", "x".repeat(201))));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7656")
     @ParameterizedTest
     @MethodSource("invalidProjects")
     @DisplayName("ADM-019: an invalid project form is 400 VALIDATION_FAILED")
@@ -85,6 +89,7 @@ class FormsTest {
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED")).andExpect(jsonPath("$.errors[0].path").exists());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7657")
     @Test
     @DisplayName("ADM-019/043: a valid project is created (redirect) and stamped user:owner; a duplicate is 409 DUPLICATE_KEY")
     void adm019_validAndDuplicateProject() throws Exception {
@@ -101,6 +106,7 @@ class FormsTest {
                 .andExpect(jsonPath("$.code").value("DUPLICATE_KEY"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7658")
     @Test
     @DisplayName("ADM-020/021/043: grants are issued per scope, listed, revoked by scope and then completely")
     void adm020_adm021_grantsLifecycle() throws Exception {
@@ -136,6 +142,7 @@ class FormsTest {
                         "tomorrow")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7659")
     @ParameterizedTest
     @MethodSource("invalidGrants")
     @DisplayName("ADM-020: an invalid grant form is refused with a coded 4xx and issues nothing")
@@ -153,6 +160,7 @@ class FormsTest {
         assertThat(grants.liveAll()).noneMatch(g -> "claude:a".equals(g.authorId().value()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7660")
     @Test
     @DisplayName("ADM-021: revoking a scope without a project is 400 VALIDATION_FAILED; revoking without an author is too")
     void adm021_revokeNeedsWhatItNeeds() throws Exception {
@@ -164,6 +172,7 @@ class FormsTest {
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7661")
     @Test
     @DisplayName("ADM-022: a common code is never deleted: DELETE and the delete form answer 405 COMMON_CODE_DELETE_FORBIDDEN")
     void adm022_noDelete() throws Exception {
@@ -192,6 +201,7 @@ class FormsTest {
                         "nameKo", "n", "descriptionEn", "x".repeat(501))));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7662")
     @ParameterizedTest
     @MethodSource("invalidCodes")
     @DisplayName("ADM-023: an invalid code form is 400 VALIDATION_FAILED")
@@ -202,6 +212,7 @@ class FormsTest {
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7663")
     @Test
     @DisplayName("ADM-PRN-07: the code form is bound to CodeGroup and CodeState: a value that is none of them is 400 VALIDATION_FAILED on its path with the allowed values; a sort order that is no number is NOT_AN_INTEGER")
     void admPrn07_theCodeFormIsBoundToTheClosedSets() throws Exception {
@@ -219,6 +230,7 @@ class FormsTest {
                 .andExpect(jsonPath("$.errors[0].path").value("sort_order"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7664")
     @Test
     @DisplayName("ADM-PRN-08: the errors of Spring MVC keep their codes: 405 is HTTP_405, an unknown path is NOT_FOUND")
     void admPrn08_theCodesOfSpringsErrorsAreKept() throws Exception {
@@ -230,6 +242,7 @@ class FormsTest {
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7665")
     @Test
     @DisplayName("ADM-024: a code is created, then set INACTIVE; the row stays listed as inactive; the revision moves")
     void adm024_createAndRetireCode() throws Exception {
@@ -250,6 +263,7 @@ class FormsTest {
                 null, "ACTIVE"), TestOwners.OWNER).revision()).as("the revision is bumped by the two changes").isGreaterThan(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7666")
     @Test
     @DisplayName("ADM-DIR-01: the direction of a relation kind is set in the code form and shown in the list; empty keeps it; a value that is no direction, or a direction on another group, is 400 VALIDATION_FAILED")
     void admDir01_theDirectionOfARelationKind() throws Exception {
@@ -278,6 +292,7 @@ class FormsTest {
                 .andExpect(jsonPath("$.errors[0].path").value("direction"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7667")
     @Test
     @DisplayName("ADM-005: a retired code becomes active again only with the explicit confirmation")
     void adm005_reactivationNeedsConfirmation() throws Exception {
@@ -298,6 +313,7 @@ class FormsTest {
                 && code.state() == CodeState.ACTIVE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7668")
     @Test
     @DisplayName("ADM-034: a body above the limit is 413 PAYLOAD_TOO_LARGE")
     void adm034_oversizeBody() throws Exception {
@@ -309,6 +325,7 @@ class FormsTest {
                 .andExpect(jsonPath("$.code").value("PAYLOAD_TOO_LARGE"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7669")
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"/login/webauthn", "/webauthn/register", "/webauthn/authenticate/options"})
     @DisplayName("ADM-080: a JSON body above the limit is 413 PAYLOAD_TOO_LARGE also at the endpoints that Spring Security answers itself (the passkey sign-in and the registration), for a client that is not signed in")
@@ -320,6 +337,7 @@ class FormsTest {
                 .andExpect(status().isContentTooLarge()).andExpect(jsonPath("$.code").value("PAYLOAD_TOO_LARGE"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7670")
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"/login", "/login/ott"})
     @DisplayName("ADM-080: a form body above the limit is 413 PAYLOAD_TOO_LARGE also at the sign-in forms, before they read it")

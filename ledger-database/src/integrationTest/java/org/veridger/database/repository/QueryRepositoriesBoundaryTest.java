@@ -20,6 +20,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.AttentionQueryRepository.BoundedCount;
 import org.veridger.database.repository.CriterionQueryRepository.LinkCounts;
 import org.veridger.database.repository.CriterionQueryRepository.MilestoneRollup;
@@ -70,6 +72,7 @@ import org.veridger.domain.value.OperationKey;
  * {@link AttentionQueryRepository}, {@link StatsQueryRepository}, {@link CriterionQueryRepository},
  * and {@link LinkRepository}.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class QueryRepositoriesBoundaryTest {
 
@@ -196,6 +199,7 @@ class QueryRepositoriesBoundaryTest {
         assertThat(lookup.taskSummaries(List.of(t1.id().value().toLowerCase(java.util.Locale.ROOT)))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0079")
     @Test
     @DisplayName("history query repository reads page metadata as stored, attachments, milestones, and projections")
     void historyQueryCoversPageMetaAttachmentsVersionsDateSeekAndProjections() {
@@ -453,6 +457,7 @@ class QueryRepositoriesBoundaryTest {
                 .containsOnly(Map.entry(historyId(stored), List.of("1.9.0", "2.0.0-rc")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0076")
     @Test
     @DisplayName("attention query repository handles single-kind keyset bounds, all-project scans, and bounded counts")
     void attentionQueryCoversSingleKindCursorsAllProjectAndBoundedCounts() {
@@ -517,6 +522,7 @@ class QueryRepositoriesBoundaryTest {
         assertThat(subsetCounts.get(AttentionKind.TASK_UNKNOWN)).isEqualTo(new BoundedCount(1, false));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0077")
     @Test
     @DisplayName("stats and criterion query repositories cover all count, date, archive, and rollup branches")
     void statsAndCriterionQueriesCoverAllCountsDatesArchivesAndRollups() {
@@ -651,6 +657,7 @@ class QueryRepositoriesBoundaryTest {
         assertThat(LinkCounts.ZERO).isEqualTo(new LinkCounts(0L, 0L, 0L));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0073")
     @Test
     @DisplayName("link repository covers duplicate inserts, removals, single-side and batched relation queries")
     void linkRepositoryCoversDuplicatesRemovalsAndAllBatchQueries() {
@@ -729,6 +736,7 @@ class QueryRepositoriesBoundaryTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0075")
     @Test
     @DisplayName("history transition reversal helpers, project_id attachment checks, and chunked case/version lookups")
     void historyReversalHelpersProjectAttachmentChecksAndChunkedLookups() {

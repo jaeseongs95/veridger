@@ -42,12 +42,15 @@ import org.veridger.mcp.upload.AttachmentDownloadTickets;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ATA-018: the five attachment tools go through the write gate of the ledger like the write tools. A call without an attestation, a
  * call signed with a key that the owner closed, and a call of an author without a live grant are each refused with the token of the
  * gate, and nothing is written: no row of the uploads or the attachments and no file in the attachment directory.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class AttachmentGateTest {
 
@@ -159,6 +162,7 @@ class AttachmentGateTest {
         return call;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0561")
     @Test
     @DisplayName("ATA-059: artifact_download_chunk is outside the write gate: the ticket alone authorizes it, an attestation "
             + "neither is needed nor changes the reader nor stands in for a ticket, and a read leaves no row and no file")

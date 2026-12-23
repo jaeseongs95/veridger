@@ -9,12 +9,15 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * the installer knows the public host name of the MCP server ({@code --mcp-host}), so it writes the address of the server
  * for the transfer of the attachments ({@code ledger.attachments.transfer.url}, {@code https://<name>}) into the settings of the MCP
  * server, where {@code artifact_begin} and {@code artifact_read} read it. Without a name nothing is written.
  */
+@VeridgerKind("UNIT")
 class TransferUrlSettingTest {
 
     private static Map<String, String> plain() {
@@ -29,6 +32,7 @@ class TransferUrlSettingTest {
         return files.stream().filter(f -> f.path().equals(path)).map(RenderedFile::content).findFirst().orElseThrow();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6329")
     @Test
     @DisplayName("with --mcp-host the settings of the MCP server hold the https address of that name for the transfer; no other settings file does")
     void theNameGivesTheAddress() {
@@ -48,6 +52,7 @@ class TransferUrlSettingTest {
         assertThat(mcp.indexOf("allowed-hosts:")).isLessThan(mcp.indexOf("attachments:"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6330")
     @Test
     @DisplayName("without --mcp-host nothing about the transfer is written: the server gives no address and the client uses --url or the local server")
     void noNameNoAddress() {

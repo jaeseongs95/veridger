@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.MilestoneService;
@@ -62,9 +64,11 @@ import org.veridger.testing.TestOwners;
  * Integration tests covering the unified milestone lifecycle, active enforcement, create-only linking,
  * catalog readiness projections, and milestone-scoped read services.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class MilestoneUnificationTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8377")
     @Test
     @DisplayName("Lifecycle transitions record OwnerAudit, update status idempotently, and rename syncs criterion")
     void lifecycleAndRenameSyncCriterion(Scenario s) {
@@ -94,6 +98,7 @@ class MilestoneUnificationTest {
         assertThat(s.bean(DetailService.class).criterion(criterion.id()).milestone()).isEqualTo("v13.1");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8378")
     @Test
     @DisplayName("Closed and archived milestones refuse new work and attaches with MILESTONE_NOT_ACTIVE while allowing detaches")
     void inactiveMilestonesBlockWritesButAllowDetaches(Scenario s) {
@@ -182,6 +187,7 @@ class MilestoneUnificationTest {
         assertThat(s.bean(DetailService.class).task(movableTask.id()).milestones()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8379")
     @Test
     @DisplayName("Catalog readiness, StatsService, AttentionService criterion hydration, HistoryService, and SearchService honor milestone filters")
     void catalogReadinessAndScopedReadServices(Scenario s) {
@@ -314,6 +320,7 @@ class MilestoneUnificationTest {
                 .items()).extracting(HydratedItem::id).contains(cNotMet.id(), cCompleted.id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8380")
     @Test
     @DisplayName("Bulk status transitions support composite V32 IDs, readiness guards, idempotent no-ops, atomic rollback, and batched audit")
     void bulkLifecycleReadinessGuardCompositeIdsAndAudit(Scenario s) {

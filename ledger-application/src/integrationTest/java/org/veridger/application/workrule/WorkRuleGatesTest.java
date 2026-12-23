@@ -9,6 +9,8 @@ import static org.veridger.apptest.Refusals.refusal;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
@@ -64,6 +66,7 @@ import org.veridger.testing.TestOwners;
  * verification, {@code issue_rule} links, closed {@code RULES_ENFORCEMENT}, {@code verification_required} guard,
  * and owner console non-blocking override audit.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class WorkRuleGatesTest {
 
@@ -92,6 +95,7 @@ class WorkRuleGatesTest {
                 snap.rulesRev(), snap.rulesSha256()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8881")
     @Test
     @DisplayName("ACK gate blocks unacked writes, exempts rev-0/ack, replays pre-publish writes with fresh rules_notice")
     void ackGateReplayAndDynamicRulesNotice(Scenario s) {
@@ -159,6 +163,7 @@ class WorkRuleGatesTest {
         assertThat(notices.forWrite(afterAck, List.of())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8882")
     @Test
     @DisplayName("CHECK gate enforces MUST+BEFORE_COMPLETE via VER rule_id/ver_no, same-batch VER, waivers, NA actual, issue_rule link, and owner override")
     void checkGateVerificationWaiverAndConsoleOverride(Scenario s) {

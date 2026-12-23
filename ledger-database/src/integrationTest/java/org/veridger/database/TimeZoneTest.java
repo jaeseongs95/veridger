@@ -25,6 +25,7 @@ import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.AttachmentFileRepository;
@@ -155,6 +156,7 @@ import org.veridger.domain.workrule.WorkRuleSetState;
  * no state of the whole JVM: a JVM whose zone is not UTC is started as a child process by JvmZoneTest (processTest), where the
  * database layer refuses it unless the entry point pinned UTC.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class TimeZoneTest {
 

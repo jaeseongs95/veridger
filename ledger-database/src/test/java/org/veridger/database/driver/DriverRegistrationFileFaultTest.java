@@ -19,6 +19,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.driver.DriverRegistrationFile.Location;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -27,6 +28,7 @@ import org.veridger.testing.files.FaultFileSystem;
 import org.veridger.testing.files.FaultFileSystem.Operation;
 
 /** The registration file when its folder fails it, or when another account may write into that folder. */
+@VeridgerKind("UNIT")
 class DriverRegistrationFileFaultTest {
 
     private static final String NAME = "jdbc-driver.yaml";

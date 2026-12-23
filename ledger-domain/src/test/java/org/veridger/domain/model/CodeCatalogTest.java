@@ -9,6 +9,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.rule.CodeDirection;
@@ -19,6 +20,7 @@ import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.Tokens;
 
 /** DOM-021, DOM-022, LDIR-01: the catalog of the codes of a group. */
+@VeridgerKind("UNIT")
 class CodeCatalogTest {
 
     private static CommonCode code(CodeGroup group, String code, int order, CodeState state) {
@@ -45,7 +47,7 @@ class CodeCatalogTest {
 
     @DisplayName("LDIR-01: the direction is a property of the relation kind code")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.EnumsAndCodesTest.ldir01_theDirectionIsAPropertyOfTheRelationKindCode()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2249")
     void ldir01_theDirectionIsAPropertyOfTheRelationKindCode() {
         CodeCatalog kinds = new CodeCatalog(CodeGroup.RELATION_KIND, List.of(
                 relationKind("caused_by", 2, CodeState.ACTIVE, CodeDirection.GIVEN),
@@ -67,7 +69,7 @@ class CodeCatalogTest {
 
     @DisplayName("DOM-021: code policy")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.EnumsAndCodesTest.dom021_codePolicy()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2247")
     void dom021_codePolicy() {
         CodeValue p2 = CodeValue.of("P2");
         Expect.assertFailsWith(ValidationCode.CODE_INVALID,
@@ -90,7 +92,7 @@ class CodeCatalogTest {
 
     @DisplayName("DOM-022: valid list holds active codes in sort order")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.EnumsAndCodesTest.dom022_validListHoldsActiveCodesInSortOrder()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2245")
     void dom022_validListHoldsActiveCodesInSortOrder() {
         assertThat(severity().validCodes()).extracting(CodeValue::value).containsExactly("P1", "P2", "P3");
         var failure = Expect.failsWith(ValidationCode.CODE_INVALID,

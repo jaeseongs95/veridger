@@ -45,6 +45,8 @@ import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.servlet.DispatcherServlet;
 import org.springframework.web.servlet.View;
 import org.thymeleaf.spring6.view.ThymeleafViewResolver;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
@@ -66,6 +68,7 @@ import org.veridger.testing.TestOwners;
  * schema-migration safety blocking, atomic staging of {@code request.properties}, rollback status rendering, and CSRF /
  * owner-session protection on {@code /updates} and {@code /updates/apply}.
  */
+@VeridgerKind("INT")
 @AdminTest
 class UpdateFeatureTest {
 
@@ -209,6 +212,7 @@ class UpdateFeatureTest {
         return base;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7908")
     @Test
     @DisplayName("UPD-01: UpdateService verifies SHA256SUMS and atomically stages server JARs + request.properties")
     void upd01_verifyAndStageHappyPath(@TempDir Path tempDir) throws Exception {
@@ -249,6 +253,7 @@ class UpdateFeatureTest {
         assertThat(second.flashKey()).isEqualTo("updates.error.alreadyPending");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7909")
     @Test
     @DisplayName("UPD-02: Tampered JAR fails SHA-256 verification and stages nothing")
     void upd02_checksumMismatchFailsClosed(@TempDir Path tempDir) throws Exception {
@@ -329,6 +334,7 @@ class UpdateFeatureTest {
         return service.applyLatest(TestOwners.OWNER);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7910")
     @Test
     @DisplayName("UPD-SIG-01: a release without the signature, with a signature that is missing, forged, of another key, "
             + "of other contents or of the test key under the pinned release key stages nothing, and no jar is downloaded")
@@ -382,6 +388,7 @@ class UpdateFeatureTest {
         assertThat(accepted.resolve("request.properties")).isRegularFile();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7911")
     @Test
     @DisplayName("UPD-03: a major upgrade is refused at once; a release whose signed SHA256SUMS needs a newer schema is refused after the signature is verified, whatever the text of the release says")
     void upd03_schemaMigrationBlocksOneClickUpdate(@TempDir Path tempDir) throws Exception {
@@ -432,6 +439,7 @@ class UpdateFeatureTest {
         assertThat(updateDir.resolve("request.properties")).isRegularFile();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7912")
     @Test
     @DisplayName("UPD-03: A provisioned host may stage a schema update until recovery is required")
     void configuredHostAllowsSchemaUpdatesUntilRecoveryIsRequired(@TempDir Path tempDir) throws Exception {
@@ -460,6 +468,7 @@ class UpdateFeatureTest {
         assertThat(tempDir.resolve("request.properties")).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7913")
     @Test
     @DisplayName("UPD-04: SSRF protection rejects external hosts, HTTPS-to-HTTP downgrade, and malformed asset URLs; the text of the release is not read")
     void upd04_ssrfDownloadHostRejected(@TempDir Path tempDir) throws Exception {
@@ -511,6 +520,7 @@ class UpdateFeatureTest {
         assertThat(freshService.inspect().availability()).isEqualTo(UpdateService.Availability.CHECK_FAILED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7914")
     @Test
     @DisplayName("UPD-06: inspect() caches release metadata for 5 minutes via injected Clock while applyLatest() always fetches live")
     void upd06_inspectCacheTtlAndApplyBypass(@TempDir Path tempDir) throws Exception {
@@ -577,6 +587,7 @@ class UpdateFeatureTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7915")
     @Test
     @DisplayName("UPD-05: /updates and POST /updates/apply enforce owner authentication, CSRF, and render EN/KO")
     void upd05_webEndpointSecurityAndRendering() throws Exception {
@@ -686,6 +697,7 @@ class UpdateFeatureTest {
                 "Review the detail below", "Update state cannot be read");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7916")
     @Test
     @DisplayName("UPD-07: FileUpdateQueue creates verification directories inside its private update dir (never /tmp) and GitHubReleaseClient.downloadBytes enforces maxBytes in memory")
     void upd07_privateVerificationDirectoryAndBoundedMemoryDownload(@TempDir Path workDir) throws Exception {
@@ -729,6 +741,7 @@ class UpdateFeatureTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7917")
     @Test
     @DisplayName("UPD-08: startApplyLatest returns immediately, exposes STAGING/PENDING/FAILED snapshots, blocks duplicates, and /updates/status enforces owner auth")
     void upd08_asyncStagingImmediateFeedbackAndStatusEndpoint(@TempDir Path tempDir) throws Exception {
@@ -1003,6 +1016,7 @@ class UpdateFeatureTest {
                         "data-update-progress");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7918")
     @Test
     @DisplayName("startApplyLatest rejects up-to-date, schema-migration-required, and check-failed preconditions synchronously without polluting host status to FAILED")
     void startApplyLatestRejectsPreconditionsSynchronouslyWithoutFailedPollution(@TempDir Path tempDir) throws Exception {

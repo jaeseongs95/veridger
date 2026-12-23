@@ -21,12 +21,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.testing.Waits;
 import java.time.Duration;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The replacement of a program of another build: the old program is ended, its address file removed and the copy of its jar
  * (the runtime folder of its build) pruned before the program of this build is started. The copy can only be pruned once the
  * old process has let go of it, and nothing of that happens while the old program is still running.
  */
+@VeridgerKind("CLI")
 class ResidentReplacementTest {
 
     private static final String OLD_BUILD = "another-build";
@@ -103,6 +106,7 @@ class ResidentReplacementTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1441")
     @Test
     @DisplayName("RHS-16 the copy of the jar of a replaced build is pruned once the old process has let go of it: on Windows an ended process holds its files a moment after its exit code is set, and the replacement waits for that before it prunes")
     void theCopyOfAReplacedBuildIsPrunedOnceTheOldProcessLetsGoOfIt(@TempDir Path dir) throws Exception {
@@ -158,6 +162,7 @@ class ResidentReplacementTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1442")
     @Test
     @DisplayName("RHS-19 an old program that is still ending when the deadline of the start is reached is neither forgotten nor pruned: no program is started beside it, its address file and the copy of its jar stay, and the call says what to do")
     void anOldProgramThatEndsSlowlyIsNotPrunedWhileItRuns(@TempDir Path dir) throws Exception {
@@ -206,6 +211,7 @@ class ResidentReplacementTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1443")
     @Test
     @DisplayName("RES-02 an old program that does not end when the deadline cuts the waits for its end is reported as out of time, even with half a millisecond of the deadline left after the waits; waits that ran their own length report a program that survived its forced end")
     void aWaitForTheEndCutByTheDeadlineIsOutOfTime(@TempDir Path dir) throws Exception {
@@ -227,6 +233,7 @@ class ResidentReplacementTest {
         assertThat(parts.setup().addressFile().read()).contains(old);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1444")
     @Test
     @DisplayName("RHS-21 ResidentRuntime.pruneOtherBuilds removes an ended holder's copy via pure NIO backoff retry without native process polling")
     void endedHolderCopyIsPrunedByPureNioBackoff(@TempDir Path dir) throws Exception {

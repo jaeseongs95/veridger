@@ -12,8 +12,10 @@ import java.sql.SQLException;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The sweep of the leftover test schemas fails closed: when it cannot tell which schemas are in use, it drops nothing. */
+@VeridgerKind("INT")
 class TestDatabaseSweepTest {
 
     @Test

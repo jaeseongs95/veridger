@@ -13,11 +13,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.core.io.ClassPathResource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * the guides and the messages say, in both languages, that the address of {@code mcp-check} and of the OAuth sign-in
  * is {@code https}, and plain {@code http} for a loopback host only (a token never goes to a remote host in the clear).
  */
+@VeridgerKind("UNIT")
 class RemoteAddressDocsTest {
 
     private static Properties load(String name) throws IOException {
@@ -28,6 +31,7 @@ class RemoteAddressDocsTest {
         return properties;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6201")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("the usage text, the refusal text, the sign-in texts and the guides name https and the loopback hosts in both languages")

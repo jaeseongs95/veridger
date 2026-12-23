@@ -27,6 +27,8 @@ import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ProjectAttributeService.DefinitionCommand;
 import org.veridger.application.admin.ProjectAttributeService.ValuesPlan;
 import org.veridger.application.tests.TestStandings;
@@ -62,6 +64,7 @@ import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.workrule.RulesEnforce;
 
+@VeridgerKind("UNIT")
 class ProjectAttributesBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-01T12:00:00Z");
@@ -73,6 +76,7 @@ class ProjectAttributesBoundaryTest {
                 defaultVal, null, 1, CodeState.ACTIVE, 1L, AuthorId.OWNER, NOW);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1346")
     @Test
     void projectAttributeServiceDefineCoversDuplicateNoOpSystemInUseShowWhenAndVersionConflict() {
         ProjectAttrRepository attrs = mock(ProjectAttrRepository.class);
@@ -199,6 +203,7 @@ class ProjectAttributesBoundaryTest {
         verify(audit, never()).record(any(), any(), anyString(), anyString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1348")
     @Test
     void projectAttributeServicePlanAndPlannedRulesEnforceCoverNullEmptyAndRequiredBranches() {
         ProjectAttrRepository attrs = mock(ProjectAttrRepository.class);
@@ -256,6 +261,7 @@ class ProjectAttributesBoundaryTest {
         verify(standings).refreshAllForProject("P2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1347")
     @Test
     void testStandingsCoversOfScopeGuardsSinceFilteringAndUnmetPreviewBothCiModesAndPagination() {
         TestCaseRepository cases = mock(TestCaseRepository.class);

@@ -20,6 +20,8 @@ import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.GrantService.RevokeCommand;
@@ -65,6 +67,7 @@ import org.veridger.domain.value.ProjectId;
 import org.veridger.testing.TestOwners;
 
 /** SVC-GATE-01 to SVC-GATE-19 and SVC-GATE-43 to SVC-GATE-47: the write gate, in the order the catalogue fixes. */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class GateTest {
 
@@ -72,6 +75,7 @@ class GateTest {
         return WriteCall.all().stream();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8240")
     @ParameterizedTest
     @MethodSource("everyWrite")
     @DisplayName("SVC-GATE-01: no or blank attestation, nothing written")
@@ -85,6 +89,7 @@ class GateTest {
         assertThat(s.historyCount()).isEqualTo(history);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8241")
     @ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {"claude", "user:someone", "claude:bad id", "Claude:x", "claude:"})
     @DisplayName("SVC-GATE-02: a malformed author id")
@@ -93,6 +98,7 @@ class GateTest {
                 TrustCode.AUTHOR_ID_FORMAT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8242")
     @Test
     @DisplayName("E-03 / SVC-GATE-03: no grant names the author, the scope and the project")
     void gate03_noGrant(Scenario s) {
@@ -139,6 +145,7 @@ class GateTest {
                 }));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8243")
     @ParameterizedTest
     @MethodSource("verificationsThroughTheAuthorChannel")
     @DisplayName("SVC-GATE-04 / SVC-BAT-05: a verification needs the reviewer channel even with a verify grant")
@@ -146,6 +153,7 @@ class GateTest {
         Expect.fails(() -> attempt.accept(s), TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8244")
     @Test
     @DisplayName("SVC-GATE-05: the reviewer channel does non-verify transitions with an issue grant")
     void gate05_reviewerChannelNeedsOnlyTheScopeOfTheMove(Scenario s) {
@@ -156,6 +164,7 @@ class GateTest {
         assertThat(s.historyRow(result.historyId()).login()).isEqualTo("ledger_reviewer");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8245")
     @Test
     @DisplayName("SVC-GATE-05: a verification through the reviewer channel needs the verify grant")
     void gate05_verificationNeedsTheVerifyGrant(Scenario s) {
@@ -318,6 +327,7 @@ class GateTest {
                 }));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8246")
     @ParameterizedTest
     @MethodSource("operations")
     @DisplayName("SVC-GATE-06: an author with every scope but the needed one is refused, naming the scope")
@@ -330,6 +340,7 @@ class GateTest {
         assertThat(e.details()).containsEntry("scope", List.of(op.scope().token()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8247")
     @ParameterizedTest
     @MethodSource("operations")
     @DisplayName("SVC-GATE-06: an author with only the needed scope is accepted")
@@ -339,6 +350,7 @@ class GateTest {
         assertThat(Expect.outcome(() -> call.apply(actor))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8248")
     @Test
     @DisplayName("SVC-GATE-07: a grant on one project does not allow writes to another")
     void gate07_grantsAreProjectScoped(Scenario s) {
@@ -364,6 +376,7 @@ class GateTest {
                 new Grants("both projects", List.of("source", "target"), null));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8249")
     @ParameterizedTest
     @MethodSource("movedTaskGrants")
     @DisplayName("SVC-GATE-08: moving a free-text task needs grants on the source and the target project")
@@ -384,6 +397,7 @@ class GateTest {
                 new Grants("both projects", List.of("source", "target"), null));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8250")
     @ParameterizedTest
     @MethodSource("relationGrants")
     @DisplayName("SVC-GATE-09: a relation between issues of two projects needs the issue grant on both")
@@ -420,6 +434,7 @@ class GateTest {
                 new Expiry("a grant that never expires", null, "2036-01-01T00:00:00Z", null));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8251")
     @ParameterizedTest
     @MethodSource("expiries")
     @DisplayName("SVC-GATE-10: expiry is judged against the clock, equality is expired")
@@ -432,6 +447,7 @@ class GateTest {
                 s.create("issue", null, s.issueFields("t"))))).isEqualTo(Optional.ofNullable(expiry.expected()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8252")
     @Test
     @DisplayName("SVC-GATE-11: refused while revoked, accepted after a new grant")
     void gate11_revokeAndRegrant(Scenario s) {
@@ -444,6 +460,7 @@ class GateTest {
                 .isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8253")
     @Test
     @DisplayName("SVC-GATE-12: a revoked session cannot replay a stored receipt")
     void gate12_theGateRunsBeforeTheReceiptLookup(Scenario s) {
@@ -456,6 +473,7 @@ class GateTest {
         Expect.fails(() -> s.bean(SaveService.class).save(actor, command), TrustCode.SESSION_NOT_GRANTED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8254")
     @Test
     void deliverableCreationAndReplayNeedCreateWhileAmendmentNeedsUpdate(Scenario s) {
         String creator = s.actorWith("deliverable_create");
@@ -498,6 +516,7 @@ class GateTest {
                 ProjectId.of(s.projectId()), Scope.ISSUE_CREATE)).orElseThrow();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8255")
     @Test
     @DisplayName("SVC-GATE-13: a write stamps the grant, a failed write does not")
     void gate13_lastUsedAt(Scenario s) {
@@ -511,6 +530,7 @@ class GateTest {
         assertThat(issueGrant(s, actor).lastUsedAt()).isEqualTo(java.time.Instant.parse("2026-11-05T12:34:56Z"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8256")
     @Test
     @DisplayName("SVC-GATE-19: the grant check and the write share a transaction")
     void gate19_anExceptionAfterTheGateRollsBackTheStamp(Scenario s) {
@@ -523,6 +543,7 @@ class GateTest {
         assertThat(s.issueCountInProject()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8257")
     @Test
     @DisplayName("SVC-GATE-14: author ids are compared case-sensitively")
     void gate14_caseSensitiveAuthors(Scenario s) {
@@ -533,6 +554,7 @@ class GateTest {
                 .version()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8258")
     @Test
     @DisplayName("SVC-GATE-16: user:owner is reserved for direct owner operations and refused as an agent session author")
     void gate16_ownerNeedsAGrantToo(Scenario s) {
@@ -541,6 +563,7 @@ class GateTest {
         Expect.fails(() -> s.grant("user:owner", s.projectId(), "issue"), TrustCode.AUTHOR_ID_FORMAT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8259")
     @Test
     @DisplayName("SVC-GATE-15: a save without project_id is a validation failure, an unknown id is not found")
     void gate15_theProjectMustBeDetermined(Scenario s) {
@@ -553,6 +576,7 @@ class GateTest {
                 s.edit("issue", s.issueId(99), 1, java.util.Map.of("title", "x"))), LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8260")
     @Test
     @DisplayName("SVC-GATE-17: no attestation beats an unknown project")
     void gate17_attestationBeforeProject(Scenario s) {
@@ -583,6 +607,7 @@ class GateTest {
                 "no-such-id", 1, "DISPUTED", Scenario.EVIDENCE))), "issue_id", ValidationReason.ISSUE_ID_FORMAT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8261")
     @Test
     @DisplayName("SVC-GATE-17: a bad format beats a missing grant")
     void gate17_formatBeforeGrant(Scenario s) {
@@ -590,6 +615,7 @@ class GateTest {
                 s.issueFields("t"))), TrustCode.AUTHOR_ID_FORMAT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8262")
     @Test
     @DisplayName("SVC-GATE-17: a missing grant beats a short reason")
     void gate17_grantBeforeReason(Scenario s) {
@@ -597,6 +623,7 @@ class GateTest {
                 0L, Fields.of(s.issueFields("t")), "short")), TrustCode.SESSION_NOT_GRANTED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8263")
     @Test
     @DisplayName("SVC-GATE-17: a short reason beats a stale version")
     void gate17_reasonBeforeVersion(Scenario s) {
@@ -605,6 +632,7 @@ class GateTest {
                 99L, Fields.of("title", "x"), "short")), ValidationCode.REASON_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8264")
     @Test
     @DisplayName("SVC-GATE-17: a stored receipt is replayed before the version is looked at")
     void gate17_receiptBeforeVersion(Scenario s) {
@@ -620,6 +648,7 @@ class GateTest {
                 .contains(ConflictCode.VERSION_CONFLICT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8265")
     @Test
     @DisplayName("SVC-GATE-18: the actor is bound per call, never leaks, and is unbound afterwards")
     void gate18_scopedValueActor(Scenario s) {
@@ -691,6 +720,7 @@ class GateTest {
         return new LinkCommand(Scenario.uuid(), kind.token(), ends.a(), ends.b(), Scenario.REASON, remove);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8266")
     @ParameterizedTest
     @MethodSource("linkKinds")
     @DisplayName("SVC-GATE-43 (VRF-030, VRF-031): a link between rows of two projects needs the scope of the kind on both projects")
@@ -718,6 +748,7 @@ class GateTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8267")
     @ParameterizedTest
     @MethodSource("linkKinds")
     @DisplayName("SVC-GATE-44 (VRF-032): both ends in one project need the scope there once, to link and to unlink")
@@ -738,6 +769,7 @@ class GateTest {
         assertThat(s.bean(LinkService.class).link(actor, link(kind.kind(), ends, true)).removed()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8268")
     @ParameterizedTest
     @MethodSource("linkKinds")
     @DisplayName("SVC-GATE-45 (VRF-033): the unlink of a link across two projects passes the same check as the link")
@@ -761,6 +793,7 @@ class GateTest {
                 .isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8269")
     @Test
     @DisplayName("SVC-GATE-46 (VRF-034): a merge into an issue of another project needs the issue scope on both projects")
     void gate46_mergeNeedsBothProjects(Scenario s) {
@@ -796,6 +829,7 @@ class GateTest {
         assertThat(Objects.requireNonNull(s.issue(source.id()).mergedInto()).value()).isEqualTo(target.id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8270")
     @Test
     @DisplayName("SVC-GATE-47 (VRF-035): the other end of a link that does not exist is NOT_FOUND and writes nothing")
     void gate47_unknownOtherEnd(Scenario s) {

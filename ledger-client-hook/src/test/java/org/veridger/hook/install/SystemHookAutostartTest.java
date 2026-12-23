@@ -16,10 +16,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.install.HookAutostart.AutostartEntry;
 import org.veridger.hook.install.HookAutostart.SchedulerKind;
 import org.veridger.hook.install.SystemHookAutostart.CommandOutput;
 
+@VeridgerKind("UNIT")
 class SystemHookAutostartTest {
 
     private static SystemHookAutostart.ExecutableLocator locatorOf(Map<String, Path> executables) {

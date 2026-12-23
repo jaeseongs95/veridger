@@ -35,6 +35,8 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
 import org.veridger.testing.TestOwners;
 import org.springframework.test.context.TestPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ATA-008: the check of the folder, the keys and the rows ({@code attachments-check}, the admin page): a file that no row names is moved
@@ -46,6 +48,7 @@ import org.springframework.test.context.TestPropertySource;
  * <p>The context is a context of its own (the setting below is the default, written out, only to make the cache key differ): the test
  * counts the files of the folder, and no other test may leave one in it.
  */
+@VeridgerKind("INT")
 @AttachmentContext
 @TestPropertySource(properties = "ledger.attachments.orphan-grace=24h")
 class AttachmentCheckTest {
@@ -66,6 +69,7 @@ class AttachmentCheckTest {
         return key;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8015")
     @Test
     @DisplayName("ATA-008: orphans after and before the grace, a restore, a missing, a damaged and an unreferenced attachment, the purge and its audit row")
     void ata008_theCheck(Scenario s) throws IOException {

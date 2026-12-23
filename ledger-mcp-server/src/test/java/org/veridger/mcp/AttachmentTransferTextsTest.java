@@ -15,6 +15,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
 import org.springframework.core.io.ClassPathResource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * the texts that tell a client how to send a file after the transfer address and the owner's switch of
@@ -23,6 +25,7 @@ import org.springframework.core.io.ClassPathResource;
  * null), that {@code artifact_chunk} is off unless the owner allows it, and give the three steps of the CLI. The test reads the message
  * bundles and the settings file directly, so it needs no database.
  */
+@VeridgerKind("UNIT")
 class AttachmentTransferTextsTest {
 
     private static final Pattern HANGUL = Pattern.compile("\\p{IsHangul}");
@@ -34,6 +37,7 @@ class AttachmentTransferTextsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6569")
     @Test
     @DisplayName("the English texts say that artifact_chunk is refused unless the owner allows it, that the CLI takes the transferUrl of the data object, and that artifact_finish and artifact_status resume with the CLI")
     void englishTexts() throws IOException {
@@ -56,6 +60,7 @@ class AttachmentTransferTextsTest {
         assertThat(english.getString("tool.artifact_read")).doesNotContain("unless the server runs on this machine");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6570")
     @Test
     @DisplayName("the Korean texts say the same")
     void koreanTexts() throws IOException {
@@ -73,6 +78,7 @@ class AttachmentTransferTextsTest {
                 .doesNotContain("이 컴퓨터에서 돌지 않으면");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6571")
     @Test
     @DisplayName("the instructions of the server tell the transferUrl and that artifact_chunk is refused unless the owner allows it; the refusal names the three steps and the switch, in English and Korean")
     void instructionsAndTheRefusal() {

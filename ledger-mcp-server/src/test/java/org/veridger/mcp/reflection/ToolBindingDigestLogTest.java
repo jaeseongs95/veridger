@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.event.Level;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.support.CapturedLog;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -21,6 +22,7 @@ import tools.jackson.databind.json.JsonMapper;
  * digest: the call goes on, and the gate refuses it for the missing digest. The reason is kept at debug level with the
  * exception as its cause, for whoever looks at why the attestation did not match.
  */
+@VeridgerKind("UNIT")
 @CapturedLog.Of(value = ToolBinding.class, level = Level.DEBUG)
 class ToolBindingDigestLogTest {
 

@@ -18,6 +18,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.w3c.dom.Document;
@@ -30,6 +32,7 @@ import org.w3c.dom.Document;
  * written, so no character needs an escape to be safe: {@code " ' % & | ^ $ ! ; < > `} and the white space other than a space
  * stay refused. The WinSW file is XML in UTF-8 and escapes what it writes, as a second line of defense.
  */
+@VeridgerKind("UNIT")
 class PathCharactersTest {
 
     private static final String KOREAN = "한글 폴더";
@@ -61,6 +64,7 @@ class PathCharactersTest {
                 Arguments.of("C:/café/über", "C:/jdk-été/bin/java.exe"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6317")
     @ParameterizedTest
     @MethodSource("acceptedWindowsPaths")
     @DisplayName("a Windows home and Java path with parentheses, letters outside ASCII and (Java only) spaces are accepted and rendered")
@@ -86,6 +90,7 @@ class PathCharactersTest {
                 "#", "=", ",", "\\", "\u202e", "\u200b");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6318")
     @ParameterizedTest
     @MethodSource("refusedCharacters")
     @DisplayName("every character that a service definition, a command line or a unit would read as syntax stays refused in the Windows home and in the Java path")
@@ -103,6 +108,7 @@ class PathCharactersTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6319")
     @ParameterizedTest
     @ValueSource(strings = { "C:/Apps/a b", "C:/Apps/x/../y", "C:/Apps/./y", "relative/path", "/opt/x", "C:" })
     @DisplayName("the home has no space and no dot segment, and is a drive path")
@@ -113,6 +119,7 @@ class PathCharactersTest {
                 e -> assertThat(e.arguments()).containsExactly(DeployOptions.HOME));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6320")
     @Test
     @DisplayName("a Linux Java path may have parentheses and letters outside ASCII too, and the unit file holds them unchanged; a space or a systemd specifier is still refused")
     void linuxPaths() {
@@ -134,6 +141,7 @@ class PathCharactersTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6321")
     @Test
     @DisplayName("the WinSW file escapes the characters of XML in what it writes (second line of defence: such a value does not pass the check)")
     void winswEscapesXml() throws Exception {

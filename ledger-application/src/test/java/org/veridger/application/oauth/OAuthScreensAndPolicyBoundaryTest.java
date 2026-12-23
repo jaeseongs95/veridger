@@ -29,6 +29,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.StepUpState;
@@ -59,6 +61,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * rejection, console query filters, refreshed window parsing, actor method labels, setting/key/CI state parsing,
  * and step-up enforcement.
  */
+@VeridgerKind("UNIT")
 class OAuthScreensAndPolicyBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
@@ -69,6 +72,7 @@ class OAuthScreensAndPolicyBoundaryTest {
     private static final String MCP_URL = "https://mcp.example/mcp";
     private static final YamlCeiling CEILING = new YamlCeiling(true, true, 100, Duration.ofDays(7));
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6024")
     @Test
     @DisplayName("OAuthUriPolicy enforces recursion-free hostname validation, loopback/DCR rules, host extraction, and client_name hygiene")
     void oauthUriPolicyBoundaries() {
@@ -141,6 +145,7 @@ class OAuthScreensAndPolicyBoundaryTest {
         assertThat(OAuthUriPolicy.isValidDcrClientName("a".repeat(OAuthUriPolicy.DCR_CLIENT_NAME_MAX + 1))).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6025")
     @Test
     @DisplayName("OAuthScreens covers ConsoleQuery filters, 6-arg constructors, audit method labels, refreshed windows, and setting/key/CI input validation")
     void oauthScreensBoundaries() {

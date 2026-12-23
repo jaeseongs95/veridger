@@ -12,6 +12,8 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.HistoryProjectIdFill;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.domain.error.InfrastructureCode;
@@ -22,11 +24,13 @@ import org.veridger.domain.value.Sha256;
  * Verifies {@link HistoryProjectIdFill} extracts the exact guarded {@code UPDATE} statements from
  * {@code V30__query_tuning_indexes_and_history_project.sql} without DDL, comments, or duplicates.
  */
+@VeridgerKind("UNIT")
 class HistoryProjectIdFillTest {
 
     private static final String FILE = "db/V30__query_tuning_indexes_and_history_project.sql";
     private static final Pattern UPDATE_LINE = Pattern.compile("(?m)^UPDATE history SET project_id = ");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6500")
     @Test
     @DisplayName("statements() extracts the guarded project_id fill UPDATE statements in file order")
     void theFillIsTheUpdatesOfTheSchemaFile() throws IOException {
@@ -53,6 +57,7 @@ class HistoryProjectIdFillTest {
                 .contains("CREATE INDEX ix_history_proj_id");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6501")
     @Test
     @DisplayName("statementsOf() keeps only guarded statements from __query_tuning_indexes_and_history_project.sql and fails otherwise")
     void theFillIsOnlyTheGuardedStatementsOfThatFile() {

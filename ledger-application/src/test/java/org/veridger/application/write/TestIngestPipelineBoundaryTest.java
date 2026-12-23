@@ -28,6 +28,8 @@ import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentStore;
@@ -67,6 +69,7 @@ import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
 
+@VeridgerKind("UNIT")
 class TestIngestPipelineBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-01T12:00:00Z");
@@ -318,6 +321,7 @@ class TestIngestPipelineBoundaryTest {
         return new TestSyncCommand("op", "P1", "M1", null, null, null, null, null, null, ingestId, null, "r");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5833")
     @Test
     void testManifestServiceRejectsInvalidCommandsAndFormatsWithExactReasons() {
         TestIngestSteps steps = mock(TestIngestSteps.class);
@@ -395,6 +399,7 @@ class TestIngestPipelineBoundaryTest {
         verify(steps).failManifest(emptyStart, IngestProblem.NO_CASES, 1L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5834")
     @Test
     void testIngestServiceRejectsInvalidResultFormatsWithExactReasonsAndProblems() {
         TestIngestSteps steps = mock(TestIngestSteps.class);
@@ -476,6 +481,7 @@ class TestIngestPipelineBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5835")
     @Test
     void testIngestFlowValidatesChunkBoundsHashAndCleansRejectedChunks() {
         TestIngestSteps steps = mock(TestIngestSteps.class);
@@ -518,6 +524,7 @@ class TestIngestPipelineBoundaryTest {
         verify(store, times(2)).remove("a".repeat(32));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5836")
     @Test
     void testIngestReaperRoomFlowsAndChunkStoreCoverGuards() throws Exception {
         TestIngestSteps steps = mock(TestIngestSteps.class);
@@ -579,6 +586,7 @@ class TestIngestPipelineBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5837")
     @Test
     void testManifestServiceFailsStagedFileOnContentRejectionsAndPreservesCallerErrors() {
         byte[] manifestBytes = (HEADER + TEST_LINE).getBytes(StandardCharsets.UTF_8);

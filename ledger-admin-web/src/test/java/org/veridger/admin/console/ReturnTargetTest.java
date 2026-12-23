@@ -11,6 +11,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.SessionListSort;
 import org.veridger.application.admin.SessionListStatus;
 
@@ -19,8 +21,10 @@ import org.veridger.application.admin.SessionListStatus;
  * with parameters the list knows is read from the text the form carried, and the address the answer goes to is made again from
  * the values read; any other text leads to the list without a narrowing.
  */
+@VeridgerKind("UNIT")
 class ReturnTargetTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0408")
     @Test
     @DisplayName("GRX-07: a page of the grants list is read back with its narrowing, order, page and selection, and the address made from it is the canonical, encoded address of that page")
     void grx07_aPageOfTheListIsReadBack() {
@@ -51,6 +55,7 @@ class ReturnTargetTest {
         assertThat(GrantsFilter.NONE.allWithStatus(SessionListStatus.ANY).href()).isEqualTo("/grants?limit=50");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0409")
     @ParameterizedTest
     @ValueSource(strings = {"https://evil.example/grants", "//evil.example/grants", "/grants/../oauth", "/grantsx",
         "/grants/session/delete", "/oauth?clients=all", "grants?q=a", "/grants?q=a#frag", "/grants?q=a\\b",
@@ -63,6 +68,7 @@ class ReturnTargetTest {
         assertThat(shown.href()).startsWith("/grants?").doesNotContain("evil", "//", "#", "\r", "\n");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0407")
     @Test
     @DisplayName("GRX-08: a missing or too long return address leads back to the list; an address of the longest length is read")
     void grx08_missingOrTooLong() {
@@ -73,6 +79,7 @@ class ReturnTargetTest {
         assertThat(GrantsFilter.returnedTo(longest + "a")).isEqualTo(GrantsFilter.NONE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0406")
     @Test
     @DisplayName("GRX-09: the OAuth console reads back its own page (the choices of both lists, the page of each, the rows a page holds) and nothing else; its links keep the place of the other list")
     void grx09_theOAuthConsoleReadsBackItsOwnPage() {

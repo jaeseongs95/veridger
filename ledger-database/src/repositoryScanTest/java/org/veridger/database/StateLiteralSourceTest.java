@@ -21,6 +21,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.rule.CheckOutcome;
 import org.veridger.domain.rule.CheckResult;
 import org.veridger.domain.rule.CriterionState;
@@ -50,6 +51,7 @@ import org.veridger.domain.workrule.WorkRuleSetState;
  * A state or kind column of these repositories takes its values from the enum of the domain: the SQL binds the constant of the enum
  * and never writes its token as a literal, so a renamed or removed constant cannot leave a query that selects nothing.
  */
+@VeridgerKind("UNIT")
 class StateLiteralSourceTest {
 
     /** The repository source (under the repository package) and the enums whose tokens its SQL binds. */

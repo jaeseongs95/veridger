@@ -15,6 +15,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 
@@ -23,12 +25,14 @@ import org.veridger.cli.FailureException;
  * (<a href="https://docs.docker.com/reference/cli/docker/login/#password-stdin">docker login --password-stdin</a>): the first line of standard input, nothing from the
  * command line or the environment. The reader takes that line only, so the next line stays for the next command.
  */
+@VeridgerKind("UNIT")
 class StdinSecretInputTest {
 
     private static char @Nullable [] read(String text) {
         return new StdinSecretInput(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8))).read("never shown");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6434")
     @ParameterizedTest
     @ValueSource(strings = { "secret-value\n", "secret-value\r\n", "secret-value" })
     @DisplayName("SEC-023 the first line is the secret: the line end (LF or CRLF) is not part of it, and a last line without a line end is accepted")
@@ -36,6 +40,7 @@ class StdinSecretInputTest {
         assertThat(read(text)).containsExactly("secret-value".toCharArray());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6435")
     @Test
     @DisplayName("SEC-023 only the first line is read: the second line is still in the stream for the next command, so two secrets can follow each other on one standard input")
     void sec023_nothingBeyondTheFirstLineIsConsumed() throws IOException {
@@ -47,6 +52,7 @@ class StdinSecretInputTest {
         assertThat(input.read("p")).containsExactly("second".toCharArray());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6436")
     @Test
     @DisplayName("SEC-023 UTF-8 text, spaces inside and a CR inside the line are kept; only the end of the line is cut")
     void sec023_textIsKeptAsItIs() {
@@ -54,6 +60,7 @@ class StdinSecretInputTest {
         assertThat(read("a\rb\n")).containsExactly("a\rb".toCharArray());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6437")
     @Test
     @DisplayName("SEC-023 an empty line is an empty secret (the command refuses it as EMPTY_SECRET) and the end of the input without a byte is null")
     void sec023_emptyAndEnd() {
@@ -62,6 +69,7 @@ class StdinSecretInputTest {
         assertThat(read("")).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6438")
     @Test
     @DisplayName("SEC-023 a line of more than 1024 bytes is refused (SECRET_TOO_LONG) and the refusal does not hold any of it")
     void sec023_aLongLineIsRefused() {
@@ -75,6 +83,7 @@ class StdinSecretInputTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6439")
     @Test
     @DisplayName("SEC-023 bytes that are not UTF-8 are refused (INVALID_ENCODING) without the text")
     void sec023_invalidUtf8IsRefused() {
@@ -87,6 +96,7 @@ class StdinSecretInputTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6440")
     @Test
     @DisplayName("SEC-023 a stream that fails is STDIN_FAILED naming the kind of failure and never the text")
     void sec023_aFailingStreamIsRefused() throws IOException {

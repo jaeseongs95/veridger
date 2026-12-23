@@ -11,6 +11,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.DomainFixtures;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.TransitionCode;
@@ -21,6 +22,7 @@ import org.veridger.domain.value.Evidence;
 import org.veridger.domain.value.IssueId;
 
 /** DOM-009–DOM-015, VRF-001, VRF-011: the transitions of an issue. */
+@VeridgerKind("UNIT")
 class IssueStatusTest {
 
     private static final Evidence EVIDENCE = Evidence.of("https://ci.example/run/1", null);
@@ -44,7 +46,7 @@ class IssueStatusTest {
 
     @DisplayName("DOM-009: every pair follows the rules")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.TransitionPolicyTest.dom009_everyPairFollowsTheRules()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2165")
     void dom009_everyPairFollowsTheRules() {
         MergeTarget live = new MergeTarget(LIVE, IssueStatus.OPEN);
         for (IssueStatus from : IssueStatus.values()) {
@@ -67,7 +69,7 @@ class IssueStatusTest {
 
     @DisplayName("DOM-010: resolved needs a deliverable")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.TransitionPolicyTest.dom010_resolvedNeedsADeliverable()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2169")
     void dom010_resolvedNeedsADeliverable() {
         Expect.assertFailsWith(TransitionCode.DELIVERABLE_REQUIRED,
                 () -> issue(IssueStatus.OPEN, IssueStatus.RESOLVED, Evidence.NONE, DeliverableHistory.NONE, null));
@@ -77,7 +79,7 @@ class IssueStatusTest {
 
     @DisplayName("DOM-011: verified only from resolved")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.TransitionPolicyTest.dom011_verifiedOnlyFromResolved()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2174")
     void dom011_verifiedOnlyFromResolved() {
         for (IssueStatus from : List.of(IssueStatus.OPEN, IssueStatus.NOT_AN_ISSUE, IssueStatus.DISPUTED,
                 IssueStatus.MERGED)) {
@@ -88,7 +90,7 @@ class IssueStatusTest {
 
     @DisplayName("DOM-012 / VRF-010: verified checks evidence then deliverable then session")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.TransitionPolicyTest.dom012_verifiedChecksEvidenceThenDeliverableThenSession()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2163")
     void dom012_verifiedChecksEvidenceThenDeliverableThenSession() {
         IssueStatus resolved = IssueStatus.RESOLVED;
         Expect.assertFailsWith(TransitionCode.EVIDENCE_REQUIRED,
@@ -109,7 +111,7 @@ class IssueStatusTest {
 
     @DisplayName("VRF-011: the verifier is no reporter either")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.TransitionPolicyTest.vrf011_theVerifierIsNoReporterEither()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2170")
     void vrf011_theVerifierIsNoReporterEither() {
         IssueStatus resolved = IssueStatus.RESOLVED;
         AuthorId registrar = AuthorId.of("claude:registrar");
@@ -139,7 +141,7 @@ class IssueStatusTest {
 
     @DisplayName("VRF-001: only a verified issue or spec refuses a content change")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.TransitionPolicyTest.vrf001_onlyAVerifiedIssueOrSpecRefusesAContentChange()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2158")
     void vrf001_onlyAVerifiedIssueOrSpecRefusesAContentChange() {
         for (IssueStatus status : IssueStatus.values()) {
             Issue issue = DomainFixtures.issue(status, status == IssueStatus.MERGED ? LIVE : null);
@@ -163,7 +165,7 @@ class IssueStatusTest {
 
     @DisplayName("DOM-013: leaving verified needs evidence after the deliverable check")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.TransitionPolicyTest.dom013_leavingVerifiedNeedsEvidenceAfterTheDeliverableCheck()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2166")
     void dom013_leavingVerifiedNeedsEvidenceAfterTheDeliverableCheck() {
         Expect.assertFailsWith(TransitionCode.EVIDENCE_REQUIRED,
                 () -> issue(IssueStatus.VERIFIED, IssueStatus.OPEN, Evidence.NONE, OTHER_DELIV, null));
@@ -175,7 +177,7 @@ class IssueStatusTest {
 
     @DisplayName("DOM-014: not an issue and disputed need evidence")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.TransitionPolicyTest.dom014_notAnIssueAndDisputedNeedEvidence()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2171")
     void dom014_notAnIssueAndDisputedNeedEvidence() {
         for (IssueStatus to : List.of(IssueStatus.NOT_AN_ISSUE, IssueStatus.DISPUTED)) {
             Expect.assertFailsWith(TransitionCode.EVIDENCE_REQUIRED,
@@ -185,7 +187,7 @@ class IssueStatusTest {
 
     @DisplayName("DOM-015: merge needs a live target and merged into follows the status")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.TransitionPolicyTest.dom015_mergeNeedsALiveTargetAndMergedIntoFollowsTheStatus()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2173")
     void dom015_mergeNeedsALiveTargetAndMergedIntoFollowsTheStatus() {
         for (MergeTarget bad : new @Nullable MergeTarget[] {null, new MergeTarget(SELF, IssueStatus.OPEN),
                 new MergeTarget(LIVE, IssueStatus.MERGED)}) {

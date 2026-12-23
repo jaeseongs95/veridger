@@ -21,6 +21,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
@@ -38,6 +40,7 @@ import org.veridger.testing.database.TestSchemaServices;
  * file restates accept every earlier value and the new one. The application account gets only SELECT and INSERT on the new
  * tables, after the grant step.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class VerificationUpgradeTest {
 
@@ -95,6 +98,7 @@ class VerificationUpgradeTest {
         return QueryRows.rights(owner, schema, account);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9495")
     @Test
     @DisplayName("VER-27: an earlier database migrates with every project requiring verification records, its rows unchanged, the restated CHECK lists open to old and new values, and SELECT and INSERT only on the new tables after the grant step")
     void upgrade() {

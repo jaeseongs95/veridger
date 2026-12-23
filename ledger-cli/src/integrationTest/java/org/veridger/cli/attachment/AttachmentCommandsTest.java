@@ -26,6 +26,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.ExitStatus;
@@ -47,6 +49,7 @@ import org.veridger.domain.value.StorageKey;
  * storage classes over a folder of the test, and the rows of the attachments written the way a finished upload leaves them. The
  * tests read the rows, the folders and the output the commands left.
  */
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 @RequiresOwnerOnlyStorage
 class AttachmentCommandsTest {
@@ -105,6 +108,7 @@ class AttachmentCommandsTest {
 
     // ATA-008 ------------------------------------------------------------------------------------------------
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9101")
     @Test
     @DisplayName("ATA-008 attachments-check reports the counts and the ids of the missing, damaged and unreferenced attachments, moves old files without a row to orphans/ and never deletes, exits 1 while an attachment is missing or damaged, and shows no storage key and no path")
     void ata008_theReportAndTheMoves(Cli cli) {
@@ -177,6 +181,7 @@ class AttachmentCommandsTest {
         assertThat(String.valueOf(audit.getFirst())).doesNotContainPattern("[0-9a-f]{32}");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9102")
     @Test
     @DisplayName("ATA-008 attachments-check on attachments that are all there exits 0 and prints the counts; a repeated run changes nothing")
     void ata008_aCleanCheckExitsZero(Cli cli) {
@@ -196,6 +201,7 @@ class AttachmentCommandsTest {
         assertThat(fixture.quarantined()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9103")
     @Test
     @DisplayName("ATA-008 there is no option --remove-orphan-files: it is UNKNOWN_OPTION (exit 2) and no file is touched")
     void ata008_noOptionRemovesFiles(Cli cli) {
@@ -210,6 +216,7 @@ class AttachmentCommandsTest {
         assertThat(fixture.quarantined()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9104")
     @ParameterizedTest
     @ValueSource(strings = { "attachments-check", "attachments-key-create" })
     @DisplayName("ATA-035 without ledger.attachments.directory a command of the attachments is the usage error ATTACHMENTS_NOT_CONFIGURED (exit 2), not a bean error, and changes nothing")
@@ -223,6 +230,7 @@ class AttachmentCommandsTest {
         assertThat(fixture.keyFileNames()).containsExactly(fixture.keyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9105")
     @Test
     @DisplayName("ATA-035 attachments-rekey without the settings is the usage error ATTACHMENTS_NOT_CONFIGURED (exit 2)")
     void ata031_rekeyWithoutTheSettingsIsRefused(Cli cli) {
@@ -235,6 +243,7 @@ class AttachmentCommandsTest {
 
     // ATA-022 ------------------------------------------------------------------------------------------------
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9106")
     @Test
     @DisplayName("ATA-022 attachments-key-create twice makes two new key files of 32 bytes, owner only, named by the key id the command prints; the old key stays; the output has the key id and no key bytes")
     void ata022_aNewKeyEachTime(Cli cli) {
@@ -277,6 +286,7 @@ class AttachmentCommandsTest {
 
     // ATA-031 ------------------------------------------------------------------------------------------------
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9107")
     @Test
     @DisplayName("ATA-031 attachments-rekey --from=<old key> writes the file again under the active key, adds the second row of attachment_file (seq 2), audits it, keeps the plain SHA-256, and the old file is moved to orphans/ by attachments-check once the grace has passed")
     void ata031_rekeyWritesTheFileAgain(Cli cli) {
@@ -325,6 +335,7 @@ class AttachmentCommandsTest {
         assertThat(fixture.fileOf(fresh)).exists();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9108")
     @Test
     @DisplayName("ATA-035 attachments-rekey --from=<the active key> is ATTACHMENTS_REKEY_FROM_ACTIVE (exit 2): nothing is written and no row is added")
     void ata031_theActiveKeyIsRefused(Cli cli) {

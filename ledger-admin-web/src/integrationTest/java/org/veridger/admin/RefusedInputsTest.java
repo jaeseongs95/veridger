@@ -16,6 +16,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.util.MultiValueMap;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -31,6 +32,7 @@ import org.veridger.testing.TestOwners;
 /**
  * The forms that come back after a refusal: the input to change is marked and names the sentence that tells what is wrong with it.
  */
+@VeridgerKind("INT")
 @AdminTest
 class RefusedInputsTest {
 

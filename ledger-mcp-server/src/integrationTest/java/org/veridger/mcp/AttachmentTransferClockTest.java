@@ -20,12 +20,14 @@ import org.veridger.mcp.support.TransferHttp.Chunk;
 import org.veridger.mcp.tool.AttachmentOutputs;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The expiries of the transfer, with a clock of the test that is moved after the signed MCP calls (a moved clock would make
  * their host attestations stale, so every MCP call is made before the clock moves and every transfer after it): an expired
  * ticket is 403, and an upload session that went idle while its ticket is still valid is 409 {@code ARTIFACT_EXPIRED}.
  */
+@VeridgerKind("INT")
 @McpServerTest
 @Import(MovableClock.InTheContext.class)
 class AttachmentTransferClockTest {

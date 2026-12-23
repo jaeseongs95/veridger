@@ -16,6 +16,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The release signature of {@code SHA256SUMS}. The vectors in the resources of {@code sshsig/} are made by OpenSSH; the public
@@ -31,6 +32,7 @@ import org.junit.jupiter.api.Test;
  * </pre>
  * The private keys were not kept. The variants of a field that no OpenSSH release would make come from {@link TestSshSignatures}.
  */
+@VeridgerKind("UNIT")
 class ReleaseSignatureVerifierTest {
 
     private static final String DIRECTORY = "/org/veridger/release/sshsig/";

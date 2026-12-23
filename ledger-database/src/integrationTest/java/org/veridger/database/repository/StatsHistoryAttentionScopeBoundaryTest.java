@@ -16,6 +16,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.AttentionQueryRepository.BoundedCount;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
@@ -49,6 +51,7 @@ import org.veridger.domain.workrule.WorkRuleId;
  * {@link OwnerAuditQueryRepository}, {@link VerificationQueryRepository}, {@link SearchQueryRepository},
  * {@link EntityLookupRepository}, {@link LinkRepository}, {@link IdAllocator}.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class StatsHistoryAttentionScopeBoundaryTest {
 
@@ -88,6 +91,7 @@ class StatsHistoryAttentionScopeBoundaryTest {
                 null, null, null, projectId)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0449")
     @Test
     @DisplayName("StatsQueryRepository covers empty scopes, disallowed single project, milestone count overloads, and multi-chunk allowedProjects")
     void statsQueryCoversEmptyScopesMilestoneOverloadsAndMultiChunkAllowed() {
@@ -226,6 +230,7 @@ class StatsHistoryAttentionScopeBoundaryTest {
                 .containsExactly(Seed.ALICE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0448")
     @Test
     @DisplayName("AttentionQueryRepository, AttentionSql, SearchQueryRepository, and VerificationQueryRepository cover scope and multi-chunk edges")
     void attentionSearchAndVerificationCoverScopeAndMultiChunkEdges() {
@@ -313,6 +318,7 @@ class StatsHistoryAttentionScopeBoundaryTest {
         assertThat(verQuery.counts(verDenied)).isEqualTo(new VerificationQueryRepository.Counts(0, 0, 0, 0));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0447")
     @Test
     @DisplayName("OwnerAuditQueryRepository, LinkRepository, IdAllocator and EntityLookupRepository cover remaining edges")
     void miscDatabaseRepositoriesCoverRemainingBranches() {

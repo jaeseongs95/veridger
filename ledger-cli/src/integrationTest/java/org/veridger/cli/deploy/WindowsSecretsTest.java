@@ -25,6 +25,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
@@ -45,6 +47,7 @@ import org.veridger.files.WellKnownAccounts;
  * in a prompt that is not elevated and run on the Windows test server. The order of the steps is {@link WindowsPlatformTest}, which
  * runs everywhere. There is nothing to take back: the secrets are never handed to the service account.
  */
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class WindowsSecretsTest {
 
@@ -113,6 +116,7 @@ class WindowsSecretsTest {
         return all;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9216")
     @Test
     @RequiresNonPosixFileSystem
     @DisplayName("PCS-036 prepare-host, a secret of the installing user, prepare-host again: both runs succeed, the secret and its folders are unchanged, and the service account LocalService has the effective right to read the secret, the secrets folder, the settings folder and the jars, to write only driver-state and update (not etc), and nothing on the secrets but read; Everyone has no right on the secrets")
@@ -159,6 +163,7 @@ class WindowsSecretsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9217")
     @Test
     @RequiresNonPosixFileSystem
     @DisplayName("WSEC-12 (changed by PCS-035) a re-run that fails after the folders were changed (a jar cannot be replaced: its path is a folder) leaves the ACL of the home and of its folders as it was, so the stopped services can start again, and does not touch the secrets")

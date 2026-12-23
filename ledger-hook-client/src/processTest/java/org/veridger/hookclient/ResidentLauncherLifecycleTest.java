@@ -25,9 +25,12 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.Waits;
 
 /** Lifecycle, retirement, startup-wait, timeout, and interruption tests for {@link ResidentLauncher}. */
+@VeridgerKind("CLI")
 class ResidentLauncherLifecycleTest {
 
     /** Ends the process of this pid and waits for its exit handle to finish. */
@@ -87,6 +90,7 @@ class ResidentLauncherLifecycleTest {
         return info.commandLine().map(line -> line.contains(stateDir)).orElse(false);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1428")
     @Test
     @DisplayName("detached wraps the resident command with sh -c and the POSIX detach script")
     void detachedBuildsExpectedShellInvocation() {
@@ -96,6 +100,7 @@ class ResidentLauncherLifecycleTest {
                 "/usr/bin/java", "-jar", "/opt/ledger-hook-resident.jar", "start");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1429")
     @Test
     @DisplayName("ensureRunning wraps state directory IOException in ResidentException")
     void ensureRunningWrapsIoExceptionInResidentException(@TempDir Path dir) throws IOException {
@@ -110,6 +115,7 @@ class ResidentLauncherLifecycleTest {
                 .hasCauseInstanceOf(FileAlreadyExistsException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1430")
     @Test
     @DisplayName("WCL-14 ensureRunning spawns a runnable resident jar and returns its address once published, within the deadline of the start command (a real start is not raced against a shorter time)")
     void ensureRunningSpawnsAndReturnsPublishedAddress(@TempDir Path dir) throws Exception {
@@ -127,6 +133,7 @@ class ResidentLauncherLifecycleTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1431")
     @Test
     @DisplayName("ensureRunning times out with a clear error when a live spawned resident never publishes its address")
     void ensureRunningTimesOutWhenSpawnedResidentNeverBecomesReady(@TempDir Path dir) throws Exception {
@@ -149,6 +156,7 @@ class ResidentLauncherLifecycleTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1432")
     @Test
     @DisplayName("WCL-15 ensureRunning retires an older build via /stop and starts the new build, within the deadline of the start command")
     void ensureRunningRetiresOlderBuildGracefullyAndStartsReplacement(@TempDir Path dir) throws Exception {
@@ -185,6 +193,7 @@ class ResidentLauncherLifecycleTest {
         assertThat(setup.state().addressFile()).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1433")
     @Test
     @DisplayName("WCL-16 ensureRunning forcibly destroys an older build that acknowledges /stop without exiting; the start that follows fails because its program ended, which no deadline overtakes")
     void ensureRunningForceDestroysStubbornOlderBuild(@TempDir Path dir) throws Exception {
@@ -197,6 +206,7 @@ class ResidentLauncherLifecycleTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1434")
     @Test
     @DisplayName("WCL-17 ensureRunning forcibly destroys an older build when /stop fails with ResidentException; the start that follows fails because its program ended, which no deadline overtakes")
     void ensureRunningForceDestroysUnreachableOlderBuild(@TempDir Path dir) throws Exception {
@@ -207,6 +217,7 @@ class ResidentLauncherLifecycleTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1435")
     @Test
     @DisplayName("awaitGone waits until a short-lived process exits and propagates thread interruption as ResidentException")
     void awaitGoneWaitsForExitAndHandlesInterruption(@TempDir Path dir) throws Exception {
@@ -231,6 +242,7 @@ class ResidentLauncherLifecycleTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1436")
     @Test
     @DisplayName("WCL-13 ensureRunning waits while another starter holds the startup lock and returns the address it publishes: the starter publishes during the first pause of the wait, on the clock of the test, and the wait ends with the next look")
     void ensureRunningReturnsAddressPublishedByLockHolder(@TempDir Path dir) throws Exception {

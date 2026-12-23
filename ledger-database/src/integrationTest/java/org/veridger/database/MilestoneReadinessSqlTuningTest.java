@@ -8,6 +8,8 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.support.DatabaseTest;
@@ -19,6 +21,7 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneStatus;
 
 /** Readiness counts per milestone in single-query joins across issue, spec, task, and criterion. */
+@VeridgerKind("INT")
 @DatabaseTest
 class MilestoneReadinessSqlTuningTest {
 
@@ -31,6 +34,7 @@ class MilestoneReadinessSqlTuningTest {
         seed = new Seed(ctx);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0342")
     @Test
     @DisplayName("every kind is counted per milestone, gate progress reflects MET/NOT_MET/COMPLETED, and includeInactive toggles CLOSED/ARCHIVED")
     void readinessCountsEachKindPerMilestone() {

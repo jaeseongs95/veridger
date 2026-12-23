@@ -13,9 +13,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.AttestationException.Reason;
 
 /** The one Ed25519 signature and base64url text of the module, and that the token and the JWS take both from it. */
+@VeridgerKind("UNIT")
 class Ed25519Test {
 
     private static final byte[] DATA = "signed bytes".getBytes(StandardCharsets.UTF_8);

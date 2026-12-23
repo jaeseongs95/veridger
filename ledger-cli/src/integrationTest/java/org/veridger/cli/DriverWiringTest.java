@@ -21,11 +21,14 @@ import org.veridger.cli.support.RequiresPosixPermissions;
 import org.veridger.cli.support.ScriptedSecretInput;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * CLI-027, CLI-028, CLI-032: the database beans exist only when a usable JDBC driver is registered, and the settings come
  * from the registration file and the secret store through {@code spring.config.import}.
  */
+@VeridgerKind("INT")
 @ExtendWith({ OutputCaptureExtension.class, CliExtension.class })
 class DriverWiringTest {
 
@@ -43,6 +46,7 @@ class DriverWiringTest {
         return path.toAbsolutePath().toString().replace('\\', '/');
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8975")
     @Test
     @DisplayName("CLI-027 / DRV-009 a registration whose jar does not exist (read through spring.config.import) is not a usable driver: grant is DRIVER_NOT_CONFIGURED (exit 1) naming driver-register, the reason is logged, no database bean is created")
     void unusableRegistrationIsRefused(Cli cli, CapturedOutput captured) throws IOException {
@@ -66,6 +70,7 @@ class DriverWiringTest {
         assertThat(captured.getAll()).contains("driver-register").contains("missing-driver.jar");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8976")
     @Test
     @RequiresPosixPermissions
     @DisplayName("CLI-028 secret-set still works when no driver is registered: exit 0, the secret is stored")
@@ -79,6 +84,7 @@ class DriverWiringTest {
         assertThat(Files.readString(secrets().resolve("common").resolve(PASSWORD_NAME))).isEqualTo(PASSWORD);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8977")
     @Test
     @RequiresPosixPermissions
     @DisplayName("CLI-032 with the default spring.config.import the secret store is read as a configtree: ledger.jdbc.password is in the environment and no output shows it")

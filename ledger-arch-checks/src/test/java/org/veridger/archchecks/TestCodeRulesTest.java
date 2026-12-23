@@ -16,6 +16,8 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Rules for the test code of every module, read from the sources: every source set but main, and the main part of the test
@@ -28,6 +30,7 @@ import org.junit.jupiter.api.Test;
  *       test JVM.</li>
  * </ul>
  */
+@VeridgerKind("UNIT")
 class TestCodeRulesTest {
 
     /** A pause of a fixed time by {@code Thread} (also as a method reference), {@code TimeUnit} or {@code LockSupport}. */
@@ -187,12 +190,14 @@ class TestCodeRulesTest {
         return problems;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5844")
     @Test
     @DisplayName("ARC-040 no test code pauses for a fixed time (Thread.sleep, TimeUnit sleep, LockSupport park) but the waits of the test platform; the stubs copied alone into a jar and the stop of a browser group are named with their number of pauses")
     void testsWaitForConditions() {
         assertThat(countsOff(PAUSE, PAUSES)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5845")
     @Test
     @DisplayName("ARC-041 a small test source that changes state of the whole JVM (system properties, default time zone or locale, standard streams, security providers, appenders or levels of a logger, drivers, default handlers) declares @Isolated or @ResourceLock")
     void smallTestsDeclareTheirChangesOfTheJvm() {
@@ -253,12 +258,14 @@ class TestCodeRulesTest {
         assertThat(found(DATABASE_TEST_GLOBALS, text)).hasSize(5);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5846")
     @Test
     @DisplayName("ARC-042 test code imports classes for ArchUnit through the test platform only (new ClassFileImporter in ArchitectureRules alone), which imports a package tree once per test JVM")
     void classesAreImportedThroughThePlatform() {
         assertThat(countsOff(IMPORTER, IMPORTERS)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5847")
     @Test
     @DisplayName("ARC-040 the pause rule finds Thread.sleep, its method reference, a TimeUnit sleep and a park, and not Waits, a text literal, a text block, a comment or a line of a doc comment")
     void thePauseRuleFindsEveryForm() {
@@ -279,6 +286,7 @@ class TestCodeRulesTest {
                 "5: LockSupport.parkNanos(100);");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5848")
     @Test
     @DisplayName("ARC-041 the rule finds each change of the JVM and the declarations, and not a read of a property")
     void theStateRuleFindsEveryForm() {
@@ -300,6 +308,7 @@ class TestCodeRulesTest {
         assertThat(found(DECLARED, "@IsolatedSomething")).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5849")
     @Test
     @DisplayName("ARC-042 the import rule finds a new ClassFileImporter, and not the calls of the platform")
     void theImportRuleFindsTheImporter() {

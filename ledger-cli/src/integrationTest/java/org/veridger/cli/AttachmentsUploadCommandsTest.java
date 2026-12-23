@@ -23,6 +23,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.cli.attachment.PreparedFile;
 import org.veridger.cli.attachment.UploadClient;
@@ -43,6 +45,7 @@ import tools.jackson.databind.json.JsonMapper;
  * upload ticket of {@code artifact_begin} and nothing else: no MCP connection, no bearer token, no browser sign-in. A fake of
  * the transfer path of the server plays the staged uploads and records what the client sends.
  */
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class AttachmentsUploadCommandsTest {
 
@@ -141,6 +144,7 @@ class AttachmentsUploadCommandsTest {
                         server.order.indexOf(upload), "uploadId", upload.id, "uploadTicket", upload.ticket)).toList())));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8936")
     @Test
     @DisplayName("ATA-046: a bundle is planned locally and sent with the upload tickets alone, each file resumed at its server offset")
     void plansAndSendsABundleWithTheTicketsAlone(Cli cli) throws Exception {
@@ -192,6 +196,7 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8937")
     @Test
     void rejectsInconsistentBundleInputsBeforeConnecting(Cli cli) throws Exception {
         Path file = Files.writeString(tmp.resolve("content.txt"), "evidence");
@@ -299,6 +304,7 @@ class AttachmentsUploadCommandsTest {
         return mapper.writeValueAsString(Map.of("attachmentId", attachment, "files", List.of(first, second)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8938")
     @Test
     @DisplayName("ATA-046: attachments-send sends a multi-chunk file with the ticket, resuming from the server position")
     void sendsAMultiChunkFileAndResumes(Cli cli) throws Exception {
@@ -327,6 +333,7 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8939")
     @Test
     void aCompletedUploadIsDoneAndAMismatchedFileIsRefusedBeforeAnyChunk(Cli cli) throws Exception {
         byte[] hello = "hello".getBytes(StandardCharsets.UTF_8);
@@ -349,6 +356,7 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8940")
     @Test
     @DisplayName("a file of 0 bytes is sent as no chunk at all: the server refuses an empty chunk and seals the file at finish")
     void anEmptyFileIsSentAsNoChunk(Cli cli) throws Exception {
@@ -364,6 +372,7 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8941")
     @DisplayName("ATA-046: a refusal of the server is named and never retried")
     @Test
     void aRefusalOfTheServerIsNamedAndNeverRetried(Cli cli) throws Exception {
@@ -390,6 +399,7 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8942")
     @DisplayName("ATA-046: an interrupted chunk probes the server and either stops with resume coordinates or finds the file complete")
     @Test
     void anInterruptedChunkProbesTheServerAndEitherStopsWithResumeCoordinatesOrFindsTheFileComplete(Cli cli)
@@ -438,6 +448,7 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8943")
     @Test
     void anAnswerThatIsNotTheStatusOfAnUploadAndAnUnreachableServerAreFailedTransfers(Cli cli) throws Exception {
         byte[] content = "payload".getBytes(StandardCharsets.UTF_8);
@@ -458,6 +469,7 @@ class AttachmentsUploadCommandsTest {
                 .contains(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8944")
     @Test
     @DisplayName("the ticket is never an argument: --upload-ticket is refused, the ticket comes from a file or from the standard input")
     void theSingleFileSendTakesTheTicketFromAFileOrTheStandardInputOnly(Cli cli) throws Exception {
@@ -483,6 +495,7 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8945")
     @Test
     void aTicketFileThatIsMissingEmptyOrNotATicketIsRefusedWithoutShowingIt(Cli cli) throws Exception {
         Path data = write("data.bin", new byte[] {1});
@@ -512,6 +525,7 @@ class AttachmentsUploadCommandsTest {
                 "--oauth").code()).contains(ErrorCode.UNKNOWN_OPTION);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8946")
     @Test
     @DisplayName("a chunk that the server answers with 409 ARTIFACT_BUSY is sent again, and a server that stays busy stops the transfer with the advice to run the same command")
     void aBusyChunkIsRetriedAndAnEndlessBusyServerStopsTheTransfer(Cli cli) throws Exception {
@@ -553,6 +567,7 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8947")
     @Test
     @DisplayName("a 2xx answer that is far larger than an answer of the server is refused instead of read in full")
     void anAnswerThatIsTooLargeIsAFailedTransfer(Cli cli) throws Exception {
@@ -564,6 +579,7 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8948")
     @Test
     @DisplayName("a file that gets shorter or changes while it is being sent is refused, never sent as something else")
     void aFileThatChangesWhileItIsSentIsRefused(Cli cli) throws Exception {
@@ -621,6 +637,7 @@ class AttachmentsUploadCommandsTest {
         return json.append('}').toString();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8949")
     @Test
     @DisplayName("a status that leaves fields out is read with the defaults, and a probe that finds every byte staged is a success")
     void sparseStatusesAreReadWithTheDefaults(Cli cli) throws Exception {
@@ -667,6 +684,7 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8950")
     @Test
     @DisplayName("a bundle whose staged upload contradicts the file, or reports an impossible position, is refused before any chunk")
     void aBundleThatContradictsTheServerIsRefusedBeforeAnyChunk(Cli cli) throws Exception {

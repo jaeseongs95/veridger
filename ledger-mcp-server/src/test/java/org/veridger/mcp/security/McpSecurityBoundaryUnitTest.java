@@ -44,6 +44,8 @@ import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.HandlerExceptionResolver;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentUploadPolicy;
 import org.veridger.mcp.config.LedgerMcpProperties;
 import org.veridger.mcp.support.TestMcpProperties;
@@ -53,10 +55,12 @@ import org.veridger.mcp.support.TestMcpProperties;
  * replay of a body are tested once, in {@code BoundedBodyFilterTest} of ledger-web), {@link McpHttpExceptionAdvice},
  * {@link AgentTokenProvider}, and {@link TransportOriginAuthorization}.
  */
+@VeridgerKind("UNIT")
 class McpSecurityBoundaryUnitTest {
 
     private static final String VALID_TOKEN = "0123456789abcdef";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6755")
     @Test
     @DisplayName("RequestSizeFilter rejects malformed Content-Type and unsupported charsets with HttpMediaTypeNotSupportedException")
     void requestSizeFilterRejectsBadContentTypeAndCharset() throws Exception {
@@ -84,6 +88,7 @@ class McpSecurityBoundaryUnitTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6756")
     @Test
     @DisplayName("RequestSizeFilter enforces maxBytes when uploadPolicy is absent or manifestLimitKiB is at most 1024")
     void requestSizeFilterEffectiveLimitFallbackBranches() throws Exception {
@@ -159,6 +164,7 @@ class McpSecurityBoundaryUnitTest {
         assertThat(otherHeaders.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6757")
     @Test
     @DisplayName("McpHttpExceptionAdvice formats 413, MaxUploadSizeExceededException, non-ProblemDetail bodies, and 500 with traceId")
     void mcpHttpExceptionAdviceFormatsProblemsAndPreservesNonProblemBodies() {
@@ -221,6 +227,7 @@ class McpSecurityBoundaryUnitTest {
                 .containsEntry("traceId", fixedId.toString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6758")
     @Test
     @DisplayName("AgentTokenProvider validates token length without leaking secret, supports bearer tokens only, and authenticates constant-time")
     void agentTokenProviderBoundariesAndAuthentication() {
@@ -246,6 +253,7 @@ class McpSecurityBoundaryUnitTest {
                 .isInstanceOf(BadCredentialsException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6759")
     @Test
     @DisplayName("TransportOriginAuthorization permits absent or single allowed origin case-insensitively and denies disallowed or duplicate origins")
     void transportOriginAuthorizationBranches() {

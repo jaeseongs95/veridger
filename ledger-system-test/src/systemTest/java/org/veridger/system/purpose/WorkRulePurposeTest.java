@@ -20,10 +20,12 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.system.purpose.Owner.Input;
 import tools.jackson.databind.JsonNode;
 
 /** The rules of a project are read and confirmed in their current revision before the work goes on, as strictly as its owner says. */
+@VeridgerKind("E2E")
 @ShowsPurpose(Purpose.WORK_RULES)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class WorkRulePurposeTest {

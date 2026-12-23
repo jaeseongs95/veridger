@@ -22,6 +22,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.AttestationToken;
 import org.veridger.attestation.KeyBlock;
 import org.veridger.attestation.PublicKeys;
@@ -29,6 +31,7 @@ import org.veridger.hook.keys.KeyFolder;
 import tools.jackson.databind.JsonNode;
 
 /** HK-028 (where the key folder is) and HK-029 (the host-key command). */
+@VeridgerKind("CLI")
 @ExtendWith(HookExtension.class)
 class HostKeyCommandTest {
 
@@ -54,6 +57,7 @@ class HostKeyCommandTest {
                 Arguments.argumentSet("blank both", " ", " ", none));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1349")
     @ParameterizedTest
     @MethodSource("folderCases")
     @DisplayName("HK-028 / HK-048 the key folder is LEDGER_HOOK_KEY_DIR if set and not blank, otherwise <user.home>/.veridger/host-keys; neither: no folder is named")
@@ -61,6 +65,7 @@ class HostKeyCommandTest {
         assertThat(KeyFolder.resolve(variable, home)).isEqualTo(expected);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1350")
     @ParameterizedTest
     @ValueSource(strings = {"keys", "./keys", "../keys", "keys/.."})
     @DisplayName("HK-028 / HK-048 a relative value of the variable is a Path that is not usable (Rejected), never resolved against the working directory")
@@ -69,6 +74,7 @@ class HostKeyCommandTest {
         assertThat(KeyFolder.of(Path.of(relative))).isInstanceOf(KeyFolder.Rejected.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1351")
     @Test
     @DisplayName("HK-028 / HK-048 a value that is no path at all is Rejected with the reason as cause, not an exception of the resolution")
     void aTextThatIsNoPathIsRejected() {
@@ -77,6 +83,7 @@ class HostKeyCommandTest {
         assertThat(((KeyFolder.Rejected) folder).cause()).isNotNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1352")
     @Test
     @DisplayName("HK-028 a blank folder text names no folder, and a null folder is refused")
     void aBlankTextNamesNoFolder() {
@@ -87,6 +94,7 @@ class HostKeyCommandTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1353")
     @Test
     @DisplayName("HK-028 the environment variable of the key folder is named LEDGER_HOOK_KEY_DIR")
     void variableName() {
@@ -143,6 +151,7 @@ class HostKeyCommandTest {
                 .orElseThrow(() -> new AssertionError("no private-key line in the key file")).substring("private-key=".length());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1354")
     @Test
     @DisplayName("HK-029 / HK-039 host-key <server> prints server, public-key and fingerprint (SHA-256 of the key's DER) as three lines, exit 0, empty stderr, which the registration side reads back as one block with the same server, public key and fingerprint; creates the key once, a second run prints the same")
     void printsThePublicKey(HookJar jar) throws IOException {
@@ -179,6 +188,7 @@ class HostKeyCommandTest {
         assertThat(Files.readAllBytes(file)).as("the key file is reused as it is").isEqualTo(bytes);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1355")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-029 the key that host-key prints is the key that signs: a token of a stamping run for any session verifies with the printed public key, and its keyId is the printed fingerprint")
@@ -194,6 +204,7 @@ class HostKeyCommandTest {
         assertThat(stamp.claims().keyId()).isEqualTo(block.fingerprint());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1356")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-029 the key created by a stamping run is the key that host-key prints afterwards: the command creates nothing new for a server that already has its key")
@@ -210,6 +221,7 @@ class HostKeyCommandTest {
         return Stream.of("ledger", "my.server_1-x", "A", "x".repeat(100));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1357")
     @ParameterizedTest
     @MethodSource("validServers")
     @DisplayName("HK-029 a valid server (1 to 100 characters of A-Z a-z 0-9 . _ -) is accepted and printed back")
@@ -225,6 +237,7 @@ class HostKeyCommandTest {
                 .map(server -> Arguments.argumentSet("[" + server.length() + "] " + server.strip(), server));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1358")
     @ParameterizedTest
     @MethodSource("invalidServers")
     @DisplayName("HK-029 an invalid server (empty, space, slash, newline, 101 characters ...) exits 2: nothing on stdout, one line on stderr, no key created")
@@ -248,6 +261,7 @@ class HostKeyCommandTest {
                 Arguments.argumentSet("host-key with three operands", (Object) new String[] {"host-key", "ledger", "a", "b"}));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1359")
     @ParameterizedTest
     @MethodSource("wrongArgumentCounts")
     @DisplayName("HK-029 host-key with no server or with more than one operand is a usage error: exit 2, the usage on stderr, nothing on stdout, no key created")
@@ -259,6 +273,7 @@ class HostKeyCommandTest {
         assertThat(fixture.keyDirectory()).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1360")
     @ParameterizedTest
     @ValueSource(strings = {"keys", "./keys", "../keys", "~/keys", "keys/.."})
     @DisplayName("HK-036 host-key with a relative key folder exits 2 with FOLDER_UNAVAILABLE and creates nothing")
@@ -276,6 +291,7 @@ class HostKeyCommandTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1361")
     @Test
     @DisplayName("HK-029 a key folder that is a plain file: nothing on stdout, one line on stderr without key material, exit 2")
     void failsWhenTheKeyFolderIsAFile(HookFixture fixture) throws IOException {

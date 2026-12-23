@@ -19,6 +19,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.application.support.CountingFiles;
 import org.veridger.application.support.Fields;
@@ -39,11 +41,13 @@ import org.veridger.domain.error.InfrastructureException;
  * Verifies correctness and records empirical metrics for v4.2.0 application-layer performance improvements:
  * batched write throughput, single-pass O(S) attachment streaming, and zero-clone integer fast-path canonicalization.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class PerformanceBenchmarkTest {
 
     private static final Logger LOG = LoggerFactory.getLogger(PerformanceBenchmarkTest.class);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8489")
     @Test
     @DisplayName("PERF-APP-01: 50-op ledger_batch completes atomically with bulk ID/history/receipt flush and replays idempotently")
     void batch50OperationsAndIdempotentReplay(Scenario s) {
@@ -82,6 +86,7 @@ class PerformanceBenchmarkTest {
                 String.format(java.util.Locale.ROOT, "%.2f", replayMs));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8490")
     @Test
     @DisplayName("PERF-APP-02: AttachmentStore.stream decrypts multi-segment files in a single linear O(S) pass and catches corruption")
     void attachmentStreamSinglePassMatchesBytesAndDetectsCorruption() throws IOException {
@@ -125,6 +130,7 @@ class PerformanceBenchmarkTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8491")
     @Test
     @DisplayName("PERF-APP-03: ArgumentsDigest zero-clone canonicalization and integer fast-path preserve exact canonical output")
     void argumentsDigestFastPathMatchesCanonicalization() {

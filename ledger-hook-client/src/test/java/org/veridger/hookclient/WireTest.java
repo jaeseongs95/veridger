@@ -15,12 +15,16 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** (wire): what travels between the light client and the resident program. */
+@VeridgerKind("UNIT")
 class WireTest {
 
     private final Wire wire = new Wire();
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2444")
     @Test
     @DisplayName("a call and an answer survive the wire byte for byte: Korean words, an empty input, every byte value, three output streams")
     void roundTrip() throws IOException {
@@ -57,6 +61,7 @@ class WireTest {
         return bytes.toByteArray();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2445")
     @Test
     @DisplayName("a request that lies about its sizes is refused before anything is allocated: too many words, a negative or huge length, a body that ends early, bytes after the end")
     void refusesWhatIsOutsideTheLimits() throws IOException {
@@ -80,6 +85,7 @@ class WireTest {
         assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(new byte[2]))).isInstanceOf(IOException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2446")
     @Test
     @DisplayName("the limit of the standard input is far above the largest attachment chunk (349528 characters) and the limit of the request holds the words and the lengths")
     void limitsAreSane() {
@@ -167,6 +173,7 @@ class WireTest {
                 .isNotInstanceOf(Wire.LimitExceededException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2443")
     @Test
     @DisplayName("HookCall, HookAnswer, and ResidentAddress enforce content-based equality, hashCode, and secret redaction")
     void recordEqualityAndResidentSecret() {

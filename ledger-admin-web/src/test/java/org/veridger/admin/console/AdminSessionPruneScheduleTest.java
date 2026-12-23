@@ -18,10 +18,14 @@ import org.springframework.scheduling.concurrent.SimpleAsyncTaskScheduler;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.scheduling.config.ScheduledTaskRegistrar;
 import org.springframework.util.ErrorHandler;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.AdminSessionPruner;
 
+@VeridgerKind("UNIT")
 class AdminSessionPruneScheduleTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0302")
     @Test
     @DisplayName("AdminSessionPruneSchedule registers fixed-delay cleanup task, invokes prune service, and configures error handlers")
     void configuresPruneTaskAndErrorHandlers() {

@@ -15,6 +15,8 @@ import java.util.Set;
 import java.util.TreeSet;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 
@@ -24,6 +26,7 @@ import org.veridger.cli.UsageException;
  * constraints must keep: a refusal names the option and never the value, the message of every constraint is the name of an
  * option, and of several wrong options the first in the order of the options is named.
  */
+@VeridgerKind("UNIT")
 class DeployParametersTest {
 
     /** A text that no refusal may show; it is part of a wrong value of each option below. */
@@ -37,6 +40,7 @@ class DeployParametersTest {
         return values;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6279")
     @Test
     @DisplayName("CLI-PRN-06 a wrong value that holds a secret-looking marker is refused naming the option, and neither the arguments, the message nor the cause chain of the refusal holds the marker")
     void aValueIsNeverEchoed() {
@@ -64,6 +68,7 @@ class DeployParametersTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6280")
     @Test
     @DisplayName("CLI-PRN-06 when several options are wrong the one that comes first in the order of the options is named, whatever order the validator visits them in")
     void theFirstWrongOptionIsNamed() {
@@ -102,6 +107,7 @@ class DeployParametersTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6281")
     @Test
     @DisplayName("CLI-PRN-06 the validator itself and the platform: every violation of a record that is wrong in every option has the name of an option as its message, and each such name is among the options; a good record has none")
     void everyConstraintNamesAnOption() {
@@ -126,6 +132,7 @@ class DeployParametersTest {
                 DeployOptions.ADMIN_PORT, DeployOptions.MCP_HOST, DeployOptions.ADMIN_HOST);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6282")
     @Test
     @DisplayName("RUN-006 the option for the long text type is gone: it is no option of the installer commands, and no record field or option constant is left for it")
     void run006_noOptionForTheLongTextType() {

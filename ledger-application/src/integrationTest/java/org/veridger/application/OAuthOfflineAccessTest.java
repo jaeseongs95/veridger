@@ -8,6 +8,8 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthProtocolError;
 import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.application.oauth.OAuthTokenService.TokenOutcome;
@@ -19,11 +21,13 @@ import org.veridger.application.support.Scenario;
  * at a refresh that keeps it. A request without it gets an access token alone; the scope of the response says what was
  * granted.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthOfflineAccessTest {
 
     private static final String REDIRECT = "https://client.example.test/cb";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8443")
     @Test
     @DisplayName("OAP-04: an authorization for mcp:tools alone issues no refresh token")
     void withoutOfflineAccessNoRefreshToken(Scenario s, @TempDir Path keys) {
@@ -37,6 +41,7 @@ class OAuthOfflineAccessTest {
                 .isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8444")
     @Test
     @DisplayName("OAP-04: a code exchange that narrows the scope to mcp:tools issues no refresh token")
     void narrowedAtTheExchangeNoRefreshToken(Scenario s, @TempDir Path keys) {
@@ -46,6 +51,7 @@ class OAuthOfflineAccessTest {
         assertThat(issued.refreshToken()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8445")
     @Test
     @DisplayName("OAP-04: with offline_access the exchange and every refresh that keeps it rotate a refresh token; a refresh that narrows it away rotates the presented one and issues none")
     void withOfflineAccessRefreshTokensRotate(Scenario s, @TempDir Path keys) {

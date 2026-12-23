@@ -19,6 +19,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.apptest.TestCases;
@@ -49,10 +51,12 @@ import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
 
+@VeridgerKind("UNIT")
 class BatchLockPlannerBoundaryUnitTest {
 
     private static final Instant T0 = Instant.parse("2026-12-16T00:00:00Z");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5830")
     @Test
     @DisplayName("BatchLockPlanner pins milestones in canonical order across Deliverable, Link, TestCaseSave, TestScope, TestWaiver, and null-target Verification")
     void pinsMilestonesAcrossAllTestAndDeliverableBatchOps() {
@@ -146,6 +150,7 @@ class BatchLockPlannerBoundaryUnitTest {
         verify(rows).pinProject(ProjectId.of("p1"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5831")
     @Test
     @DisplayName("BatchLockPlanner throws CONCURRENT_MODIFICATION when relation kind direction lock fails")
     void throwsConcurrentModificationWhenHoldDirectionFails() {

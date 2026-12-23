@@ -15,6 +15,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.database.repository.IdAllocator;
@@ -38,6 +40,7 @@ import org.veridger.domain.value.AuthorId;
  * each session, the narrowing by search, host, project and scope, the counts of the whole list, and the aggregates of the live
  * grants. Each test gives its sessions a host and its grants authors of its own, so that what other tests left does not matter.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class SessionListQueryTest {
 
@@ -93,6 +96,7 @@ class SessionListQueryTest {
                 .map(row -> row.session().author()).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0148")
     @Test
     @DisplayName("a page is a keyset page of the latest generation of each session in alias order (the author where there is no alias); a deleted session is not listed")
     void keysetPageOfTheLatestGenerations() {
@@ -134,6 +138,7 @@ class SessionListQueryTest {
                 .doesNotContain(deleted, closedLast);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0147")
     @Test
     @DisplayName("the narrowing: search in any case with % and _ literal, the exact host, a live grant on a project, a live grant of a scope, both in one grant, an empty list passes none")
     void narrowing() {
@@ -193,6 +198,7 @@ class SessionListQueryTest {
         assertThat(sessions.countListedByHost()).containsEntry(host, 3).containsEntry(other, 1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0146")
     @Test
     @DisplayName("the live grants of the sessions of a page by key, as of a moment")
     void grantAggregates() {

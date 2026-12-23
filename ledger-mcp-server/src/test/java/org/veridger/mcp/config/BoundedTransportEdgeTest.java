@@ -63,6 +63,8 @@ import org.springframework.util.unit.DataSize;
 import org.springframework.web.servlet.function.HandlerFunction;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.mcp.oauth.OAuthEndpointPolicy;
 import org.veridger.mcp.support.TestMcpProperties;
@@ -75,6 +77,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Unit tests covering boundary, error, SSE stream, keep-alive, eviction, capacity reclamation, and shutdown race
  * branches of {@link BoundedStreamableServerTransportProvider} and {@link McpTransportConfiguration}.
  */
+@VeridgerKind("UNIT")
 class BoundedTransportEdgeTest {
 
     private final JsonMapper rawMapper = JsonMapper.builder().build();
@@ -82,6 +85,7 @@ class BoundedTransportEdgeTest {
     private final TransportFixture fixture = new TransportFixture(rawMapper);
     private final ServerResponse.Context sseContext = () -> List.of(new JacksonJsonHttpMessageConverter(rawMapper));
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6664")
     @Test
     @DisplayName("the constructor wires the settings and the router function, and refuses unusable session settings")
     void constructorValidationAndSpringWiring() {
@@ -111,6 +115,7 @@ class BoundedTransportEdgeTest {
                 .hasMessageContaining("positive");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6665")
     @Test
     @DisplayName("GET, POST, and DELETE reject blank session IDs and POST rejects Accept missing application/json")
     void rejectsBlankSessionIdsAndIncompletePostAccept() throws Exception {
@@ -135,6 +140,7 @@ class BoundedTransportEdgeTest {
         assertThat(dispatch(transport, deleteBlankSession).statusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6666")
     @Test
     @DisplayName("notifyClients delivers to listening sessions and isolates IllegalStateException and McpError failures")
     void notifyClientsDeliversAndIsolatesFailures() throws Exception {
@@ -171,6 +177,7 @@ class BoundedTransportEdgeTest {
         verify(healthy).sendNotification("notifications/tools/list_changed", Map.of("revision", 7));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6667")
     @Test
     @DisplayName("closeGracefully isolates session close failures and closes remaining active sessions")
     void closeGracefullyIsolatesSessionCloseFailures() throws Exception {
@@ -201,6 +208,7 @@ class BoundedTransportEdgeTest {
         verify(ok).closeGracefully();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6668")
     @Test
     @DisplayName("evictIdleSessions keeps fresh and in-flight sessions and handles close errors on evicted sessions")
     void evictIdleSessionsPreservesInFlightAndHandlesCloseErrors() throws Exception {
@@ -266,6 +274,7 @@ class BoundedTransportEdgeTest {
         assertThat(sseFailure.get()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6669")
     @Test
     @DisplayName("reclaimCapacity evicts oldest disconnected candidate and also reclaims idle-expired open streams")
     void reclaimCapacitySelectsOldestAndReclaimsIdleExpiredOpenStreams() throws Exception {
@@ -318,6 +327,7 @@ class BoundedTransportEdgeTest {
         assertThat(transport.activeSessionCount()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6670")
     @Test
     @DisplayName("initialize racing with closeGracefully closes newly created session and returns 503")
     void initializeRacingWithShutdownClosesSessionAndReturns503() throws Exception {
@@ -337,6 +347,7 @@ class BoundedTransportEdgeTest {
         verify(racingSession).closeGracefully();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6671")
     @Test
     @DisplayName("GET SSE replays events for Last-Event-ID, skips blank Last-Event-ID, and closes stream on complete, timeout, and error")
     void getSseReplayAndAsyncLifecycleCallbacks() throws Exception {
@@ -395,6 +406,7 @@ class BoundedTransportEdgeTest {
                 .hasMessageContaining("already closed");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6672")
     @Test
     @DisplayName("POST handles JSONRPCResponse 202, SSE error frames with and without jsonRpcError, message IDs, unmarshalFrom, closeGracefully, IOException, and async error")
     void postResponseAndSseTransportErrorAndHelperPaths() throws Exception {
@@ -485,6 +497,7 @@ class BoundedTransportEdgeTest {
         assertThat(asyncErrResp.getContentAsString()).doesNotContain("suppressed after error");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6673")
     @Test
     @DisplayName("keepAlive scheduler pings only listening SSE sessions and releases the stream when ping fails")
     void keepAliveSchedulerPingsListeningSessionAndReleasesOnFailure() throws Exception {
@@ -601,6 +614,7 @@ class BoundedTransportEdgeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6674")
     @Test
     @DisplayName("idle sweep continues after a transient exception and an unstarted SSE POST does not leak inFlight")
     void idleSweepSurvivesExceptionAndUnstartedSseDoesNotLeakInFlight() throws Exception {
@@ -655,6 +669,7 @@ class BoundedTransportEdgeTest {
         assertThat(transport.activeSessionCount()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6675")
     @Test
     @DisplayName("evictIdleSessions isolates synchronous closeGracefully RuntimeException and closes remaining expired sessions")
     void evictIdleSessionsIsolatesSynchronousCloseRuntimeException() throws Exception {
@@ -681,6 +696,7 @@ class BoundedTransportEdgeTest {
         verify(healthy).closeGracefully();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6676")
     @Test
     @DisplayName("POST SSE callback completes cleanly without invoking session when session is closed before stream starts")
     void postSseCompletesCleanlyWhenSessionClosedBeforeStreamStarts() throws Exception {

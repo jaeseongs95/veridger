@@ -11,6 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.LedgerTestContext;
 
@@ -18,6 +19,7 @@ import org.veridger.database.support.LedgerTestContext;
  * The refresh of the planner statistics runs as the application account, which owns no table: without the right MAINTAIN
  * PostgreSQL only warns and skips the ANALYZE, so the statement ends without a failure and nothing is refreshed.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class PlannerStatisticsTest {
 

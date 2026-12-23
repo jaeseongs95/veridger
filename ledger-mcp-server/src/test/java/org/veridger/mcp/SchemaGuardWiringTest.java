@@ -9,6 +9,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.driver.LedgerDataSourceConfiguration;
 import org.veridger.database.schema.LedgerSchemaGuardConfiguration;
 import org.veridger.database.schema.SchemaGuard;
@@ -22,8 +24,10 @@ import org.veridger.mcp.config.ProductionDatabaseConfiguration;
  * ({@code SchemaMigratorTest}, {@code SchemaGuardRefusalTest}); the tests of this module run on the test schema and so
  * leave the production configuration out.
  */
+@VeridgerKind("UNIT")
 class SchemaGuardWiringTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6584")
     @Test
     @DisplayName("SCH-010: the server's database configuration imports the schema guard next to the data source, and it is a configuration of the packages that the application scans")
     void sch010_theServerImportsTheGuard() {
@@ -36,6 +40,7 @@ class SchemaGuardWiringTest {
                 .startsWith(LedgerMcpServerApplication.class.getPackageName() + ".");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6585")
     @Test
     @DisplayName("SCH-010: the guard is made with the context, not after it: a schema that is not up to date fails the creation of its bean, so no web server of the application is started")
     void sch010_theGuardFailsTheContextWhileItIsStarting() {

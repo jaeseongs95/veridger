@@ -15,6 +15,8 @@ import java.util.concurrent.Future;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAccessTokenCodec;
 import org.veridger.application.oauth.OAuthKeyAdminService;
 import org.veridger.application.oauth.OAuthKeyAdminService.RetireOutcome;
@@ -50,6 +52,7 @@ import org.veridger.testing.database.LockWaits;
  * <p>OAP-20: a retirement writes one owner audit row ({@code OAUTH_KEY_RETIRED}); a refused retirement and a call for a
  * key retired before write none.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthKeyRetireTest {
 
@@ -77,6 +80,7 @@ class OAuthKeyRetireTest {
                 .map(OAuthSigningKey::keyId).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8435")
     @Test
     @DisplayName("OAP-09: a retired key verifies its earlier tokens for one access-token lifetime, then leaves the verification and the JWKS; a token it signed after its retirement is refused")
     void retiredKeyVerifiesItsTokensForOneLifetime(Scenario s, @TempDir Path first, @TempDir Path second) {
@@ -119,6 +123,7 @@ class OAuthKeyRetireTest {
                 .listVerifyingKeys(LIFETIME))).extracting(OAuthKeyStore.JwkKey::kid).doesNotContain(old.keyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8436")
     @Test
     @DisplayName("OAP-09: the startup leaves a retired key file out, makes a new key when only retired ones are on disk, and keeps the retired row")
     void startupLeavesRetiredKeysOut(Scenario s, @TempDir Path keys) {
@@ -146,6 +151,7 @@ class OAuthKeyRetireTest {
         assertThat(again).extracting(LoadedKey::keyId).containsExactly(fresh.keyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8437")
     @Test
     @DisplayName("OAP-09: the active key, an unknown key, a blank and a too long id are refused and change nothing")
     void refusals(Scenario s, @TempDir Path keys) {
@@ -167,6 +173,7 @@ class OAuthKeyRetireTest {
                 ValidationCode.VALIDATION_FAILED)).reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8438")
     @Test
     @DisplayName("OAP-09: a key whose state another transaction changes while the retirement waits for its row is refused as CONCURRENT_MODIFICATION")
     void concurrentStateChangeIsRefused(Scenario s, @TempDir Path first, @TempDir Path second) throws Exception {
@@ -207,6 +214,7 @@ class OAuthKeyRetireTest {
                 .param("kid", old.keyId()).query(String.class).single()).isEqualTo("retired_at=" + old.createdAt());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8439")
     @Test
     @DisplayName("OAP-20: a retirement writes one owner audit row; the active key, an unknown key and a key retired before write none")
     void retirementIsAuditedOnce(Scenario s, @TempDir Path first, @TempDir Path second) {

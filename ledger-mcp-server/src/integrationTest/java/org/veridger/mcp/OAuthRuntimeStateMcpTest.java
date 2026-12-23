@@ -27,6 +27,8 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthConsentService;
 import org.veridger.application.oauth.OAuthConsentService.ApprovalHandoff;
 import org.veridger.application.oauth.OAuthConsentService.ApproveCommand;
@@ -51,6 +53,7 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code OFF}) without restart, including existing token preservation across {@code OFF -> ON} and static agent-token
  * continuity.
  */
+@VeridgerKind("INT")
 @McpServerTest
 @TestPropertySource(properties = {
     "ledger.test.context=mcp-oauth-runtime-state",
@@ -90,6 +93,7 @@ class OAuthRuntimeStateMcpTest {
     @Autowired
     private JsonMapper json;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0568")
     @Test
     @DisplayName("PAUSED rejects new DCR and code exchange while keeping refresh/access tokens live; OFF returns 404 and rejects OAuth bearer while preserving data for ON")
     void pausedAndOffTransitionsWithoutRestart(RawHttp http) throws Exception {

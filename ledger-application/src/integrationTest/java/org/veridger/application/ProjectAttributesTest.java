@@ -9,6 +9,8 @@ import java.util.Map;
 import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -32,6 +34,7 @@ import org.veridger.testing.TestOwners;
  * Project attributes: the values of a project (one main kind of several, the test flags and their defaults), the definitions the
  * owner keeps, the attribute columns of a common code, and the count of projects by main kind.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class ProjectAttributesTest {
 
@@ -44,6 +47,7 @@ class ProjectAttributesTest {
                 .items().getFirst();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8502")
     @Test
     @DisplayName("PAT-01: a project without values reads the defaults (tests off, gate on); set replaces each named attribute, the first kind is main, the version rises and the owner audit names attr=value")
     void valuesAndDefaults(Scenario s) {
@@ -77,6 +81,7 @@ class ProjectAttributesTest {
         assertThat(view(s).testsEnabled()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8503")
     @Test
     @DisplayName("PAT-02: an unknown attribute or code, a second value of a single attribute, a name given twice and a stale version are refused and write nothing")
     void refusals(Scenario s) {
@@ -98,6 +103,7 @@ class ProjectAttributesTest {
         assertThat(attributes.of(s.projectId()).stored()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8504")
     @Test
     @DisplayName("PAT-03: a new project takes its attributes with the add; the owner defines a text attribute, retires it, and cannot change the format of a system attribute")
     void addAndDefinitions(Scenario s) {
@@ -140,6 +146,7 @@ class ProjectAttributesTest {
                 ValidationReason.UNKNOWN_VALUE, name);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8505")
     @Test
     @DisplayName("PAT-04: the attribute columns of a code: atrb01 of PROJECT_KIND is Y or N, a column the group does not declare takes any text, a blank clears and a missing list keeps")
     void codeAttributes(Scenario s) {
@@ -166,6 +173,7 @@ class ProjectAttributesTest {
         assertThat(view.attributes()).isEqualTo(Map.of("atrb01", "Y"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8506")
     @Test
     @DisplayName("PAT-05: the stats of the whole ledger count every project once by its main kind, the projects without one as unspecified; a project's stats have no such count")
     void statsByKind(Scenario s) {

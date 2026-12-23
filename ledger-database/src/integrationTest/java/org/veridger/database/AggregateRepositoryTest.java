@@ -63,10 +63,13 @@ import org.veridger.domain.value.Sha256;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * REPO-006 to REPO-008 and round trip of every aggregate through the real schema.
  */
+@VeridgerKind("INT")
 @LedgerDataJdbcTest
 class AggregateRepositoryTest {
 
@@ -119,6 +122,7 @@ class AggregateRepositoryTest {
         seed = new Seed(context);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0084")
     @Test
     void roundTripOfTheVersionedAggregates() {
         Project project = seed.project();
@@ -157,6 +161,7 @@ class AggregateRepositoryTest {
         assertThat(criteria.findByProjectIdAndMilestoneIdAndCode(project.id(), criterion.milestoneId(), "C1")).isPresent();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0086")
     @DisplayName("REPO-006: created by is stamped on insert and never rewritten")
     @Test
     void repo006_createdByIsStampedOnInsertAndNeverRewritten() {
@@ -174,6 +179,7 @@ class AggregateRepositoryTest {
         assertThat(updates).noneMatch(s -> s.toLowerCase().contains("case_seq"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0085")
     @DisplayName("REPO-007: a write without an actor fails loudly")
     @Test
     void repo007_aWriteWithoutAnActorFailsLoudly() {
@@ -185,6 +191,7 @@ class AggregateRepositoryTest {
                 .hasStackTraceContaining("no actor is bound");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0083")
     @DisplayName("REPO-008: stale update fails and the version grows by one")
     @Test
     void repo008_staleUpdateFailsAndTheVersionGrowsByOne() {
@@ -200,6 +207,7 @@ class AggregateRepositoryTest {
         assertThat(issues.findById(issue.id()).orElseThrow().version()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0087")
     @Test
     void historyReceiptsDeliverablesCasesTokensAndGrantsRoundTrip() {
         Project project = seed.project();

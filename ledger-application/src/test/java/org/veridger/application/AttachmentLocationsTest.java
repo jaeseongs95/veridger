@@ -27,7 +27,10 @@ import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("UNIT")
 class AttachmentLocationsTest {
 
     private static final OwnerIdentity OWNER = mock(OwnerIdentity.class);
@@ -39,6 +42,7 @@ class AttachmentLocationsTest {
     private final UploadStagingRepository uploads = mock(UploadStagingRepository.class);
     private final OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1240")
     @Test
     void refusesUnsafeOrUnavailableDirectoriesBeforeChangingTheSelection() throws Exception {
         Path directory = root.resolve("attachments");
@@ -60,6 +64,7 @@ class AttachmentLocationsTest {
         verifyNoInteractions(repository, uploads, audit);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1239")
     @Test
     void preservesEarlierLocationsAndSkipsAnUnchangedSelection() throws Exception {
         Path directory = root.resolve("attachments");

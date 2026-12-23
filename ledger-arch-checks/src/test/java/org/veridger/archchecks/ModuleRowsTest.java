@@ -36,6 +36,8 @@ import org.veridger.mcp.tool.ToolAdapter;
 import org.veridger.testing.SourceRules;
 import org.springframework.context.MessageSource;
 import org.springframework.context.annotation.Bean;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ArchitectureRules;
 
 /**
@@ -43,6 +45,7 @@ import org.veridger.testing.ArchitectureRules;
  * ARC-016), the tool adapters (ARC-021, ARC-023), the build (ARC-028), the schema (ARC-030) and the hook module (ARC-034). The rule
  * of each row that the product keeps differently is in the evidence of the row, not here.
  */
+@VeridgerKind("UNIT")
 class ModuleRowsTest {
 
     private static final JavaClasses ALL_MAIN = ArchitectureRules.productionClasses("org.veridger");
@@ -62,6 +65,7 @@ class ModuleRowsTest {
 
     // ---- ARC-014 / ARC-016: exceptions ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1724")
     @Test
     @DisplayName("ARC-014: every exception class of the domain is a LedgerException, and no main code decides on the text of getMessage()")
     void arc014_exceptionsAreLedgerExceptionsAndNoCodeReadsTheirText() throws IOException {
@@ -81,6 +85,7 @@ class ModuleRowsTest {
         assertThat(decisions).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1726")
     @Test
     @DisplayName("ARC-016: exactly one MessageSource bean is declared in the main code, and no exception of the ledger or of the command line tool takes a free text")
     void arc016_oneMessageSourceAndNoLiteralInTheExceptionsOfTheProduct() {
@@ -110,6 +115,7 @@ class ModuleRowsTest {
                 .filter(method -> method.isAnnotatedWith(MCP_TOOL)).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1723")
     @Test
     @DisplayName("ARC-021: every @McpTool method is a method of a ToolAdapter bean that calls the application, and no adapter reaches a repository, the database module or JDBC")
     void arc021_theAdaptersCallTheApplicationAndNothingBelowIt() {
@@ -135,6 +141,7 @@ class ModuleRowsTest {
                 && parameterized.getActualTypeArguments()[0] == String.class;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1727")
     @Test
     @DisplayName("ARC-023: @CommonCode is applied only to a text (a String or a patch of a String) and only with a group of CodeGroup")
     void arc023_commonCodeIsOnlyOnTextsWithAGroup() {
@@ -176,6 +183,7 @@ class ModuleRowsTest {
 
     // ---- ARC-028: the build ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1725")
     @Test
     @DisplayName("ARC-028: the one module convention plugin of build-logic sets the Java 25 toolchain and -Werror for every module; no module script changes the toolchain or switches -Werror off for its own code")
     void arc028_javaTwentyFiveAndWerrorOnEveryModule() throws IOException {
@@ -216,6 +224,7 @@ class ModuleRowsTest {
         assertThat(problems).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1728")
     @Test
     @DisplayName("ARC-028: every library of the version catalog that is not a BOM carries a comment line with its reason, and no module script names a library with a version of its own")
     void arc028_everyVersionedLibraryHasItsReason() throws IOException {
@@ -257,6 +266,7 @@ class ModuleRowsTest {
 
     // ---- ARC-030: the schema ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6033")
     @Test
     @DisplayName("ARC-030: only the database module and ledger-cli reference the migrator, the file applier and the grant applier; the two servers hold only the startup guard and apply no DDL")
     void arc030_onlyTheCliAppliesTheSchema() throws IOException {
@@ -286,6 +296,7 @@ class ModuleRowsTest {
 
     // ---- ARC-034: the hook module ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1729")
     @Test
     @DisplayName("ARC-034: the hook module reaches no module of the ledger server or of the database, and its clients are an enum of the three clients, not three trees of code")
     void arc034_theHookIsOneModuleForThreeClients() {

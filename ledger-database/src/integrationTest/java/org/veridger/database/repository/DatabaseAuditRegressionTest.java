@@ -28,6 +28,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.WorkRuleReadRepository.RuleVerRow;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.LedgerTestContext;
@@ -80,6 +82,7 @@ import org.veridger.domain.workrule.WorkRuleSetState;
  * portable numeric reading in {@code OAuthSettingRepository}, batch work-rule/grant lookups, and affected-project code
  * counting.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class DatabaseAuditRegressionTest {
 
@@ -160,6 +163,7 @@ class DatabaseAuditRegressionTest {
         runs.applyResults(pid, msId, run, results, seq, at);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7428")
     @Test
     @DisplayName("AttentionSql enforces linked_seq on relinked cases, honors waivers, and keeps local failures visible after CI runs when test_ci_gate=N")
     void attentionSqlChecksLinkedSeqWaiversAndNonCiLatestOutcome() {
@@ -233,6 +237,7 @@ class DatabaseAuditRegressionTest {
                 .isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0262")
     @Test
     @DisplayName("AttentionSql ignores post-completion CI failures when test_ci_gate=N and surfaces them only when test_ci_gate=Y")
     void attentionSqlIgnoresCiFailuresWhenCiGateIsOff() {
@@ -578,6 +583,7 @@ class DatabaseAuditRegressionTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0261")
     @Test
     @DisplayName("OAuthSettingRepository.readRow handles BigDecimal, Long, Integer, and null JDBC column types")
     void oauthSettingRepositoryReadsPortableNumbers() throws SQLException {
@@ -612,6 +618,7 @@ class DatabaseAuditRegressionTest {
         assertThat(row2.pruneRetentionSec()).isEqualTo(3600);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0263")
     @Test
     @DisplayName("WorkRuleReadRepository, GrantStateRepository, and ProjectAttrRepository batch helpers return exact aggregates")
     void batchHelpersReturnExactResults() {

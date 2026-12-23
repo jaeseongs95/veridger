@@ -19,6 +19,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.WriteGate;
@@ -69,6 +71,7 @@ import org.veridger.testing.TestOwners;
 /**
  * Edge, hierarchy-move, project-version, and optimistic-locking tests for {@link SaveOperation} and {@link Rows}.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class SaveAndRowsEdgeTest {
 
@@ -133,6 +136,7 @@ class SaveAndRowsEdgeTest {
         verify(tasks, never()).findByIdKey(any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8910")
     @Test
     @DisplayName("Save validates expected_version, missing project_id, milestone on edit, and links milestones on author and admin create")
     void saveValidationAndMilestoneCreationPaths(Scenario s) {
@@ -183,6 +187,7 @@ class SaveAndRowsEdgeTest {
                 ValidationReason.EXISTS_ONLY_FOR, "create");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8911")
     @Test
     @DisplayName("Save checks explicit spec ID canonical/ahead/duplicate rules, refuses an issued ID a planted row holds, issue code clearing, and criterion/task moves")
     void saveExplicitSpecIdsIssueCodeClearingAndMoves(Scenario s) {
@@ -274,6 +279,7 @@ class SaveAndRowsEdgeTest {
                 ValidationReason.REQUIRED_FOR_CRITERION);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8912")
     @Test
     @DisplayName("Spec hierarchy move locks projects in both canonical directions and handles concurrent move retries")
     void specHierarchyMoveOrderingAndConcurrentPinRetries(Scenario s) {
@@ -350,6 +356,7 @@ class SaveAndRowsEdgeTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8913")
     @Test
     @DisplayName("Rows resolves targets, rejects missing rows, checks versions, and translates stale saves to VERSION_CONFLICT")
     void rowsLookupVersionAndOptimisticLockingCoverage(Scenario s) {

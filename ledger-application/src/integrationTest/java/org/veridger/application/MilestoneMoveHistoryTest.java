@@ -10,6 +10,8 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
@@ -30,9 +32,11 @@ import org.veridger.testing.TestOwners;
  * {@code ledger_batch(op=milestone)}: one {@code UNLINK} row per milestone, with the name of the milestone as the value before and the
  * project of the milestone as its project.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class MilestoneMoveHistoryTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8375")
     @Test
     @DisplayName("a task moved to another project records one UNLINK history row per milestone it leaves, in the form of an op=milestone unlink")
     void aTaskMoveRecordsTheUnlinkOfEachMilestone(Scenario s) {
@@ -64,6 +68,7 @@ class MilestoneMoveHistoryTest {
         assertThat(linksOf(s, moved.id())).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8376")
     @Test
     @DisplayName("a spec moved by a batch records the UNLINK history row of the milestone it leaves with the write of the move")
     void aBatchSpecMoveRecordsTheUnlinkOfItsMilestone(Scenario s) {

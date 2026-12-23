@@ -20,6 +20,8 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ConflictCode;
 
 /**
@@ -27,6 +29,7 @@ import org.veridger.domain.error.ConflictCode;
  * what the build settings and the guides say about the speed and the limits of the build (BLD-CC-01, BLD-CC-03, BLD-LIM-01,
  * BLD-DOC-01). The files are read as text from the root of the repository.
  */
+@VeridgerKind("UNIT")
 class RepositoryTreeRowsTest {
 
     private static final Path ROOT = BuildScriptRulesTest.repoRoot();
@@ -116,6 +119,7 @@ class RepositoryTreeRowsTest {
         return Optional.empty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6034")
     @Test
     @DisplayName("ARC-026: the tree holds no *.mjs file and none of the removed 1.x paths, and no script, unit text or build file runs node, npm or dbhub")
     void theOneXToolchainIsGoneFromTheTree() {
@@ -186,6 +190,7 @@ class RepositoryTreeRowsTest {
         return keys;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6035")
     @Test
     @DisplayName("M1X-004: the body has no REQUEST_ID_LEGACY (no constant, no message in either language, no mention anywhere in a main source), no ReceiptOrigin, and V2__history_and_receipts.sql has no column origin and no legacy_ref")
     void theOneXReceiptsAreGoneFromTheBody() {
@@ -220,6 +225,7 @@ class RepositoryTreeRowsTest {
 
     // ---- BLD-CC-01 -----------------------------------------------------------------------------------------------------
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6036")
     @Test
     @DisplayName("BLD-CC-01: gradle.properties sets org.gradle.configuration-cache=true, org.gradle.caching=true and org.gradle.parallel=true, and its org.gradle.jvmargs line is the one of the repository")
     void theBuildSpeedIsSwitchedOnInGradleProperties() {
@@ -306,6 +312,7 @@ class RepositoryTreeRowsTest {
                 .map(RepositoryTreeRowsTest::relative).sorted().toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6037")
     @Test
     @DisplayName("BLD-CC-03: no task action of a build script or of a convention plugin of build-logic (@TaskAction, doFirst, doLast) reads project, subprojects, configurations, rootProject or a Configuration or TaskProvider, and the path of the PostgreSQL driver jar reaches the test JVM through an argument provider, not through a task action")
     void noTaskActionReadsTheBuild() {
@@ -366,6 +373,7 @@ class RepositoryTreeRowsTest {
         return guides;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6038")
     @Test
     @DisplayName("BLD-LIM-01: no limit of a machine (workers, daemon, file watching, toolchain download, foojay, the three ledger.test limits) is set in gradle.properties, settings.gradle.kts or a build script, the three limits are read from a Gradle property that has no default, and the guides give them as command arguments and advise no --rerun-tasks, -x, --no-daemon or --stop")
     void noLimitOfAMachineIsARepositorySetting() {
@@ -475,6 +483,7 @@ class RepositoryTreeRowsTest {
         return spans;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6039")
     @Test
     @DisplayName("BLD-DOC-01: the section on the build speed of the development guide, in English and in Korean, says that the configuration cache, the build cache and parallel execution are on by default in gradle.properties, that the tests of the modules that use the database always run and are never taken from the build cache, and that the limits of a machine are command arguments, not repository settings; the code spans of the two languages are the same set")
     void theGuideTellsTheBuildSpeed() {
@@ -493,6 +502,7 @@ class RepositoryTreeRowsTest {
                 .contains("저장소 설정이 아니므로").contains("명령 인자로 줍니다");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6040")
     @Test
     @DisplayName("filesUnder skips __pycache__ directories containing binary .pyc bytecode files")
     void filesUnderSkipsPycacheBytecodeDirectories(@org.junit.jupiter.api.io.TempDir Path dir) throws IOException {

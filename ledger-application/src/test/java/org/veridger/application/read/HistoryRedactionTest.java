@@ -16,6 +16,7 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.read.HistoryRedaction.Shown;
 import org.veridger.database.repository.EntityLookupRepository;
@@ -31,6 +32,7 @@ import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.ProjectId;
 import tools.jackson.databind.json.JsonMapper;
 
+@VeridgerKind("UNIT")
 class HistoryRedactionTest {
 
     private static final Set<ProjectId> READABLE = Set.of(ProjectId.of("here"));

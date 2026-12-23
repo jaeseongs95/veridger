@@ -25,6 +25,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.FileProtection.Exposure;
 import org.veridger.testing.files.InMemoryFileSystem.Account;
 import org.veridger.testing.files.InMemoryFileSystem.Node;
@@ -35,6 +36,7 @@ import org.veridger.testing.files.InMemoryFileSystem;
  * permissions, the ACL that the caller names where there are ACLs (the accounts are looked up there only), a refusal where there is
  * neither.
  */
+@VeridgerKind("UNIT")
 class PrivateFolderTest {
 
     private static final String REF = "org.veridger.files.PrivateFolderTest.";
@@ -55,7 +57,7 @@ class PrivateFolderTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.InMemoryViewsTest.privateFolderOnPosix()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2291")
     @DisplayName("POSIX: a missing folder is made rwx------ and is private, an existing private one is used as it is, an open one is "
             + "reported with its mode and not changed; no account is looked up")
     void onPosix() throws IOException {
@@ -76,7 +78,7 @@ class PrivateFolderTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.InMemoryViewsTest.privateFolderOnAcl()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2297")
     @DisplayName("ACL: a missing folder is made with the ACL of the caller and an existing one gets it, and nothing is reported")
     void onAcl() throws IOException {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL)) {
@@ -96,6 +98,7 @@ class PrivateFolderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5927")
     @Test
     @DisplayName("ACL: what the folder still grants beyond the entries the caller named is reported: another account, more than its "
             + "entry allows, or an account that the caller only denied; an empty ACL is reported as such")
@@ -120,7 +123,7 @@ class PrivateFolderTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "aFileSystemWithNeitherIsRefused(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2276")
     @DisplayName("a file system with neither POSIX permissions nor ACLs is refused before anything is made or looked up")
     void aFileSystemWithNeitherIsRefused(@TempDir Path temp) {
         Path folder = temp.resolve("schema-update");
@@ -136,6 +139,7 @@ class PrivateFolderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5928")
     @Test
     @DisplayName("a reparse point and a regular file are refused on either kind, before the ACL is looked up or anything changes")
     void aReparsePointOrAFileIsRefused() {
@@ -159,7 +163,7 @@ class PrivateFolderTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "aMissingFolderIsMadePrivate(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2280")
     @DisplayName("on the host a missing folder is made private: rwx------ without a lookup where there are modes, the named ACL where "
             + "there are ACLs")
     void aMissingFolderOfTheHost(@TempDir Path temp) throws IOException {
@@ -179,7 +183,7 @@ class PrivateFolderTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "anExistingFolderGetsTheAcl(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2279")
     @DisplayName("on an ACL host an existing folder gets the named ACL in place of what it had and is private afterwards")
     void anExistingFolderOfAnAclHost(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(FilesFixtures.hostKind() == FileKind.ACL, "ACLs are replaced on a file system with ACLs only");
@@ -192,7 +196,7 @@ class PrivateFolderTest {
     }
 
     @Test
-    @VeridgerCase(testRef = REF + "anExistingOpenFolderIsRefused(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2278")
     @DisplayName("on a POSIX host an existing folder that group or other can reach is reported with its mode and not changed; a "
             + "private one passes")
     void anExistingOpenFolderOfAPosixHost(@TempDir Path temp) throws IOException {

@@ -23,6 +23,8 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.servlet.FlashMap;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -49,6 +51,7 @@ import tools.jackson.databind.json.JsonMapper;
  * which the browser prints ({@code --dump-dom}). Nothing is sent to a server: {@code fetch} answers only the pages the test
  * gave it, and a form the scripts let through is stopped and recorded.
  */
+@VeridgerKind("INT")
 @AdminTest
 @TestPropertySource(properties = "ledger.admin.oauth.enabled=true")
 class GrantsOAuthScriptTest {
@@ -179,6 +182,7 @@ class GrantsOAuthScriptTest {
     @TempDir
     private Path work;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7699")
     @Test
     @DisplayName("GRX-10: at 1280 by 800 the list and the detail of the selected session sit side by side without a horizontal scroll, ten rows are on the first screen and Tab reaches the second session within twelve stops; the focus is on the title of the detail; the dangerous actions are in the folded danger zone")
     void grx10_desktopLayoutAndKeyboard() throws Exception {
@@ -226,6 +230,7 @@ class GrantsOAuthScriptTest {
         assertThat(result.get("revokeClass").asString()).contains("danger");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7700")
     @Test
     @DisplayName("GRX-11: the deletion of a session asks again in a dialog whose focus starts on Cancel; the confirm button stays off until the name of the session is typed, also while a Korean IME composes it (Enter is held back), and the form sends the name and the page to come back to; Cancel gives the focus back to the button; the editor of a project gives its first input the focus, goes to the revocation of the project and back")
     void grx11_dialogsAndTypedConfirmation() throws Exception {
@@ -332,6 +337,7 @@ class GrantsOAuthScriptTest {
                 result.get("focusBackOn"), result.get("focusLog")).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7701")
     @Test
     @DisplayName("GRX-12: at 390 by 844 the list is one column without a horizontal scroll, five rows are on the first screen and Tab reaches the second session within twelve stops; a selected session shows its detail in place of the list, and the link back to the list brings the same narrowing back with the focus on the row of that session")
     void grx12_phoneListDetailAndBack() throws Exception {
@@ -392,6 +398,7 @@ class GrantsOAuthScriptTest {
         assertThat(back.get("hostAfterBack").asString()).isEqualTo(fixture.host());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7702")
     @Test
     @DisplayName("GRX-13: the OAuth console at 1280 and at 390: no horizontal scroll; the credentials of a new confidential client take the focus and close only once the secret is stored, then the focus is on the client list; the revocation of a client asks again with the focus on Cancel and stays off until the name of the client is typed")
     void grx13_oauthConsoleSecretAndRevocation() throws Exception {
@@ -451,6 +458,7 @@ class GrantsOAuthScriptTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7703")
     @Test
     @DisplayName("Reopening #modal-edit-client after 400 recovery clears stale error banners, field errors, aria-invalid, and -error aria-describedby tokens; focus returns to trigger once or falls back when disabled")
     void oauthEditModalClearsRecoveryErrorsOnReopenAndRestoresFocusOnce() throws Exception {

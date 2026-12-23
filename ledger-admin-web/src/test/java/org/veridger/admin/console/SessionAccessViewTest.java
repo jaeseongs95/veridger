@@ -11,6 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.console.SessionAccessView.GroupCell;
 import org.veridger.admin.console.SessionAccessView.ProjectGrantRow;
 import org.veridger.admin.console.SessionAccessView.SessionCard;
@@ -21,6 +22,7 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.ProjectId;
 
 /** What the permission table of a session says of the grants the session holds. */
+@VeridgerKind("UNIT")
 class SessionAccessViewTest {
 
     private static final String AUTHOR = "claude:table";

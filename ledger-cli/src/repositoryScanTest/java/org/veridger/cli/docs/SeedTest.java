@@ -34,11 +34,14 @@ import org.veridger.seed.SeedDigest;
 import org.veridger.seed.SeedSources;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.util.StreamUtils;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * SET-001 to SET-004, SET-006, SET-015, SET-053: the text source of the seed, the seed the build packed from it, and what the
  * seed and the product SQL must not hold. The sources are read from the repository (the root is passed in by the build).
  */
+@VeridgerKind("UNIT")
 class SeedTest {
 
     private static final List<String> CATEGORIES = List.of("ARC", "CON", "DAT", "DENY", "DIAG", "DOC", "EXC", "GATE", "HOST",
@@ -91,6 +94,7 @@ class SeedTest {
         return SeedBundle.ofDirectory(Repository.resolve(SOURCES.toString().replace('\\', '/')));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6207")
     @Test
     @DisplayName("SET-001 the text source has exactly the 14 categories, each with both names and both descriptions, in the format and the limits of the ledger")
     void set001_theTextSource() {
@@ -111,6 +115,7 @@ class SeedTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6208")
     @Test
     @DisplayName("SET-002 the seed packed by the build holds the same 14 codes and texts as the text source, active, sorted in the order of the file, and gives the very rows the H2 file of the seed gave (the pinned digest)")
     void set002_theBundle() {
@@ -126,6 +131,7 @@ class SeedTest {
         assertThat(bundle.digest()).isEqualTo(SeedDigest.of(text)).isEqualTo(PINNED_DIGEST);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6209")
     @Test
     @DisplayName("SET-003 the seed holds the install defaults and no other name: instance-name, mcp-port, admin-port, in the order of their names as the H2 file of the seed gave them")
     void set003_theInstallDefaults() {
@@ -162,6 +168,7 @@ class SeedTest {
         return files;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6210")
     @Test
     @DisplayName("SET-004 the seed holds no secret and no name of an environment of its own: no secret word, no URL with credentials, no long random value, no provider, cloud or SSH host name")
     void set004_noSecretAndNoEnvironment() throws IOException {
@@ -215,6 +222,7 @@ class SeedTest {
         assertThat(Repository.read("ledger-seed/build.gradle.kts")).doesNotContain("h2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6211")
     @Test
     @DisplayName("SET-015 the product SQL has no statement that lets an account use a schema and names no DBMS, and the guidance of setup is generic in both languages")
     void set015_noDbmsSpecificSql() throws IOException {

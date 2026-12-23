@@ -34,6 +34,7 @@ import javax.net.ssl.SSLHandshakeException;
 import org.apache.hc.core5.util.Timeout;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.database.repository.OidcTrustRepository;
 import tools.jackson.databind.json.JsonMapper;
@@ -42,6 +43,7 @@ import tools.jackson.databind.json.JsonMapper;
  * The HTTPS exchange of {@link HttpOidcKeySource} with a real server on the loopback address: the certificate must be trusted and
  * name the host of the URI, and every request goes to the address that was looked up and checked.
  */
+@VeridgerKind("UNIT")
 class HttpOidcKeySourceTlsTest {
 
     /** Reserved (RFC 2606): no resolver answers it, so only the given address can be the server reached. */

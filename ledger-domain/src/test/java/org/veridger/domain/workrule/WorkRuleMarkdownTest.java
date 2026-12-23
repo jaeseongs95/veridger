@@ -10,10 +10,12 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
 /** The Markdown of a work rule set. */
+@VeridgerKind("UNIT")
 class WorkRuleMarkdownTest {
 
     /** Two rules of one set: neither has the optional texts, and the second overrides a rule of another set. */
@@ -42,7 +44,7 @@ class WorkRuleMarkdownTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.workrule.WorkRuleDomainBoundaryTest.markdownEmptyHeaderMalformedAndPrefixDiff()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2210")
     @DisplayName("WorkRuleMarkdown handles empty snapshots, null digest, malformed headers/UTF-8, and truncated diffs")
     void markdownEmptyHeaderMalformedAndPrefixDiff() {
         assertThat(WorkRuleMarkdown.parseLang("   ")).isEqualTo(WorkRuleMarkdown.LANG_EN);
@@ -90,7 +92,7 @@ class WorkRuleMarkdownTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.workrule.WorkRuleDomainTest.markdownDeterminismAndHeader()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2192")
     @DisplayName("Markdown renderer is deterministic, parses lang header, and locates first diff line")
     void markdownDeterminismAndHeader() {
         WorkRuleMarkdown.Snapshot snap = oneCompleteRule();

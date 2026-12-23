@@ -13,6 +13,8 @@ import java.util.concurrent.Callable;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.history.Change;
 import org.veridger.application.history.Snapshot;
 import org.veridger.application.read.DetailService;
@@ -39,6 +41,7 @@ import org.veridger.domain.error.ValidationException;
  * The ids of a task, spec or criterion on the PostgreSQL of the test PC: free text in any case, the refusal of ids that differ
  * only in case, the texts that may be empty, and the longer columns.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class FreeTextIdsTest {
 
@@ -53,6 +56,7 @@ class FreeTextIdsTest {
         return copy;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8231")
     @Test
     @DisplayName("an id of a task, spec or criterion that equals an existing one ignoring case is DUPLICATE_KEY naming the existing id; nothing is written; an unrelated id is created")
     void id04_caseCollisionsAreRefused(Scenario s) {
@@ -90,6 +94,7 @@ class FreeTextIdsTest {
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM task WHERE id_key = ?").param(task.toUpperCase(Locale.ROOT)).query(Long.class).single()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8232")
     @Test
     @DisplayName("two creates at the same moment that differ only in case (in two projects, so the write gate does not serialise them): exactly one succeeds, the other is DUPLICATE_KEY, one row stays, no raw exception reaches the caller")
     void id05_race(Scenario s) {
@@ -136,6 +141,7 @@ class FreeTextIdsTest {
         return value.toLowerCase(Locale.ROOT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8233")
     @Test
     @DisplayName("the history of a task is listed by the id as it was written and not by the same id in another case")
     void id07_historyByExactId(Scenario s) {
@@ -153,6 +159,7 @@ class FreeTextIdsTest {
         assertThat(other.items()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8234")
     @Test
     @DisplayName("a task created with purpose \"\" and success_condition \"   \" is accepted: both columns are NULL, the detail returns \"\", the history of the create holds no ''")
     void txt01_emptyTextsOfATask(Scenario s) {
@@ -169,6 +176,7 @@ class FreeTextIdsTest {
         assertThat(s.changes(created.historyId()).entries().values()).noneMatch(change -> "".equals(change.after()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8235")
     @Test
     @DisplayName("purpose, symptom and criterion_text have to be given on a create: absent or null is REQUIRED with the path of the field")
     void txt02_theFieldHasToBeGiven(Scenario s) {
@@ -195,6 +203,7 @@ class FreeTextIdsTest {
     private record Attempt(String entity, @Nullable String id, Map<String, ? extends @Nullable String> fields, String path) {
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8236")
     @Test
     @DisplayName("an edit that sets purpose to \"\" stores NULL, the history records [old, null] and before_data holds the old text; the same edit again changes nothing; the read returns \"\"")
     void txt03_editToEmpty(Scenario s) {
@@ -212,6 +221,7 @@ class FreeTextIdsTest {
         assertThat(s.bean(DetailService.class).task(task.id()).purpose()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8237")
     @Test
     @DisplayName("symptom and root_cause of an issue and criterion_text of a criterion may be set to \"\": NULL is stored, the history records the change, the read returns \"\"")
     void txt04_issueAndCriterionEmptyTexts(Scenario s) {
@@ -236,6 +246,7 @@ class FreeTextIdsTest {
                 .extracting(ListService.CriterionItem::criterionText).containsExactly("");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8238")
     @Test
     @DisplayName("a task is saved with an origin_ref of 9408 characters (a long imported value) and edited by it again; 20001 is MUST_BE_AT_MOST_CHARS (20000)")
     void len02_originReference(Scenario s) {
@@ -251,6 +262,7 @@ class FreeTextIdsTest {
         assertThat(((ValidationException) tooLong).issues().getFirst().reasonArgs()).containsExactly("20000");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8239")
     @Test
     @DisplayName("a criterion code of 200 and a check reference of 2000 characters are stored whole; 201 and 2001 are MUST_BE_AT_MOST_CHARS (200, 2000)")
     void len01_longerColumns(Scenario s) {

@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.DomainFixtures;
 import org.veridger.domain.Expect;
 import org.veridger.domain.model.HistoryEntry;
@@ -17,6 +18,7 @@ import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 
 /** DOM-045: the verification states, the review returns and the reversal of a return. */
+@VeridgerKind("UNIT")
 class LifecycleStateTest {
 
     private static final String REASON = "a reason of enough length";
@@ -36,7 +38,7 @@ class LifecycleStateTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ValueKnowledgeTest.verificationOfStoredStates()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2144")
     @DisplayName("DOM-045 verification state check across all entities")
     void verificationOfStoredStates() {
         assertThat(LifecycleState.isVerification(HistoryEntity.TASK, "VERIFIED")).isTrue();
@@ -60,7 +62,7 @@ class LifecycleStateTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ValueKnowledgeTest.reversalOfAReturnIsAReviewDecision()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2137")
     @DisplayName("the undoing of a return is a review decision, whatever the entity; a return goes back from the reported state to the "
             + "working one; a verifying or reported move by the reviewer involves verification, the author may not verify")
     void reversalOfAReturnIsAReviewDecision() {

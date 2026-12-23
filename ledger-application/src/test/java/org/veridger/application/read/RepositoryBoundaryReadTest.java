@@ -15,6 +15,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.HistoryService.HistoryView;
 import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.HistoryQueryRepository;
@@ -23,11 +25,13 @@ import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.domain.value.JsonDocument;
 
 /** The read types the callers pass and read instead of the types of the repositories, and how the services turn them. */
+@VeridgerKind("UNIT")
 class RepositoryBoundaryReadTest {
 
     private static final Instant FROM = Instant.parse("2026-11-07T00:00:00Z");
     private static final Instant UNTIL = Instant.parse("2026-11-08T00:00:00Z");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6026")
     @ParameterizedTest
     @EnumSource(DateRange.Column.class)
     @DisplayName("FUP-22: a date range reaches the repository as the query of the same column, bounds and order")
@@ -42,6 +46,7 @@ class RepositoryBoundaryReadTest {
                 .isEqualTo(new DateQuery(null, null, null, same, false));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6027")
     @Test
     @DisplayName("FUP-22: every column of the repository has a column of the range, and no range is the empty query, so the "
             + "cursors of the lists keep their filter digest")
@@ -56,6 +61,7 @@ class RepositoryBoundaryReadTest {
                         .cursorCriteria("key")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6028")
     @Test
     @DisplayName("FUP-23: the projects and milestones of a page of history rows come back as the application record, entry for "
             + "entry")

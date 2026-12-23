@@ -19,6 +19,8 @@ import org.veridger.cli.support.StoredSecrets;
 import org.veridger.cli.support.TestLedgerDatabase;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * CLI-012: no command prints or logs a secret. The database password and the bearer token are in the secret store, and the
@@ -26,6 +28,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
  * run in the ways that print the most (refusals, the debug log of Spring Boot). The captured standard streams, the logs and
  * what the commands printed are then searched for the three secrets.
  */
+@VeridgerKind("INT")
 @ExtendWith({ OutputCaptureExtension.class, CliExtension.class })
 class OutputSecrecyTest {
 
@@ -55,6 +58,7 @@ class OutputSecrecyTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9033")
     @Test
     @DisplayName("CLI-012 a command that is refused (no driver, a usage error, an unreachable MCP server) prints no password, no DSN password and no token, with and without --debug")
     void refusalsAndDebugLogsHoldNoSecret(Cli cli, CapturedOutput captured) {
@@ -76,6 +80,7 @@ class OutputSecrecyTest {
         assertNoSecret(captured, output);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9034")
     @Test
     @DisplayName("CLI-012 commands that succeed on a database (project-add, grants, codes) print no secret either")
     void successfulCommandsHoldNoSecret(Cli cli, CapturedOutput captured) {

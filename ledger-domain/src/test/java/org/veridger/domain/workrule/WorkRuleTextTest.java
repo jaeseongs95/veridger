@@ -10,10 +10,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
 /** The texts of a work rule. */
+@VeridgerKind("UNIT")
 class WorkRuleTextTest {
 
     private static void assertSingleReason(ValidationException e, String field, ValidationReason reason) {
@@ -23,7 +25,7 @@ class WorkRuleTextTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.workrule.WorkRuleDomainBoundaryTest.textValidationBoundaries()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2205")
     @DisplayName("WorkRuleText enforces required/blank/length bounds")
     void textValidationBoundaries() {
         assertThatThrownBy(() -> WorkRuleText.requiredTitle(null))
@@ -47,7 +49,7 @@ class WorkRuleTextTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.workrule.WorkRuleDomainTest.textBounds()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2196")
     @DisplayName("Text bounds enforce character counts and normalization")
     void textBounds() {
         assertThat(WorkRuleText.requiredTitle("a".repeat(200))).hasSize(200);

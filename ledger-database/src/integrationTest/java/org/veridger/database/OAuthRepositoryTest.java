@@ -13,6 +13,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.OAuthAuthCodeRepository;
@@ -35,6 +37,7 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.Sha256;
 
+@VeridgerKind("INT")
 @DatabaseTest
 class OAuthRepositoryTest {
 
@@ -57,6 +60,7 @@ class OAuthRepositoryTest {
         ids = ctx.bean(IdAllocator.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0161")
     @Test
     @DisplayName("OAUTH-DB-01: signing key metadata inserts, lists verifying keys, and transitions state atomically")
     void signingKeyLifecycle() {
@@ -78,6 +82,7 @@ class OAuthRepositoryTest {
         assertThat(signingKeys.findAllOrdered()).extracting(OAuthSigningKey::keyId).contains(kid);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0158")
     @Test
     @DisplayName("OAUTH-DB-02: OAuth client, handoff-to-code transition, single-use code consumption, rotation, revocation, and pruning")
     void clientCodeAndTokenFamilyLifecycle() {
@@ -189,6 +194,7 @@ class OAuthRepositoryTest {
         assertThat(clients.findByClientId(clientId).orElseThrow().revokedAt()).isEqualTo(START);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0162")
     @Test
     @DisplayName("MSC-05: capFamilyExpiry brings the expiry of a family forward to an earlier instant, never extends it, and leaves other families as they are")
     void capFamilyExpiryOnlyShortens() {
@@ -215,6 +221,7 @@ class OAuthRepositoryTest {
                 .isEqualTo(START.plusSeconds(900));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0159")
     @Test
     @DisplayName("MSC-06: a revoked family reads back with its reason and is neither touched nor revoked again; a refresh token reads back by its hash, an unknown hash finds nothing; the ordered list holds the family; a prune with no batch or with nothing before its cut-off removes nothing")
     void familyAndRefreshTokenReadsAndRefusals() {
@@ -250,6 +257,7 @@ class OAuthRepositoryTest {
         assertThat(tokens.findRefreshToken(tokenHash)).contains(token);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0156")
     @Test
     @DisplayName("MSC-10: the live families without an unused refresh token are the unrevoked, unexpired ones with no refresh token or only used ones, the latest expiry first and at most the limit; a family holds an unused refresh token only while one is not rotated")
     void liveFamiliesWithoutAnUnusedRefreshToken() {
@@ -285,6 +293,7 @@ class OAuthRepositoryTest {
                 .extracting(OAuthTokenFamily::familyId).containsExactly(none, usedOnly);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0160")
     @Test
     @DisplayName("oauth_auth_code persists client_state values up to 4096 characters and rejects 4097 characters")
     void authCodeClientStateAllowsUpTo4096CharsAndRejects4097() {
@@ -321,6 +330,7 @@ class OAuthRepositoryTest {
                 .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0157")
     @Test
     @DisplayName("updateMetadata updates name and redirect URIs only for a live MANUAL client, leaving credentials intact and refusing revoked, DCR, or missing clients")
     void updateMetadataOnlyUpdatesLiveManualClient() {

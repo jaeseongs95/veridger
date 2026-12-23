@@ -33,6 +33,8 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * LGN-004 and LGN-013: the three ways of presenting a credential, the admin token (bearer and form), the
@@ -41,6 +43,7 @@ import org.springframework.test.web.servlet.ResultActions;
  * not slept ({@link RecordingLoginDelay}), so a check that does not ask the budget, or does not give a success back, changes
  * what is recorded. Every test starts a new window (the test clock moves the ticker of the application).
  */
+@VeridgerKind("INT")
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, properties = {AdminTestSettings.TOKEN_PROPERTY,
     AdminTestSettings.AGENT_TOKEN_PROPERTY, "ledger.admin.lockout.global-max-failures=2",
@@ -107,6 +110,7 @@ class BudgetPathsTest {
         return browser.perform(post(browser, loginPath, csrf, loginBody(assertion))).andReturn().getResponse().getStatus();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7589")
     @Test
     @DisplayName("LGN-013 (a): two wrong one-time codes use the budget up (no delay for them), then the right token as a bearer is delayed and still logs in: the code path draws on the one budget")
     void lgn013_wrongCodesUseTheBudget() throws Exception {
@@ -120,6 +124,7 @@ class BudgetPathsTest {
         assertThat(since(start)).containsExactly(Duration.ZERO, Duration.ZERO, DELAY);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7590")
     @Test
     @DisplayName("LGN-013 (b): two wrong passkey assertions use the budget up, then the right token as a bearer is delayed and still logs in: the passkey path draws on the one budget")
     void lgn013_wrongAssertionsUseTheBudget() throws Exception {
@@ -132,6 +137,7 @@ class BudgetPathsTest {
         assertThat(since(start)).containsExactly(Duration.ZERO, Duration.ZERO, DELAY);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7591")
     @Test
     @DisplayName("LGN-013 (c): a right passkey sign-in gives its count back: three of them in a row (the budget is two) are never delayed, and nothing is delayed after them")
     void lgn013_aPasskeySuccessGivesTheBudgetBack() throws Exception {
@@ -145,6 +151,7 @@ class BudgetPathsTest {
         assertThat(since(start)).containsExactly(Duration.ZERO, Duration.ZERO, Duration.ZERO, Duration.ZERO);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7592")
     @Test
     @DisplayName("LGN-013 (d): a right one-time code gives its count back: three of them in a row are never delayed")
     void lgn013_aCodeSuccessGivesTheBudgetBack() throws Exception {
@@ -158,6 +165,7 @@ class BudgetPathsTest {
         assertThat(since(start)).containsExactly(Duration.ZERO, Duration.ZERO, Duration.ZERO, Duration.ZERO);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7593")
     @Test
     @DisplayName("LGN-016: the passkey sign-in is counted at the path of the framework's own matching: two wrong assertions at /login/%77ebauthn (a letter percent-encoded, which the framework reads as /login/webauthn) use the budget up like the plain path, and a bearer after them is delayed")
     void lgn013_aPercentEncodedPathIsCounted() throws Exception {

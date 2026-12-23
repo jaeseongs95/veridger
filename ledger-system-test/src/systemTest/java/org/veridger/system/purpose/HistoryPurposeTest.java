@@ -19,10 +19,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.system.purpose.Owner.Input;
 import tools.jackson.databind.JsonNode;
 
 /** The history tells who changed what and when, and what is written there stays as it was written. */
+@VeridgerKind("E2E")
 @ShowsPurpose(Purpose.HISTORY)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class HistoryPurposeTest {

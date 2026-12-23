@@ -17,6 +17,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.history.Change;
@@ -48,6 +50,7 @@ import org.veridger.domain.value.CriterionId;
 import org.veridger.testing.TestOwners;
 
 /** SVC-SAV-01 to SVC-SAV-19: save (creating and editing an issue, spec, task or criterion). */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class SaveTest {
 
@@ -63,6 +66,7 @@ class SaveTest {
         return copy;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8683")
     @Test
     @DisplayName("SVC-SAV-01: creating an issue writes the row and a CREATE history row with every given field")
     void sav01_createIssue(Scenario s) {
@@ -84,6 +88,7 @@ class SaveTest {
         assertThat(s.changes(result.historyId()).entries()).containsExactlyInAnyOrderEntriesOf(expected);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8684")
     @Test
     @DisplayName("SVC-SAV-02: an issue without severity needs one of the valid codes")
     void sav02_severityRequired(Scenario s) {
@@ -93,6 +98,7 @@ class SaveTest {
         assertThat(e.args()).containsExactly("issue.severity", "P1, P2, P3", "ISSUE_SEVERITY");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8685")
     @Test
     @DisplayName("SVC-SAV-02: an issue without category needs one of the active categories")
     void sav02_categoryRequired(Scenario s) {
@@ -101,6 +107,7 @@ class SaveTest {
         assertThat(e.details().get("valid")).contains("ARC");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8686")
     @Test
     @DisplayName("SVC-SAV-03: UNRATED is not allowed on a new issue")
     void sav03_unrated(Scenario s) {
@@ -110,6 +117,7 @@ class SaveTest {
         assertThat(e.details()).containsEntry("valid", List.of("P1", "P2", "P3"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8687")
     @ParameterizedTest
     @ValueSource(strings = {"BGU", "RETIRED"})
     @DisplayName("SVC-SAV-04: an unknown or an inactive category on a new issue")
@@ -119,6 +127,7 @@ class SaveTest {
                 ValidationCode.CODE_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8688")
     @Test
     @DisplayName("SVC-SAV-04: an edit may not change a category to an inactive one")
     void sav04_editToInactive(Scenario s) {
@@ -127,6 +136,7 @@ class SaveTest {
                 Map.of("category", "RETIRED"))), ValidationCode.CODE_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8689")
     @Test
     @DisplayName("SVC-SAV-04: an unrelated edit of a row that holds a retired category is allowed")
     void sav04_retiredCategoryStaysOnUnrelatedEdits(Scenario s) {
@@ -143,6 +153,7 @@ class SaveTest {
         assertThat(Objects.requireNonNull(s.issue(i.id()).category()).value()).isEqualTo(category);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8690")
     @Test
     @DisplayName("SVC-SAV-05: an edit bumps the version and the time and records only the changed fields")
     void sav05_edit(Scenario s) {
@@ -159,6 +170,7 @@ class SaveTest {
                 new Change("i", "new title")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8691")
     @Test
     @DisplayName("SVC-SAV-06: a stale expected version names both versions")
     void sav06_versionConflict(Scenario s) {
@@ -169,6 +181,7 @@ class SaveTest {
         assertThat(e.args()).containsExactly("issue", i.id(), "7", "2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8692")
     @Test
     @DisplayName("SVC-SAV-07: an edit needs an id")
     void sav07_idRequired(Scenario s) {
@@ -176,6 +189,7 @@ class SaveTest {
                 Map.of("title", "x"))), "id", ValidationReason.REQUIRED_TO_EDIT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8693")
     @Test
     @DisplayName("SVC-SAV-07: an unknown id")
     void sav07_unknownId(Scenario s) {
@@ -183,6 +197,7 @@ class SaveTest {
                 Map.of("title", "x"))), LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8694")
     @Test
     @DisplayName("SVC-SAV-07: the id of another kind of entity")
     void sav07_idOfAnotherEntity(Scenario s) {
@@ -191,6 +206,7 @@ class SaveTest {
                 Map.of("title", "x"))), LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8695")
     @Test
     @DisplayName("SVC-SAV-08: an edit with identical values changes nothing and writes no history")
     void sav08_nothingChanges(Scenario s) {
@@ -202,6 +218,7 @@ class SaveTest {
         assertThat(s.issue(i.id()).version()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8696")
     @Test
     @DisplayName("E-14 / SVC-SAV-09: an issue cannot move to another project")
     void sav09_projectMove(Scenario s) {
@@ -215,6 +232,7 @@ class SaveTest {
                 "code", "criterion_text", "summary", "acceptance_criteria", "priority", "parent_id");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8697")
     @ParameterizedTest
     @MethodSource("keysOfAnotherEntity")
     @DisplayName("SVC-SAV-10: a key that belongs to another entity is refused and named")
@@ -227,6 +245,7 @@ class SaveTest {
         assertThat(s.issueCountInProject()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8698")
     @Test
     @DisplayName("SVC-SAV-10: a key of another entity in a batch is refused with fields.<key> and op_index")
     void sav10_unknownKeyInABatchText(Scenario s) {
@@ -240,6 +259,7 @@ class SaveTest {
         assertThat(s.issueCountInProject()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8699")
     @Test
     @DisplayName("SVC-SAV-11: owner_actor_id must be an author id")
     void sav11_owner(Scenario s) {
@@ -250,6 +270,7 @@ class SaveTest {
         assertThat(Objects.requireNonNull(s.issue(ok.id()).ownerActorId()).value()).isEqualTo("codex:owner1");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8700")
     @Test
     @DisplayName("SVC-SAV-12: a task starts PLANNED at version 1, an edit moves updated_at")
     void sav12_task(Scenario s) {
@@ -264,6 +285,7 @@ class SaveTest {
         assertThat(s.task(t.id()).updatedAt()).isEqualTo(Instant.parse("2026-11-05T13:00:00Z"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8701")
     @Test
     @DisplayName("SVC-SAV-13: a criterion starts UNKNOWN at version 1, an edit bumps the version only")
     void sav13_criterion(Scenario s) {
@@ -277,6 +299,7 @@ class SaveTest {
         assertThat(edited.version()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8702")
     @Test
     @DisplayName("SVC-SAV-14: a criterion key (project, milestone, code) is unique")
     void sav14_duplicateCriterion(Scenario s) {
@@ -285,6 +308,7 @@ class SaveTest {
                 s.criterionId("2"), s.criterionFields("r1", "c1"))), ConflictCode.DUPLICATE_KEY);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8703")
     @Test
     @DisplayName("SVC-SAV-15: a create in an unknown project is refused as one in a project without a grant")
     void sav15_unknownProject(Scenario s) {
@@ -292,6 +316,7 @@ class SaveTest {
                 with(s.issueFields("i"), "project_id", "nowhere"))), TrustCode.SESSION_NOT_GRANTED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0031")
     @ParameterizedTest
     @ValueSource(ints = {9, 1001})
     @DisplayName("SVC-SAV-16: a reason outside 10..1000 characters leaves no receipt")
@@ -341,6 +366,7 @@ class SaveTest {
                 "criterion".equals(entity) ? s.criterionId("1") : null, fields));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8704")
     @ParameterizedTest
     @MethodSource("tooLongFields")
     @DisplayName("SVC-SAV-17: a field over its limit is refused before any SQL write")
@@ -351,6 +377,7 @@ class SaveTest {
         assertThat(s.ctx().spy().statements()).noneMatch(sql -> sql.stripLeading().toUpperCase().startsWith("INSERT"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8705")
     @Test
     @DisplayName("SVC-SAV-18: ids of different kinds of entity do not collide")
     void sav18_separateKinds(Scenario s) {
@@ -361,6 +388,7 @@ class SaveTest {
         assertThat(s.issue(i.id()).title()).isEqualTo("i");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8706")
     @Test
     @DisplayName("SVC-SAV-19: an edit by another author keeps created_by and records the editor")
     void sav19_createdByIsKept(Scenario s) {

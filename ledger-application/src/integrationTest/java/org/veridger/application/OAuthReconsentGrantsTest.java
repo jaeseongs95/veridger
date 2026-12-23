@@ -13,6 +13,7 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.oauth.OAuthConsentService;
@@ -27,6 +28,7 @@ import org.veridger.domain.model.SessionGrant;
 import org.veridger.testing.TestOwners;
 
 /** A consent for an author that holds permissions already adds the missing ones and leaves the live ones as they are. */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthReconsentGrantsTest {
 

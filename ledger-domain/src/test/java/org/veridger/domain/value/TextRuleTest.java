@@ -10,6 +10,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.DomainFixtures;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.ValidationCode;
@@ -26,6 +27,7 @@ import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.rule.DeliverableTarget;
 
 /** DOM-029, DOM-033: the limits and the normalization of the free texts. */
+@VeridgerKind("UNIT")
 class TextRuleTest {
 
     private static ValidationIssue onlyIssue(Throwable failure) {
@@ -42,7 +44,7 @@ class TextRuleTest {
 
     @DisplayName("DOM-029: in-range text passes and out-of-range text fails VALIDATION_FAILED; Korean text counts characters")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ValuesTest.dom029_limitsAtTheBoundaries()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2226")
     void dom029_limitsAtTheBoundaries() {
         for (TextRule rule : new TextRule[] {TextRule.TITLE, TextRule.SYMPTOM, TextRule.ROOT_CAUSE, TextRule.SUMMARY,
                 TextRule.ACCEPTANCE_CRITERIA, TextRule.PURPOSE, TextRule.SUCCESS_CONDITION, TextRule.ORIGIN_QUOTE,
@@ -74,7 +76,7 @@ class TextRuleTest {
 
     @DisplayName("DOM-029: the shortest value, the blank value and the path of a limit failure")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ValuesTest.dom029_shortestBlankAndPathOfTheLimits()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2228")
     void dom029_shortestBlankAndPathOfTheLimits() {
         assertThat(TextRule.TITLE.required("x")).isEqualTo("x");
         assertThat(TextRule.TITLE.required("x".repeat(300))).hasSize(300);
@@ -128,7 +130,7 @@ class TextRuleTest {
 
     @DisplayName("DOM-033: text normalisation")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ValuesTest.dom033_textNormalisation()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2229")
     void dom033_textNormalisation() {
         for (String blank : new @Nullable String[] {"", "   ", null}) {
             assertThat(TextRule.SOURCE_QUOTE.optional(blank)).isNull();
@@ -161,7 +163,7 @@ class TextRuleTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.EmptyTextTest.theOriginReferenceHoldsALongImportedValue()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2152")
     void theOriginReferenceHoldsALongImportedValue() {
         assertThat(TextRule.ORIGIN_REF.max()).isEqualTo(20000);
         assertThat(TextRule.ORIGIN_REF.optional("o".repeat(9408))).hasSize(9408);
@@ -170,7 +172,7 @@ class TextRuleTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.EmptyTextTest.theLimitsLeaveRoomForImportedValues()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2155")
     void theLimitsLeaveRoomForImportedValues() {
         assertThat(TextRule.CRITERION_CODE.max()).isEqualTo(200);
         assertThat(TextRule.CHECK_REF.max()).isEqualTo(2000);
@@ -184,7 +186,7 @@ class TextRuleTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.EmptyTextTest.aStoredNameHoldsTheRuleExactlyWhenRequiredKeepsIt()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2154")
     @DisplayName("A stored milestone name holds the rule exactly when required() would store it unchanged")
     void aStoredNameHoldsTheRuleExactlyWhenRequiredKeepsIt() {
         for (String name : new String[] {"1.0", "v 1.0", "m".repeat(100), "\uD83D\uDE80".repeat(100)}) {
@@ -198,7 +200,7 @@ class TextRuleTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.TextRuleNormalizedTest.normalizedIsTheNormalizationOfOptional()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2262")
     @DisplayName("normalized strips Unicode white space of a trimmed field as optional does, keeps an untrimmed field and checks no length")
     void normalizedIsTheNormalizationOfOptional() {
         String padded = "　  v1.0 " + Character.toString(0x3164) + "　";

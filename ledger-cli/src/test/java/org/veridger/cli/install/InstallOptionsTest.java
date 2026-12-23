@@ -18,6 +18,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.FieldSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.UsageException;
@@ -26,6 +27,7 @@ import org.veridger.cli.support.RecordingOutput;
 import org.veridger.release.ReleaseOptionVectors;
 import org.veridger.testing.DirectoryLinks;
 
+@VeridgerKind("UNIT")
 class InstallOptionsTest {
 
     private static final InstallOptions.DefaultsSource DEFAULTS = new InstallOptions.DefaultsSource() {

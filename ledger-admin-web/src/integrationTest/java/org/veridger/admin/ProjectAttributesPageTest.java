@@ -23,11 +23,14 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.util.MultiValueMap;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The project attributes on the console: the page of the definitions ({@code /project-attributes}), the attribute inputs of the
  * project forms and the attribute columns of the common code form.
  */
+@VeridgerKind("INT")
 @AdminTest
 class ProjectAttributesPageTest {
 
@@ -48,6 +51,7 @@ class ProjectAttributesPageTest {
                 .query(String.class).list();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7833")
     @Test
     @DisplayName("PAT-ADM-01: the definitions page lists the system attributes directly at /project-attributes, in Korean too, while /projects hides the management button")
     void listsTheDefinitions() throws Exception {
@@ -59,6 +63,7 @@ class ProjectAttributesPageTest {
         assertThat(page(browser, "/projects", "en")).doesNotContain("href=\"/project-attributes\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7834")
     @Test
     @DisplayName("PAT-ADM-02: the owner adds a text attribute on the page and it is stored with its labels; a name that is not in the format is refused with the name input marked and nothing stored")
     void addsADefinition() throws Exception {
@@ -79,6 +84,7 @@ class ProjectAttributesPageTest {
                 .isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7835")
     @Test
     @DisplayName("PAT-ADM-03: the add form of a project carries its kinds (the chosen main one first) and the test switch; the edit form replaces them; a kind that is no code is refused and the project is not added")
     void projectFormsCarryTheAttributes() throws Exception {
@@ -105,6 +111,7 @@ class ProjectAttributesPageTest {
                 .isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7836")
     @Test
     @DisplayName("PAT-ADM-04: the code form shows ten attribute inputs and stores the columns it is sent (atrb01 of a project kind is Y or N); a form without them keeps the values")
     void codeFormCarriesTheAttributeColumns() throws Exception {
@@ -132,6 +139,7 @@ class ProjectAttributesPageTest {
         assertThat(jdbc.sql(query).param("c", code).query(String.class).single()).isEqualTo("Y/note");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7837")
     @Test
     @DisplayName("Project add and edit modals localize attribute labels and code options according to Accept-Language without leaking Korean into English")
     void projectModalsLocalizeAttributeLabelsAndCodeOptions() throws Exception {
@@ -156,6 +164,7 @@ class ProjectAttributesPageTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7838")
     @Test
     @DisplayName("/codes displays affected project count for operational groups, rejects unconfirmed operational attribute edits, allows non-operational edits, and saves with confirmation")
     void operationalCodeAttributeChangeShowsImpactAndRequiresConfirmation() throws Exception {

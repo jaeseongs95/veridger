@@ -20,6 +20,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
 import org.veridger.cli.support.CliExtension.Outcome;
@@ -38,6 +40,7 @@ import org.veridger.testing.database.TestDatabaseSettings;
  * through the ledger schema ({@code relation "id_counter" does not exist}). Now the registration file is replaced, the command
  * says that the audit row is still to come, and {@code migrate} and {@code setup} record it.
  */
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class DriverBeforeMigrateTest {
 
@@ -101,6 +104,7 @@ class DriverBeforeMigrateTest {
         return new DriverRegistrationFile(new DriverRegistrationFile.Location(file)).read().orElseThrow();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8958")
     @Test
     @DisplayName("driver-register again on a database whose schema is not migrated (dropped): exit 0, the file is replaced, the output says that migrate or setup records the audit row; no error is swallowed")
     void drv01_registersBeforeTheSchemaExists(Cli cli) {
@@ -116,6 +120,7 @@ class DriverBeforeMigrateTest {
         assertThat(output.info()).contains(jar.toString()).contains(DRIVER).contains("migrate or setup records it");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8959")
     @Test
     @DisplayName("setup after it (and migrate in another run) records one DRIVER_REGISTERED row for the registration (actor cli:<user>, the class, jar, digest and registered_at), a second run adds none")
     void drv02_setupAndMigrateRecordThePendingRegistration(Cli cli) {
@@ -138,6 +143,7 @@ class DriverBeforeMigrateTest {
         assertThat(database.jdbc().sql(REGISTERED).query().listOfRows()).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8960")
     @Test
     @DisplayName("migrate alone records the pending registration too")
     void drv02_migrateRecordsIt(Cli cli) {
@@ -150,6 +156,7 @@ class DriverBeforeMigrateTest {
         assertThat(database.jdbc().sql(REGISTERED).query().listOfRows()).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8961")
     @Test
     @DisplayName("a registration whose audit row was written at once (a migrated schema) is not recorded a second time by setup")
     void drv03_noSecondRow(Cli cli) {
@@ -166,6 +173,7 @@ class DriverBeforeMigrateTest {
         assertThat(database.jdbc().sql(REGISTERED).query().listOfRows()).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8962")
     @Test
     @DisplayName("a database that cannot be reached is no deferral: DATABASE_FAILED (exit 1), the registration file as it was")
     void drv04_unreachableIsAFailure(Cli cli) throws Exception {

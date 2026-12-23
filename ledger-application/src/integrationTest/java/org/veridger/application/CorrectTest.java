@@ -14,6 +14,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
@@ -42,6 +44,7 @@ import org.veridger.domain.rule.HistoryOp;
 import tools.jackson.databind.json.JsonMapper;
 
 /** SVC-COR-01 to SVC-COR-05, F7, F8: corrections. */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class CorrectTest {
 
@@ -50,6 +53,7 @@ class CorrectTest {
                 Scenario.REASON));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8184")
     @Test
     @DisplayName("SVC-COR-01: a correction is a new row that points at the wrong one, which stays as it was")
     void cor01_correction(Scenario s) {
@@ -66,6 +70,7 @@ class CorrectTest {
         assertThat(keys.keySet()).isEqualTo(Set.of("status", "corrects", "history_id", "author", "login"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8185")
     @Test
     @DisplayName("SVC-COR-02: an unknown history id")
     void cor02_unknown(Scenario s) {
@@ -108,6 +113,7 @@ class CorrectTest {
                                 s.newTask("t").id(), Scenario.REASON, null)).historyId()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8186")
     @ParameterizedTest
     @MethodSource("everyEntity")
     @DisplayName("SVC-COR-03: every kind of entity can be corrected, the project is found from its id")
@@ -120,6 +126,7 @@ class CorrectTest {
         assertThat(correction.entityId()).isEqualTo(original.entityId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8187")
     @Test
     @DisplayName("SVC-COR-04: a verification is corrected through the reviewer channel only")
     void cor04_verification(Scenario s) {
@@ -133,6 +140,7 @@ class CorrectTest {
         assertThat(s.historyRow(result.historyId()).login()).isEqualTo("ledger_reviewer");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8188")
     @Test
     @DisplayName("SVC-COR-05: a correction can itself be corrected (unchanged by design)")
     void cor05_correctACorrection(Scenario s) {
@@ -141,6 +149,7 @@ class CorrectTest {
         assertThat(correct(s, first.historyId()).corrects()).isEqualTo(first.historyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8189")
     @Test
     @DisplayName("SVC-COR-05: a replay returns the stored correction")
     void cor05_replay(Scenario s) {
@@ -150,6 +159,7 @@ class CorrectTest {
         assertThat(s.bean(CorrectService.class).correct(Scenario.AUTHOR, command)).isEqualTo(first);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8190")
     @Test
     @DisplayName("SVC-COR-05: a short reason")
     void cor05_shortReason(Scenario s) {
@@ -158,6 +168,7 @@ class CorrectTest {
                 i.historyId(), "short")), ValidationCode.REASON_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8191")
     @Test
     @DisplayName("REM-002: correcting a cross-project link, relation, criterion link, merge or chained correction requires grants on both projects")
     void rem002_crossProjectEndpointsRequireBothGrants(Scenario s) {
@@ -234,6 +245,7 @@ class CorrectTest {
                 .isEqualTo(historyId);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8192")
     @Test
     @DisplayName("REM-009: chained correction of a verification still requires reviewer channel and verify scope")
     void rem009_chainedCorrectionOfVerificationRequiresReviewerAndVerifyScope(Scenario s) {
@@ -254,6 +266,7 @@ class CorrectTest {
         assertThat(chained.corrects()).isEqualTo(firstCorrection);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8193")
     @Test
     @DisplayName("F8: correcting SPEC_TASK or CRITERION_LINK whose SpecId/CriterionId and TaskId contain '|' resolves the true endpoints, even after unlink")
     void f8_compositeLinkWithPipesInIdsResolvesTrueEndpoints(Scenario s) {
@@ -283,6 +296,7 @@ class CorrectTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8194")
     @Test
     @DisplayName("F8: unauthenticated caller probing an unknown or non-existent history row is refused by attestation before lookup")
     void f8_unauthenticatedCallerRefusedBeforeTargetLookup(Scenario s) {
@@ -290,6 +304,7 @@ class CorrectTest {
                 999_999_999L, Scenario.REASON)), TrustCode.HOST_ATTESTATION_REQUIRED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8195")
     @Test
     @DisplayName("F7: correcting a free-text task or spec after it moved to another project requires a grant on its current project")
     void f7_movedFreeTextTaskAndSpecReauthorizedAgainstCurrentProject(Scenario s) {

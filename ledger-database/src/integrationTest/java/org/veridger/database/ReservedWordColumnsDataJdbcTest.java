@@ -39,6 +39,8 @@ import org.veridger.testplatform.database.ClonedDataSourceConfiguration;
 import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ContextConfiguration;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * REPO-061 (F10), as a {@code @DataJdbcTest} slice (principle 7.2: a Spring Data JDBC repository is tested with the Data
@@ -50,6 +52,7 @@ import org.springframework.test.context.ContextConfiguration;
  */
 // The DataSource is the one of the test database support (the shared pool, every connection in the schema of this context), so
 // Boot's own replacement of the database is switched off (Replace.NONE).
+@VeridgerKind("INT")
 @DataJdbcTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ContextConfiguration(classes = ReservedWordColumnsDataJdbcTest.Slice.class, initializers = ClonedDatabaseInitializer.class)
@@ -91,6 +94,7 @@ class ReservedWordColumnsDataJdbcTest {
     @Autowired
     private OwnerAuditRepository audit;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0492")
     @Test
     @DisplayName("REPO-061 a grant keeps its scope in grant_scope, a history row and an audit row their time in occurred_at")
     void theRenamedColumnsAreWrittenAndRead() {

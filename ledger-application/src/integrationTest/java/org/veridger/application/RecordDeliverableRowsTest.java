@@ -10,6 +10,8 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
@@ -37,6 +39,7 @@ import org.veridger.domain.rule.IssueStatus;
  * cases DLV-04 to DLV-08 of {@code DeliverableTest} assert the same behavior under their own ids; the rows are
  * asserted here one by one with all the facts they name.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class RecordDeliverableRowsTest {
 
@@ -57,6 +60,7 @@ class RecordDeliverableRowsTest {
                 issueId);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8658")
     @Test
     @DisplayName("SVC-FIX-05: a second deliverable (another deliverable_ref) by another session on a RESOLVED issue leaves the owner who completed it and writes no history row of the issue, the version goes up by one (3), the status stays")
     void fix05_otherSessionRecordsAnotherDeliverable(Scenario s) {
@@ -73,6 +77,7 @@ class RecordDeliverableRowsTest {
         assertThat(second.transitionHistoryId()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8659")
     @Test
     @DisplayName("SVC-FIX-07: the same deliverable_ref with a changed check_result is a DELIVERABLE EDIT with the changes, the version goes to 3, owner and status stay, and no history row of the issue is written for it")
     void fix07_sameDeliverableWithChangedCheck(Scenario s) {
@@ -98,6 +103,7 @@ class RecordDeliverableRowsTest {
         assertThat(s.history(HistoryEntity.ISSUE, issue.id())).hasSize(issueHistory);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8660")
     @Test
     @DisplayName("SVC-FIX-08: the same deliverable_ref with identical check facts is NOTHING_CHANGES and writes nothing")
     void fix08_sameDeliverableWithIdenticalCheck(Scenario s) {
@@ -118,6 +124,7 @@ class RecordDeliverableRowsTest {
         assertThat(deliverablesOf(s, issue.id())).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8661")
     @Test
     @DisplayName("SVC-FIX-09: a deliverable with mark_done=false on an OPEN issue leaves it OPEN and without an owner, writes no history row of the issue, and the version goes up by one")
     void fix09_noMarkKeepsTheIssueOpen(Scenario s) {
@@ -135,6 +142,7 @@ class RecordDeliverableRowsTest {
         assertThat(result.transitionHistoryId()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8662")
     @Test
     @DisplayName("SVC-FIX-13: a recorded deliverable has a history row of the deliverable with the check URL as its evidence URI, and the deliverable names the author as the one that recorded it")
     void fix13_historyOfTheDeliverable(Scenario s) {
@@ -156,6 +164,7 @@ class RecordDeliverableRowsTest {
         assertThat(stored.checkRef()).isEqualTo(check);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8663")
     @Test
     @DisplayName("SVC-FIX-14: a deliverable for an unknown issue is NOT_FOUND, and one by a session without the deliverable scope is SESSION_NOT_GRANTED, or NOT_FOUND when it has no grant at all; nothing is written")
     void fix14_unknownTargetAndMissingGrant(Scenario s) {
@@ -175,6 +184,7 @@ class RecordDeliverableRowsTest {
         assertThat(s.issue(issue.id()).status()).isEqualTo(IssueStatus.OPEN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8664")
     @Test
     @DisplayName("SVC-FIX-15: checked_at with +09:00 and with Z store the same UTC instant, one without a zone is VALIDATION_FAILED")
     void fix15_checkedAtIsNormalisedToUtc(Scenario s) {
@@ -197,6 +207,7 @@ class RecordDeliverableRowsTest {
         assertThat(deliverablesOf(s, issue.id())).hasSize(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8665")
     @Test
     @DisplayName("SVC-FIX-16: a deliverable on a MERGED issue is accepted as before (target state MERGED, status unchanged), and only a VERIFIED issue is refused")
     void fix16_mergedIssueTakesADeliverableAndVerifiedDoesNot(Scenario s) {

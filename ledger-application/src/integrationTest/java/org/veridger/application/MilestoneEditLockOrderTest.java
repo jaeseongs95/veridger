@@ -15,6 +15,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
@@ -35,6 +37,7 @@ import org.veridger.testing.database.LockWaits;
  * criterion is held by a transaction that stays open, and the test waits until the database shows the batch waiting for it,
  * or until the batch has ended without waiting. No test retries a deadlock.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class MilestoneEditLockOrderTest {
 
@@ -44,6 +47,7 @@ class MilestoneEditLockOrderTest {
     private record Contention(boolean waited, List<Long> grantsHeldWhileWaiting) {
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8360")
     @Test
     @DisplayName("a batch edit that changes only the description of a milestone, and a rename of it, write no criterion of the milestone and so never wait for one while they hold grant rows; the criterion reads the new name through the milestone id")
     void descriptionEditHoldsNoGrantWhileACriterionOfTheMilestoneIsHeld(Scenario s) throws Exception {
@@ -75,6 +79,7 @@ class MilestoneEditLockOrderTest {
         assertThat(s.criterionMilestone(criterion.id())).isEqualTo(MILESTONE + "-2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8361")
     @Test
     @DisplayName("a batch of a criterion transition and a description edit of its milestone, against an unlink of another criterion of that milestone that pinned its criterion first, both end without a deadlock")
     void descriptionEditAndUnlinkOfAnotherCriterionDoNotDeadlock(Scenario s) throws Exception {

@@ -23,6 +23,8 @@ import org.veridger.cli.support.RecordingOutput;
 import org.veridger.cli.support.TestLedgerDatabase;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * CLI-005 to CLI-009 and CLI-037: the owner commands {@code project-add}, {@code code-set}, {@code codes}, {@code grant},
@@ -31,6 +33,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
  * tests read the tables the commands wrote ({@code TIMESTAMP} columns come back as {@link java.sql.Timestamp}, whose text form
  * the expiry assertions use).
  */
+@VeridgerKind("INT")
 @ExtendWith({ OutputCaptureExtension.class, CliExtension.class, EnglishMessages.class })
 class OwnerCommandsTest {
 
@@ -101,6 +104,7 @@ class OwnerCommandsTest {
 
     // CLI-005 ------------------------------------------------------------------------------------------------
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9035")
     @Test
     @DisplayName("CLI-005 project-add <id> <code> <title> adds the project (counters 0, created_by user:owner), prints it and records PROJECT_ADDED with the actor cli:<user>")
     void addsAProject(Cli cli) {
@@ -124,6 +128,7 @@ class OwnerCommandsTest {
         assertThat(onlyAuditRow("PROJECT_ADDED", "e2e").get("detail")).isEqualTo("code=E2E");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9036")
     @Test
     @DisplayName("CLI-005 an invalid id, an invalid code or a title of 201 characters is LEDGER_REFUSED naming VALIDATION_FAILED (exit 1); nothing is stored, no audit row")
     void refusesInvalidProjects(Cli cli, CapturedOutput captured) {
@@ -140,6 +145,7 @@ class OwnerCommandsTest {
         assertThat(database.jdbc().sql(AUDIT).query().listOfRows()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9037")
     @Test
     @DisplayName("CLI-005 a duplicate id or a duplicate code is LEDGER_REFUSED naming DUPLICATE_KEY (exit 1) and leaves one project and one audit row")
     void refusesDuplicateProjects(Cli cli) {
@@ -159,6 +165,7 @@ class OwnerCommandsTest {
 
     // CLI-006 / CLI-007 ---------------------------------------------------------------------------------------
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9038")
     @Test
     @DisplayName("CLI-006 code-set creates a code with English texts, sort order and --inactive (state INACTIVE), created_by user:owner, and records CODE_SET as cli:<user>; setting it again to the same thing changes nothing")
     void createsACode(Cli cli) {
@@ -188,6 +195,7 @@ class OwnerCommandsTest {
         assertThat(database.jdbc().sql(AUDIT).query().listOfRows()).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9039")
     @Test
     @DisplayName("CLI-006 code-set updates an existing code: without --inactive it is ACTIVE again, without --sort it keeps its position, the English texts fall back to the Korean ones; the audit trail says changed")
     void updatesACode(Cli cli) {
@@ -205,6 +213,7 @@ class OwnerCommandsTest {
         assertThat(Objects.requireNonNull(database.jdbc().sql(AUDIT).query().listOfRows().getLast().get("detail")).toString()).startsWith("changed");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9040")
     @Test
     @DisplayName("CLI-006 special characters (quotes, a line break, a backslash, text that looks like a placeholder or like @CODES:..@) are stored exactly as given")
     void keepsSpecialCharacters(Cli cli) {
@@ -222,6 +231,7 @@ class OwnerCommandsTest {
         assertThat(code.get("description_en")).isEqualTo(description);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9041")
     @Test
     @DisplayName("CLI-006 an unknown group, an invalid code and a name of 201 characters are LEDGER_REFUSED naming VALIDATION_FAILED (exit 1); nothing is stored")
     void refusesInvalidCodes(Cli cli) {
@@ -236,6 +246,7 @@ class OwnerCommandsTest {
         assertThat(database.jdbc().sql(AUDIT).query().listOfRows()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9042")
     @Test
     @DisplayName("CLI-007 codes [group] lists code, state, sort order and the names, for one group or for every group; an unknown group is refused")
     void listsCodes(Cli cli) {
@@ -260,6 +271,7 @@ class OwnerCommandsTest {
 
     private static final String DIRECTION = "SELECT direction FROM common_code WHERE code_group = 'RELATION_KIND' AND code = 'dir_cli'";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9043")
     @Test
     @DisplayName("CLI-DIR-01 code-set --direction sets the direction of a relation kind (GIVEN or CANONICAL), an absent option keeps it, codes lists it for a relation kind; a value that is no direction and a direction on another group are refused (VALIDATION_FAILED, nothing stored)")
     void setsTheDirectionOfARelationKind(Cli cli) {
@@ -289,6 +301,7 @@ class OwnerCommandsTest {
     private static final String ATTRS = "SELECT attr_name AS attr, COALESCE(val_code, val_text) AS val, main_flag FROM project_attr "
             + "WHERE project_id = :projectId ORDER BY attr_name, main_flag DESC, val_key";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9044")
     @Test
     @DisplayName("CLI-PAT-01 project-add --attr stores the attributes of the new project (the first kind is main); project-attr-set replaces each named attribute, keeps the others, clears one given as name= and says when nothing changed; an unknown attribute is refused and a text without = is a usage error")
     void setsTheAttributesOfAProject(Cli cli) {
@@ -322,6 +335,7 @@ class OwnerCommandsTest {
         assertThat(run(cli, "project-attr-set", "e2e").exitCode()).isEqualTo(ExitStatus.USAGE.code());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9045")
     @Test
     @DisplayName("CLI-PAT-02 code-set --atrbNN sets an attribute column of a code, an absent option keeps it and --atrbNN= clears it; a value the group's slot does not accept (atrb01 of PROJECT_KIND is Y or N) is refused")
     void setsTheAttributesOfACode(Cli cli) {
@@ -342,6 +356,7 @@ class OwnerCommandsTest {
 
     // CLI-008 / CLI-016 -----------------------------------------------------------------------------------------
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9046")
     @Test
     @DisplayName("CLI-008 grant <author> <project> <scope>... --note --expires issues one live grant per scope (granted_by user:owner); an expiry with an offset is stored as UTC; the owner's audit trail records GRANT_ISSUED as cli:<user>")
     void issuesGrants(Cli cli) {
@@ -373,6 +388,7 @@ class OwnerCommandsTest {
         assertThat(Objects.requireNonNull(audit.get("detail")).toString()).contains("scopes=issue_create,spec_create,task_create,deliverable_create,verify");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9047")
     @Test
     @DisplayName("grant supports the read scope alone and alongside write scopes, lists it in grants, and revokes it cleanly")
     void issuesListsAndRevokesReadScopeGrant(Cli cli) {
@@ -406,6 +422,7 @@ class OwnerCommandsTest {
         assertThat(remaining.info()).isEqualTo(AUTHOR + " e2e issue_create expires never ");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9048")
     @Test
     @DisplayName("CLI-008/CLI-016 an expiry without a zone, or a date only, is refused (VALIDATION_FAILED, exit 1) and nothing is granted; the Z form is accepted")
     void refusesAnExpiryWithoutAZone(Cli cli) {
@@ -426,6 +443,7 @@ class OwnerCommandsTest {
                 .startsWith("2099-01-01 10:00:00");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9049")
     @Test
     @DisplayName("CLI-008 granting again closes the earlier live grant of the same key (the row stays) and leaves exactly one live grant; an unknown project is NOT_FOUND and an unknown scope VALIDATION_FAILED")
     void grantsAgainAndRefuses(Cli cli) {
@@ -449,6 +467,7 @@ class OwnerCommandsTest {
         assertThat(database.jdbc().sql(GRANTS).query().listOfRows()).hasSize(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9050")
     @Test
     @DisplayName("CLI-008 grants [author] lists the live grants (author, project, scope, expiry in UTC with Z or never, note); another author has none")
     void listsGrants(Cli cli) {
@@ -488,6 +507,7 @@ class OwnerCommandsTest {
                 .satisfies(row -> assertThat(row.get("revoked_at")).isNull());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9051")
     @Test
     @DisplayName("CLI-008 revoke <author> [project [scope]] revokes exactly the matching live grants and prints how many (rows stay, revoked_at is set); GRANT_REVOKED is recorded as cli:<user> each time")
     void revokesGrants(Cli cli) {
@@ -518,6 +538,7 @@ class OwnerCommandsTest {
 
     // CLI-009 ---------------------------------------------------------------------------------------------------
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9052")
     @Test
     @DisplayName("CLI-009 changed by cli2 (the CLI also writes owner_audit): every row the commands create is stamped user:owner (project.created_by, common_code.created_by, session_grant.granted_by) and every owner operation has an owner_audit row whose actor is cli:<process user>")
     void rowsAreOwnedByTheOwnerAndAuditedAsTheCli(Cli cli) {
@@ -542,6 +563,7 @@ class OwnerCommandsTest {
 
     private static final String PASSKEY_CODES = "SELECT code_hash, issued_by, used_at FROM owner_passkey_code ORDER BY issued_at, code_hash";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9053")
     @Test
     @DisplayName("PSK-CLI-01 passkey-code prints one code in five groups of four (only now), stores only its hash and records PASSKEY_CODE_ISSUED with the actor cli:<user>; a second request ends the first code")
     void issuesAPasskeyCode(Cli cli) {
@@ -562,6 +584,7 @@ class OwnerCommandsTest {
                 .allSatisfy(row -> assertThat(row.get("actor")).isEqualTo("cli:" + USER));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9054")
     @Test
     @DisplayName("PSK-CLI-02 with a live passkey passkey-code without the flag issues no code and says to use --remove-existing (PASSKEY_ALREADY_REGISTERED, nothing written); --remove-existing closes the live passkeys (the count is printed, PASSKEY_RESET is recorded, the credential rows stay) and issues the code, after which the passkey can be registered again; an operand or an unknown option is refused")
     void resettingNeedsTheFlag(Cli cli) {

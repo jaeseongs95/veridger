@@ -36,6 +36,7 @@ import org.mockito.ArgumentCaptor;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.veridger.adapter.junit5.TestEntry;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.CliException;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.ErrorCode;
@@ -45,6 +46,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /** The options, the files and the limits of tests-scan on plain values, without the wiring of the command line tool. */
+@VeridgerKind("UNIT")
 @Isolated("reads the log of the command")
 class TestsScanCommandBoundaryUnitTest {
 

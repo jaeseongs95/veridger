@@ -20,6 +20,8 @@ import java.util.Set;
 import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.TestReadService.Query;
 import org.veridger.application.read.TestReadService.View;
 import org.veridger.application.tests.TestStandings;
@@ -51,6 +53,7 @@ import org.veridger.domain.rule.TestWaiverKind;
 import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.ProjectId;
 
+@VeridgerKind("UNIT")
 class TestReadServiceBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-01T12:00:00Z");
@@ -95,6 +98,7 @@ class TestReadServiceBoundaryTest {
                 null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0484")
     @Test
     void validatesMissingProjectUnknownProjectMissingIdsContainsLengthAndDefaultViews() {
         Harness h = harness();
@@ -257,6 +261,7 @@ class TestReadServiceBoundaryTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5827")
     @Test
     void coversRunsRunScopeWithoutSelectorsAndCursorFiltering() {
         Harness h = harness();

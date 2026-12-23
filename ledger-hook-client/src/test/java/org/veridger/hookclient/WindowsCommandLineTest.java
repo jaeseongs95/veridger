@@ -8,8 +8,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The quoting of the words of a command in the one command line text of Windows ({@link WindowsCommandLine}). */
+@VeridgerKind("UNIT")
 class WindowsCommandLineTest {
 
     @Test

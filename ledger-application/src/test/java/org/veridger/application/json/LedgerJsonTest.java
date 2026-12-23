@@ -11,10 +11,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.value.JsonDocument;
 import tools.jackson.databind.json.JsonMapper;
 
+@VeridgerKind("UNIT")
 class LedgerJsonTest {
 
     private final LedgerJson json = new LedgerJson(JsonMapper.builder().build());

@@ -13,6 +13,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.ManualClientCommand;
 import org.veridger.application.support.Expect;
@@ -35,12 +37,14 @@ import org.veridger.testing.database.LockWaits;
  * {@code host-key-revoke} refuses a key that is not live (NOT_FOUND), changes nothing and writes no audit row, also when
  * another owner action revoked it between the read and the update.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthRevokeOnceTest {
 
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
     private static final String RESOURCE = "https://mcp.example.test/mcp";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8447")
     @Test
     @DisplayName("OAW-11: a second revoke of a client, of a family, and of a family that the client revocation cascaded to "
             + "is NOT_FOUND with no second audit row; unknown IDs are NOT_FOUND and blank IDs REQUIRED")
@@ -74,6 +78,7 @@ class OAuthRevokeOnceTest {
         Expect.refused(() -> admin.revokeTokenFamily(" ", OWNER), "family_id", ValidationReason.REQUIRED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8448")
     @Test
     @DisplayName("OAW-12: when another transaction revokes the client or the family after the read, the owner's revoke waits "
             + "for it, then is NOT_FOUND and its audit row is rolled back with it")

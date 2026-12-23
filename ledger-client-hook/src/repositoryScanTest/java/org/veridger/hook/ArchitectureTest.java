@@ -23,12 +23,15 @@ import org.veridger.testing.NoOneXRules;
 import org.veridger.testing.PrincipleRules;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * HK-018 (code side): no network, process, reflection, web or data access in any hook class; file system access only in
  * the {@code keys}, {@code resident} and {@code install} packages; ProcessBuilder/Process only in SystemHookAutostart;
  * the process (System) only in Main.
  */
+@VeridgerKind("UNIT")
 class ArchitectureTest {
 
     private static final String KEYS_PACKAGE = "org.veridger.hook.keys..";
@@ -45,12 +48,14 @@ class ArchitectureTest {
         return PrincipleRules.all(hook, Path.of("src", "main", "java"), PRINCIPLE_ALLOWED).stream();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2940")
     @ParameterizedTest
     @MethodSource("principleRules")
     void thePrincipleRuleHolds(PrincipleRules.Rule rule) {
         assertThat(rule.problems()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1964")
     @Test
     @DisplayName("HK-018 no hook class uses Runtime, reflection, foreign-memory, JDBC, web, data access or Lombok API; ProcessBuilder/Process live only in SystemHookAutostart; network APIs live only in resident")
     void noForbiddenApi() {
@@ -76,6 +81,7 @@ class ArchitectureTest {
         assertThat(hook.stream().anyMatch(type -> AUTOSTART_BOUNDARY.equals(type.getName()))).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1963")
     @Test
     @DisplayName("HK-018 file system APIs (java.nio.file, java.nio.channels, java.io.File*) are used only by the classes of the keys, resident and install packages")
     void fileSystemOnlyInKeysPackage() {
@@ -94,6 +100,7 @@ class ArchitectureTest {
         assertThat(hook.stream().anyMatch(type -> "org.veridger.hook.install".equals(type.getPackageName()))).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1972")
     @Test
     @DisplayName("HK-037 (changed by SFR-020: a link is followed) the key file is opened once and read from that channel: no read of a path (readAllBytes, readString, readAllLines, newInputStream, newBufferedReader)")
     void keyFileIsNeverReadByPath() {
@@ -106,6 +113,7 @@ class ArchitectureTest {
                 .check(hook);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1970")
     @Test
     @DisplayName("HK-018 only Main touches java.lang.System (the exit code of the resident program; changed by the user decision of 2026-11-22: the standard streams belong to the light client now); the environment and the properties are read through the Spring Environment")
     void systemOnlyInMain() {
@@ -120,6 +128,7 @@ class ArchitectureTest {
                 .check(hook);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1977")
     @Test
     @DisplayName("HK-051 the settings come through the record KeyStoreProperties only: no @Value and no lookup in the Spring Environment in any hook class")
     void settingsOnlyThroughConfigurationProperties() {
@@ -128,6 +137,7 @@ class ArchitectureTest {
                 .check(hook);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1973")
     @Test
     @DisplayName("HK-052 the resident hook logs with SLF4J only: no java.util.logging, no printStackTrace, and no System.out or System.err outside Main (which emits install-hook CLI output)")
     void loggingOnlyWithSlf4j() {
@@ -140,6 +150,7 @@ class ArchitectureTest {
                 .check(hook);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1975")
     @Test
     @DisplayName("TXF-001 (principle 4.4) no TransactionTemplate, no TransactionAspectSupport and no hand-made savepoint in any module")
     void txf001_noHandMadeTransactions() {
@@ -147,6 +158,7 @@ class ArchitectureTest {
         ArchitectureRules.noHandMadeTransactionControl().check(hook);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1974")
     @Test
     @DisplayName("ARC-033 no operating system detection in main and test code")
     void noOperatingSystemDetection() {
@@ -156,12 +168,14 @@ class ArchitectureTest {
                 .isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1976")
     @Test
     @DisplayName("ARC-036 catch rules: no empty catch, no broad catch")
     void arc036_catchRules() {
         assertThat(CodingScan.catchProblems(Set.of(), null, TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1971")
     @Test
     @DisplayName("ARC-037 string rules: literal first in equals, no == on strings, no string switch, no intern(), no new String( in main")
     void arc037_stringRules() {
@@ -174,6 +188,7 @@ class ArchitectureTest {
         assertThat(CodingScan.stringProblems(Set.of("Run.java"), TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1967")
     @Test
     @DisplayName("HK-018 no mutable static state")
     void noMutableStatics() {
@@ -186,18 +201,21 @@ class ArchitectureTest {
         noFields().should().haveNameMatching("MAX_(STDIN|REQUEST|ANSWER).*").check(hook);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1968")
     @Test
     @DisplayName("ARC-1X-01 / M1X-005 no class or package of the module is named after 1.x")
     void arc1x01_noClassNamedAfterOneX() {
         NoOneXRules.noClassNamedAfterOneX().check(hook);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1966")
     @Test
     @DisplayName("ARC-1X-03 / M1X-005 no main source or resource of the module names 1.x")
     void arc1x03_noOneXTextInMainSources() {
         assertThat(NoOneXRules.oneXTextInMainSources()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1965")
     @Test
     @DisplayName("OPK-017 no main source or resource of the module uses a name of the retired request key (request_id, batch_request_id, RequestId): the key of a write is the operationKey")
     void opk017_noRetiredRequestKeyName() {

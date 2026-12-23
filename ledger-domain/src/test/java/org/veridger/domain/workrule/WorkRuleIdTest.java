@@ -9,11 +9,13 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.ProjectCode;
 
 /** The ids of a work rule, a rule set and a proposal. */
+@VeridgerKind("UNIT")
 class WorkRuleIdTest {
 
     private static void assertSingleReason(ValidationException e, String field, ValidationReason reason) {
@@ -23,7 +25,7 @@ class WorkRuleIdTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.workrule.WorkRuleDomainBoundaryTest.identifierNullAndFieldValidation()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2209")
     @DisplayName("WorkRuleId, WorkRuleProposalId, WorkRuleSetCode handle null inputs and custom field names")
     void identifierNullAndFieldValidation() {
         assertThatThrownBy(() -> WorkRuleId.of(null))
@@ -52,7 +54,7 @@ class WorkRuleIdTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.workrule.WorkRuleDomainTest.idsAndSetCodes()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2195")
     @DisplayName("Set code rejects hyphens, rule/proposal IDs format cleanly")
     void idsAndSetCodes() {
         assertThat(WorkRuleSetCode.of("DEMO").value()).isEqualTo("DEMO");

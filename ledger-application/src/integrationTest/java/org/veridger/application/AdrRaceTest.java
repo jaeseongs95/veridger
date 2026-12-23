@@ -10,6 +10,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
@@ -31,6 +33,7 @@ import org.veridger.domain.value.AdrId;
  * ({@link HeldTransaction}); the second is started, the test waits until the database shows it waiting for the first, and the first
  * commits. The second must see what the first committed: a record is superseded once, and no two records supersede each other.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class AdrRaceTest {
 
@@ -59,6 +62,7 @@ class AdrRaceTest {
         return s.bean(AdrRepository.class).findById(AdrId.of(id)).orElseThrow();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7989")
     @Test
     @DisplayName("ADR-22: two new records that both supersede A: the second waits for the first and is refused with ADR_NOT_ACCEPTED; A is superseded once, by the first, and the second record is not written")
     void aRecordIsSupersededOnce(Scenario s) throws InterruptedException, ExecutionException, TimeoutException {
@@ -77,6 +81,7 @@ class AdrRaceTest {
         assertThat(s.bean(AdrRepository.class).findById(AdrId.of(s.code() + "-ADR-0003"))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7990")
     @Test
     @DisplayName("ADR-23: B supersedes A while A supersedes B, both accepted: the second waits for the first, sees that its own record changed (superseded) and is refused with VERSION_CONFLICT; the two never supersede each other")
     void twoRecordsNeverSupersedeEachOther(Scenario s) throws InterruptedException, ExecutionException, TimeoutException {
@@ -95,6 +100,7 @@ class AdrRaceTest {
         assertThat(row(s, b.id()).supersededBy()).as("a cycle of two records").isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7991")
     @Test
     @DisplayName("ADR-24: A moves to SUPERSEDED by B while B moves to SUPERSEDED by A: the second waits for the first and is refused with ADR_NOT_ACCEPTED, as its successor is no longer accepted")
     void twoSupersededByMovesNeverCloseACycle(Scenario s) throws InterruptedException, ExecutionException, TimeoutException {

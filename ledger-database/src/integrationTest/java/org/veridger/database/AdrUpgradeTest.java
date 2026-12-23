@@ -24,6 +24,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.QueryRows;
@@ -41,6 +43,7 @@ import org.veridger.testing.database.TestSchemaServices;
  * supersede pairing, same project) by itself. The application account gets the rights of the grant template only after the
  * grant step.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class AdrUpgradeTest {
 
@@ -148,6 +151,7 @@ class AdrUpgradeTest {
                 .param("ts", Timestamp.from(T0)).update();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9466")
     @Test
     @DisplayName("ADR-01: a V36 database with projects, an issue in a milestone, history rows of every earlier entity, grants of every earlier scope and receipts of every earlier operation migrates to V37 with every row unchanged and every project numbering records from 0; the four shared CHECK lists accept every earlier value and the new ones and refuse an unknown one")
     void earlierDataSurvivesAndTheSharedChecksTakeOldAndNewValues() {
@@ -200,6 +204,7 @@ class AdrUpgradeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9467")
     @Test
     @DisplayName("ADR-02: the adr table keeps the rules of a record by itself: a proposed record has no decided date and a decided one has one, only a superseded record names its successor and never itself, the successor is a record of the same project, numbers are positive and unique per project, and an unknown status is refused")
     void theTableKeepsTheRulesOfARecord() {
@@ -235,6 +240,7 @@ class AdrUpgradeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9468")
     @Test
     @DisplayName("ADR-03: a link row names exactly one issue, specification or task that exists, and the record it belongs to exists")
     void aLinkRowNamesExactlyOneExistingTarget() {
@@ -265,6 +271,7 @@ class AdrUpgradeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9469")
     @Test
     @DisplayName("ADR-04: after the upgrade of a granted V36 database the application account has no right on the two new tables until the grant step runs; then it has exactly SELECT, INSERT and UPDATE on adr (no DELETE: a record is never removed) and SELECT, INSERT and DELETE on adr_link, and its rights on every earlier table are those it had before")
     void theUpgradeGrantsLeastPrivilege() {

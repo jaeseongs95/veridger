@@ -23,6 +23,8 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.workrule.WorkRuleDraftService;
 import org.veridger.application.workrule.WorkRuleModels.DraftInput;
@@ -52,12 +54,14 @@ import tools.jackson.databind.JsonNode;
  * dynamic {@code rules_notice} (including multi-project batch and replay recomputation), {@code rules_enforce}
  * ACK/CHECK gates and VER {@code rule_id}, {@code issue_rule} link, and delegated {@code rule_publish} tools.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class WorkRuleMcpTest {
 
     private static final List<String> PHASE_ORDER = List.of(
             "GENERAL", "BEFORE_COMPLETE", "BEFORE_REVIEW", "BEFORE_RELEASE");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0688")
     @Test
     @DisplayName("ledger_rules JSON/Markdown, independent SHA-256 verification (with overrides & source_quote), since_rev diff, markdown conflicts, MCP resource & prompt")
     void deliveryIndependentSha256MarkdownResourceAndPrompt(McpSession session, Scenario scenario) throws Exception {
@@ -174,6 +178,7 @@ class WorkRuleMcpTest {
                 .isInstanceOf(McpError.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0689")
     @Test
     @DisplayName("Work rules ack, min_hook_version, dynamic rules_notice on writes/batch/replay, ACK & CHECK gates, VER rule_id, issue_rule link")
     void ackNoticesReplayAndEnforcementGates(McpSession session, Scenario scenario) {
@@ -313,6 +318,7 @@ class WorkRuleMcpTest {
         assertThat(resolved.targetState()).isEqualTo("RESOLVED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0687")
     @Test
     @DisplayName("Delegated rule_publish E2E (propose, signed drafts read, decide, publish, self-approval block, external override block)")
     void delegatedRulePublishEndToEnd(McpSession session, Scenario scenario) throws Exception {

@@ -42,8 +42,11 @@ import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** REPO-021, REPO-022: normalized link keys, unique keys, checks and foreign keys. */
+@VeridgerKind("INT")
 @DatabaseTest
 class ConstraintTest {
 
@@ -62,6 +65,7 @@ class ConstraintTest {
 
     private static final AuthorId BY = Seed.ALICE;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0189")
     @DisplayName("REPO-021: task issue and spec with the same id text are distinct targets of a criterion")
     @Test
     void repo021_taskIssueAndSpecWithTheSameIdTextAreDistinctTargetsOfACriterion() {
@@ -82,6 +86,7 @@ class ConstraintTest {
         assertThat(ctx.tx(() -> links.remove(toTask))).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0191")
     @DisplayName("REPO-021: a pipe in an id never makes two different pairs collide")
     @Test
     void repo021_aPipeInAnIdNeverMakesTwoDifferentPairsCollide() {
@@ -94,6 +99,7 @@ class ConstraintTest {
         assertThat(ctx.tx(() -> links.add(CriterionLink.toTask(second.id(), plainTask.id(), BY)))).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0188")
     @DisplayName("REPO-021: the link key is never null and an sql duplicate is refused by it")
     @Test
     void repo021_theLinkKeyIsNeverNullAndAnSqlDuplicateIsRefusedByIt() {
@@ -107,6 +113,7 @@ class ConstraintTest {
                 .param("t", task.id().value()).update()).isInstanceOf(DuplicateKeyException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0187")
     @DisplayName("REPO-022: deliverable is unique per target kind and ref")
     @Test
     void repo022_deliverableIsUniquePerTargetKindAndRef() {
@@ -137,6 +144,7 @@ class ConstraintTest {
                 CheckResult.PASSED, null, null, BY, LedgerTestContext.START)))).isNotNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0185")
     @DisplayName("REPO-022: a criterion is unique per project milestone and code")
     @Test
     void repo022_aCriterionIsUniquePerProjectMilestoneAndCode() {
@@ -148,6 +156,7 @@ class ConstraintTest {
                 .findByProjectIdAndMilestoneIdAndCode(project.id(), first.milestoneId(), "X")).isPresent();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0190")
     @DisplayName("REPO-022 / LDIR-03: relations and spec links enforce uniqueness and direction")
     @Test
     void repo022_relationsAndSpecLinksEnforceUniquenessAndDirection() {

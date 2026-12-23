@@ -14,6 +14,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.history.Change;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.support.Expect;
@@ -44,6 +46,7 @@ import org.veridger.domain.rule.TaskState;
 import tools.jackson.databind.json.JsonMapper;
 
 /** SVC-TRN-01 to SVC-TRN-18: transitions and review across issues, specs, tasks and criteria. */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class TransitionTest {
 
@@ -57,6 +60,7 @@ class TransitionTest {
         return s.bean(ReviewService.class).review(actor, s.withEvidence(actor, s.move(entity, id, version, to, evidence)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8754")
     @Test
     @DisplayName("SVC-TRN-01: an unknown entity lists the entities")
     void trn01_unknownEntity(Scenario s) {
@@ -66,6 +70,7 @@ class TransitionTest {
         assertThat(e.issues().getFirst().allowed()).containsExactly("issue", "spec", "task", "criterion");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8755")
     @Test
     @DisplayName("SVC-TRN-01: an unknown state lists the states")
     void trn01_unknownState(Scenario s) {
@@ -77,6 +82,7 @@ class TransitionTest {
                 "DISPUTED", "MERGED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8756")
     @Test
     @DisplayName("E-15 / SVC-TRN-02: RESOLVED needs a recorded deliverable")
     void trn02_deliverableRequired(Scenario s) {
@@ -84,6 +90,7 @@ class TransitionTest {
         Expect.fails(() -> author(s, "issue", i.id(), 1, "RESOLVED", null), TransitionCode.DELIVERABLE_REQUIRED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8757")
     @Test
     @DisplayName("SVC-TRN-03: a stale expected version")
     void trn03_versionConflict(Scenario s) {
@@ -93,6 +100,7 @@ class TransitionTest {
                 ConflictCode.VERSION_CONFLICT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8758")
     @Test
     @DisplayName("SVC-TRN-04: an issue already in the target state")
     void trn04_sameState(Scenario s) {
@@ -100,6 +108,7 @@ class TransitionTest {
         Expect.fails(() -> author(s, "issue", i.id(), 1, "OPEN", null), TransitionCode.TRANSITION_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8759")
     @Test
     @DisplayName("SVC-TRN-05: VERIFIED without evidence is refused by the service itself")
     void trn05_evidenceGuard(Scenario s) {
@@ -108,6 +117,7 @@ class TransitionTest {
                 TransitionCode.EVIDENCE_REQUIRED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8760")
     @Test
     @DisplayName("SVC-TRN-05: VERIFIED without a recorded deliverable is refused by the service itself")
     void trn05_deliverableGuard(Scenario s) {
@@ -118,6 +128,7 @@ class TransitionTest {
                 TransitionCode.DELIVERABLE_REQUIRED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8761")
     @Test
     @DisplayName("SVC-TRN-06: the session that recorded the deliverable cannot verify")
     void trn06_sameSession(Scenario s) {
@@ -126,6 +137,7 @@ class TransitionTest {
                 TransitionCode.SAME_SESSION);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8762")
     @Test
     @DisplayName("SVC-TRN-07: a session without grants cannot verify, and is not told that the issue exists")
     void trn07_noGrant(Scenario s) {
@@ -134,6 +146,7 @@ class TransitionTest {
                 LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8763")
     @Test
     @DisplayName("SVC-TRN-08: the reviewer verifies, the history keeps the evidence and the reviewer login")
     void trn08_verify(Scenario s) {
@@ -156,6 +169,7 @@ class TransitionTest {
         assertThat(s.issue(i.id()).status()).isEqualTo(IssueStatus.VERIFIED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8764")
     @Test
     @DisplayName("SVC-TRN-09: leaving VERIFIED needs evidence, with it the reviewer may do it")
     void trn09_leavingVerified(Scenario s) {
@@ -166,6 +180,7 @@ class TransitionTest {
                 .isEqualTo("OPEN");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8765")
     @ParameterizedTest
     @ValueSource(strings = {"NOT_AN_ISSUE", "DISPUTED"})
     @DisplayName("SVC-TRN-10: NOT_AN_ISSUE and DISPUTED need evidence")
@@ -174,6 +189,7 @@ class TransitionTest {
         Expect.fails(() -> author(s, "issue", i.id(), 1, to, null), TransitionCode.EVIDENCE_REQUIRED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8766")
     @Test
     @DisplayName("SVC-TRN-11: merging into a live issue stores the target and records it")
     void trn11_merge(Scenario s) {
@@ -185,6 +201,7 @@ class TransitionTest {
                 new Change(null, target.id())));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8767")
     @Test
     @DisplayName("SVC-TRN-11: an issue cannot be merged into itself")
     void trn11_self(Scenario s) {
@@ -192,6 +209,7 @@ class TransitionTest {
         Expect.fails(() -> MergeFixture.merge(s, i.id(), 1, i.id()), TransitionCode.MERGE_TARGET_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8768")
     @Test
     @DisplayName("SVC-TRN-11: a merged issue is no merge target")
     void trn11_mergedTarget(Scenario s) {
@@ -202,6 +220,7 @@ class TransitionTest {
         Expect.fails(() -> MergeFixture.merge(s, c.id(), 1, b.id()), TransitionCode.MERGE_TARGET_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8769")
     @Test
     @DisplayName("SVC-TRN-11: an unknown merge target")
     void trn11_unknownTarget(Scenario s) {
@@ -209,6 +228,7 @@ class TransitionTest {
         Expect.fails(() -> MergeFixture.merge(s, i.id(), 1, s.issueId(77)), LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8770")
     @Test
     @DisplayName("SVC-TRN-11: MERGED without a target")
     void trn11_noTarget(Scenario s) {
@@ -216,6 +236,7 @@ class TransitionTest {
         Expect.fails(() -> author(s, "issue", i.id(), 1, "MERGED", null), TransitionCode.MERGE_TARGET_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8771")
     @Test
     @DisplayName("SVC-TRN-12: leaving MERGED clears the target")
     void trn12_unmerge(Scenario s) {
@@ -227,6 +248,7 @@ class TransitionTest {
         assertThat(s.issue(source.id()).status()).isEqualTo(IssueStatus.OPEN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8772")
     @Test
     @DisplayName("SVC-TRN-13: the task and spec flows of completing, verifying and sending back")
     void trn13_taskAndSpecFlows(Scenario s) {
@@ -254,6 +276,7 @@ class TransitionTest {
         assertThat(s.spec(sp.id()).status()).isEqualTo(SpecStatus.VERIFIED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8773")
     @Test
     @DisplayName("SVC-TRN-14: the task owner cannot verify")
     void trn14_ownerCannotVerify(Scenario s) {
@@ -265,6 +288,7 @@ class TransitionTest {
                 TransitionCode.SAME_SESSION);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8774")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK", "CRITERION"})
     void independentReviewerCanReturnReportedWork(HistoryEntity kind, Scenario s) {
@@ -295,6 +319,7 @@ class TransitionTest {
         assertThat(reviewService.reviewCorrect(reviewer, correction).corrects()).isEqualTo(returned.historyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8775")
     @Test
     void authorMayWithdrawCompletionWithoutReviewPrivileges(Scenario s) {
         SaveResult task = s.newTask("task");
@@ -320,6 +345,7 @@ class TransitionTest {
         assertThat(reviews.review(reviewer, s.withEvidence(reviewer, command)).to()).isEqualTo(command.to());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8776")
     @Test
     void mergingVerifiedIssueStillRequiresUpdatePermissionOnBothProjects(Scenario s) {
         SaveResult source = s.verifiedIssue("source");
@@ -335,6 +361,7 @@ class TransitionTest {
         needsScopeOfTheProject(s, reviewer, "issue_update", merge);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8777")
     @ParameterizedTest
     @ValueSource(strings = {"spec", "task"})
     void withdrawingVerdictAndCancellingRequiresRecordUpdate(String entity, Scenario s) {
@@ -347,6 +374,7 @@ class TransitionTest {
                 s.move(entity, record.id(), 3, "CANCELLED", Scenario.EVIDENCE));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8778")
     @EnumSource(value = IssueStatus.class, names = {"NOT_AN_ISSUE", "DISPUTED"})
     @ParameterizedTest
     void withdrawingIssueVerdictAndChangingDispositionRequiresIssueUpdate(IssueStatus to, Scenario s) {
@@ -356,6 +384,7 @@ class TransitionTest {
                 s.move("issue", issue.id(), 3, to.name(), Scenario.EVIDENCE));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8779")
     @Test
     @DisplayName("SVC-TRN-15: a task cannot return to UNKNOWN")
     void trn15_toUnknown(Scenario s) {
@@ -363,6 +392,7 @@ class TransitionTest {
         Expect.fails(() -> author(s, "task", t.id(), 1, "UNKNOWN", null), TransitionCode.TRANSITION_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8780")
     @Test
     @DisplayName("SVC-TRN-15: COMPLETED needs evidence")
     void trn15_doneNeedsEvidence(Scenario s) {
@@ -370,6 +400,7 @@ class TransitionTest {
         Expect.fails(() -> author(s, "task", t.id(), 1, "COMPLETED", null), TransitionCode.EVIDENCE_REQUIRED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8781")
     @Test
     @DisplayName("SVC-TRN-16: criterion completion and MET/NOT_MET verification")
     void trn16_criterion(Scenario s) {
@@ -382,6 +413,7 @@ class TransitionTest {
                 .isEqualTo("MET");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8782")
     @Test
     @DisplayName("SVC-TRN-16 / MET back to UNKNOWN needs the verify scope and evidence")
     void trn16_backToUnknownNeedsEvidence(Scenario s) {
@@ -393,6 +425,7 @@ class TransitionTest {
                 .isEqualTo("UNKNOWN");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8783")
     @Test
     @DisplayName("SVC-TRN-17: the result carries exactly the contract keys")
     void trn17_resultKeys(Scenario s) {
@@ -403,6 +436,7 @@ class TransitionTest {
                 "author", "login"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8784")
     @Test
     @DisplayName("SVC-TRN-18: a malformed evidence_sha256")
     void trn18_sha(Scenario s) {

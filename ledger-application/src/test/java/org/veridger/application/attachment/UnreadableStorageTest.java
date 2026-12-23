@@ -18,6 +18,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.AttachmentSettings;
 import org.veridger.application.support.StoreFixture;
 import org.veridger.domain.error.InfrastructureCode;
@@ -33,6 +34,7 @@ import org.veridger.testing.files.FaultFileSystem.Operation;
  * that cannot be looked at is not left out of a list, and a file is told as damaged only when it is known to be missing. A channel
  * whose check fails is closed whatever stopped the check.
  */
+@VeridgerKind("UNIT")
 class UnreadableStorageTest {
 
     private static final byte[] FIRST = "the first content".getBytes(StandardCharsets.UTF_8);

@@ -12,10 +12,14 @@ import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The records a deliverable can belong to. */
+@VeridgerKind("UNIT")
 class DeliverableTargetTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5902")
     @Test
     @DisplayName("an issue, a spec and a task are targets, each its own history entity and token; no other entity is, nor none")
     void theTargetsAndTheirEntities() {

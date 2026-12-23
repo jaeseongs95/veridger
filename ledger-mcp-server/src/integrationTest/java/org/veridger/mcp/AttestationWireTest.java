@@ -20,6 +20,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.HostKeyService;
 import org.veridger.attestation.PublicKeys;
 import org.veridger.mcp.error.ToolError;
@@ -41,6 +43,7 @@ import org.veridger.testing.TestOwners;
  * the arguments of the call, the time window, and, after all of these, the {@code session_grant} of the author. A plain
  * {@code <vendor>:<session_id>} is refused on every tool, and nothing is written for a refused call.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class AttestationWireTest {
 
@@ -79,6 +82,7 @@ class AttestationWireTest {
                 .with("reason", Scenario.REASON).with("operationKey", operationKey).with(ATTESTATION, author);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0766")
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#all")
     @DisplayName("MCW-030: missing or blank _hostAttestation is HOST_ATTESTATION_REQUIRED for all 15 write tools and writes nothing")
@@ -94,6 +98,7 @@ class AttestationWireTest {
         assertThat(Ledger.history(session, seed.project())).hasSize(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0761")
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#all")
     @DisplayName("MCW-031: a plain <vendor>:<session_id> is ATTESTATION_UNSIGNED for all 15 write tools, whoami included, and writes nothing")
@@ -108,6 +113,7 @@ class AttestationWireTest {
         assertThat(Ledger.history(session, seed.project())).hasSize(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0765")
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#all")
     @DisplayName("MCW-031a: a granted author signed by the registered host key succeeds for all 15 write tools")
@@ -120,6 +126,7 @@ class AttestationWireTest {
         assertThat(result.isError()).as("%s must succeed: %s", write.tool(), result.content()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0767")
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#keyed")
     @DisplayName("MCW-032: a signed but ungranted author is refused by every keyed write tool and writes nothing: SESSION_NOT_GRANTED where the call names the project, NOT_FOUND where it names a record by its id")
@@ -136,6 +143,7 @@ class AttestationWireTest {
         assertThat(Ledger.history(session, seed.project())).hasSize(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0763")
     @Test
     @DisplayName("MCW-033: a token of a key that is not registered, of a made-up key pair under a registered key id, and of a key that was revoked is ATTESTATION_SIGNATURE_INVALID with one answer; nothing is written")
     void unregisteredMadeUpAndRevokedKeys(McpSession session, Scenario scenario, @Autowired KeyRing keys,
@@ -178,6 +186,7 @@ class AttestationWireTest {
         assertThat(Ledger.history(session, scenario.projectId())).hasSize(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0764")
     @Test
     @DisplayName("MCW-034: a token signed for another tool, operationKey or arguments is ATTESTATION_BINDING_MISMATCH with details.field; the token of one batch cannot be used for other operations")
     void bindingMismatch(McpSession session, Scenario scenario, @Autowired KeyRing keys) {
@@ -217,6 +226,7 @@ class AttestationWireTest {
         assertThat(Ledger.history(session, scenario.projectId())).hasSize(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0768")
     @Test
     @DisplayName("MCW-035: a token issued more than the 5 minute window before or after the server time is ATTESTATION_TIME_WINDOW; a token inside the window is accepted")
     void timeWindow(McpSession session, Scenario scenario, @Autowired KeyRing keys) {
@@ -238,6 +248,7 @@ class AttestationWireTest {
         assertThat(session.callUnsigned("ledger_issue_save", inside).isError()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0760")
     @Test
     @DisplayName("MCW-036: the same signed call sent again is answered with the stored response and adds no history row")
     void resendingTheSameCall(McpSession session, Scenario scenario, @Autowired KeyRing keys) {
@@ -256,6 +267,7 @@ class AttestationWireTest {
         assertThat(Ledger.history(session, scenario.projectId())).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0769")
     @Test
     @DisplayName("MCW-037: replaying a write with the same operationKey returns the stored response; changing payload under the same operationKey is OPERATION_CONFLICT")
     void idempotentReplayAndOperationConflict(McpSession session, Scenario scenario) {
@@ -272,6 +284,7 @@ class AttestationWireTest {
         assertThat(Ledger.history(session, scenario.projectId())).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0762")
     @Test
     @DisplayName("MCW-038: whoami lists grants for a signed valid author, empty grants for an ungranted author, author_format_ok=false for malformed text, and is ATTESTATION_UNSIGNED for a plain author")
     void whoami(McpSession session, Scenario scenario) {
@@ -294,6 +307,7 @@ class AttestationWireTest {
         session.refusedUnsigned(WHOAMI, Args.of().with(ATTESTATION, author), "ATTESTATION_UNSIGNED", author);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0759")
     @Test
     @DisplayName("MCC-028: no tool registers, revokes or lists keys, tokens or grants: the owner does that with the owner commands of the CLI only")
     void noKeyOrGrantTool(McpSession session) {
@@ -302,6 +316,7 @@ class AttestationWireTest {
                         || name.contains("revoke") || name.contains("attest") || name.contains("token"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0758")
     @Test
     @DisplayName("MCW-039: the retired pgla1.* token format and any other malformed token are ATTESTATION_MALFORMED, the older ala3.* and ala4.* formats are CLIENT_VERSION_UNSUPPORTED (a hook before 15.0.0, CMP-08), other malformed values are AUTHOR_ID_FORMAT, and none is echoed")
     void malformedValuesAreRefused(McpSession session, Scenario scenario) {

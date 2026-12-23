@@ -18,6 +18,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
@@ -54,6 +56,7 @@ import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.TaskId;
 
 /** SVC-IDS-01 to SVC-IDS-15: server-assigned ids (PostgreSQL of the test PC). */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class IdsTest {
 
@@ -61,6 +64,7 @@ class IdsTest {
         return s.create("issue", id, s.issueFields(title));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8318")
     @Test
     @DisplayName("SVC-IDS-01: the project code, not the project id, forms the prefix; ids count from 1")
     void ids01_firstIssuesAndSpecs(Scenario s) {
@@ -74,6 +78,7 @@ class IdsTest {
         assertThat(s.issue(one.id()).status()).isEqualTo(IssueStatus.OPEN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8319")
     @Test
     @DisplayName("E-11 / SVC-IDS-02: an explicit issue, spec or task id of another project code is ID_PREFIX_MISMATCH")
     void ids02_prefixMismatch(Scenario s) {
@@ -89,6 +94,7 @@ class IdsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8320")
     @Test
     @DisplayName("SVC-IDS-14: moving an issued-form task or spec to another project is PROJECT_MOVE_FORBIDDEN")
     void issuedFormTaskAndSpecCannotMoveAcrossProjects(Scenario s) {
@@ -140,6 +146,7 @@ class IdsTest {
         return s.ctx().jdbc().sql(query).param(s.projectId()).query(Long.class).single();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8321")
     @Test
     @DisplayName("SVC-IDS-03 / VRF-023: an explicit id with the next number raises the counter, the next id is never a duplicate")
     void ids03_explicitRaisesTheCounter(Scenario s) {
@@ -152,6 +159,7 @@ class IdsTest {
         assertThat(s.newIssue("next").id()).isEqualTo(s.issueId(5));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8322")
     @Test
     @DisplayName("VRF-024: a free number below the counter is accepted and leaves the counter alone")
     void vrf024_aFreePastNumberIsAccepted(Scenario s) {
@@ -165,6 +173,7 @@ class IdsTest {
         assertThat(s.newIssue("next").id()).isEqualTo(s.issueId(11));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8323")
     @Test
     @DisplayName("VRF-025: an explicit number above the next number is ID_NUMBER_AHEAD, nothing is written and the automatic ids go on")
     void vrf025_aNumberAheadIsRefused(Scenario s) {
@@ -191,6 +200,7 @@ class IdsTest {
         assertThat(s.newIssue("next").id()).isEqualTo(s.issueId(4));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8324")
     @Test
     @DisplayName("VRF-026: an explicit task id of the issued form is taken up to the next number only, a free text id takes nothing")
     void vrf026_taskNumbers(Scenario s) {
@@ -213,6 +223,7 @@ class IdsTest {
         assertThat(s.newTask("next").id()).isEqualTo(s.taskId(3));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8325")
     @Test
     @DisplayName("VRF-027: a batch with an explicit number that is ahead fails as a whole and names the operation")
     void vrf027_batch(Scenario s) {
@@ -226,6 +237,7 @@ class IdsTest {
         assertThat(s.newIssue("after").id()).isEqualTo(s.issueId(1));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8326")
     @Test
     @DisplayName("VRF-046 / VRF-048: an explicit issue id is stored only in the canonical form: no other padding, no number 0")
     void vrf046_canonicalIssueIds(Scenario s) {
@@ -258,6 +270,7 @@ class IdsTest {
         assertThat(IssueId.parse(s.code() + "-I-00002")).isPresent();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8327")
     @Test
     @DisplayName("VRF-047 / VRF-048: an explicit task id of the issued form is stored only in the canonical form, a free text is unchanged")
     void vrf047_canonicalTaskIds(Scenario s) {
@@ -283,6 +296,7 @@ class IdsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8328")
     @Test
     @DisplayName("VRF-037: two creates with the same explicit id, the next number, at the same time: one is saved, the other is DUPLICATE_KEY")
     void vrf037_sameNumberTwice(Scenario s) {
@@ -302,6 +316,7 @@ class IdsTest {
                 .param(s.issueId(4)).query(Long.class).single()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8329")
     @Test
     @DisplayName("VRF-038: a create without id and a create with the explicit id of the next number at the same time: two numbers, or DUPLICATE_KEY for the explicit one")
     void vrf038_automaticAgainstExplicit(Scenario s) {
@@ -324,6 +339,7 @@ class IdsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8330")
     @Test
     @DisplayName("VRF-022: two explicit ids at the same time, the next number and the one after it: the second is saved, ID_NUMBER_AHEAD or ID_COUNTER_CHANGED, the counter is the highest that was saved")
     void vrf022_race(Scenario s) {
@@ -345,6 +361,7 @@ class IdsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8331")
     @Test
     @DisplayName("SVC-IDS-04: an explicit id that exists")
     void ids04_duplicate(Scenario s) {
@@ -353,6 +370,7 @@ class IdsTest {
                 ConflictCode.DUPLICATE_KEY);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8332")
     @Test
     @DisplayName("SVC-IDS-05: failed requests consume no number")
     void ids05_failuresConsumeNothing(Scenario s) {
@@ -365,6 +383,7 @@ class IdsTest {
         assertThat(s.newIssue("good").id()).isEqualTo(s.issueId(1));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8333")
     @Test
     @DisplayName("SVC-IDS-06: tasks are numbered like issues, explicit free-text ids are accepted")
     void ids06_tasks(Scenario s) {
@@ -425,6 +444,7 @@ class IdsTest {
                 .containsExactly(1L, 0L, 1L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8334")
     @Test
     @DisplayName("SVC-IDS-08: two projects number independently")
     void ids08_independentProjects(Scenario s) {
@@ -439,6 +459,7 @@ class IdsTest {
         assertThat(s.newTask("mine").id()).isEqualTo(s.taskId(1));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8335")
     @Test
     @DisplayName("SVC-IDS-09: a criterion needs an explicit id")
     void ids09_criterionNeedsAnId(Scenario s) {
@@ -447,6 +468,7 @@ class IdsTest {
         assertThat(failure).satisfies(refusal("id", ValidationReason.REQUIRED_FOR_CRITERION));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8336")
     @Test
     @DisplayName("SVC-IDS-10: 50 parallel issues and 50 parallel tasks get distinct sequential ids")
     void ids10_parallelCreates(Scenario s) {
@@ -467,6 +489,7 @@ class IdsTest {
                 .containsExactlyInAnyOrderElementsOf(IntStream.rangeClosed(1, 50).mapToObj(s::taskId).toList());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8337")
     @Test
     @DisplayName("SVC-IDS-11: the number grows past 9999")
     void ids11_pastNineThousand(Scenario s) {
@@ -474,6 +497,7 @@ class IdsTest {
         assertThat(s.newIssue("big").id()).isEqualTo(s.code() + "-I-10000");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8338")
     @Test
     @DisplayName("SVC-IDS-12: a batch of creates is consecutive, and a failing batch gives its numbers back")
     void ids12_batches(Scenario s) {
@@ -487,6 +511,7 @@ class IdsTest {
                 .containsExactly(s.issueId(1), s.issueId(2));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8339")
     @Test
     @DisplayName("SVC-IDS-13: history, deliverable, case and grant ids are distinct and gapless after 64 concurrent writes")
     void ids13_surrogateKeys(Scenario s) {

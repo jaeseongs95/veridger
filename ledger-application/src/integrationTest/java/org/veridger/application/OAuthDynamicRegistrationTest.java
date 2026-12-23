@@ -30,6 +30,8 @@ import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.Waits;
 
 /**
@@ -37,6 +39,7 @@ import org.veridger.testing.Waits;
  * schema of the context is shared with other test classes, so each limit here is set relative to the live dynamic clients
  * that exist when the test starts.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthDynamicRegistrationTest {
 
@@ -72,6 +75,7 @@ class OAuthDynamicRegistrationTest {
                 .single();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8424")
     @Test
     @DisplayName("OAS-09: a dynamic registration is refused with temporarily_unavailable once the live dynamic clients reach the limit, leaves no row, audit row or audit number, and is accepted again after the owner revokes one; each accepted one has an owner audit row")
     void registrationLimitAndAudit(Scenario s) {
@@ -113,6 +117,7 @@ class OAuthDynamicRegistrationTest {
                 .param("name", name).query(Long.class).single()).isEqualTo(3L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8425")
     @Test
     @DisplayName("OAS-10: two registrations that both pass the unlocked count at the last free place wait on the owner audit lock; exactly one is registered and the other is refused with CONCURRENT_MODIFICATION, its transaction and audit number rolled back")
     void concurrentRegistrationsAtTheLimitRegisterOnlyOne(Scenario s) throws Exception {
@@ -150,6 +155,7 @@ class OAuthDynamicRegistrationTest {
                 .query(Long.class).single()).isEqualTo(1L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8426")
     @Test
     @DisplayName("OAS-11: the OAuth cleanup removes, in as many batches as it needs, the dynamic clients registered before the retention cutoff that have no code or family, and keeps a manual client and a recent dynamic one")
     void cleanupRemovesUnusedDynamicClients(Scenario s) {

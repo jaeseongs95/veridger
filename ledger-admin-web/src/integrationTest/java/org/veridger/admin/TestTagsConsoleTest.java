@@ -19,6 +19,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -31,6 +32,7 @@ import org.veridger.domain.rule.TestTagState;
 import org.veridger.testing.TestOwners;
 
 /** The tags of the test cases at the console: their list and its forms, and the tags to choose on the form of a case. */
+@VeridgerKind("INT")
 @AdminTest
 class TestTagsConsoleTest {
 

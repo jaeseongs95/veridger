@@ -60,11 +60,14 @@ import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 import org.springframework.http.HttpStatus;
 import org.springframework.util.SimpleIdGenerator;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Exhaustive unit tests for {@link Labels} and {@link PasskeyRelyingParty} covering all enum/code localization branches,
  * request-scoped cache hits/misses, locale fallbacks, and WebAuthn relying-party / origin validation rules.
  */
+@VeridgerKind("UNIT")
 class LabelsAndPasskeyUnitTest {
 
     @AfterEach
@@ -95,6 +98,7 @@ class LabelsAndPasskeyUnitTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0299")
     @Test
     @DisplayName("ADM-LBL-01 Labels resolves every enum, history entity/state, locale fallback, and request code cache")
     void labelsCoversAllEnumAndCodeBranches() {
@@ -189,6 +193,7 @@ class LabelsAndPasskeyUnitTest {
         assertThat(labels.codeName("PRIORITY", "P2")).isEqualTo("높음");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0300")
     @Test
     @DisplayName("ADM-PK-01 PasskeyRelyingParty derives and validates rpId, port, HTTPS, and subdomain origins")
     void passkeyRelyingPartyValidationBranches() {
@@ -264,6 +269,7 @@ class LabelsAndPasskeyUnitTest {
                 .hasMessageContaining("not ledger.admin.passkey.rp-id");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0301")
     @Test
     @DisplayName("ADM-GRT-01 GrantsController AuthorGrantForm split/resolve cover all host/session/author branches")
     void grantsFormSplitAndResolveBranches() {
@@ -288,6 +294,7 @@ class LabelsAndPasskeyUnitTest {
 
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2856")
     @Test
     @DisplayName("Labels localizes attribute formats, Y/N flags, code attributes, hosts, test frameworks, OAuth scopes, CI permissions, and audit operations in English and Korean")
     void labelsCoversCodeNamesHostsFrameworksOAuthCiAndAudit() {
@@ -396,6 +403,7 @@ class LabelsAndPasskeyUnitTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0298")
     @Test
     @DisplayName("ADM-PRB-01 AdminProblems maps every LedgerException subtype, AdminCode, and InfrastructureCode to RFC 9457 status")
     void adminProblemsMapsAllExceptionTypesAndCodes() {

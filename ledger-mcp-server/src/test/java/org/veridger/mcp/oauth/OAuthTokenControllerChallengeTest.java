@@ -17,6 +17,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthProtocolError;
 import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.application.oauth.OAuthTokenService.RevokeOutcome;
@@ -32,6 +34,7 @@ import org.veridger.domain.rule.OAuthOperationalState;
  * the form or sent another kind of {@code Authorization}, carries no challenge; a request without a form is
  * {@code invalid_request} before the service is asked.
  */
+@VeridgerKind("UNIT")
 class OAuthTokenControllerChallengeTest {
 
     private static final String BASIC = "Basic b2NfeDpzZWNyZXQ=";
@@ -73,6 +76,7 @@ class OAuthTokenControllerChallengeTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6744")
     @Test
     @DisplayName("OCV-25: invalid_client asks for Basic credentials only from a client that sent Basic (also in lower case and with blanks); another refusal, a client without Authorization or with Bearer gets no challenge, on /oauth/token and /oauth/revoke alike; no form is invalid_request")
     void onlyABasicClientIsChallenged() {
@@ -96,6 +100,7 @@ class OAuthTokenControllerChallengeTest {
         verifyNoInteractions(unused);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6745")
     @Test
     @DisplayName("POST /oauth/token and /oauth/revoke reject any URL query string with invalid_request before calling the service")
     void queryStringParametersAreRefused() {
@@ -112,6 +117,7 @@ class OAuthTokenControllerChallengeTest {
         verifyNoInteractions(unused);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6746")
     @Test
     @DisplayName("POST /oauth/token handles missing, blank, refresh_token, and unsupported grant_type values without leaking raw form strings")
     void tokenGrantTypeClassificationCoversMissingRefreshAndUnsupportedTypes() {
@@ -132,6 +138,7 @@ class OAuthTokenControllerChallengeTest {
                 OAuthErrorCode.UNSUPPORTED_GRANT_TYPE, false);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6747")
     @Test
     @DisplayName("PAUSED rejects authorization_code before calling OAuthTokenService while allowing refresh_token through")
     void pausedRejectsAuthorizationCodeAndAllowsRefreshToken() {

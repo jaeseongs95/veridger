@@ -16,11 +16,14 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * A call of a host whose input is empty or blank: the answer of the hook is silence, and the light client gives it without the
  * resident program (it starts none and asks none).
  */
+@VeridgerKind("CLI")
 class ClientCommandEmptyInputTest {
 
     /** Inputs that are blank: nothing, or nothing but spaces, tabs and line ends. */
@@ -36,6 +39,7 @@ class ClientCommandEmptyInputTest {
         return new HookCall(arguments, stdin.getBytes(StandardCharsets.UTF_8));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1404")
     @Test
     @DisplayName("HEI-05 a call of a host (claude, codex, antigravity) with an empty or blank input is answered by silence; any other input, a word of another spelling, host-key, start, stop, more words or none is not")
     void onlyABlankCallOfAHostIsAnsweredBySilence() {
@@ -55,6 +59,7 @@ class ClientCommandEmptyInputTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1405")
     @Test
     @DisplayName("HEI-06 the light client answers an empty or blank call of each host with exit 0 and not one byte on stdout or stderr, and starts no resident program for it (no state, no log, no copy of the program); the same client with an input that is not blank does start the program")
     void aBlankCallStartsNoProgram(@TempDir Path dir) throws Exception {

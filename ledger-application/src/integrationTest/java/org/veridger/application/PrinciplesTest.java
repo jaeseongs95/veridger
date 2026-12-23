@@ -20,6 +20,8 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.Cursors;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.HistoryService;
@@ -69,6 +71,7 @@ import org.veridger.testing.GrantSets;
 /**
  * SVC-PRN-01 to SVC-PRN-07 and SVC-PRN-10 to SVC-PRN-12: correctness invariants in the application module (F1, F4, F5, 2.5, 2.6).
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class PrinciplesTest {
 
@@ -83,6 +86,7 @@ class PrinciplesTest {
                 new OperationKey(UUID.randomUUID().toString()), "import-" + UUID.randomUUID())));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8492")
     @Test
     @DisplayName("SVC-PRN-01: an imported transition whose state is NULL or none of the task states is not a report: the detail of the task reads it and names the real reporter")
     void prn01_detailIgnoresImportedTransitionsOfUnknownStates(Scenario s) {
@@ -101,6 +105,7 @@ class PrinciplesTest {
         assertThat(s.bean(DetailService.class).task(onlyImported.id()).completedBy()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8493")
     @Test
     @DisplayName("SVC-PRN-02: a transition of a task whose history holds such rows is decided by the rules of the state machine, never by an exception of the parser")
     void prn02_transitionIgnoresImportedTransitionsOfUnknownStates(Scenario s) {
@@ -117,6 +122,7 @@ class PrinciplesTest {
         assertThat(verified.to()).isEqualTo("VERIFIED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8494")
     @Test
     @DisplayName("SVC-PRN-03 (changed by VRF-026): a free task id with a number of 19 digits has no number and raises no counter; one of 18 digits is a number above the next number and is refused (ID_NUMBER_AHEAD), so it cannot stop the automatic ids; neither is a NumberFormatException")
     void prn03_taskIdNumbers(Scenario s) {
@@ -132,6 +138,7 @@ class PrinciplesTest {
         assertThat(s.newTask("automatic").id()).isEqualTo(s.taskId(1));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8495")
     @ParameterizedTest(name = "a history cursor whose id is \"{0}\"")
     @ValueSource(strings = {"12x", "-5", "9999999999999999999", "1234567890123456789", "0x10", " 7"})
     @DisplayName("SVC-PRN-04: a cursor that is well formed but whose id is no number of at most 18 digits is a damaged cursor (VALIDATION_FAILED on cursor), never a NumberFormatException")
@@ -143,6 +150,7 @@ class PrinciplesTest {
         assertThat(refused.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8496")
     @Test
     @DisplayName("SVC-PRN-04: a cursor with an id of 18 digits is read")
     void prn04_historyCursorWithTheLargestId(LedgerAppContext ctx) {
@@ -159,6 +167,7 @@ class PrinciplesTest {
         return new HistoryQuery(null, null, null, null, record, null, null, null, null, null, null, null, cursor);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8497")
     @Test
     @DisplayName("SVC-PRN-06: the stale save of an issue, a spec, a task and a criterion is a VERSION_CONFLICT with the version the row was read at and the version in the database now")
     void prn06_staleSaves(Scenario s) {
@@ -193,6 +202,7 @@ class PrinciplesTest {
         assertThat(s.issue(issue.id()).title()).isEqualTo("i2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8498")
     @Test
     @DisplayName("SVC-PRN-07: only Rows.java and CommonCodeService.java make a VERSION_CONFLICT")
     void prn07_oneVersionConflictOfASave() throws java.io.IOException {
@@ -225,6 +235,7 @@ class PrinciplesTest {
                 Arguments.of(new BatchOpInput.Save("issue", null, reason, null, null), "ops[0].fields", "save"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8499")
     @ParameterizedTest(name = "{1} of a {2}")
     @MethodSource("batchOperationsWithoutAKey")
     @DisplayName("SVC-PRN-10: a required key that is missing (null) is REQUIRED on its path in the request, the failure names the operation, and nothing is written")
@@ -237,6 +248,7 @@ class PrinciplesTest {
         assertThat(refused.details()).containsEntry("op_index", List.of("1")).containsEntry("op", List.of(op));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8500")
     @Test
     @DisplayName("SVC-PRN-11: finishing a receipt that was never reserved is an INTEGRITY_VIOLATION of the infrastructure, not an IllegalStateException")
     void prn11_receiptIntegrity(Scenario s) {
@@ -246,6 +258,7 @@ class PrinciplesTest {
         ), InfrastructureCode.INTEGRITY_VIOLATION);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8501")
     @Test
     @DisplayName("SVC-PRN-12: whoami answers a value that is no author as data (authorFormatOk false, the text, no grants), for either channel; a real author gets its grants")
     void prn12_whoamiAnswersAMalformedAuthor(Scenario s) {

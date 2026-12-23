@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.CodingScan;
 import org.veridger.testing.ModuleSources;
@@ -24,6 +25,7 @@ import org.veridger.testing.PrincipleRules;
 import org.veridger.testing.SourceRules;
 
 /** ATT-020: the attestation module is plain JDK code that the hook and the server share; the shared rules over its classes and sources. */
+@VeridgerKind("UNIT")
 class AttestationArchitectureTest {
 
     private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger.attestation");
@@ -36,14 +38,14 @@ class AttestationArchitectureTest {
 
     @ParameterizedTest
     @MethodSource("principleRules")
-    @VeridgerCase(testRef = ARCHITECTURE_TEST + "thePrincipleRuleHolds(PrincipleRules$Rule)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1745")
     @DisplayName("the principle rules (ARC-PRN-01 .. 06, TXP-001 .. 003, no embedded profile) hold in the main code")
     void thePrincipleRuleHolds(PrincipleRules.Rule rule) {
         assertThat(rule.problems()).isEmpty();
     }
 
     @Test
-    @VeridgerCase(testRef = ARCHITECTURE_TEST + "onlyTheJdkCore()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1748")
     @DisplayName("ATT-020 the module uses no network, file, process, reflection, JDBC, Spring, Jackson or other module of the product")
     void onlyTheJdkCore() {
         noClasses().should().dependOnClassesThat().resideInAnyPackage("java.net..", "javax.net..", "java.nio.file..",
@@ -57,14 +59,14 @@ class AttestationArchitectureTest {
     }
 
     @Test
-    @VeridgerCase(testRef = ARCHITECTURE_TEST + "noMutableStatics()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1742")
     @DisplayName("ATT-020 no mutable static state")
     void noMutableStatics() {
         fields().that().areStatic().should().beFinal().check(MAIN);
     }
 
     @Test
-    @VeridgerCase(testRef = ARCHITECTURE_TEST + "txf001_noHandMadeTransactions()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1747")
     @DisplayName("TXF-001 (principle 4.4) no TransactionTemplate, no TransactionAspectSupport and no hand-made savepoint")
     void noHandMadeTransactions() {
         ArchitectureRules.noTransactionTemplate().check(MAIN);
@@ -72,7 +74,7 @@ class AttestationArchitectureTest {
     }
 
     @Test
-    @VeridgerCase(testRef = ARCHITECTURE_TEST + "noOperatingSystemDetection()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1746")
     @DisplayName("ARC-033 no operating system detection in the main code and the code of every test suite")
     void noOperatingSystemDetection() {
         ArchitectureRules.noOperatingSystemDetection().check(MAIN);
@@ -80,35 +82,35 @@ class AttestationArchitectureTest {
     }
 
     @Test
-    @VeridgerCase(testRef = ARCHITECTURE_TEST + "catchRules()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1743")
     @DisplayName("ARC-036 catch rules: no empty catch, no broad catch, in the main code and the code of every test suite")
     void catchRules() {
         assertThat(CodingScan.catchProblems(Set.of(), null, SOURCES)).isEmpty();
     }
 
     @Test
-    @VeridgerCase(testRef = ARCHITECTURE_TEST + "stringRules()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1740")
     @DisplayName("ARC-037 string rules: literal first in equals, no == on strings, no string switch, no intern(), no new String(")
     void stringRules() {
         assertThat(CodingScan.stringProblems(Set.of(), SOURCES)).isEmpty();
     }
 
     @Test
-    @VeridgerCase(testRef = ARCHITECTURE_TEST + "arc1x01_noClassNamedAfterOneX()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1744")
     @DisplayName("ARC-1X-01 / M1X-005 no class or package of the module is named after 1.x")
     void noClassNamedAfterOneX() {
         NoOneXRules.noClassNamedAfterOneX().check(MAIN);
     }
 
     @Test
-    @VeridgerCase(testRef = ARCHITECTURE_TEST + "arc1x03_noOneXTextInMainSources()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1741")
     @DisplayName("ARC-1X-03 / M1X-005 no main source or resource of the module names 1.x")
     void noOneXTextInMainSources() {
         assertThat(NoOneXRules.oneXTextInMainSources()).isEmpty();
     }
 
     @Test
-    @VeridgerCase(testRef = ARCHITECTURE_TEST + "opk017_noRetiredRequestKeyName()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1739")
     @DisplayName("OPK-017 no main source or resource of the module uses a retired name of the request key: the key of a write is the "
             + "operationKey")
     void noRetiredRequestKeyName() {

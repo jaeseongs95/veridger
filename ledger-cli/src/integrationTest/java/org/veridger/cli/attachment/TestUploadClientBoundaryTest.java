@@ -18,6 +18,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.UsageException;
@@ -29,6 +31,7 @@ import org.veridger.domain.value.Sha256;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
+@VeridgerKind("INT")
 class TestUploadClientBoundaryTest {
 
     private static final String TICKET = "secret-upload-ticket.signature";
@@ -75,6 +78,7 @@ class TestUploadClientBoundaryTest {
                 stagingFor(UUID.randomUUID().toString(), content, Sha256.ofBytes(content).hex()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9113")
     @Test
     void stagingToStringOmitsTicketAndNonStagedSendShortCircuits() throws Exception {
         byte[] content = "result-bytes".getBytes(StandardCharsets.UTF_8);
@@ -93,6 +97,7 @@ class TestUploadClientBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9114")
     @Test
     void rejectsInvalidProgressResponsesOversizedEmptyAndMalformedBodies() throws Exception {
         byte[] content = "hello-world".getBytes(StandardCharsets.UTF_8);
@@ -141,6 +146,7 @@ class TestUploadClientBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9115")
     @Test
     void detectsBadChunkAckDeletedFileTruncatedFileAndMidUploadModification() throws Exception {
         byte[] content = "0123456789abcdef".getBytes(StandardCharsets.UTF_8);

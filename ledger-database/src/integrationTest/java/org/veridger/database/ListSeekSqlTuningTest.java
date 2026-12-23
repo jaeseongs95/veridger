@@ -16,6 +16,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.IssueQueryRepository;
 import org.veridger.database.repository.IssueSummary;
@@ -35,6 +37,7 @@ import org.veridger.domain.value.MaxRows;
  * has to give every row once, in the order of the list read in one piece, whichever date and direction orders it
  * and whatever equal times the rows have.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class ListSeekSqlTuningTest {
 
@@ -90,6 +93,7 @@ class ListSeekSqlTuningTest {
         return orders;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0119")
     @Test
     @DisplayName("an issue list walked page by page in each of the four date orders gives every row once, "
             + "in the order of the one-piece list, through equal times")
@@ -114,6 +118,7 @@ class ListSeekSqlTuningTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0118")
     @Test
     @DisplayName("spec and task lists walked page by page in each date order give every row once, in the "
             + "order of the one-piece list")

@@ -8,14 +8,16 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
 
 /** DOM-005, DOM-046: the server-issued id of an issue. */
+@VeridgerKind("UNIT")
 class IssueIdTest {
 
     @DisplayName("DOM-005: issue ids")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.IdentityTest.dom005_issueIds()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2178")
     void dom005_issueIds() {
         assertThat(IssueId.of("E2E-I-0001").number()).isEqualTo(1);
         assertThat(IssueId.of("E2E-I-10000").number()).isEqualTo(10000);
@@ -30,7 +32,7 @@ class IssueIdTest {
 
     @DisplayName("DOM-046: issue number has an upper bound of eighteen digits")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.IdentityTest.dom005_issueNumberHasAnUpperBoundOfEighteenDigits()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2186")
     void dom005_issueNumberHasAnUpperBoundOfEighteenDigits() {
         String eighteen = "E2E-I-" + "9".repeat(18);
         String nineteen = "E2E-I-" + "9".repeat(19);

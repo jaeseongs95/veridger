@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.history.Change;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.TestReadService;
@@ -43,6 +44,7 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.testing.TestOwners;
 
 /** The links between test cases and the specifications they check: who writes them, what ends them, and what a reader sees. */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class TestCaseSpecLinkTest {
 

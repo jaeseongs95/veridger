@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.value.AuthorId;
@@ -14,6 +15,7 @@ import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.IssueId;
 
 /** DOM-042, LDIR-02: the relation of two issues and the order of its pair. */
+@VeridgerKind("UNIT")
 class IssueRelationTest {
 
     private static final IssueId I1 = IssueId.of("E2E-I-0001");
@@ -21,7 +23,7 @@ class IssueRelationTest {
     private static final IssueId I2 = IssueId.of("E2E-I-0002");
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ValueKnowledgeTest.relationPairOrder()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2143")
     @DisplayName("DOM-042 relation pair ordering honors CodeDirection")
     void relationPairOrder() {
         IssueId one = IssueId.of("E2E-I-0001");
@@ -49,7 +51,7 @@ class IssueRelationTest {
 
     @DisplayName("LDIR-02: a directed relation keeps the order of the caller")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.LinksAndHistoryTest.ldir02_aDirectedRelationKeepsTheOrderOfTheCallerAndItsHistoryIdFollowsIt()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2251")
     void ldir02_aDirectedRelationKeepsTheOrderOfTheCallerAndItsHistoryIdFollowsIt() {
         CodeValue kind = CodeValue.of("caused_by");
         IssueRelation ab = IssueRelation.between(I1, I2, kind, CodeDirection.GIVEN, AuthorId.OWNER);

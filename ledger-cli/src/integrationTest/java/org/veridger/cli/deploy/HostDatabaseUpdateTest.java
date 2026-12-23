@@ -41,6 +41,8 @@ import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ExitStatus;
 import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.PostgresDriverJar;
@@ -61,6 +63,7 @@ import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
 
+@VeridgerKind("INT")
 @ExtendWith(OutputCaptureExtension.class)
 @RequiresOwnerOnlyStorage
 class HostDatabaseUpdateTest {
@@ -86,6 +89,7 @@ class HostDatabaseUpdateTest {
         privateDirectory = installed.resolve("schema-update");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9153")
     @Test
     void validatesTheEffectiveSettingsBeforeStoringOwnerCredentials(CapturedOutput output) throws IOException {
         Path dump = dumpProgram("exit 0", "exit /b 0");
@@ -118,6 +122,7 @@ class HostDatabaseUpdateTest {
         assertThat(output.getAll().contains(secret)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9154")
     @ParameterizedTest
     @ValueSource(strings = {"jdbc:h2:mem:test", "jdbc:postgresql://bad host/db", "jdbc:postgresql:///db",
         "jdbc:postgresql://user@localhost/db", "jdbc:postgresql://a,b/db", "jdbc:postgresql://localhost/db#fragment",
@@ -130,6 +135,7 @@ class HostDatabaseUpdateTest {
         assertThat(privateDirectory).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9155")
     @Test
     void refusesUnsafeSettingsFilesAndInvalidDatabaseIdentifiers(CapturedOutput output) throws IOException {
         Path file = settings.resolve(SETTINGS);
@@ -162,6 +168,7 @@ class HostDatabaseUpdateTest {
         assertThat(privateDirectory).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9156")
     @Test
     @RequiresPosixPermissions
     void refusesToStoreSecretsInALinkOrAnAccessibleDirectory(CapturedOutput output) throws IOException {
@@ -183,6 +190,7 @@ class HostDatabaseUpdateTest {
         assertThat(privateDirectory).isEmptyDirectory();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9157")
     @Test
     @DisplayName("the owner password, the settings and the pinned driver are stored where no other account reaches them, and no temporary file of the replacement stays (the permissions are those of ledger-files)")
     void storesTheOwnerPasswordWhereNoOtherAccountReachesIt() throws IOException {
@@ -223,6 +231,7 @@ class HostDatabaseUpdateTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9158")
     @Test
     void writesTheBackupUsingAnEscapedTemporaryPassfile(CapturedOutput output) throws IOException {
         String url = "jdbc:postgresql://[::1]:5440/ledger?sslmode=require";
@@ -256,6 +265,7 @@ class HostDatabaseUpdateTest {
         assertNoTemporaryPassfiles();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9159")
     @Test
     void removesThePassfileWhenBackupFailsOrProducesAnEmptyArchive(CapturedOutput output) throws IOException {
         writeSettings(settings.resolve(SETTINGS), URL, APP, SchemaProperties.DEFAULT_NAME);
@@ -379,6 +389,7 @@ class HostDatabaseUpdateTest {
                 + "VALUES ('legacy', 'version-1', 'issue', 'LEGACY-I-0001')").update();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9160")
     @Test
     void initAttachmentKeyCreatesKeyAndLocalYamlOnceAndPreservesExistingSettings() throws IOException {
         Path attDir = Files.createDirectory(temp.resolve("attachments"));
@@ -490,6 +501,7 @@ class HostDatabaseUpdateTest {
         assertThat(blankKeyDirSettingEtc.resolve(LOCAL)).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9161")
     @Test
     @RequiresPosixPermissions
     void initAttachmentKeyRefusesUnknownPosixServiceAccountViaDefaultHostLookup(CapturedOutput output) throws IOException {
@@ -528,6 +540,7 @@ class HostDatabaseUpdateTest {
         assertThat(settings.resolve(LOCAL)).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9162")
     @Test
     void initAttachmentKeyAppliesServiceOnlyModeToKeyAndRootGroupReadModeToLocalYaml() throws IOException {
         Path attDir = Files.createDirectory(temp.resolve("posix-attachments"));
@@ -582,6 +595,7 @@ class HostDatabaseUpdateTest {
                 () -> assertThat(settings.resolve(LOCAL)).content().contains("ledger.attachments.active-key-id: 'key-"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9163")
     @Test
     void initAttachmentKeyRefusesInvalidArgumentsUnsafePathsAndKeyDirInsideAttachments(CapturedOutput output)
             throws IOException {
@@ -629,6 +643,7 @@ class HostDatabaseUpdateTest {
         assertThat(output.getErr()).contains("Refused multi-document YAML with conditional activation in local.yaml");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9164")
     @Test
     void acceptsUnconditionalMultiDocumentLocalYamlWithoutConflictingTargetKeys(CapturedOutput output) throws IOException {
         Path dump = dumpProgram("exit 0", "exit /b 0");
@@ -672,6 +687,7 @@ class HostDatabaseUpdateTest {
         assertThat(privateDirectory.resolve("settings.properties")).content().contains("appAccount=overridden_app");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9165")
     @ParameterizedTest
     @ValueSource(strings = {
         "ledger.attachments.active-key-id: '   '\n",

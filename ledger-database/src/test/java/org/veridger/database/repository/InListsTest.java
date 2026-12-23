@@ -12,8 +12,10 @@ import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The chunked reads of {@link InLists} and the project scope of {@link ProjectScope}. */
+@VeridgerKind("UNIT")
 class InListsTest {
 
     private static List<String> ids(int count) {

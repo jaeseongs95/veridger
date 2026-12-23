@@ -8,6 +8,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.attachment.UploadCommands.Begin;
@@ -30,6 +32,7 @@ import org.veridger.testing.TestOwners;
  * The chunks of a transfer that carries a signed upload ticket (design: the ticket names the author, the upload and the
  * declared size and SHA-256) are received for that author only, and the author's live grant is checked on every call.
  */
+@VeridgerKind("INT")
 @AttachmentContext
 class UploadTicketChunkTest {
 
@@ -79,6 +82,7 @@ class UploadTicketChunkTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8866")
     @Test
     @DisplayName("begin names the owner and the declared size and SHA-256 of every file the upload ticket is bound to")
     void beginNamesWhatTheTicketIsBoundTo(Scenario s) {
@@ -95,6 +99,7 @@ class UploadTicketChunkTest {
         assertThat(flow.begin(author, command)).isEqualTo(begun);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8867")
     @Test
     @DisplayName("a ticket chunk is received for the owner, repeated chunks are idempotent and the file seals")
     void theOwnerUploadsThroughTheTicketPath(Scenario s) {
@@ -112,6 +117,7 @@ class UploadTicketChunkTest {
         assertThat(upload.flow().finish(upload.author(), attachmentId).files()).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8868")
     @Test
     @DisplayName("an author that does not own the upload gets ARTIFACT_NOT_FOUND, never a hint that it exists")
     void anotherAuthorCannotUseSomeoneElsesUpload(Scenario s) {
@@ -122,6 +128,7 @@ class UploadTicketChunkTest {
         Expect.fails(() -> upload.status(stranger, binding(upload.begun())), LookupCode.ARTIFACT_NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8869")
     @Test
     @DisplayName("the chunk checks still apply on the ticket path: hash mismatch, order, and the live grant of the author")
     void theChecksOfTheUploadStillApply(Scenario s) {
@@ -138,6 +145,7 @@ class UploadTicketChunkTest {
         Expect.fails(upload::status, TrustCode.SESSION_NOT_GRANTED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8870")
     @Test
     @DisplayName("a ticket whose attachment, size or SHA-256 is not what the upload declares finds no upload, so what the docs promise is checked")
     void theTicketBindingIsCheckedAgainstTheUploadRow(Scenario s) {

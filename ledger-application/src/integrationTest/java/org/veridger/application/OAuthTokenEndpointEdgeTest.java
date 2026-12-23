@@ -18,6 +18,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAccessTokenCodec;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.ManualClientCommand;
@@ -48,6 +50,7 @@ import org.veridger.domain.value.Sha256;
  * and settle two requests that race on one code or one refresh token so that one wins and the token family of a reused
  * credential is revoked.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthTokenEndpointEdgeTest {
 
@@ -94,6 +97,7 @@ class OAuthTokenEndpointEdgeTest {
         return tokens(s).authenticateAccessToken(accessToken, POLICY).orElseThrow().familyId();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8454")
     @Test
     @DisplayName("OAP-13: a token or revocation request without its required parts is invalid_request, an unknown grant type unsupported_grant_type, and missing credentials invalid_client")
     void malformedRequests(Scenario s, @TempDir Path keys) {
@@ -134,6 +138,7 @@ class OAuthTokenEndpointEdgeTest {
                 .isEqualTo(new RevokeOutcome.Rejected(OAuthProtocolError.INVALID_CLIENT));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8455")
     @Test
     @DisplayName("OAP-13: a confidential client authenticates by exactly one method with its secret; two methods, a malformed Basic header, another id in the form, a wrong method or secret, and a revoked client are refused")
     void clientAuthentication(Scenario s, @TempDir Path keys) {
@@ -201,6 +206,7 @@ class OAuthTokenEndpointEdgeTest {
                 .as("a revoked client").isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_CLIENT));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8456")
     @Test
     @DisplayName("OAP-13: a code or refresh exchange for another resource is invalid_target, for a scope it was not granted invalid_scope, and a refresh of an expired family or of another client invalid_grant")
     void targetsScopesAndFamilies(Scenario s, @TempDir Path keys) {
@@ -249,6 +255,7 @@ class OAuthTokenEndpointEdgeTest {
         assertThat(family(s, familyId).revokedAt()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8457")
     @Test
     @DisplayName("OAP-13: revocation revokes a refresh token or an access token of the calling client only; a foreign, unknown or unverifiable token is answered with success and changes nothing")
     void revocation(Scenario s, @TempDir Path keys) {
@@ -279,6 +286,7 @@ class OAuthTokenEndpointEdgeTest {
         assertThat(family(s, firstFamily).revokedAt()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8458")
     @Test
     @DisplayName("OAP-13: an access token is refused when it is blank, when the resource is unusable, when its family is unknown, revoked, of another client or of another author, and when its client is revoked; the family check answers the same")
     void accessTokenChecks(Scenario s, @TempDir Path keys) {
@@ -322,6 +330,7 @@ class OAuthTokenEndpointEdgeTest {
         assertThat(service.isFamilyLive(caller.familyId(), ACCESS)).as("a live family of a revoked client").isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8459")
     @Test
     @DisplayName("OAP-13: two exchanges of one code that meet on its row end with one token family, which the second one revokes as a replay")
     void codeExchangedTwiceAtOnce(Scenario s, @TempDir Path keys) throws Exception {
@@ -340,6 +349,7 @@ class OAuthTokenEndpointEdgeTest {
                 .query(String.class).single()).isEqualTo(OAuthRevocationReason.CODE_REPLAY.name());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8460")
     @Test
     @DisplayName("OAP-13: two refreshes of one refresh token that meet on its row end with one new token, and the second revokes the family as a reuse")
     void refreshTokenUsedTwiceAtOnce(Scenario s, @TempDir Path keys) throws Exception {
@@ -356,6 +366,7 @@ class OAuthTokenEndpointEdgeTest {
         assertThat(family(s, connection.familyId()).revocationReason()).isEqualTo(OAuthRevocationReason.REUSE_DETECTED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8461")
     @Test
     @DisplayName("OAP-13: a refresh whose family is revoked while it waits for the family row is invalid_grant")
     void familyRevokedDuringRefresh(Scenario s, @TempDir Path keys) throws Exception {
@@ -371,6 +382,7 @@ class OAuthTokenEndpointEdgeTest {
         assertThat(family(s, familyId).revocationReason()).isEqualTo(OAuthRevocationReason.CLIENT_REVOKED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8462")
     @Test
     @DisplayName("OAP-13: a family stored as revoked keeps its revocation, and a pruning with no batch removes nothing")
     void storedRevocationAndEmptyPruning(Scenario s) {

@@ -32,6 +32,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.secret.ProcessUser;
 import org.veridger.cli.secret.SystemProcessUser;
 import org.veridger.cli.support.SwappedFile;
@@ -45,6 +47,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Boundary, corruption, race and protection-failure cases for {@link OAuthTokenCache}. */
+@VeridgerKind("UNIT")
 class OAuthTokenCacheBoundaryTest {
 
     private static final String RESOURCE = "https://mcp.example/mcp";
@@ -91,6 +94,7 @@ class OAuthTokenCacheBoundaryTest {
         throw new AssertionError("expected malformed JSON to throw JacksonException");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6364")
     @Test
     @DisplayName("default constructor resolves the veridger oauth folder beneath user home")
     void defaultConstructorResolvesVeridgerOauthFolder() {
@@ -101,6 +105,7 @@ class OAuthTokenCacheBoundaryTest {
         assertThat(cache.directory()).isEqualTo(expected);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6365")
     @Test
     @DisplayName("locking on a file system without posix or acl protection fails explicitly")
     void lockRefusesUnsupportedFileSystem() throws IOException {
@@ -114,6 +119,7 @@ class OAuthTokenCacheBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6366")
     @Test
     @DisplayName("read ignores records with mismatched resource fields or blank required fields and accepts exact limit size")
     void readRejectsMismatchedResourcesAndAcceptsExactSizeLimit() throws IOException {
@@ -170,6 +176,7 @@ class OAuthTokenCacheBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6367")
     @Test
     @DisplayName("write succeeds when previous index is corrupt, blank, or points to an already deleted token file")
     void writeHandlesCorruptBlankOrOrphanedPreviousIndex() throws IOException {
@@ -196,6 +203,7 @@ class OAuthTokenCacheBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6368")
     @Test
     @DisplayName("write wraps serialization failures for both entry and index records")
     void writeWrapsSerializationFailuresForEntryAndIndex() throws IOException {
@@ -234,6 +242,7 @@ class OAuthTokenCacheBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6369")
     @Test
     @DisplayName("invalidate removes a corrupt index and an index whose token file is already missing")
     void invalidateHandlesCorruptIndexAndMissingTokenFile() throws IOException {
@@ -258,6 +267,7 @@ class OAuthTokenCacheBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6370")
     @Test
     @DisplayName("lock file handles concurrent creation race, settlement failure, and exposure before opening channel")
     void lockFileRaceSettlementFailureAndExposureAreHandled() throws IOException {
@@ -299,6 +309,7 @@ class OAuthTokenCacheBoundaryTest {
                 .hasMessageContaining("outside the current account");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6371")
     @Test
     @DisplayName("atomic write deletes unsettled temp file, rejects directory target, and verifies post-move privacy")
     void writeAtomicCleansUpTempFileAndValidatesTarget() throws IOException {
@@ -356,6 +367,7 @@ class OAuthTokenCacheBoundaryTest {
         }, () -> assertThat(directory).isDirectoryContaining(file -> file.getFileName().toString().startsWith("token-")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6372")
     @Test
     @DisplayName("acl cache refuses unsettled parent directory, controlling ancestor acl, and foreign cache owner")
     void aclAncestorsAndForeignCacheOwnerAreRefused() throws IOException {

@@ -11,6 +11,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * and (ARC-035; defect): {@link SecretFolder#refusedOnCommandLine} is the one place that says which option
@@ -18,6 +20,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  * dashes and every character that is no letter or digit make no difference), so the spellings that Spring Boot binds to a secret are
  * found, and a name that only looks like a secret is not.
  */
+@VeridgerKind("UNIT")
 class SecretFolderCommandLineTest {
 
     private static final String OIDC = "spring.security.oauth2.client.registration.<id>.client-secret";
@@ -43,6 +46,7 @@ class SecretFolderCommandLineTest {
                 Arguments.of("Spring.Application.JSON", "spring.application.json"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6387")
     @ParameterizedTest(name = "[{index}] {0}")
     @MethodSource("named")
     @DisplayName("each secret of the product, in the spellings that Spring Boot binds to it, any OpenID Connect registration and the JSON of settings are found, and named the way the product names them")
@@ -50,6 +54,7 @@ class SecretFolderCommandLineTest {
         assertThat(SecretFolder.refusedOnCommandLine(option)).contains(name);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6388")
     @ParameterizedTest(name = "[{index}] {0}")
     @ValueSource(strings = { "ledger.secrets.home", "ledger.secrets.instance", "ledger.secrets.directory", "ledger.jdbc.url",
         "ledger.jdbc.username", "ledger.jdbc.pool-size", "ledger.mcp.allowed-hosts", "ledger.mcp.tokens", "ledger.mcp.token.x",
@@ -63,6 +68,7 @@ class SecretFolderCommandLineTest {
         assertThat(SecretFolder.refusedOnCommandLine(option)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6389")
     @ParameterizedTest(name = "[{index}] {0}")
     @ValueSource(strings = { "jdbc:postgresql://h/db?password=x", "jdbc:postgresql://h/db?user=a&PASSWORD=x",
         "jdbc:postgresql://h/db?user=a&Password=x&ssl=true", "JDBC:sqlserver://h:1433;databaseName=x;password=x",
@@ -75,6 +81,7 @@ class SecretFolderCommandLineTest {
         assertThat(SecretFolder.carriesPassword(value)).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6390")
     @ParameterizedTest(name = "[{index}] {0}")
     @ValueSource(strings = { "", "jdbc", "jdbc:", "jdbc:postgresql://h/db", "jdbc:postgresql://h/db?user=x&ssl=true",
         "jdbc:postgresql://h/db?passwordFile=/x", "jdbc:postgresql://h/db?passfile=/x", "jdbc:postgresql://h/db?user=x&Password",

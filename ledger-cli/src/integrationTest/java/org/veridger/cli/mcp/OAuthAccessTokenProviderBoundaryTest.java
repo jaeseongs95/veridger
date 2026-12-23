@@ -44,6 +44,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -53,11 +55,13 @@ import org.veridger.files.WellKnownAccounts;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Boundary, metadata fallback, expiry, normalization, and error-path tests for {@link OAuthAccessTokenProvider}. */
+@VeridgerKind("INT")
 class OAuthAccessTokenProviderBoundaryTest {
 
     @TempDir
     Path tempDir;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9218")
     @Test
     @DisplayName("default autowired constructor reuses a valid cached token without opening the browser")
     void defaultConstructorReusesCachedToken() throws IOException {
@@ -79,6 +83,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9219")
     @Test
     @DisplayName("root and empty resource paths resolve origin protected resource metadata directly")
     void rootAndEmptyResourcePathsUseOriginMetadata() throws IOException {
@@ -97,6 +102,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9220")
     @Test
     @DisplayName("protected resource metadata falls back on null authorization servers and fails if fallback is also empty")
     void protectedResourceFallbackHandlesNullAndEmptyAuthorizationServers() throws IOException {
@@ -128,6 +134,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9221")
     @Test
     @DisplayName("authorization metadata missing token or registration endpoint falls back to issuer and accepts secondary listed issuer")
     void authorizationMetadataFallbackAndSecondaryIssuer() throws IOException {
@@ -171,6 +178,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9222")
     @Test
     @DisplayName("scopes supported without offline_access omits scope parameter from authorization request")
     void scopesSupportedWithoutOfflineAccessOmitsScope() throws IOException {
@@ -189,6 +197,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9223")
     @Test
     @DisplayName("refresh preserves prior refresh token when response omits it and honors null expiry and skew boundary")
     void refreshPreservesRefreshTokenAndHonorsExpiryBoundaries() throws IOException {
@@ -268,6 +277,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9224")
     @Test
     @DisplayName("blank refresh token falls back to browser login and non invalid_grant oauth error fails without invalidating")
     void blankRefreshTokenAndNonInvalidGrantError() throws IOException {
@@ -311,6 +321,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9225")
     @Test
     @DisplayName("null client id, registration redirect, and blank or missing access token fail sign in")
     void registrationAndTokenResponseValidationFailures() throws IOException {
@@ -380,6 +391,7 @@ class OAuthAccessTokenProviderBoundaryTest {
                 Duration.ofSeconds(2));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9226")
     @Test
     @DisplayName("interrupting the thread while waiting for browser callback preserves interrupt status and fails")
     void interruptedBrowserWaitRestoresInterruptFlag() throws IOException {
@@ -398,6 +410,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9227")
     @Test
     @DisplayName("callback query ignores flag parameters without equals and empty parameter names")
     void callbackQueryIgnoresFlagsAndEmptyKeys() throws IOException {
@@ -416,6 +429,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9228")
     @Test
     @DisplayName("non-redirect 3xx metadata status and scheme mismatch with requested origin are rejected")
     void nonRedirect3xxAndSchemeMismatchOriginAreRejected() throws IOException {
@@ -444,6 +458,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9229")
     @Test
     @DisplayName("security and unsupported operation cache errors degrade with a warning and allow login to finish")
     void cacheSecurityAndUnsupportedOperationErrorsDegradeGracefully() throws IOException {
@@ -487,6 +502,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9230")
     @Test
     @DisplayName("authorization endpoints normalize default ports for http and https and preserve non-default ports and ipv6 brackets")
     void authorizationEndpointsNormalizePortsAndIpv6Host() throws IOException {

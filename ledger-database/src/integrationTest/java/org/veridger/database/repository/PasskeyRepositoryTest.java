@@ -15,11 +15,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.domain.model.OwnerPasskey;
 import org.veridger.domain.model.PasskeyUser;
 
 /** The passkeys of the owner and the owner as their user entity. They belong to the installation, not to a project, so the tests of this class share a database of their own and empty its passkey tables before each test. */
+@VeridgerKind("INT")
 class PasskeyRepositoryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-10T09:00:00.654321Z");
@@ -95,6 +98,7 @@ class PasskeyRepositoryTest {
         return tx(() -> passkeys().advanceSignatureCount(id, count, T0.plusSeconds(60)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7452")
     @Test
     @DisplayName("a passkey reads back whole, live or revoked; once revoked it is no longer live and is still known")
     void aPasskeyReadsBackWhole() {
@@ -111,6 +115,7 @@ class PasskeyRepositoryTest {
         assertThat(passkeys().exists("cred-2")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7453")
     @Test
     @DisplayName("the counter of a passkey refuses a negative count and a revoked or unknown passkey; a passkey without a counter "
             + "(both zero) passes without a change")
@@ -129,6 +134,7 @@ class PasskeyRepositoryTest {
         assertThat(passkeys().findLive("zero").orElseThrow().signatureCount()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7454")
     @Test
     @DisplayName("the live passkeys are listed oldest first, a tie by credential id, and counted; revoking every live one closes them "
             + "and counts them once")
@@ -147,6 +153,7 @@ class PasskeyRepositoryTest {
         assertThat(passkeys().findAllLive()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7455")
     @Test
     @DisplayName("the owner as user entity is absent until made, then found as the user and by its exact handle, with or without a "
             + "display name")

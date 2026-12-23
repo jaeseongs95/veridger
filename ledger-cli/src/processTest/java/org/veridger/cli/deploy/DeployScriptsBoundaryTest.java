@@ -27,6 +27,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.deploy.DeployScriptSandbox.Result;
 import org.veridger.cli.deploy.DeployScriptSandbox.Shell;
 import org.veridger.files.ProcessAccount;
@@ -41,6 +42,7 @@ import org.veridger.testing.DirectoryLinks;
 /**
  * What the scripts in {@code deploy/} hand to Java and what they refuse, checked by running them in {@link DeployScriptSandbox}.
  */
+@VeridgerKind("CLI")
 class DeployScriptsBoundaryTest {
 
     private static final String TAG = "v1.2.3";

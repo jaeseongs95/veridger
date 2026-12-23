@@ -43,6 +43,8 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationReason;
 
 /**
@@ -50,10 +52,12 @@ import org.veridger.domain.error.ValidationReason;
  * without a disk that is really full: a new upload and a chunk are refused with ARTIFACT_STORAGE_FULL, its details name the three numbers,
  * the caller learns nothing of the disk before the gate has passed, and nothing is written.
  */
+@VeridgerKind("INT")
 @AttachmentContext
 @TestPropertySource(properties = {"ledger.attachments.disk-margin-bytes=1000000GB"})
 class AttachmentDiskMarginTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8018")
     @Test
     @DisplayName("ATA-039: a begin with a margin that the disk cannot keep is refused with ARTIFACT_STORAGE_FULL (the three numbers in the details), no row; a caller without an attestation gets the gate's answer, not the disk's")
     void ata039_beginOnAFullDisk(Scenario s) {
@@ -71,6 +75,7 @@ class AttachmentDiskMarginTest {
         Expect.fails(() -> flow.begin(null, Uploads.begin(Uploads.body(600, 52))), TrustCode.HOST_ATTESTATION_REQUIRED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8019")
     @Test
     @DisplayName("on a full disk, an idempotent begin replay succeeds without touching disk, and invalid or over-limit requests fail VALIDATION_FAILED/ARTIFACT_LIMIT without creating the attachment directory")
     void lowDiskIdempotentReplayAndInvalidOrOverLimitBegin(Scenario s) {
@@ -123,6 +128,7 @@ class AttachmentDiskMarginTest {
         assertThat(dir).as("conflicting replay must not create attachment directory").doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8020")
     @Test
     @DisplayName("ATA-039: a chunk with a margin that the disk cannot keep is refused with ARTIFACT_STORAGE_FULL and nothing is appended; the same call with the default margin passes")
     void ata039_chunkOnAFullDisk() throws Exception {
@@ -152,6 +158,7 @@ class AttachmentDiskMarginTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8021")
     @Test
     @DisplayName("ATA-043: a begin before the attachment directory exists makes it (private) and measures its disk; a missing parent is made too (SFR-006); when it cannot be made (a regular file stands where a parent belongs) the answer is ARTIFACT_STORAGE_IO_ERROR, not a margin on another folder")
     void ata043_beginBeforeTheDirectoryExists() throws java.io.IOException {

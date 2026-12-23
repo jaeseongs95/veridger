@@ -27,6 +27,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.secret.ProcessUser;
 import org.veridger.files.FileKind;
 import org.veridger.files.FileLocks;
@@ -42,6 +44,7 @@ import tools.jackson.databind.json.JsonMapper;
  * runs elevated; {@link FileProtection.Unprotected} makes the folders and files with no ACL of their own, so that the branch for a
  * file system with POSIX permissions (home owned by the account, {@code ~/.veridger} private) runs on every host.
  */
+@VeridgerKind("INT")
 class OAuthTokenCacheTest {
 
     private static final String RESOURCE = "https://mcp.example/mcp";
@@ -81,6 +84,7 @@ class OAuthTokenCacheTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9275")
     @Test
     @DisplayName("a record is written, read back and replaced; the record of a replaced registration is deleted, and the secrets stay out of toString")
     void writesReadsAndReplaces() throws IOException {
@@ -116,6 +120,7 @@ class OAuthTokenCacheTest {
         assertThat(files("lock-")).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9276")
     @Test
     @DisplayName("invalidate deletes the record and its index, and does nothing when there is none or the index names no registration")
     void invalidateDeletesTheRecord() throws IOException {
@@ -140,6 +145,7 @@ class OAuthTokenCacheTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9277")
     @Test
     @DisplayName("a record that does not match the identity it is written for, or lacks what a sign-in needs, is refused and nothing is written")
     void writeRefusesAMismatchedOrIncompleteRecord() throws IOException {
@@ -165,6 +171,7 @@ class OAuthTokenCacheTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9278")
     @Test
     @DisplayName("a record that cannot be used is no cache hit: a damaged index, an index without a registration, a missing or damaged record, a record of another identity or without a token")
     void readIgnoresUnusableRecords() throws IOException {
@@ -210,6 +217,7 @@ class OAuthTokenCacheTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9279")
     @Test
     @DisplayName("a record larger than the limit is refused rather than read")
     void anOversizedRecordIsRefused() throws IOException {
@@ -223,6 +231,7 @@ class OAuthTokenCacheTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9280")
     @Test
     @DisplayName("the lock is held by one holder at a time, whoever asks for it in the process, and close can be called again")
     void theLockIsExclusive() throws Exception {
@@ -262,6 +271,7 @@ class OAuthTokenCacheTest {
         assertThat(OAuthTokenCache.LOCK_WAIT).as("longer than the browser login a holder may wait for").isGreaterThan(Duration.ofMinutes(5));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9281")
     @Test
     @DisplayName("a thread that is interrupted while it waits for the lock stops waiting, keeps its interrupt and reports an IOException")
     void waitingForTheLockCanBeInterrupted() throws Exception {
@@ -291,6 +301,7 @@ class OAuthTokenCacheTest {
         assertThat(interrupted.get()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9282")
     @Test
     @DisplayName("the home must be a directory the account owns where the file system has POSIX permissions; one that another account owns or that is not a directory is refused and nothing is made")
     void aHomeThatIsNotTheAccountsIsRefused() throws IOException {
@@ -309,6 +320,7 @@ class OAuthTokenCacheTest {
                 .hasMessageContaining("home directory is unsafe");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9283")
     @Test
     @DisplayName("a folder at the top of the file system has no home, so there is no cache, on either kind of file system")
     void aFolderWithoutAHomeIsRefused() throws IOException {
@@ -325,6 +337,7 @@ class OAuthTokenCacheTest {
                 .hasMessageContaining("home directory is unavailable");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9284")
     @Test
     @DisplayName("a cache folder or a lock that is not what the cache makes (a file for a folder, a folder for the lock file) is refused")
     void somethingElseInPlaceOfTheCacheIsRefused() throws IOException {
@@ -356,6 +369,7 @@ class OAuthTokenCacheTest {
                         : invocation.getMethod().invoke(plain, invocation.getArguments()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9285")
     @Test
     @DisplayName("a path of the cache that another account can reach is refused, and so is one that cannot be settled as private")
     void anExposedPathIsRefused() {
@@ -398,6 +412,7 @@ class OAuthTokenCacheTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9286")
     @Test
     @DisplayName("a folder that another process made between the check and the creation is used when it is the folder the cache needs, and judged like any other")
     void aRaceForTheFolderIsAccepted() throws IOException {
@@ -409,6 +424,7 @@ class OAuthTokenCacheTest {
         assertThat(directory).isDirectory();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9287")
     @Test
     @DisplayName("on a file system with ACLs a folder that another process made between the check and the creation is used when it is safe")
     void aRaceForTheFolderIsAcceptedWithAcls() throws IOException {
@@ -424,6 +440,7 @@ class OAuthTokenCacheTest {
         assertThat(directory).isDirectory();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9288")
     @Test
     @DisplayName("on a file system with ACLs a folder above the cache that is not a directory, or that an account other than the account, the system and the administrators owns, is refused")
     void aclAncestorsAreJudged() throws IOException {

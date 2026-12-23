@@ -17,12 +17,14 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The shape of the scripts of the admin pages: the pages load one module tree (static/js/admin, entry main.js) beside the
  * vendored grid library and the theme script that must run before the first paint; every helper is defined in one module
  * and imported where it is used; the scripts build the addresses of the application from its base path, never from the root.
  */
+@VeridgerKind("UNIT")
 class AdminScriptModulesTest {
 
     private static final Path RESOURCES = Path.of("src", "main", "resources");

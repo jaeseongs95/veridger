@@ -27,6 +27,8 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.core.io.ClassPathResource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
 import org.veridger.cli.support.CliExtension.Outcome;
@@ -40,6 +42,7 @@ import org.veridger.cli.support.RecordingOutput;
  * options with a dot that are no secret ({@code ledger.secrets.home}, a path) still pass. The tests name the new error code by its
  * name, so that they run (and fail) on the code before the fix.
  */
+@VeridgerKind("INT")
 @ExtendWith({ OutputCaptureExtension.class, CliExtension.class, EnglishMessages.class })
 class SecretOnCommandLineTest {
 
@@ -121,6 +124,7 @@ class SecretOnCommandLineTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9055")
     @ParameterizedTest(name = "[{index}] --{0}")
     @MethodSource("secretOptions")
     @DisplayName("(ARC-035) a secret of the product given as an option (each name, its relaxed spellings, the client secret of any OpenID Connect registration, spring.application.json) is refused before the command runs: exit 2 SECRET_ON_COMMAND_LINE naming the secret, nothing is stored, and the value is in no output, log or exception")
@@ -135,6 +139,7 @@ class SecretOnCommandLineTest {
         assertNoValue(result, captured, output);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9056")
     @Test
     @DisplayName("the refusal comes before the command is looked up and before any command runs: no word, an unknown word, a command that needs no database, one that needs the database and one that stores are refused alike (exit 2)")
     void theRefusalComesBeforeEveryCommand(Cli cli, CapturedOutput captured) {
@@ -152,6 +157,7 @@ class SecretOnCommandLineTest {
         assertThat(tmp.resolve("secrets").resolve("common").resolve("ledger.jdbc.password")).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9057")
     @Test
     @DisplayName("the usage text of the report lists the commands without a secret option: mcp-check has --url and --oauth, and no text shows --ledger.mcp.token or --ledger.jdbc.password")
     void theReportListsTheCommandsWithoutAnArgvSecret(Cli cli, CapturedOutput captured) {
@@ -164,6 +170,7 @@ class SecretOnCommandLineTest {
                 .doesNotContain("--ledger.mcp.token").doesNotContain("--ledger.jdbc.password");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9058")
     @Test
     @DisplayName("the same command with a setting that is no secret passes the runner: mcp-check with --ledger.secrets.home goes on and ends at MCP_TOKEN_MISSING (exit 1), not at the refusal")
     void aPlainSettingPassesTheRunner(Cli cli) {
@@ -176,6 +183,7 @@ class SecretOnCommandLineTest {
         assertThat(result.code()).contains(ErrorCode.MCP_TOKEN_MISSING);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9059")
     @ParameterizedTest(name = "[{index}] --{0}")
     @MethodSource("urlsWithPassword")
     @DisplayName("(ARC-035) an option of any name whose value is a JDBC URL with a password in it (?password=, &PASSWORD=, ;password=, user:password@) is refused before the command runs: exit 2 SECRET_ON_COMMAND_LINE naming the option, nothing is stored, and the password is in no output, log or exception")
@@ -193,6 +201,7 @@ class SecretOnCommandLineTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9060")
     @ParameterizedTest(name = "[{index}] {0}")
     @MethodSource("urlsWithoutPassword")
     @DisplayName("a JDBC URL without a password (?user=x&ssl=true, passwordFile=, ;user=, user without a password, a value that is no JDBC URL) passes the runner: mcp-check goes on and ends at MCP_TOKEN_MISSING (exit 1), not at the refusal")
@@ -203,6 +212,7 @@ class SecretOnCommandLineTest {
         assertThat(result.code()).contains(ErrorCode.MCP_TOKEN_MISSING);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9061")
     @Test
     @DisplayName("the refusal says the secret by its name and how to store it, in English and in Korean: secret-set stores it, an option never does")
     void theRefusalTextPointsToTheSecretStore(Cli cli, CapturedOutput captured) {
@@ -230,6 +240,7 @@ class SecretOnCommandLineTest {
         return properties;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9062")
     @Test
     @DisplayName("no text of either bundle offers a secret as an option: the usage line of mcp-check and MCP_TOKEN_MISSING name secret-set ledger.mcp.token only, and no value of a bundle spells --ledger.<secret>=")
     void noTextOffersASecretOnTheCommandLine() throws IOException {

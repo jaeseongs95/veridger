@@ -15,8 +15,10 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The symbolic links of the test fixture: only a host that refuses links makes a test skip; a mistake of the test is thrown. */
+@VeridgerKind("UNIT")
 class BroadAccessTest {
 
     @Test

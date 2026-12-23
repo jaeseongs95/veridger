@@ -12,6 +12,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.CreatedCursor;
 import org.veridger.application.oauth.CreatedPosition;
 
@@ -20,10 +22,12 @@ import org.veridger.application.oauth.CreatedPosition;
  * it was made for and reads back as that place; any other text (the plain author that earlier versions used, a damaged text,
  * the cursor of another order) is no place, so the list starts at its first page instead of refusing the link.
  */
+@VeridgerKind("UNIT")
 class ListCursorTest {
 
     private static final Instant AT = Instant.parse("2026-12-01T10:15:30.123456Z");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1044")
     @Test
     @DisplayName("GRX-04: a cursor of the grants list reads back as the place it was made of, in its own order only")
     void grx04_sessionCursorRoundTrip() {
@@ -43,6 +47,7 @@ class ListCursorTest {
         assertThat(SessionCursor.decode(SessionCursor.encode(SessionListSort.RECENT, byTime), SessionListSort.EXPIRY)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1043")
     @ParameterizedTest
     @ValueSource(strings = {"", "claude:s1", "s2.", "s2.!!!", "s1.QUxJQVMKdGEKYQ", "ALIAS\nta\nclaude:s1"})
     @DisplayName("GRX-04: a text that is not a cursor of the grants list (the author earlier versions used, damaged text, another prefix) starts at the first page")
@@ -53,6 +58,7 @@ class ListCursorTest {
         assertThat(SessionCursor.decode(null, SessionListSort.ALIAS)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1042")
     @ParameterizedTest
     @ValueSource(strings = {"ALIAS", "ALIAS\nta", "ALIAS\n\nclaude:s1", "ALIAS\nta\n", "ALIAS\nia\nclaude:s1",
         "RECENT\nta\nclaude:s1", "RECENT\nnx\nclaude:s1", "RECENT\nnot-a-time\nclaude:s1", "RECENT\niyesterday\nclaude:s1",
@@ -65,6 +71,7 @@ class ListCursorTest {
         assertThat(SessionCursor.decode(cursor, SessionListSort.valueOf(sort))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1041")
     @Test
     @DisplayName("GRX-04: a cursor of an OAuth console list reads back as the creation time and the id it was made of; no place makes no cursor, and any other text starts at the first page")
     void grx04_createdCursor() {

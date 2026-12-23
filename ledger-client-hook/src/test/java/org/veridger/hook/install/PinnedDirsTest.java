@@ -14,9 +14,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.PinnedDirectory;
 
 /** The replacement of a file in a pinned folder by a copy that is not held in memory. */
+@VeridgerKind("UNIT")
 class PinnedDirsTest {
 
     private static final String NAME = "some.jar";

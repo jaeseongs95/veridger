@@ -17,6 +17,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -35,6 +37,7 @@ import org.veridger.domain.error.InfrastructureException;
  * database failure of the migrator, a pending driver audit that fails, and a context without the name repair and the milestone
  * order. Each ends as a named failure of the CLI or goes on.
  */
+@VeridgerKind("UNIT")
 @ExtendWith(EnglishMessages.class)
 class SchemaMigrationFailureTest {
 
@@ -68,6 +71,7 @@ class SchemaMigrationFailureTest {
                 provider(null), provider(null), mock(CliActor.class), new LedgerRefusals(), output, realMessages());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6381")
     @Test
     @DisplayName("a database failure of the migrator ends migrate as DATABASE_FAILED with that failure as its cause and no warning")
     void aDatabaseFailureOfTheMigratorIsDatabaseFailed() {
@@ -84,6 +88,7 @@ class SchemaMigrationFailureTest {
         assertThat(output.warnings()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6382")
     @Test
     @DisplayName("a pending driver audit that fails with a database error ends migrate as DATABASE_FAILED after the schema files")
     void aFailingDriverAuditIsDatabaseFailed() {
@@ -100,6 +105,7 @@ class SchemaMigrationFailureTest {
         assertThat(failed.getCause()).isSameAs(failure);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6383")
     @Test
     @DisplayName("without a driver audit, the name repair and the milestone order in the context, migrate runs the migrator and prints what it applied")
     void withoutTheOptionalStepsMigrateGoesOn() {

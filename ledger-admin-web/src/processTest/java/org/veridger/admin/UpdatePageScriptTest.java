@@ -12,6 +12,8 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.HeadlessBrowser;
 import org.veridger.admin.support.StaticAssets;
 import tools.jackson.databind.JsonNode;
@@ -22,11 +24,13 @@ import tools.jackson.databind.json.JsonMapper;
  * an SPA fetch fails, and that live status polling surfaces restart feedback on 5xx responses and triggers a page
  * reload once the host updater leaves {@code STAGING}/{@code PENDING}.
  */
+@VeridgerKind("CLI")
 class UpdatePageScriptTest {
 
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"upd-results\">(\\{.*?})</pre>", Pattern.DOTALL);
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1322")
     @Test
     @DisplayName("#modal-apply-update blocks ESC/backdrop/close while submitting and unlocks cleanly when the SPA POST fetch fails")
     void applyModalUnlocksAfterSpaFetchFailure(@TempDir Path dir) throws Exception {
@@ -139,6 +143,7 @@ class UpdatePageScriptTest {
         assertThat(result.get("writeErrorVisible").asBoolean()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1323")
     @Test
     @DisplayName("/updates live polling updates progress text on 5xx and reloads when staging state transitions")
     void livePollingShowsRestartFeedbackAndReloadsOnStateChange(@TempDir Path dir) throws Exception {
@@ -222,6 +227,7 @@ class UpdatePageScriptTest {
         assertThat(result.get("nextState").asString()).isEqualTo("PENDING");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1324")
     @Test
     @DisplayName("/updates live polling stops immediately and triggers reload on 401/403 authentication expiry")
     void livePollingStopsOnUnauthorizedOrForbidden(@TempDir Path dir) throws Exception {

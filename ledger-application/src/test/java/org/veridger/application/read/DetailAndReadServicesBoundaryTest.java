@@ -20,6 +20,8 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.SpecCases;
 import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.write.VerificationGate;
@@ -80,12 +82,14 @@ import org.veridger.domain.value.TaskId;
  * {@link CatalogService}, {@link StatsService}, {@link AdrReadService}, and {@link VerifiedDetailService}) focusing on
  * project-scoped read filtering and convenience overloads.
  */
+@VeridgerKind("UNIT")
 class DetailAndReadServicesBoundaryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-13T10:00:00Z");
     private static final ProjectId P1 = ProjectId.of("P1");
     private static final ProjectId P2 = ProjectId.of("P2");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0887")
     @Test
     @DisplayName("DetailService masks cross-project mergedInto, relations, child specs, criterion links, task summaries, and merge chains")
     void detailServiceFiltersCrossProjectReferences() {
@@ -201,6 +205,7 @@ class DetailAndReadServicesBoundaryTest {
         assertThat(critDetail.tasks()).containsExactly("P1-T-1");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0888")
     @Test
     @DisplayName("VerificationReadService convenience constructors and allowedProjects target filtering")
     void verificationReadServiceConstructorsAndTargetFiltering() {
@@ -287,6 +292,7 @@ class DetailAndReadServicesBoundaryTest {
                 .satisfies(refusal("cursor", ValidationReason.CURSOR_DAMAGED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0889")
     @Test
     @DisplayName("CatalogService, StatsService, AdrReadService, and VerifiedDetailService cover remaining overloads and scope filters")
     void catalogStatsAdrAndVerifiedDetailBoundaries() {

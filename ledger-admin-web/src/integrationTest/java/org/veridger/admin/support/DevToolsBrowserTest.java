@@ -15,8 +15,10 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** What the browser of the script tests tells about a page that does not load, against a server of the test. */
+@VeridgerKind("INT")
 class DevToolsBrowserTest {
 
     private static final byte[] PAGE = "<!DOCTYPE html><html lang=\"en\"><head><title>Page</title></head><body><p>text</p></body></html>"

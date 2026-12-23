@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.ChildJvm;
 import org.veridger.testing.OwnerOnlyFiles;
@@ -29,6 +30,7 @@ import org.veridger.testing.OwnerOnlyFiles;
  * The commands that change the schema on a PostgreSQL server that is too old ({@link OlderPostgresDriver}), run as a user runs
  * them: the exit code and the text are those of the process.
  */
+@VeridgerKind("CLI")
 class OlderPostgresTest {
 
     @TempDir

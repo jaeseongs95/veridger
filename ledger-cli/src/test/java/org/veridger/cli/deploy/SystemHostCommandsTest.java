@@ -27,10 +27,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.deploy.HostCommands.CommandResult;
 import org.veridger.cli.deploy.HostCommands.CommandSpec;
 import org.veridger.testing.Waits;
 
+@VeridgerKind("UNIT")
 class SystemHostCommandsTest {
 
     private final SystemHostCommands commands = new SystemHostCommands();

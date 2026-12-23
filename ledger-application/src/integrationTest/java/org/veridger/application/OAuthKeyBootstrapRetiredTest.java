@@ -10,6 +10,8 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthKeyBootstrapService;
 import org.veridger.application.oauth.OAuthKeyStore;
 import org.veridger.application.oauth.OAuthKeyStore.LoadedKey;
@@ -26,9 +28,11 @@ import org.veridger.domain.rule.OAuthKeyState;
  * that holds only retired keys is refused (the startup prepares a new key instead, see OAP-09). The state and the time of
  * the retired row do not change, and it stays out of the verifying keys.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthKeyBootstrapRetiredTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8427")
     @Test
     @DisplayName("OAP-08: a key directory of retired keys is refused and the retired key stays retired")
     void retiredKeyIsNotRevived(Scenario s, @TempDir Path keys) {
@@ -51,6 +55,7 @@ class OAuthKeyBootstrapRetiredTest {
         assertThat(bootstrap.listVerifyingKeys()).extracting(OAuthSigningKey::keyId).doesNotContain(active.keyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8428")
     @Test
     @DisplayName("OAP-08: a retired key on disk beside a live one is neither promoted nor demoted; the live one signs")
     void retiredKeyBesideALiveOneStaysRetired(Scenario s, @TempDir Path first, @TempDir Path second) {

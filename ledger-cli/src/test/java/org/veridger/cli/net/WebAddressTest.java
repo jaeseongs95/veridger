@@ -11,10 +11,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The rule for every address the tool connects to or opens: {@code https}, or {@code http} for a loopback host only. */
+@VeridgerKind("UNIT")
 class WebAddressTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6373")
     @DisplayName("https of any host and http of a loopback host are allowed; every other address is not")
     @ParameterizedTest
     @ValueSource(strings = {"https://example.test", "HTTPS://Example.Test/mcp", "https://10.0.0.5:8443/x?y=1", "https://[2001:db8::1]",
@@ -24,6 +28,7 @@ class WebAddressTest {
         assertThat(WebAddress.isAllowed(URI.create(address))).as(address).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6374")
     @DisplayName("http of another host, another scheme, an opaque address, no host and no scheme are not allowed")
     @ParameterizedTest
     @ValueSource(strings = {"http://example.test", "http://example.test:80/mcp", "http://10.0.0.5", "http://192.168.1.2:8765",
@@ -35,6 +40,7 @@ class WebAddressTest {
         assertThat(WebAddress.isAllowed(URI.create(address))).as(address).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6375")
     @Test
     void remoteRequiresANonLoopbackHost() {
         assertThat(WebAddress.isRemote(URI.create("https://example.test/mcp"))).isTrue();
@@ -45,6 +51,7 @@ class WebAddressTest {
         assertThat(WebAddress.isRemote(URI.create("https:///no-host"))).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6376")
     @ParameterizedTest
     @ValueSource(strings = {"127.0.0.1", "0.0.0.0", "256.1.1.1", "1.2.3.4", "::1", "0:0:0:0:0:0:0:1", "2001:db8::1", "::", ":",
             "::ffff:127.0.0.1", "1:2:3:4:5:6:1.2.3.4", "FE80::ABCD", "a:", ":.", "1.2.3.4:", "1.:", ":1.2.3.4.5.6"})
@@ -52,6 +59,7 @@ class WebAddressTest {
         assertThat(WebAddress.isLiteral(name)).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6377")
     @ParameterizedTest
     @ValueSource(strings = {"", ".", "...", "....", "1.2.3", "1.2.3.4.5", "1..2.3", ".1.2.3", "1.2.3.", "1234.1.1.1", "a.b.c.d",
             "localhost", "example.test", "127.0.0.1.example.test", "12345", "abcdef", "::g", "::1%eth0", "::1 ",
@@ -60,6 +68,7 @@ class WebAddressTest {
         assertThat(WebAddress.isLiteral(name)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6378")
     @Test
     void aLongColonOrDotTextIsJudgedInLinearTime() {
         String colons = ":".repeat(200_000);

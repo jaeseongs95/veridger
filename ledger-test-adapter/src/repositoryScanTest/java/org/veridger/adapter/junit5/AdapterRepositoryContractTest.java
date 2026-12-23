@@ -69,6 +69,7 @@ class AdapterRepositoryContractTest {
         throw new IllegalStateException("settings.gradle.kts not found");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6782")
     @Test
     @DisplayName("JUnit 5 adapter production classes have zero network dependencies and no server/database dependencies")
     void javaAdapterHasZeroNetworkAndZeroServerDependencies() {
@@ -88,6 +89,7 @@ class AdapterRepositoryContractTest {
                 .check(adapterClasses);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6783")
     @Test
     @DisplayName("Every adapter source file carries SPDX-License-Identifier: AGPL-3.0-or-later, makes zero network calls, and obeys tree constraints")
     void allAdapterFilesHaveAgplHeaderZeroNetworkAndNoForbiddenTreeFiles() throws IOException {
@@ -143,6 +145,7 @@ class AdapterRepositoryContractTest {
         assertThat(networkViolations).as("adapters must make zero network calls").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6784")
     @Test
     @DisplayName("Adapters (.js and .py) never sniff OS names via os-name or platform properties")
     void adapterScriptsStayFreeOfOsNameSniffing() throws IOException {
@@ -182,6 +185,7 @@ class AdapterRepositoryContractTest {
         assertThat(ADAPTER_OS_SNIFF.matcher("platform.platform().startswith('Win')").find()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6785")
     @Test
     @DisplayName("All five test client adapter files and both test-adapters docs match the root build.gradle.kts project version")
     void allAdapterVersionsAndDocsMatchRootBuildVersion() throws IOException {
@@ -281,6 +285,7 @@ class AdapterRepositoryContractTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5952")
     @Test
     @DisplayName("JS adapter regression suite (adapters/js/test_adapters.js) executes under Node.js and passes cleanly")
     void jsAdapterRegressionSuitePassesUnderNode() throws Exception {

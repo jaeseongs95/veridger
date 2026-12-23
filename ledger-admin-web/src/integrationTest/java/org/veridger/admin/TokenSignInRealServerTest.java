@@ -18,11 +18,14 @@ import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilter
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ContextConfiguration;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * PSK-TOK-06: the token form sign-in ({@code ledger.admin.sign-in=token}) in a real servlet container, because the session id
  * after the sign-in and the attributes of the cookie are what Tomcat and Spring Security do together (fixation protection).
  */
+@VeridgerKind("INT")
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY, AdminTestSettings.INSECURE_COOKIE,
@@ -35,6 +38,7 @@ class TokenSignInRealServerTest {
     @LocalServerPort
     private int port;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7890")
     @Test
     @DisplayName("PSK-TOK-06: the token form gives a new session id (the id from before is dead: 401), the cookie is HttpOnly and SameSite=Strict")
     void tok06_fixationAndCookie() {
@@ -50,6 +54,7 @@ class TokenSignInRealServerTest {
         http.assertSessionRenewed(login, before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7891")
     @Test
     @DisplayName("ADM-081: a body that declares no length (sent in chunks) is read as it is: the token form signs in with it, and one above the limit is 413 PAYLOAD_TOO_LARGE before the sign-in reads it")
     void adm081_chunkedBodies() {

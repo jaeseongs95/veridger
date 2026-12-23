@@ -17,6 +17,8 @@ import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneOrderBackfill.Numbered;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
@@ -27,6 +29,7 @@ import org.veridger.application.support.Scenario;
  * rows that linked an item or created a criterion under their current name (an upper bound), with rows under an earlier name
  * only, and with no record at all.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class MilestoneOrderBackfillTest {
 
@@ -75,6 +78,7 @@ class MilestoneOrderBackfillTest {
         return out;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8859")
     @Test
     @DisplayName("MSO-04: the milestones without a record come first by their name as a person reads it, then the others by the earliest record: the answer of the batch write that created one wins over an earlier link under the same name, a link or a criterion creation under an earlier name is not matched, and a 15.0.0 creation row is exact")
     void theMilestonesAreNumberedByTheRecordsOfTheirCreation(Scenario s) {
@@ -116,6 +120,7 @@ class MilestoneOrderBackfillTest {
                 Map.entry(madeIn15, 7L));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8860")
     @Test
     @DisplayName("MSO-05: a run that stops part way leaves the projects it numbered numbered and the others as they were; the next run numbers only those, and a run after it changes nothing")
     void aRunThatStoppedIsCompletedByTheNextAndASecondRunChangesNothing(Scenario s) {

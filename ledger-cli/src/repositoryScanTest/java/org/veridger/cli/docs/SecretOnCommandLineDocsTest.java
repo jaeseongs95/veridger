@@ -13,11 +13,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * (ARC-035; defect): no document, source, message or installer offers a secret as an option of the
  * command line, and the administration guide says that the runner refuses one, in both languages.
  */
+@VeridgerKind("UNIT")
 class SecretOnCommandLineDocsTest {
 
     /** {@code --ledger.<secret>}, {@code --spring.security.oauth2.client.registration.<id>.client-secret} and {@code --spring.application.json}. */
@@ -43,6 +46,7 @@ class SecretOnCommandLineDocsTest {
         return files;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6204")
     @Test
     @DisplayName("no guide, page of a client, installer, main source or message offers a secret as an option (--ledger.mcp.token=<token> and the like)")
     void nothingOffersASecretOnTheCommandLine() {
@@ -52,6 +56,7 @@ class SecretOnCommandLineDocsTest {
         assertThat(offering).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6205")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("the administration guide says in both languages that a secret option is refused (SECRET_ON_COMMAND_LINE, exit code 2, spring.application.json) and that secret-set stores it, and the mcp-check row has no token option")
@@ -66,6 +71,7 @@ class SecretOnCommandLineDocsTest {
                         .doesNotContain("--ledger.mcp.token"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6206")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("the administration guide says in both languages that an option whose value is a JDBC URL with a password is refused too (the parameter password after ? or ;, or user:password@) and that the password is stored as ledger.jdbc.password")

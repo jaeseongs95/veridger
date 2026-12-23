@@ -15,8 +15,10 @@ import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The reason of a failure in the database support is what the test sees; a cleanup that fails as well is added to it. */
+@VeridgerKind("UNIT")
 class FailureOrderTest {
 
     private static final SQLException REASON = new SQLException("the reason");

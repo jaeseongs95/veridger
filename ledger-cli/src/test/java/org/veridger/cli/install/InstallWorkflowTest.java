@@ -22,6 +22,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.deploy.DeployLayout;
@@ -29,6 +30,7 @@ import org.veridger.cli.support.RecordingOutput;
 import org.veridger.files.NewFile;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 
+@VeridgerKind("UNIT")
 class InstallWorkflowTest {
 
     private static final List<String> INSTALLED_JARS =

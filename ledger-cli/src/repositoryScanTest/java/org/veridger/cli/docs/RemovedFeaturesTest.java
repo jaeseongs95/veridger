@@ -9,12 +9,15 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * PCS-003, PCS-013, REM-1X-01: what was removed is gone from the main sources of every module and from the build (the proxy and
  * certificate commands, the separate tool that moved a 1.x installation), and the default URL of {@code mcp-check} is the loopback
  * one. Text scans of the repository, like the other tests of this package.
  */
+@VeridgerKind("UNIT")
 class RemovedFeaturesTest {
 
     /** The modules of the build, read from the settings, so that a new module is scanned too. */
@@ -24,6 +27,7 @@ class RemovedFeaturesTest {
     /** The name of the removed 1.x tool, as a module, a jar and a package. */
     private static final List<String> ONE_X_TOOL = List.of("migrate-1x", "migrate1x");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6202")
     @Test
     @DisplayName("PCS-003 no main source or resource of any module, no catalog entry and no build file names nginx or ACME, acme4j is in no build file, and the package of the TLS commands is gone")
     void pcs003_noProxyNoCertificateNoAcme() {
@@ -52,6 +56,7 @@ class RemovedFeaturesTest {
         assertThat(Repository.exists("ledger-cli/src/main/java/org/veridger/cli/deploy/NginxSite.java")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6203")
     @Test
     @DisplayName("PCS-013 the default URL of mcp-check is the loopback address with the MCP port of the install defaults (the text of McpCheckCommand); the server test McpCheckTest (CLI-040) runs it against a server")
     void pcs013_theDefaultUrlIsLoopback() {

@@ -15,6 +15,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthUriPolicy;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -25,8 +27,10 @@ import org.veridger.domain.error.ValidationReason;
  * {@code http}; a redirect URI is a trimmed {@code https} or loopback {@code http} URI of at most 2000 characters
  * without user information or fragment; a scope is a space-delimited subset of the supported scopes.
  */
+@VeridgerKind("UNIT")
 class OAuthUriPolicyEdgeTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1122")
     @ParameterizedTest(name = "[{index}] {0}")
     @ValueSource(strings = {"", "   ", "http://[::1", "mcp.example.test/mcp", "https:///mcp", "https://u@mcp.example.test/mcp",
         "https://mcp.example.test/mcp?x=1", "https://mcp.example.test/mcp#f", "ftp://mcp.example.test/mcp"})
@@ -36,6 +40,7 @@ class OAuthUriPolicyEdgeTest {
         assertThat(OAuthUriPolicy.canonicalHttpUri(null)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1123")
     @Test
     @DisplayName("OAP-14: the path of a resource URI loses its trailing slashes; a root path is dropped")
     void resourcePaths() {
@@ -46,6 +51,7 @@ class OAuthUriPolicyEdgeTest {
                 .contains("https://mcp.example.test/a/b");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1125")
     @ParameterizedTest(name = "[{index}] {0}")
     @ValueSource(strings = {"", " ", " https://client.example.test/cb", "https://client.example.test/cb ",
         "https://client .example.test/cb", "client.example.test/cb", "https://u@client.example.test/cb",
@@ -57,6 +63,7 @@ class OAuthUriPolicyEdgeTest {
         assertThat(OAuthUriPolicy.redirectUriMatches(raw, "http://127.0.0.1:1/cb")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1126")
     @Test
     @DisplayName("OAP-14: a redirect URI longer than 2000 characters and a missing one are refused, and nothing matches a missing URI")
     void longAndMissingRedirectUris() {
@@ -69,6 +76,7 @@ class OAuthUriPolicyEdgeTest {
                 .isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1119")
     @Test
     @DisplayName("OAP-14: a list of redirect URIs holds 1 to 10 valid URIs and is answered without duplicates")
     void redirectUriLists() {
@@ -85,6 +93,7 @@ class OAuthUriPolicyEdgeTest {
                         refused.issues().getFirst().reason()).isEqualTo(ValidationReason.OAUTH_REDIRECT_URI_INVALID));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1120")
     @Test
     @DisplayName("OAP-14: a requested scope holds only supported scopes and always mcp:tools; a narrowed scope is a non-empty subset of the granted one")
     void scopes() {
@@ -107,6 +116,7 @@ class OAuthUriPolicyEdgeTest {
         assertThat(OAuthUriPolicy.containsScope(" ", "mcp:tools")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1121")
     @Test
     @DisplayName("manual redirect URI policy accepts bounded trailing single-segment HTTPS path wildcards and rejects broader or malformed wildcards")
     void manualWildcardRedirectUriValidation() {
@@ -174,6 +184,7 @@ class OAuthUriPolicyEdgeTest {
                         refused.issues().getFirst().reason()).isEqualTo(ValidationReason.OAUTH_REDIRECT_URI_INVALID));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1124")
     @Test
     @DisplayName("manual path wildcard matches only a single safe segment on the same HTTPS host, effective port, and fixed prefix")
     void manualWildcardRedirectUriMatching() {

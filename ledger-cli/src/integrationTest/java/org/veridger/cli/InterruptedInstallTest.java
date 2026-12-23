@@ -13,6 +13,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
 import org.veridger.cli.support.CliExtension.Outcome;
@@ -29,6 +31,7 @@ import org.veridger.testing.OwnerOnlyFiles;
  * the ledger database ({@code secret-set}, {@code token-generate}, {@code render-deploy}, {@code mcp-check}) start whatever is
  * registered, and only {@code migrate} and the other ledger commands connect.
  */
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class InterruptedInstallTest {
 
@@ -64,6 +67,7 @@ class InterruptedInstallTest {
                 "--ledger.jdbc.url=" + DOWN, "--spring.config.import=optional:file:" + slashed(file));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8996")
     @Test
     @RequiresOwnerOnlyStorage
     @DisplayName("INS-039 with a registered driver, no stored password and a database that is down, secret-set and token-generate still run and store (a re-run of the installer repairs the installation)")
@@ -81,6 +85,7 @@ class InterruptedInstallTest {
         assertThat(Files.readString(secrets.resolve("mcp").resolve("ledger.mcp.token"))).hasSize(43);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8997")
     @Test
     @DisplayName("INS-039 a command of the ledger (migrate) still needs the database: with it down the run is refused (exit 1), never half done")
     void ins039_aLedgerCommandStillConnects(Cli cli) {
@@ -89,6 +94,7 @@ class InterruptedInstallTest {
         assertThat(result.failure()).as("the application does not start: the database is not reachable").isNotNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8998")
     @Test
     @DisplayName("INS-039 secret, attachment client, test file conversion and upload, MCP check and host preparation commands do not use the local ledger database")
     void ins039_whichCommandsUseTheDatabase() {

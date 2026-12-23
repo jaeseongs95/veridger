@@ -15,6 +15,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.AntigravityHost.Envelope;
 import tools.jackson.databind.JsonNode;
 
@@ -22,6 +23,7 @@ import tools.jackson.databind.JsonNode;
  * Whom the hook signs a call of an Antigravity subagent for: the root conversation when the call only reads, the subagent
  * itself for everything else, and only by the fields that the host writes.
  */
+@VeridgerKind("INT")
 @ExtendWith(HookExtension.class)
 class SubagentAuthorTest {
 

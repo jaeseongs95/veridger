@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.DirectoryLinks;
 
 /**
@@ -29,6 +30,7 @@ import org.veridger.testing.DirectoryLinks;
  * otherwise NTFS directory junctions) are refused without following or deleting the link or its target, and the Win32 boundary
  * refuses hard links, renames by handle and works on paths of any length.
  */
+@VeridgerKind("CLI")
 class PinnedDirectoryLinkTest {
 
     private static final String WIN32_ONLY = "this host has no Win32 boundary";

@@ -13,6 +13,8 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * the Linux layout of the system test is rendered by the packaged {@code ledger-cli.jar} below a root and read back
@@ -20,11 +22,13 @@ import org.junit.jupiter.api.io.TempDir;
  * settings and the unit are below the root, and the paths of the arguments of the unit, which are those of a real
  * installation ({@code /etc/<name>}, {@code /opt/<name>}), are mapped to the root.
  */
+@VeridgerKind("E2E")
 class InstalledInstanceTest {
 
     @TempDir
     Path work;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0007")
     @Test
     @DisplayName("the Linux layout: render-deploy --platform=linux --root writes the settings and the unit below the root, and the arguments of the unit name the root")
     void theLinuxLayoutIsRenderedBelowTheRootAndMapped() throws IOException {

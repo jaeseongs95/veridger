@@ -11,6 +11,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
@@ -19,6 +20,7 @@ import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.workrule.RulesEnforce;
 
 /** The attributes of a project. */
+@VeridgerKind("UNIT")
 class ProjectAttributesTest {
 
     private static final ActorId AUTHOR = ActorId.ofStored("owner");
@@ -26,7 +28,7 @@ class ProjectAttributesTest {
     private static final Instant NOW = Instant.parse("2026-12-01T00:00:00Z");
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.model.ProjectAttributesDomainBoundaryTest.projectAttributesTestCiGateRequiresBothTestCasesAndTestCiGateEnabled()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2220")
     void projectAttributesTestCiGateRequiresBothTestCasesAndTestCiGateEnabled() {
         ProjectAttrDef testCases = ProjectAttrDef.of(ProjectAttrDef.TEST_CASES, "테스트", "Tests",
                 AttributeFormat.FLAG, null, false, false, false, true, 1, "N", null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW);
@@ -61,6 +63,7 @@ class ProjectAttributesTest {
         return ProjectAttrValue.ofCode(ProjectAttrDef.KIND, CodeGroup.PROJECT_KIND, CodeValue.of(code), main);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5890")
     @Test
     @DisplayName("the test gate is on only where the test cases and the gate are both on, by value or by default")
     void theTestGate() {
@@ -89,6 +92,7 @@ class ProjectAttributesTest {
         assertThat(new ProjectAttributes("P1", defs, List.of(required)).testCaseIdRequired()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5891")
     @Test
     @DisplayName("the values of an attribute are its stored rows, the main one first; with none, its default; the value of an attribute "
             + "is the first of them")
@@ -112,6 +116,7 @@ class ProjectAttributesTest {
         assertThat(attributes.storedOf(ProjectAttrDef.KIND)).isUnmodifiable();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5892")
     @Test
     @DisplayName("the enforcement of the work rules is the stored value of its attribute, none when it is not set")
     void theEnforcementOfTheWorkRules() {

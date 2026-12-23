@@ -21,6 +21,8 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ContextConfiguration;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTestInfrastructure;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.DevToolsBrowser;
@@ -54,6 +56,7 @@ import tools.jackson.databind.JsonNode;
  * full-page Korean screenshots when
  * {@code -Dveridger.visual.audit.dir=<dir>} is set.
  */
+@VeridgerKind("INT")
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY,
@@ -88,6 +91,7 @@ class AdminUiDesktopMobileAndFixesScriptTest {
     @Autowired
     private SaveService saves;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7377")
     @Test
     @DisplayName("Desktop/mobile UA shell split, topbar quick-nav, grid heights/padding, target & quick-links modals, and Korean Markdown hold in real Chromium")
     void desktopMobileSplitAndAllUiFixesHold(@TempDir Path work) throws Exception {

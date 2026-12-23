@@ -18,11 +18,14 @@ import java.util.function.IntFunction;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.ingest.JUnitXmlReader.XmlCase;
 import org.veridger.application.tests.ingest.TestRecord.ResultLine;
 import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestOutcome;
 
+@VeridgerKind("UNIT")
 class TestIngestReadersBoundaryTest {
 
     private static InputStream utf8(String text) {
@@ -158,6 +161,7 @@ class TestIngestReadersBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1098")
     @Test
     void junitXmlReaderCoversOutcomePrecedenceRetriesInvalidEncodingAndHelperBoundaries() throws IOException {
         // Outcome precedence: skipped < failure < error, plus reverse order error then failure, plus duplicate messages/retries.
@@ -239,6 +243,7 @@ class TestIngestReadersBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1100")
     @Test
     void testFileInputCoversSizeBoundsBadGzipBomWhitespaceSkipAndCappedReads() throws Exception {
         assertThatThrownBy(() -> TestFileInput.open(utf8("{}"), -1))
@@ -300,6 +305,7 @@ class TestIngestReadersBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1099")
     @Test
     void xmlCaseMergerHandlesOutcomeRankingDurationSaturationAndMaxCasesLimit() {
         XmlCaseMerger merger = new XmlCaseMerger();
@@ -335,6 +341,7 @@ class TestIngestReadersBoundaryTest {
         return new XmlCase(name, List.of(caseId), TestOutcome.PASS, 0, 1L, null, 1L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1101")
     @Test
     void testIngestPropertiesValidatesEveryBoundaryAndProvidesDefaults() {
         TestIngestProperties defs = TestIngestProperties.defaults();

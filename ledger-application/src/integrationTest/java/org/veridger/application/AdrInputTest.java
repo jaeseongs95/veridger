@@ -16,6 +16,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.AdrScreens;
 import org.veridger.application.admin.DetailScreens.StatusForm;
 import org.veridger.application.admin.PageModel;
@@ -46,6 +48,7 @@ import org.veridger.domain.value.ProjectId;
  * path and reason), a number the counter would issue twice (an integrity failure), the inputs of the reads that fall back to
  * a default, and the inputs of the console.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class AdrInputTest {
 
@@ -85,6 +88,7 @@ class AdrInputTest {
         return new ArrayList<>(Collections.nCopies(AdrSaveCommand.MAX_SUPERSEDES + 1, value));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7986")
     @Test
     @DisplayName("ADR-41: a create without a project, a version without an id, a change without or with a negative version, too many or repeated records to supersede, the record itself, a malformed or missing entry, too many links and a link without kind, id or entry are refused with the path and reason, and nothing is written")
     void theInputIsCheckedFirst(Scenario s) {
@@ -129,6 +133,7 @@ class AdrInputTest {
         assertThat(s.bean(AdrRepository.class).findById(AdrId.of(self)).orElseThrow().version()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7987")
     @Test
     @DisplayName("ADR-41: a blank project on a change, a blank superseded_by and an empty owner are no value: the change of the owner alone writes, and clears it; a record to supersede that does not exist is NOT_FOUND")
     void blankValuesAreNoValue(Scenario s) {
@@ -170,6 +175,7 @@ class AdrInputTest {
                 .isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7988")
     @Test
     @DisplayName("ADR-43: the list takes 'valid' in any case as the default, refuses no project and a text over the limit; the console refuses a blank target; the operation key a decision sent is kept for the decision and for the page of its refusal")
     void readsAndConsoleDefaults(Scenario s) {

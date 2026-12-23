@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.DetailService.SpecDetail;
 import org.veridger.application.read.GetService;
@@ -37,9 +39,11 @@ import org.veridger.domain.error.ValidationReason;
  * Universal specification ({@code spec}) lifecycle: creation, parent hierarchy, deliverable completion, independent
  * reviewer verification, verified-edit lock (F6), cross-project issued-ID lock (SVC-IDS-14), links, list/detail/search/stats.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class SpecLifecycleTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8719")
     @Test
     @DisplayName("SPEC-01: create spec, child spec, link to task & issue & criterion, complete via deliverable, verify by independent reviewer, block verified edit (F6)")
     void spec01_endToEndLifecycleAndGuards(Scenario s) {
@@ -119,6 +123,7 @@ class SpecLifecycleTest {
         assertThat(s.bean(StatsService.class).stats(new StatsQuery(s.projectId(), null)).specs()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8720")
     @Test
     @DisplayName("SPEC-02: issued spec IDs of another project prefix are refused on create and issued spec IDs cannot move projects")
     void spec02_issuedIdPrefixAndMoveGuards(Scenario s) {

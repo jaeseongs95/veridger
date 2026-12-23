@@ -23,6 +23,8 @@ import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.support.AttachmentContext;
 import org.veridger.application.support.Expect;
@@ -55,6 +57,7 @@ import org.veridger.testing.TestOwners;
  * and publishing it with {@code ingest_id}, a file that is refused, a plan that moved on, and the purge of files left behind.
  * Every test uses an author of its own, because the limit of staged files of an author counts in every project of the context.
  */
+@VeridgerKind("INT")
 @AttachmentContext
 class TestIngestCoreTest {
 
@@ -112,6 +115,7 @@ class TestIngestCoreTest {
         return s.ctx().jdbc().sql("SELECT state FROM " + table + " WHERE id = ?").param(id).query(String.class).single();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8734")
     @Test
     @DisplayName("TCM-UPL-01: a staged file takes its chunks in order, a resent last chunk answers where it stands, the file is read and the run published once; the same call and the same run key with the same file answer it again")
     void stageSendAndPublish(Scenario s) {
@@ -167,6 +171,7 @@ class TestIngestCoreTest {
         assertThat(s.testRunCountInProject()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8735")
     @Test
     @DisplayName("TCM-UPL-02: a file is published only whole and by its author; a chunk past the declared size, a second staged file of the project and an ingest id given with results are refused")
     void refusalsBeforeTheFileIsRead(Scenario s) {
@@ -196,6 +201,7 @@ class TestIngestCoreTest {
         assertThat(Expect.firstIssue(closed).reason()).isEqualTo(ValidationReason.TEST_INGEST_STATE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8736")
     @Test
     @DisplayName("TCM-UPL-03: a file that names a case outside the plan, or whose bytes are not the declared file, publishes nothing: the run fails to import, the file keeps the problem and its line only, and the run key begins again with a new file")
     void aRefusedFilePublishesNothing(Scenario s) {
@@ -241,6 +247,7 @@ class TestIngestCoreTest {
         assertThat(state(s, "test_ingest", mismatch)).isEqualTo("FAILED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7396")
     @Test
     @DisplayName("TCM-UPL-04: adding another case to the milestone after staging still publishes cleanly, while unlinking a reported case fails import so the run key can restart")
     void milestoneChangesAfterStaging(Scenario s) {
@@ -279,6 +286,7 @@ class TestIngestCoreTest {
         assertThat(recovered.met()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8737")
     @Test
     @DisplayName("TCM-UPL-05: the reaper deletes the bytes of a file left staged past abandon-after and gives its run up, and the bytes of a read file after its retention; the rows stay with their SHA-256 and outcome")
     void theReaperPurgesFilesLeftBehind(Scenario s) {
@@ -322,6 +330,7 @@ class TestIngestCoreTest {
         s.ctx().clock().set(TestClock.START);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8738")
     @Test
     @DisplayName("TCM-UPL-06: a staged file past abandon-after takes no chunk and is not read, even before the reaper ran, and keeps no copy of the refused chunk; the answer gives the time it is given up, which a second staging of the same file keeps")
     void aFilePastItsTimeTakesNothing(Scenario s) {
@@ -355,6 +364,7 @@ class TestIngestCoreTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8739")
     @Test
     @DisplayName("TCM-UPL-07: the budget and the limit of an author span projects, so a file staged in another project that is not committed yet is waited for and counted, never passed by")
     void theBudgetIsCountedAfterAConcurrentStaging(Scenario s) throws Exception {
@@ -409,6 +419,7 @@ class TestIngestCoreTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8740")
     @Test
     @DisplayName("TCM-UPL-08: shards that an earlier call wrote another way are kept, never deleted: the run is given up, the call refused with CONCURRENT_MODIFICATION and the run key spent; a new run key publishes the file")
     void shardsWrittenAnotherWayAreKept(Scenario s) {
@@ -443,6 +454,7 @@ class TestIngestCoreTest {
         assertThat(published.runId()).isNotEqualTo(runId);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8741")
     @Test
     @DisplayName("TCM-UPL-10: a run the reaper gives up after some of its shards were written keeps them, and its run key is spent; a refused or given-up run that holds no shard opens again under its run key")
     void aRunGivenUpKeepsItsShards(Scenario s) {
@@ -480,6 +492,7 @@ class TestIngestCoreTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8742")
     @Test
     @DisplayName("TCM-UPL-09: a chunk file that no row names is deleted by the reaper once it is older than abandon-after; a recorded chunk stays")
     void strayChunkFilesAreSwept(Scenario s) {

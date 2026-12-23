@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.CodingScan;
 import org.veridger.testing.ModuleSources;
@@ -27,6 +28,7 @@ import org.veridger.testing.PrincipleRules;
 import org.veridger.testing.SourceRules;
 
 /** The file protection module that the server, the CLI and the hook share: plain JDK code and one native boundary class. */
+@VeridgerKind("UNIT")
 class FilesArchitectureTest {
 
     private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger.files");
@@ -39,14 +41,14 @@ class FilesArchitectureTest {
 
     @ParameterizedTest
     @MethodSource("principleRules")
-    @VeridgerCase(testRef = ARCHITECTURE_TEST + "thePrincipleRuleHolds(PrincipleRules$Rule)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2335")
     @DisplayName("the principle rules hold in the main code")
     void thePrincipleRuleHolds(PrincipleRules.Rule rule) {
         assertThat(rule.problems()).isEmpty();
     }
 
     @Test
-    @VeridgerCase(testRef = ARCHITECTURE_TEST + "onlyTheJdkCore()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2339")
     @DisplayName("the module uses no network, process, reflection, JDBC, Spring, Jackson or other module of the product")
     void onlyTheJdkCore() {
         noClasses().should().dependOnClassesThat().resideInAnyPackage("java.net..", "javax.net..", "java.sql..", "javax.sql..",
@@ -71,7 +73,7 @@ class FilesArchitectureTest {
             access -> "java.lang.System".equals(access.getTargetOwner().getFullName()) && !SYSTEM_READS.contains(access.getName()));
 
     @Test
-    @VeridgerCase(testRef = ARCHITECTURE_TEST + "theNativeBoundaryIsOneClass()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2336")
     @DisplayName("JNA is used by the boundary classes WindowsAccountNames and WindowsPinnedDirectory alone (no java.lang.foreign), "
             + "and those classes are reached only by WellKnownAccounts and PinnedDirectory respectively")
     void theNativeBoundaryIsOneClass() {
@@ -91,14 +93,14 @@ class FilesArchitectureTest {
     }
 
     @Test
-    @VeridgerCase(testRef = ARCHITECTURE_TEST + "noMutableStatics()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2332")
     @DisplayName("no mutable static state")
     void noMutableStatics() {
         fields().that().areStatic().should().beFinal().check(MAIN);
     }
 
     @Test
-    @VeridgerCase(testRef = ARCHITECTURE_TEST + "txf001_noHandMadeTransactions()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2338")
     @DisplayName("TXF-001 no TransactionTemplate, no TransactionAspectSupport and no hand-made savepoint")
     void noHandMadeTransactions() {
         ArchitectureRules.noTransactionTemplate().check(MAIN);
@@ -106,7 +108,7 @@ class FilesArchitectureTest {
     }
 
     @Test
-    @VeridgerCase(testRef = ARCHITECTURE_TEST + "noOperatingSystemDetection()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2337")
     @DisplayName("ARC-033 no operating system detection in the main code and the code of every test suite")
     void noOperatingSystemDetection() {
         ArchitectureRules.noOperatingSystemDetection().check(MAIN);
@@ -114,35 +116,35 @@ class FilesArchitectureTest {
     }
 
     @Test
-    @VeridgerCase(testRef = ARCHITECTURE_TEST + "catchRules()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2333")
     @DisplayName("ARC-036 catch rules: no empty catch, no broad catch, in the main code and the code of every test suite")
     void catchRules() {
         assertThat(CodingScan.catchProblems(Set.of(), null, SOURCES)).isEmpty();
     }
 
     @Test
-    @VeridgerCase(testRef = ARCHITECTURE_TEST + "stringRules()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2330")
     @DisplayName("ARC-037 string rules: literal first in equals, no == on strings, no string switch, no intern(), no new String(")
     void stringRules() {
         assertThat(CodingScan.stringProblems(Set.of(), SOURCES)).isEmpty();
     }
 
     @Test
-    @VeridgerCase(testRef = ARCHITECTURE_TEST + "arc1x01_noClassNamedAfterOneX()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2334")
     @DisplayName("ARC-1X-01 no class or package of the module is named after 1.x")
     void noClassNamedAfterOneX() {
         NoOneXRules.noClassNamedAfterOneX().check(MAIN);
     }
 
     @Test
-    @VeridgerCase(testRef = ARCHITECTURE_TEST + "arc1x03_noOneXTextInMainSources()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2331")
     @DisplayName("ARC-1X-03 no main source or resource of the module names 1.x")
     void noOneXTextInMainSources() {
         assertThat(NoOneXRules.oneXTextInMainSources()).isEmpty();
     }
 
     @Test
-    @VeridgerCase(testRef = ARCHITECTURE_TEST + "opk017_noRetiredRequestKeyName()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2329")
     @DisplayName("OPK-017 no main source or resource of the module uses a retired name of the request key")
     void noRetiredRequestKeyName() {
         assertThat(NoOneXRules.retiredRequestKeyTextInMainSources()).isEmpty();

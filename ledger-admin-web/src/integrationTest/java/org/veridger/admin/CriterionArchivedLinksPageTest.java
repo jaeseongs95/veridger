@@ -14,6 +14,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Seeds;
@@ -24,6 +26,7 @@ import org.veridger.admin.support.Seeds.Seeded;
  * their own, read-only, in English and in Korean: the milestone each version became, the version name when it differs, where
  * the link was restored from and when. A criterion without such links has no such card.
  */
+@VeridgerKind("INT")
 @AdminTest
 class CriterionArchivedLinksPageTest {
 
@@ -46,6 +49,7 @@ class CriterionArchivedLinksPageTest {
                 .update();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7612")
     @Test
     @DisplayName("CVL-31: the archived links are listed on the criterion page with their milestone, the version name when it differs and the source, in English and Korean; a criterion without archived links shows no such card")
     void theCriterionPageListsTheArchivedLinks() throws Exception {

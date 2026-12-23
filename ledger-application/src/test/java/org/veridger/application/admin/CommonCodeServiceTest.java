@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.LinkRepository;
@@ -20,6 +21,7 @@ import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.value.OwnerIdentity;
 
 /** The codes that may be created. */
+@VeridgerKind("UNIT")
 class CommonCodeServiceTest {
 
     private static final OwnerIdentity OWNER = OwnerIdentity.of("token:owner");

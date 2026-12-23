@@ -31,6 +31,8 @@ import org.springframework.security.web.webauthn.api.CredentialRecord;
 import org.springframework.security.web.webauthn.api.ImmutableCredentialRecord;
 import org.springframework.security.web.webauthn.api.ImmutablePublicKeyCose;
 import org.springframework.security.web.webauthn.api.PublicKeyCredentialType;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.security.OwnerActorResolver;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.domain.model.OwnerPasskey;
@@ -40,6 +42,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * Verifies {@link LedgerUserCredentialRepository} credential mapping, delete refusal, attestation and counter
  * validation, transport serialization, and security-context actor resolution.
  */
+@VeridgerKind("UNIT")
 class LedgerUserCredentialRepositoryTest {
 
     private static final Instant REGISTERED_AT = Instant.parse("2026-11-30T08:00:00Z");
@@ -68,6 +71,7 @@ class LedgerUserCredentialRepositoryTest {
                 .build();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5996")
     @Test
     @DisplayName("Credential repository refuses delete and requires attestation object on save")
     void deleteIsRefusedAndNullAttestationIsRejected() {
@@ -85,6 +89,7 @@ class LedgerUserCredentialRepositoryTest {
                 .hasMessageContaining("attestation object");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5997")
     @Test
     @DisplayName("Credential repository saves flags, sorted transports, and actors, and translates counter rejection")
     void saveMapsFlagsTransportsActorAndTranslatesCounterRejection() {
@@ -141,6 +146,7 @@ class LedgerUserCredentialRepositoryTest {
     private static final Map<String, OwnerPasskey> STORED = Map.of("AQID", WITH_FLAGS_AND_TRANSPORTS,
             "DQ4P", WITHOUT_FLAGS_OR_TRANSPORTS, "ERIT", BLANK_TRANSPORTS_OTHER_USER);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5998")
     @Test
     @DisplayName("Credential repository loads live credentials by id and user id across flag and transport variants")
     void findByCredentialIdAndFindByUserIdMapStoredPasskeys() {

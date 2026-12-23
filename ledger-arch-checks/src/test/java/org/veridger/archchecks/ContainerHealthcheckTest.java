@@ -16,6 +16,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.HostShells;
 
@@ -23,6 +24,7 @@ import org.veridger.testing.HostShells;
  * The health check of the container image, for each component that the image runs. The script runs in the shell of this host with a
  * stand-in for {@code wget} that prints the address it is asked for and ends with the exit code that the test names.
  */
+@VeridgerKind("UNIT")
 class ContainerHealthcheckTest {
 
     @TempDir

@@ -9,8 +9,10 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The reader of fragment calls on small templates written here, so each rule of the contract is seen to fail and to pass. */
+@VeridgerKind("UNIT")
 class TemplateFragmentCallsTest {
 
     private static final String FRAGMENTS = """

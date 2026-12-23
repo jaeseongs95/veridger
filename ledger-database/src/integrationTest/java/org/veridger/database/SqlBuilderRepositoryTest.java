@@ -11,6 +11,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.AttentionQueryRepository;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.CriterionQueryRepository;
@@ -42,6 +44,7 @@ import org.veridger.domain.value.OperationKey;
  * SQB-012, SQB-013: every list query takes its row limit from {@code SqlBuilder}, and a page of exactly {@code max}
  * rows reports no next page.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class SqlBuilderRepositoryTest {
 
@@ -70,6 +73,7 @@ class SqlBuilderRepositoryTest {
         assertThat(page.truncated()).as("max " + max + " truncated").isEqualTo(max < 3);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0198")
     @Test
     @DisplayName("SQB-012 a page of exactly max rows reports no next page in each list, and a shorter page does")
     void aPageOfExactlyMaxRowsHasNoNextPage() {
@@ -112,6 +116,7 @@ class SqlBuilderRepositoryTest {
         assertThat(ctx.spy().statements()).hasSize(calls).allMatch(sql -> sql.endsWith(CLAUSE));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0197")
     @Test
     @DisplayName("SQB-013 the newest history ids of an entity are at most the count asked for")
     void theNewestIdsAreAtMostTheCountAskedFor() {

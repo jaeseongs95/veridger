@@ -18,10 +18,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.testing.Waits;
 import java.time.Duration;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Unit and live Windows isolated-spawn boundary tests for {@link WindowsIsolatedProcess}. */
+@VeridgerKind("CLI")
 class WindowsIsolatedProcessTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1455")
     @Test
     @DisplayName("Win32 struct layouts match ABI sizes without loading kernel32")
     void win32StructLayoutsHaveExactAbiSizes() {
@@ -58,6 +62,7 @@ class WindowsIsolatedProcessTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1456")
     @Test
     @DisplayName("Isolated Windows spawn captures stdout and stderr in logFile, reports exact exit codes including 259, and supports idempotent close")
     void spawnsIsolatedProcessCapturesLogsAndReadsExitCode(@TempDir Path work) throws Exception {
@@ -83,6 +88,7 @@ class WindowsIsolatedProcessTest {
         assertThat(logged).contains("out-isolated").contains("err-isolated");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1457")
     @Test
     @DisplayName("Live isolated Windows process reports alive and refuses exitValue until termination")
     void liveIsolatedProcessReportsAliveAndRefusesExitValueWhileRunning(@TempDir Path work) throws Exception {
@@ -101,6 +107,7 @@ class WindowsIsolatedProcessTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1458")
     @Test
     @DisplayName("Missing executable surfaces IOException naming CreateProcessW and the Win32 error")
     void missingExecutableSurfacesCreateProcessError(@TempDir Path work) {

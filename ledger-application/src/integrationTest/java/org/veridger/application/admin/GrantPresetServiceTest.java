@@ -29,6 +29,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantPresetService.CreateCommand;
 import org.veridger.application.admin.GrantPresetService.DeleteCommand;
 import org.veridger.application.admin.GrantPresetService.UpdateCommand;
@@ -50,6 +52,7 @@ import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.Scope;
 import org.veridger.testing.TestOwners;
 
+@VeridgerKind("INT")
 @LedgerServiceTest
 class GrantPresetServiceTest {
 
@@ -69,6 +72,7 @@ class GrantPresetServiceTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8851")
     @Test
     @DisplayName("Create, list, update, delete presets with audit rows, copy-on-apply isolation, version lock, and missing ID handling")
     void fullLifecycleAndInvariants(Scenario s) {
@@ -151,6 +155,7 @@ class GrantPresetServiceTest {
                         e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8852")
     @Test
     @DisplayName("Validation rejects blank/oversized/control-char text, empty/bundled/unknown scopes, out-of-range expiry, and enforces 50-preset limit")
     void validationAndLimitBoundaries(Scenario s) {
@@ -294,6 +299,7 @@ class GrantPresetServiceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8853")
     @Test
     @DisplayName("Unicode NFC normalization and fullwidth/NBSP whitespace collapsing prevent visually identical duplicate presets")
     void unicodeNfcAndWhitespaceDeduplication(Scenario s) {
@@ -352,6 +358,7 @@ class GrantPresetServiceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8854")
     @Test
     @DisplayName("All preset mutations acquire Counter.OWNER_AUDIT before reading or writing grant_preset rows")
     void mutationsSerializeThroughOwnerAuditLockFirst() {
@@ -422,6 +429,7 @@ class GrantPresetServiceTest {
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8855")
     @Test
     @DisplayName("Concurrent preset creation enforces the 50-preset limit and Unicode-normalized name uniqueness atomically")
     void concurrentCreationEnforcesLimitAndUniqueness(Scenario s) throws Exception {

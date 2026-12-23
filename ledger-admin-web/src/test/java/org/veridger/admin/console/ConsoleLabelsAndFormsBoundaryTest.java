@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.StaticMessageSource;
 import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.workrule.WorkRuleModels.MissingRule;
 import org.veridger.domain.rule.CodeDirection;
@@ -31,6 +32,7 @@ import org.veridger.domain.rule.TestWaiverState;
  * Boundary tests for {@link Labels} test-domain localization helpers, {@link CodesController.CodeForm}, {@link Links},
  * and {@link FlashKeys}.
  */
+@VeridgerKind("UNIT")
 class ConsoleLabelsAndFormsBoundaryTest {
 
     @AfterEach

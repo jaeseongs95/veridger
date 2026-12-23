@@ -26,12 +26,15 @@ import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.oidc.OidcIdToken;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ADM-058 (security audit U4) and PSK-OIDC-01: the owner of the OpenID Connect sign-in is one e-mail address, bound to one
  * issuer. The address counts for its own issuer only, whatever the other issuer says about its users. Another address is
  * refused, and so is an address the provider did not verify. The comparison does not depend on the default locale of the JVM.
  */
+@VeridgerKind("UNIT")
 @Isolated("changes the default locale of the JVM")
 class OwnerOidcUserServiceTest {
 
@@ -66,6 +69,7 @@ class OwnerOidcUserServiceTest {
         id.claim("email", address);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0175")
     @Test
     @DisplayName("ADM-058/PSK-OIDC-01: the verified e-mail of the owner signs in at its own issuer, whatever its letter case, whatever the subject")
     void adm058_emailAtItsIssuer() {
@@ -77,6 +81,7 @@ class OwnerOidcUserServiceTest {
         assertThat(user.getAuthorities()).extracting(Object::toString).containsExactly("ROLE_OWNER");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0176")
     @Test
     @DisplayName("ADM-058: the same verified e-mail from another issuer is refused")
     void adm058_emailFromAnotherIssuer() {
@@ -86,6 +91,7 @@ class OwnerOidcUserServiceTest {
                 .isInstanceOf(OAuth2AuthenticationException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0172")
     @Test
     @DisplayName("PSK-OIDC-01: another e-mail address at the issuer is refused as not the owner, also with the subject the owner had before; no e-mail at all is refused as unverified")
     void psk_anotherEmail() {
@@ -99,6 +105,7 @@ class OwnerOidcUserServiceTest {
                         refused.getError().getErrorCode()).isEqualTo(OwnerOidcUserService.EMAIL_UNVERIFIED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0174")
     @Test
     @DisplayName("ADM-058: an e-mail that the provider did not verify, or none, is refused")
     void adm058_unverifiedEmail() {
@@ -112,6 +119,7 @@ class OwnerOidcUserServiceTest {
                 .isInstanceOf(OAuth2AuthenticationException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0177")
     @Test
     @DisplayName("PSK-OIDC-01: with no owner configured nobody signs in")
     void psk_nobodyWithoutAnOwner() {
@@ -121,6 +129,7 @@ class OwnerOidcUserServiceTest {
                 .isInstanceOf(OAuth2AuthenticationException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0173")
     @Test
     @DisplayName("ADM-058: the e-mail comparison does not depend on the default locale (Turkish: I and i)")
     void adm058_localeRoot() {

@@ -10,8 +10,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The rules that give the path of a source file a kind, as the producers of the time read them. */
+@VeridgerKind("UNIT")
 class TestKindRulesTest {
 
     @ParameterizedTest(name = "{0} on {1}: {2}")

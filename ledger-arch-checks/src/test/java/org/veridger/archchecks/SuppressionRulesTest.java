@@ -17,6 +17,8 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Nothing in the repository switches an analysis off. A finding is repaired at its cause, never hidden: no
@@ -27,6 +29,7 @@ import org.junit.jupiter.api.Test;
  * the text of the files. Zero suppressing annotations are allowed anywhere in the repository, including
  * {@code @SuppressWarnings("restricted")} on any outer class, nested class, method, or field.
  */
+@VeridgerKind("UNIT")
 class SuppressionRulesTest {
 
     private static final Set<String> SKIPPED_DIRECTORIES = Set.of(".git", ".gradle", ".idea", ".kotlin", ".venv",
@@ -154,6 +157,7 @@ class SuppressionRulesTest {
         return found;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1715")
     @Test
     @DisplayName("No source in the repository has @SuppressWarnings or another suppressing annotation")
     void noSuppressingAnnotation() {
@@ -170,6 +174,7 @@ class SuppressionRulesTest {
         assertThat(problems).as("a suppressing annotation hides a finding; repair the cause").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1711")
     @Test
     @DisplayName("No file carries an inline marker that tells SonarQube or another tool to look away (NOSONAR, noinspection and the markers of other tools)")
     void noInlineMarker() {
@@ -226,6 +231,7 @@ class SuppressionRulesTest {
                 .containsExactlyInAnyOrderElementsOf(SKIPPED_DIRECTORIES.stream().map(name -> "**/" + name + "/**").toList());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1714")
     @Test
     @DisplayName("No SonarQube exclusion, ignore or skip setting in a build script, a property file, a workflow or a script, and no sonar-project.properties")
     void noSonarExclusion() {
@@ -246,6 +252,7 @@ class SuppressionRulesTest {
         assertThat(root.resolve("sonar-project.properties")).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1716")
     @Test
     @DisplayName("No build script turns a javac lint category off or silences the compiler, not even -Xlint:-restricted")
     void noCompilerLintSwitchedOff() {
@@ -266,6 +273,7 @@ class SuppressionRulesTest {
         assertThat(problems).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1712")
     @Test
     @DisplayName("The scan reads code and not comments or literals, so it finds any suppressing annotation (including restricted on class, method, or nested class) and misses a word in a comment or a string")
     void scanTellsCodeFromText() {
@@ -317,6 +325,7 @@ class SuppressionRulesTest {
         assertThat(isSelfPath("ledger-domain/src/main/java/org/veridger/domain/SuppressionRulesTest.java")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1713")
     @Test
     @DisplayName("No source of the repository calls a restricted method (libraryLookup, downcallHandle, upcallStub, reinterpret, System.load, System.loadLibrary, Runtime.getRuntime().load)")
     void noRestrictedMethodCalls() {
@@ -334,6 +343,7 @@ class SuppressionRulesTest {
                 .isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1710")
     @Test
     @DisplayName("The scan of the restricted calls finds each restricted method anywhere in code and misses comments or strings")
     void restrictedCallScanFindsTheCalls() {

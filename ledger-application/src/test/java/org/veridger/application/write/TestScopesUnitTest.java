@@ -14,6 +14,8 @@ import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.apptest.TestCases;
 import org.veridger.database.repository.EntityLookupRepository;
@@ -28,10 +30,12 @@ import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestTagState;
 
+@VeridgerKind("UNIT")
 class TestScopesUnitTest {
 
     private static final Instant T0 = Instant.parse("2026-12-16T00:00:00Z");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5840")
     @Test
     @DisplayName("TestScopes handles empty selectors, retired cases, incremental updates, closed owners, and returnedAt stand-ins")
     void testScopesBoundaryPaths() {

@@ -19,6 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.ingest.TestNdjsonReader;
 import org.veridger.application.tests.ingest.TestRecord.TestLine;
 import org.veridger.cli.ErrorCode;
@@ -35,6 +36,7 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code tests-migrate} on the real wiring of the command line tool: sources as Veridger 17 left them are planned and changed, and
  * {@code tests-scan} reads the result.
  */
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class TestsMigrateCommandTest {
 

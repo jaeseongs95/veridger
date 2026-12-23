@@ -10,12 +10,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.mcp.support.McpServerTest;
 
 /** The schema has no CHECK, so the constraints of what is stored have to run in the server. */
+@VeridgerKind("INT")
 @McpServerTest
 class StoredValueConstraintsTest {
 

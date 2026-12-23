@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
@@ -34,6 +35,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * linked or unlinked its items, and not by one that took part in an item linked to it. A session that only reviewed those
  * items may decide it, and so may the owner at the console.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class CriterionIndependenceTest {
 

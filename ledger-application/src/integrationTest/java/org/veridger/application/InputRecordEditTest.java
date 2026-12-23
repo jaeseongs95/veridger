@@ -9,6 +9,8 @@ import java.util.Map;
 import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.history.Change;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
@@ -26,6 +28,7 @@ import org.veridger.domain.rule.HistoryEntity;
  * entity is refused with the keys of the entity, a cleared optional field is stored as cleared and recorded as before, a
  * key that is left out is not touched.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class InputRecordEditTest {
 
@@ -55,6 +58,7 @@ class InputRecordEditTest {
         assertThat(s.history(foreign.entity(), foreign.id())).hasSize((int) historyBefore);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8340")
     @Test
     @DisplayName("SVC-DIG-03: an edit of an issue, a spec, a task or a criterion with a key that belongs to another entity is VALIDATION_FAILED on fields.<key> with the reason NOT_AN_EDITABLE_FIELD_OF and the editable keys of the entity as the allowed values; the row and its history stay")
     void dig03_keyOfAnotherEntity(Scenario s) {
@@ -75,6 +79,7 @@ class InputRecordEditTest {
         assertThat(s.criterion(criterion.id()).version()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8341")
     @Test
     @DisplayName("SVC-DIG-03: a cleared optional field clears the stored value and is in the history ([old, null]) and in before_data as before; a key that is left out is not touched")
     void dig03_clearedAndLeftOutKeys(Scenario s) {
@@ -105,6 +110,7 @@ class InputRecordEditTest {
         assertThat(s.spec(spec.id()).version()).isEqualTo(3);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8342")
     @Test
     @DisplayName("SVC-DIG-03: the same clearing of an optional field works for an issue owner, a task and a criterion, and each records [old, null]")
     void dig03_clearingInTheOtherEntities(Scenario s) {

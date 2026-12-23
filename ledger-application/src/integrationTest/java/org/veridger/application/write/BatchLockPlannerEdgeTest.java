@@ -14,6 +14,8 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
@@ -48,6 +50,7 @@ import org.veridger.domain.value.TaskId;
 /**
  * Edge, boundary, and concurrent-move tests for {@link BatchLockPlanner} across all batch operation kinds.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class BatchLockPlannerEdgeTest {
 
@@ -79,6 +82,7 @@ class BatchLockPlannerEdgeTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8893")
     @Test
     @DisplayName("Planner handles blank, null, unknown, and prefix-fallback inputs across all batch operation types")
     void plannerHandlesDefensiveAndPrefixFallbackInputs(Scenario s) {
@@ -302,6 +306,7 @@ class BatchLockPlannerEdgeTest {
         org.mockito.Mockito.verifyNoMoreInteractions(pin);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7408")
     @Test
     @DisplayName("Tier 9 planner pins exact (project, milestone) keys in ascending order across all v17 ops including milestone-omitted test_scope")
     void plannerPinsTier9MilestonesInCanonicalOrderAcrossAllV17Ops(Scenario s) {
@@ -349,6 +354,7 @@ class BatchLockPlannerEdgeTest {
         order.verifyNoMoreInteractions();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8894")
     @Test
     @DisplayName("Planner pins milestone items of three linkable types while skipping other projects and mismatched entity types")
     void plannerDiscoversMilestoneItemsAndFiltersProjectAndEntity(Scenario s) {
@@ -401,6 +407,7 @@ class BatchLockPlannerEdgeTest {
                 .contains("2.0.0");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8895")
     @Test
     @DisplayName("Batch moving free-text spec, task, and criterion to another project updates destination grant targets")
     void batchMoveSpecTaskCriterionUpdatesProjectTargets(Scenario s) {
@@ -427,6 +434,7 @@ class BatchLockPlannerEdgeTest {
         assertThat(s.criterion(crit.id()).projectId().value()).isEqualTo(p2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8896")
     @Test
     @DisplayName("a batch rename by the milestone id to a name with Unicode white space around it stores the stripped name, which its criterion then reads, and pins no criterion (a criterion keeps only the milestone id); a change by the name with such white space finds the milestone by the stripped name")
     void renameWithUnicodeWhiteSpaceRenamesTheMilestoneWithoutPinningItsCriteria(Scenario s) {
@@ -456,6 +464,7 @@ class BatchLockPlannerEdgeTest {
         assertThat(unchanged.hasPinnedCriterion(CriterionId.of(crit.id()))).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8897")
     @Test
     @DisplayName("Planner handles pinIssue miss and hierarchy spec concurrent move retry or conflict")
     void plannerHandlesConcurrentSpecMoveAndPinIssueMiss(Scenario s) {
@@ -505,6 +514,7 @@ class BatchLockPlannerEdgeTest {
         assertSpecMoveConflict(s, realRows, author, specP1Id, specP2Id, p2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7409")
     @Test
     @DisplayName("Planner pre-pins implicit item milestones for TestScope ops omitting milestone in canonical ascending order")
     void plannerPrePinsImplicitMilestonesForTestScopeInOrder(Scenario s) {

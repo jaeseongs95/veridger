@@ -14,6 +14,8 @@ import java.util.Arrays;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.gate.AttestationProperties;
 import org.veridger.application.gate.SignedAttestationVerifier;
 import org.veridger.database.repository.HostKeyStateRepository;
@@ -24,9 +26,11 @@ import org.veridger.database.repository.HostKeyStateRepository;
  * an answer for an unknown host key equal to that for a known one. The provider is out of the provider list of this test
  * JVM for the construction only and is put back in its place in {@code finally}; no other test of the JVM runs meanwhile.
  */
+@VeridgerKind("UNIT")
 @Isolated("takes the Ed25519 providers out of the security provider list of the JVM")
 class SignedAttestationVerifierProviderTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0486")
     @Test
     @DisplayName("OCV-22: without an Ed25519 provider the attestation verifier is not made (IllegalStateException: This JDK has no Ed25519 key pair generator); with the provider back it is")
     void noVerifierWithoutEd25519() {

@@ -27,6 +27,8 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentTransferProperties;
 import org.veridger.application.ci.CiAuthService;
@@ -70,6 +72,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Security and HTTP error-mapping boundary tests for {@link CiTestsController}, {@link CiOidcExchangeController},
  * and {@link CiPruneSchedule}.
  */
+@VeridgerKind("UNIT")
 class CiControllersBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
@@ -84,6 +87,7 @@ class CiControllersBoundaryTest {
         return provider;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6660")
     @Test
     @DisplayName("CiOidcExchangeController extracts Bearer/body JWTs, sets no-store headers, and lets a refusal through to the advice of the server")
     void oidcExchangeControllerBoundaries() {
@@ -127,6 +131,7 @@ class CiControllersBoundaryTest {
                         e -> assertThat(e.code()).isEqualTo(TrustCode.CI_OIDC_RATE_LIMITED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6661")
     @Test
     @DisplayName("CiTestsController handles ingest (manifest & results), inline/file results, inline/file sync, null payloads, disabled ingest, and ticket boundaries")
     void ciTestsControllerBoundaries() {
@@ -270,6 +275,7 @@ class CiControllersBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6662")
     @Test
     @DisplayName("CiTestsController rejects null elements in results, their parts and tests, and unknown ingest kind with 400 VALIDATION_FAILED, and routes valid ingest kinds")
     void ciTestsControllerRejectsNullElementsAndUnknownIngestKind() {
@@ -392,6 +398,7 @@ class CiControllersBoundaryTest {
         verify(syncService, times(0)).resultsAsCi(eq(CALLER), any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6663")
     @Test
     @DisplayName("CiPruneSchedule invokes pruneBatch and logs when either jtis or exchanges were pruned")
     void ciPruneScheduleBoundaries() {

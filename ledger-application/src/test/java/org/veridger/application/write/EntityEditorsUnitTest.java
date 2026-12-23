@@ -16,6 +16,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.Fields;
 import org.veridger.domain.context.ActorScope;
 import org.veridger.domain.error.ValidationCode;
@@ -40,6 +42,7 @@ import org.veridger.domain.value.TaskId;
 /**
  * Pure unit tests for {@link EntityEditors} key sets, field parsing, mentioned patch extraction, and row projections.
  */
+@VeridgerKind("UNIT")
 class EntityEditorsUnitTest {
 
     private static final Instant NOW = Instant.parse("2026-11-05T10:00:00Z");
@@ -53,6 +56,7 @@ class EntityEditorsUnitTest {
                 HistoryEntity.ISSUE_CASE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0863")
     @Test
     @DisplayName("Saveable entities return their exact editable keys and immutable key sets")
     void saveableKeysAndKeySets() {
@@ -72,6 +76,7 @@ class EntityEditorsUnitTest {
                 .isEqualTo(Set.copyOf(editors.keys(HistoryEntity.CRITERION)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0861")
     @ParameterizedTest
     @MethodSource("nonSaveableEntities")
     @DisplayName("Non-saveable entities are rejected by keys, keySet, and parse with CANNOT_BE_SAVED")
@@ -88,6 +93,7 @@ class EntityEditorsUnitTest {
                 .satisfies(refusal("entity", ValidationReason.CANNOT_BE_SAVED, entity.token()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0860")
     @Test
     @DisplayName("Null fields input and foreign field keys fail parse with structured validation issues")
     void parseRejectsNullInputAndForeignKeys() {
@@ -117,6 +123,7 @@ class EntityEditorsUnitTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0862")
     @Test
     @DisplayName("Mentioned projects set and cleared patches for issue, spec, task, and criterion while omitting absent fields")
     void mentionedExtractsSetAndClearedFields() {
@@ -184,6 +191,7 @@ class EntityEditorsUnitTest {
                 .containsEntry("criterion_text", "Must pass");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0864")
     @Test
     @DisplayName("Column projections map both present and null optional fields across all four entity types")
     void columnProjectionsHandlePresentAndNullOptionals() {

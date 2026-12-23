@@ -41,6 +41,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestDatabaseSettings;
 import tools.jackson.databind.JsonNode;
@@ -54,6 +56,7 @@ import org.veridger.testing.Waits;
  * handoff, PKCE S256 token exchange, hook-free MCP writes/attachments/independent review, refresh rotation, and
  * immediate revocation across read and write tools.
  */
+@VeridgerKind("E2E")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class OAuthSystemTest {
 
@@ -154,6 +157,7 @@ class OAuthSystemTest {
         owner.dropSchemaIfExists(schema);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0010")
     @Test
     @DisplayName("OAUTH-SYS-01: packaged MCP server, Admin Web, and CLI complete full RFC 9728/8414/7591/7636/8707/7009 OAuth 2.1 lifecycle without a client hook")
     void fullMultiProcessOAuthLifecycle() throws Exception {

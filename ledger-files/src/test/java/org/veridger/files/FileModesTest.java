@@ -17,14 +17,16 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.files.InMemoryFileSystem.Node;
 import org.veridger.testing.files.InMemoryFileSystem;
 
 /** The modes of the files of the product: given where there are POSIX permissions, the read-only flag where there is only DOS. */
+@VeridgerKind("UNIT")
 class FileModesTest {
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.FileModesTest.theModesAreTheOnesTheProductUsed()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2342")
     @DisplayName("the modes are the ones the product uses: private, private folder, read-only, group-readable, world-readable")
     void theModesAreTheOnesTheProductUsed() {
         assertThat(FileModes.PRIVATE).isEqualTo("rw-------");
@@ -35,7 +37,7 @@ class FileModesTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.FileModesTest.creationFollowsTheKind()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2344")
     @DisplayName("a path is made with its mode from its first moment on a POSIX file system or volume, and with no attribute (the "
             + "protection of its folder) where there are ACLs or neither")
     void creationFollowsTheKind() throws IOException {
@@ -66,14 +68,14 @@ class FileModesTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.PrivateTempTest.theModeOfAPrivateFolder()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2305")
     @DisplayName("the creation attribute of a private folder on the file system of the host follows its kind")
     void theCreationAttributeOfTheHost(@TempDir Path temp) throws IOException {
         assertThat(FileModes.creation(temp, FileModes.PRIVATE_DIRECTORY)).hasSize(FilesFixtures.hostKind() == FileKind.POSIX ? 1 : 0);
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.InMemoryViewsTest.applyGivesTheMode()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2289")
     @DisplayName("apply gives an existing file of a POSIX file system its mode, from a string and from a set")
     void applyGivesTheMode() throws IOException {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
@@ -89,7 +91,7 @@ class FileModesTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.FileModesTest.applyGivesTheMode(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2340")
     @DisplayName("apply on the file system of the host gives the mode where there are modes and leaves the file as it was elsewhere")
     void applyOnTheHost(@TempDir Path temp) throws IOException {
         Path file = Files.createFile(temp.resolve("registration"));
@@ -104,7 +106,7 @@ class FileModesTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.InMemoryViewsTest.readOnlyAndWritableByMode()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2290")
     @DisplayName("makeReadOnly gives r-------- and makeWritable rw------- where there are modes, and the DOS flag is not touched")
     void readOnlyAndWritableByMode() throws IOException {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
@@ -120,7 +122,7 @@ class FileModesTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.InMemoryViewsTest.readOnlyAndWritableByTheDosFlag()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2288")
     @DisplayName("makeReadOnly and makeWritable set and clear the read-only flag where there is the DOS view and no mode")
     void readOnlyAndWritableByTheDosFlag() throws IOException {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.DOS_ONLY)) {
@@ -136,7 +138,7 @@ class FileModesTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.FileModesTest.aFileIsMadeReadOnlyAndWritableAgain(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2341")
     @DisplayName("a file of the host is made read-only and writable again: the mode where there are modes, else the read-only flag")
     void readOnlyAndWritableOnTheHost(@TempDir Path temp) throws IOException {
         Path file = Files.createFile(temp.resolve("attachment"));
@@ -148,7 +150,7 @@ class FileModesTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.InMemoryViewsTest.aLinkIsRefused()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2300")
     @DisplayName("apply, makeReadOnly and makeWritable refuse a symbolic link or a reparse point and change nothing")
     void aLinkIsRefused() {
         try (InMemoryFileSystem posix = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
@@ -178,7 +180,7 @@ class FileModesTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.InMemoryViewsTest.nothingWhereTheViewIsMissing()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2295")
     @DisplayName("nothing is changed where the file system has neither modes nor the DOS flag, or does not hand out the view it lists")
     void nothingWhereTheViewIsMissing() throws IOException {
         try (InMemoryFileSystem neither = new InMemoryFileSystem(FileSystemWithViews.NEITHER);

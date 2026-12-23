@@ -13,15 +13,19 @@ import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Without a registered JDBC driver the server does not start, and says why: the failure analyzer of the server
  * prints the token and what to do. The application is started for real, as in a deployment (no {@code embedded}
  * profile, no driver registration, only the token).
  */
+@VeridgerKind("INT")
 @ExtendWith(OutputCaptureExtension.class)
 class DriverFailureTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0735")
     @Test
     @DisplayName("DRV-012: DRV (server start): without a registered driver the start fails with DRIVER_NOT_CONFIGURED and the "
             + "hint to register one")

@@ -10,6 +10,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
@@ -29,6 +31,7 @@ import org.veridger.domain.value.CodeValue;
  * SVC-FIX-10: the external check of a deliverable is metadata (DLV-07 asserts that a failed, a canceled and no check do not
  * stop an independent reviewer); what stops a verification is who recorded the deliverable, whatever the check says.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class FixVerifyIndependenceTest {
 
@@ -55,6 +58,7 @@ class FixVerifyIndependenceTest {
                 .orElseThrow().checkResult();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8229")
     @ParameterizedTest
     @ValueSource(strings = {"passed", "failed", "cancelled"})
     @DisplayName("SVC-FIX-10: the author of a deliverable cannot verify it (SAME_SESSION) whatever its external check says, and an independent session can")
@@ -71,6 +75,7 @@ class FixVerifyIndependenceTest {
                 .isEqualTo(result);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8230")
     @Test
     @DisplayName("SVC-FIX-10: a failed check by the author and a second deliverable by another session without a check are both verifiable by an independent session, and each keeps its own check conclusion")
     void fix10_mixedChecksAreVerifiableByAnIndependentSession(Scenario s) {

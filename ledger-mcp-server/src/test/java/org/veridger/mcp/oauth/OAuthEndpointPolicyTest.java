@@ -21,6 +21,8 @@ import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServ
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthProtocolError;
 import org.veridger.application.oauth.OAuthSettingService;
 import org.veridger.application.oauth.OAuthSettingService.EffectiveSetting;
@@ -36,6 +38,7 @@ import org.veridger.mcp.support.TestMcpProperties;
  * registration endpoint and its limit only when dynamic registration is on, and the resource and authorization
  * addresses completed from bare origins.
  */
+@VeridgerKind("UNIT")
 class OAuthEndpointPolicyTest {
 
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
@@ -107,6 +110,7 @@ class OAuthEndpointPolicyTest {
         return provider(streamable);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6738")
     @Test
     @DisplayName("OAS-23: with OAuth off there are no endpoints, no registration and a limit of 0; with OAuth on the registration endpoint and the dcr-max-clients limit exist only when dynamic registration is on")
     void registrationFollowsTheSettings() {
@@ -143,6 +147,7 @@ class OAuthEndpointPolicyTest {
         assertThat(dcr.tokenPolicy().issuer()).isEqualTo("https://ledger.example");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6739")
     @Test
     @DisplayName("OAS-24: a bare public origin gets the MCP endpoint path (default /mcp, or the configured one with a leading slash added), a bare authorization origin gets /oauth/authorize, and an unusable URL is refused")
     void bareOriginsAreCompleted() {
@@ -183,6 +188,7 @@ class OAuthEndpointPolicyTest {
         assertThat(off.registrationEndpoint()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6740")
     @Test
     @DisplayName("OAS-25: every protocol error of the application maps to the OAuth error code of the same wire value")
     void everyProtocolErrorHasItsCode() {

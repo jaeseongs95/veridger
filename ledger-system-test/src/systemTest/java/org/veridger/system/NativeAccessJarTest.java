@@ -12,6 +12,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Every executable jar of the product reaches a native boundary class of the operating system and allows native access in its
@@ -25,6 +27,7 @@ import org.junit.jupiter.api.io.TempDir;
  * On a Windows host the packaged command line tool really makes the call: it asks for the service account to protect the secret
  * it stores. Nothing is added to its standard output or standard error.
  */
+@VeridgerKind("E2E")
 class NativeAccessJarTest {
 
     private static final int PROCESS_SECONDS = 120;
@@ -44,6 +47,7 @@ class NativeAccessJarTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0008")
     @Test
     @DisplayName("the jars of the command line tool, the MCP server, the admin web, the light hook client and the resident hook program carry Enable-Native-Access: ALL-UNNAMED")
     void theManifestsAllowNativeAccessWhereTheCallIs() throws IOException {
@@ -55,6 +59,7 @@ class NativeAccessJarTest {
         assertThat(attribute(residentJar)).as("the resident program of the hook").isEqualTo("ALL-UNNAMED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0009")
     @Test
     @DisplayName("the packaged command line tool stores a secret with nothing on its standard error and nothing but its own message on its standard output (on Windows it asks the operating system for the service account to protect the secret)")
     void theToolPrintsNoWarning(@TempDir Path work) throws IOException {

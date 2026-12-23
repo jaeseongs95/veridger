@@ -28,6 +28,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.CodingScan;
 import org.veridger.testing.ModuleSources;
@@ -36,6 +37,7 @@ import org.veridger.testing.PrincipleRules;
 import org.veridger.testing.SourceRules;
 
 /** The architecture, principle and source rules of {@code ledger-seed}, over its classes and the sources of every source set. */
+@VeridgerKind("UNIT")
 class SeedArchitectureTest {
 
     private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger.seed");
@@ -47,14 +49,14 @@ class SeedArchitectureTest {
 
     @ParameterizedTest
     @MethodSource("principleRules")
-    @VeridgerCase(testRef = "org.veridger.seed.ArchitectureTest.thePrincipleRuleHolds(PrincipleRules$Rule)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2663")
     @DisplayName("the principle rules (ARC-PRN-01 .. 06, TXP-001 .. 003, no embedded profile) hold in the main code")
     void thePrincipleRuleHolds(PrincipleRules.Rule rule) {
         assertThat(rule.problems()).isEmpty();
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.seed.ArchitectureTest.fileSystemCapabilityIsProbedInFilesOnly()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2665")
     @DisplayName("the kind of the file system and the permissions of a file are asked and made in ledger-files only")
     void fileSystemCapabilityIsProbedInFilesOnly() {
         ArchitectureRules.fileSystemCapabilityIsProbedInFilesOnly().check(MAIN);
@@ -82,7 +84,7 @@ class SeedArchitectureTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.seed.ArchitectureTest.coreArchitectureRulesHold()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2660")
     @DisplayName("ARC-001 .. ARC-007 / ARC-010 / ARC-018 / ARC-019: no forbidden APIs, env access, processes, mutable statics, or "
             + "ambient time")
     void coreArchitectureRulesHold() {
@@ -101,7 +103,7 @@ class SeedArchitectureTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.seed.ArchitectureTest.noOperatingSystemDetection()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2664")
     @DisplayName("ARC-033 no operating system detection in the main code and the code of every test suite")
     void noOperatingSystemDetection() {
         ArchitectureRules.noOperatingSystemDetection().check(MAIN);
@@ -109,7 +111,7 @@ class SeedArchitectureTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.seed.ArchitectureTest.codingScanRulesHold()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2662")
     @DisplayName("ARC-036 / ARC-037 the catch and string rules hold in the main code and the code of every test suite")
     void codingScanRulesHold() {
         assertThat(CodingScan.catchProblems(Set.of(), "seed", SOURCES)).isEmpty();
@@ -117,7 +119,7 @@ class SeedArchitectureTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.seed.ArchitectureTest.noOneXOrRetiredRequestKeyReferences()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2661")
     @DisplayName("ARC-1X-01, ARC-1X-03 / OPK-017 no 1.x references or retired request key names")
     void noOneXOrRetiredRequestKeyReferences() {
         NoOneXRules.noClassNamedAfterOneX().check(MAIN);
@@ -126,7 +128,7 @@ class SeedArchitectureTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.seed.ArchitectureTest.negativeControlDetectsVariableEqualsAndEnvironmentAccess(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2666")
     @DisplayName("negative control: the rules find what they are for (variable.equals(variable), System.getenv) and the imported "
             + "classes are the main code only")
     void negativeControl(@TempDir Path dir) throws IOException {

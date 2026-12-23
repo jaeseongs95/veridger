@@ -34,6 +34,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.context.support.StaticMessageSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.McpCatalogReadService;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.domain.error.LookupCode;
@@ -51,8 +53,10 @@ import org.veridger.mcp.oauth.OAuthCallerAuthentication;
  * Boundary tests for {@link WorkRuleMcpFeatures}: URI extraction, prompt parameter validation,
  * OAuth vs non-OAuth caller binding, and fail-closed MCP error translation.
  */
+@VeridgerKind("UNIT")
 class WorkRuleMcpFeaturesBoundaryTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6658")
     @Test
     @DisplayName("extractProjectId accepts valid project URIs and rejects null, wrong prefix/suffix, blank, and nested slashes")
     void extractProjectIdBoundaries() {
@@ -70,6 +74,7 @@ class WorkRuleMcpFeaturesBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6659")
     @Test
     @DisplayName("Resource and prompt handlers bind OAuth caller, validate prompt args, and translate Trust/Lookup/Validation failures")
     void resourceAndPromptHandlersErrorMappingAndAuthBinding() {

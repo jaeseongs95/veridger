@@ -22,6 +22,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.ingest.TestNdjsonReader;
 import org.veridger.application.tests.ingest.TestRecord.Header;
 import org.veridger.application.tests.ingest.TestRecord.TestLine;
@@ -47,6 +49,7 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code tests-scan} on the real wiring of the command line tool: the tests of Java, JS/TS and Python sources in one manifest, the
  * list of tests without a number, what is refused, the safety of the paths, and the direct sync of a CI run.
  */
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 @Isolated("sets the system property of the CI token that the upload client reads")
 class TestsScanCommandTest {
@@ -332,6 +335,7 @@ class TestsScanCommandTest {
         assertThat(tests(out)).extracting(TestLine::path).containsOnly("OrderTest.java");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9321")
     @Test
     @DisplayName("TSCAN-09 --ci sends the manifest through /api/ci/tests/ingest, the chunks and /api/ci/tests/sync; with --out the file "
             + "that stays has the bytes that were sent")

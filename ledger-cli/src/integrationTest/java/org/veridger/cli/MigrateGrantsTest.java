@@ -24,6 +24,8 @@ import org.veridger.cli.support.RecordingOutput;
 import org.veridger.cli.support.TestLedgerDatabase;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * INS-011: {@code migrate --app-account=<account>} applies the grant template of the application account after the schema,
@@ -31,6 +33,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * account is {@code ledger.test.app-user} of the PostgreSQL of the test PC, and 42501 is the SQLState of PostgreSQL for a
  * right that is missing).
  */
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class MigrateGrantsTest {
 
@@ -82,6 +85,7 @@ class MigrateGrantsTest {
                 .param(database.schemaName()).query().listOfRows().isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9018")
     @Test
     @DisplayName("INS-011 migrate --app-account migrates the schema and then grants the application account what dml-grants.sql gives, nothing more, and says so")
     void ins011_theAccountGetsTheGrants(Cli cli) {
@@ -100,6 +104,7 @@ class MigrateGrantsTest {
         assertThat(outcomeOf(app, "CREATE TABLE stolen (id INTEGER)")).isEqualTo(NOT_ALLOWED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9019")
     @Test
     @DisplayName("INS-011 a second run applies no schema file and the same grants again: the account can do the same, nothing changed")
     void ins011_aRerunGrantsAgain(Cli cli) {
@@ -114,6 +119,7 @@ class MigrateGrantsTest {
         assertThat(outcomeOf(database.asAppAccount(), "SELECT COUNT(*) FROM issue")).isEqualTo("allowed");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9020")
     @Test
     @DisplayName("INS-011 migrate without the options is unchanged (no account is granted anything)")
     void ins011_withoutTheOptionNothingIsGranted(Cli cli) {
@@ -136,6 +142,7 @@ class MigrateGrantsTest {
                 Arguments.of(new String[] { "migrate", "--mcp-account=a" }, ErrorCode.UNKNOWN_OPTION));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9021")
     @ParameterizedTest
     @MethodSource("usageRefusals")
     @DisplayName("INS-011 a name that is not a plain account name or a blank option is refused (exit 2) before anything is changed")
@@ -147,6 +154,7 @@ class MigrateGrantsTest {
         assertThat(schemaExists()).as("nothing was migrated").isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9022")
     @Test
     @DisplayName("INS-011 an account that does not exist is GRANT_FAILED (exit 1) with the schema already migrated, and the next run repeats the grants")
     void ins011_anUnknownAccountFailsTheGrants(Cli cli) {
@@ -157,6 +165,7 @@ class MigrateGrantsTest {
         assertThat(schemaExists()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9023")
     @Test
     @DisplayName("INS-011 a surplus operand is still refused")
     void ins011_surplusOperand(Cli cli) {

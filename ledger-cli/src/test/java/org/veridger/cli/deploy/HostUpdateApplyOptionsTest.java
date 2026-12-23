@@ -14,11 +14,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.FieldSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.support.RecordingOutput;
 import org.veridger.release.ReleaseOptionVectors;
 
+@VeridgerKind("UNIT")
 class HostUpdateApplyOptionsTest {
 
     private static final Path LIB = Path.of("lib");

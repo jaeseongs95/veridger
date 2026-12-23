@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.database.repository.IdAllocator;
@@ -34,6 +35,7 @@ import org.veridger.testing.database.TestSchema;
  * The upgrade of the grants that hold one scope for several permissions ({@code V65__single_permissions.sql}): it is made as
  * of the time that the migrator gives to the file.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class SinglePermissionMigrationTest {
 

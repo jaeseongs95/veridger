@@ -12,6 +12,8 @@ import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.support.HeldTransaction;
@@ -32,6 +34,7 @@ import org.veridger.testing.database.LockWaits;
  * direction is started, and the second connection commits. Whichever of the two the database lets go first, the relation that
  * is stored must be stored under the direction the code has.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class RelationDirectionRaceTest {
 
@@ -39,6 +42,7 @@ class RelationDirectionRaceTest {
         return new CodeCommand("RELATION_KIND", kind, "경쟁", "Race", null, null, 64, null, direction);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8666")
     @Test
     @DisplayName("a relation written while the direction of its kind is changed is never stored under the other direction")
     void aRelationIsNeverStoredUnderTheOtherDirection(Scenario s) throws Exception {

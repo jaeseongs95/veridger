@@ -22,6 +22,8 @@ import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.attachment.AttachmentLinks;
@@ -90,6 +92,7 @@ import org.veridger.domain.workrule.RulesEnforce;
  * {@link IngestFileReader}, {@link ConsoleTransitionService}, {@link BatchLockPlanner}, {@link CorrectOperation},
  * {@link LinkOperation}, {@link RecordVerificationOperation}, and {@link TransitionOperation}.
  */
+@VeridgerKind("UNIT")
 class WriteOpsBoundaryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-13T10:00:00Z");
@@ -97,6 +100,7 @@ class WriteOpsBoundaryTest {
     private static final ProjectId P1 = ProjectId.of("P1");
     private static final AuthorId AUTHOR = AuthorId.of("claude:sess-1");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1060")
     @Test
     @DisplayName("BatchBuffer tracks recorded verification items and flushes non-deferred test and work-rule WriteResult variants")
     void batchBufferRecordsItemsAndFlushesAllResultVariants() {
@@ -155,6 +159,7 @@ class WriteOpsBoundaryTest {
         assertThat(rd.testsWaivedReason()).isEqualTo("tests-waived");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1061")
     @Test
     @DisplayName("IngestFileReader wraps IOException from reading chunk stream into UncheckedIOException")
     void ingestFileReaderWrapsIoException() {
@@ -176,6 +181,7 @@ class WriteOpsBoundaryTest {
                 .hasCauseInstanceOf(IOException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1063")
     @Test
     @DisplayName("ConsoleTransitionService handles non-issue/task rulesCheckStatus and unknown entity warning lookup")
     void consoleTransitionServiceCoversNonIssueTaskAndUnknownEntity() {
@@ -202,6 +208,7 @@ class WriteOpsBoundaryTest {
                 .isSameAs(unknownEntity);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1065")
     @Test
     @DisplayName("BatchLockPlanner, CorrectOperation, and LinkOperation cover ISSUE_RULE and work-rule entity guards")
     void batchLockPlannerCorrectAndLinkCoverWorkRuleBranches() {
@@ -266,6 +273,7 @@ class WriteOpsBoundaryTest {
                         .isEqualTo(ValidationReason.WORK_RULE_NOT_APPLICABLE));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1064")
     @Test
     @DisplayName("RecordVerificationOperation validates blank ruleId, NA without actual, head rev 0, non-rule items, and inapplicable rules")
     void recordVerificationOperationCoversRuleValidationAndStampingBranches() {
@@ -334,6 +342,7 @@ class WriteOpsBoundaryTest {
         assertThat(recorded.result()).isEqualTo("PASS");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1062")
     @Test
     @DisplayName("TransitionOperation records test and work-rule waivers for both issue and task completions")
     void transitionOperationRecordsTestAndRuleWaiversOnIssueAndTask() {

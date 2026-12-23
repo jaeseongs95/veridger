@@ -24,9 +24,11 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.system.InstalledProduct;
 
 /** The tests of the purposes cover them all, and they stay outside the product: what they see is what people and agents see. */
+@VeridgerKind("E2E")
 class PurposePackageTest {
 
     /** A class of the product, or one that leads to its database, as compiled code names it. */

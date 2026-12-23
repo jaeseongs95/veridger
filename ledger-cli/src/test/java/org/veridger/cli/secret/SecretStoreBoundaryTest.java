@@ -15,6 +15,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.support.SwappedFile;
@@ -22,6 +24,7 @@ import org.veridger.files.FileKind;
 import org.veridger.testing.BroadAccess;
 
 /** Cross-platform boundary, multi-segment hierarchy, encoding, and I/O failure tests for {@link SecretStore}. */
+@VeridgerKind("UNIT")
 class SecretStoreBoundaryTest {
 
     private static final SecretName NAME = new SecretName("ledger.jdbc.password");
@@ -35,6 +38,7 @@ class SecretStoreBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6401")
     @Test
     @DisplayName("store and check succeed when floor is null and wrap missing parent as IO_FAILED")
     void storeAndCheckWithNullFloor() throws IOException {
@@ -61,6 +65,7 @@ class SecretStoreBoundaryTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6402")
     @Test
     @DisplayName("multi-segment store creates intermediate folders and rejects non-directory floor or intermediate files")
     void multiSegmentDirectoryBelowFloorValidation() throws IOException {
@@ -105,6 +110,7 @@ class SecretStoreBoundaryTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6403")
     @Test
     @DisplayName("store rejects unpaired surrogates and load rejects invalid utf8 and missing directories or files")
     void encodingAndMissingFileFailures() throws IOException {
@@ -153,6 +159,7 @@ class SecretStoreBoundaryTest {
                 () -> assertThat(directory.resolve(NAME.value())).hasContent("value"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6404")
     @Test
     @DisplayName("process user lookup io failure during protection selection wraps as IO_FAILED")
     void protectionSelectionIoFailureWrapsAsIoFailed() throws IOException {

@@ -10,6 +10,7 @@ import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.history.Change;
 import org.veridger.application.read.TestReadService;
 import org.veridger.application.support.Expect;
@@ -41,6 +42,7 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.testing.TestOwners;
 
 /** The tags of a project: made, renamed, retired and brought back, and which of them a case and a scope selector can be given. */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class TestTagTest {
 

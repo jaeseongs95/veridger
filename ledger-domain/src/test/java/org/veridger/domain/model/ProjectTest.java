@@ -8,6 +8,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
@@ -18,8 +20,10 @@ import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
 
 /** A project: its title, its display name and whether it is active. */
+@VeridgerKind("UNIT")
 class ProjectTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5893")
     @Test
     @DisplayName("a new project is active, at its first numbers, shown by its code when it has no display name, else by that name")
     void aNewProject() {
@@ -36,6 +40,7 @@ class ProjectTest {
         assertThat(named.code()).isEqualTo(ProjectCode.of("API"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5894")
     @Test
     @DisplayName("a stored project is active as 1 and inactive as 0, the long constructor keeps it active, any other number is refused; "
             + "a blank title or display name is refused")

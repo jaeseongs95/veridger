@@ -13,11 +13,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.ArgumentsDigest;
 import org.veridger.hook.AntigravityHost.Envelope;
 import tools.jackson.databind.JsonNode;
 
 /** HK-022, HK-023, HK-030, OPK-009: which tool, which operation key and which time the signed attestation carries, across all three hosts. */
+@VeridgerKind("INT")
 @ExtendWith(HookExtension.class)
 class SigningTest {
 
@@ -50,6 +53,7 @@ class SigningTest {
                         host, naming.template().formatted(op), naming.server(), op))));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9417")
     @ParameterizedTest
     @MethodSource("namings")
     @DisplayName("HK-022 the tool claim is the canonical ledger_<op> whatever naming HK-032 accepted (mcp__<server>__[<server>_]ledger_<op>, mcp:<server>:ledger_<op> ...), signed with the host key of that server")
@@ -85,6 +89,7 @@ class SigningTest {
                         host, naming.template().formatted(op), naming.server(), op))));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9418")
     @ParameterizedTest
     @MethodSource("artifactNamings")
     @DisplayName("HK-022 ATA-021 an attachment tool in every naming of every host is signed for its own name (artifact_<op>, not ledger_...), with an empty operation key, no operationKey added, and the host key of its server")
@@ -99,6 +104,7 @@ class SigningTest {
         assertThat(run.document()).isEqualTo(host.allowed(input, stamp.token()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9419")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#withArtifactOps")
     @DisplayName("HK-023 OPK-009 ATA-021 an attachment tool has no operation key in its claim whatever the arguments carry: nothing is generated, a given operationKey (artifact_begin has its own) is not touched and not signed as the claim's key, and it is never denied for it")
@@ -121,6 +127,7 @@ class SigningTest {
                 {"uploadId": "0b8f3c1e-1111-4222-8333-444455556666", "seq": 7, "data": "%s"}""".formatted(data));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9420")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("ATA-021 end to end: artifact_chunk with the largest chunk (349528 base64 characters) passes the intake and the canonical form, is signed for artifact_chunk with an empty operation key (it takes none), no operationKey is added, and the digest covers the whole data")
@@ -149,6 +156,7 @@ class SigningTest {
                 .map(op -> Arguments.argumentSet(template.formatted(op), template.formatted(op), op)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9421")
     @ParameterizedTest
     @MethodSource("wrapperNamings")
     @DisplayName("HK-022 Antigravity call_mcp_tool: the tool claim is the canonical ledger_<op> for every ToolName form, signed with the host key of the ServerName")
@@ -172,6 +180,7 @@ class SigningTest {
         return Hosts.cross(WITHOUT_OPERATION_KEY);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9422")
     @ParameterizedTest
     @MethodSource("withoutOperationKey")
     @DisplayName("HK-023 OPK-009 an absent or null operationKey is not replaced by a generated one: the claim's operation key is empty and the arguments are unchanged but for _hostAttestation; the server refuses the call")
@@ -206,6 +215,7 @@ class SigningTest {
         return Hosts.cross(NULL_MEMBER_CASES);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9423")
     @ParameterizedTest
     @MethodSource("nullMemberCases")
     @DisplayName("OPK-021 a call with null members (top level and inside fields) is signed with the digest of the arguments without the nulls; the arguments are handed on unchanged but for _hostAttestation, the nulls stay in what the host gets")
@@ -245,6 +255,7 @@ class SigningTest {
         return Hosts.cross(OWN_OPERATION_KEYS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9424")
     @ParameterizedTest
     @MethodSource("ownOperationKeys")
     @DisplayName("HK-023 OPK-009 an operationKey text of any content (also empty, blank or longer than the server accepts) is kept unchanged (no trimming, no case change) and signed exactly as it is; the hook does not judge the key, the server does")
@@ -264,6 +275,7 @@ class SigningTest {
         return Hosts.cross(INVALID_OPERATION_KEYS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9425")
     @ParameterizedTest
     @MethodSource("invalidOperationKeys")
     @DisplayName("HK-023 OPK-009 an operationKey that is a number, boolean, object or array is denied (OPERATION_KEY_INVALID): no output arguments, nothing signed, no key created")
@@ -280,6 +292,7 @@ class SigningTest {
         return Hosts.cross(Hosts.WRITE_OPS.stream().filter(Hosts::carriesOperationKey).toList());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9426")
     @ParameterizedTest
     @MethodSource("keyedWriteOps")
     @DisplayName("HK-023 OPK-009 each of the sixteen keyed write tools signs the operationKey argument as its claim's key, and an empty key when it has none: nothing is generated")
@@ -307,6 +320,7 @@ class SigningTest {
         return Hosts.cross(WHOAMI_INPUTS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9427")
     @ParameterizedTest
     @MethodSource("whoamiInputs")
     @DisplayName("HK-023 OPK-009 whoami: the operation key claim is empty and nothing is added (whoami has only _hostAttestation)")
@@ -320,6 +334,7 @@ class SigningTest {
 
     // ---- HK-030: time ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9428")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-030 issuedAt follows the injected clock: runs 90 s apart give claims 90 s apart, and a fraction of a second is cut off; every token verifies")

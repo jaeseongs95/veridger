@@ -15,6 +15,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.AttentionQueryRepository;
 import org.veridger.database.repository.IssueQueryRepository;
 import org.veridger.database.repository.IssueQueryRepository.Filter;
@@ -31,6 +33,7 @@ import org.veridger.domain.value.MaxRows;
  * REPO-062 (attention, one text): the attention list, the filters of the entity lists and the counts are made from the one
  * {@code AttentionSql}, so a kind means the same thing in all of them. The sources say it, and the rows of the database show it.
  */
+@VeridgerKind("INT")
 @LedgerDataJdbcTest
 class AttentionSingleSourceTest {
 
@@ -65,6 +68,7 @@ class AttentionSingleSourceTest {
         return Files.readString(REPOSITORIES.resolve(file));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0310")
     @Test
     @DisplayName("REPO-062: the attention list and its counts, the issue list, the spec list and the task list read the meaning of a kind from AttentionSql, and none of the repositories writes it a second time")
     void repo062_theKindsAreWrittenOnce() throws IOException {
@@ -96,6 +100,7 @@ class AttentionSingleSourceTest {
         assertThat(text).contains("text(TaskState.COMPLETED)");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0311")
     @Test
     @DisplayName("REPO-062: for each issue kind the filter of the issue list, the items of the attention list and the count are the same rows")
     void repo062_listFilterAndCountAgree() {

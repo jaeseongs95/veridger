@@ -23,8 +23,11 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** ADM-001, ADM-002, ADM-036: the security headers on every class of response, and what a server error shows. */
+@VeridgerKind("INT")
 @AdminTest
 class SecurityHeadersTest {
 
@@ -61,6 +64,7 @@ class SecurityHeadersTest {
     @Autowired
     private MockMvc mvc;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7875")
     @ParameterizedTest
     @MethodSource("classes")
     @DisplayName("ADM-002: CSP and the security headers are on every class of response; no inline script or style")
@@ -73,6 +77,7 @@ class SecurityHeadersTest {
                 assertThat(result.getResponse().getHeader(name)).as(name).isEqualTo(value));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7876")
     @Test
     @DisplayName("ADM-001: /healthz is public, 200, and carries the headers; no other actuator endpoint is exposed")
     void adm001_health() throws Exception {
@@ -86,6 +91,7 @@ class SecurityHeadersTest {
         owner.perform(owner.get("/env").accept(MediaType.APPLICATION_JSON)).andExpect(status().isNotFound());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7877")
     @Test
     @DisplayName("ADM-036: a server error is a problem detail with code and trace id, without the text of the failure")
     void adm036_serverErrorShowsNoInternalDetail() throws Exception {

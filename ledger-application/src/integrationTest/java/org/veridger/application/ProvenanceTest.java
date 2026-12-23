@@ -14,6 +14,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.support.Fields;
@@ -25,6 +27,7 @@ import org.veridger.application.write.SaveService;
 import org.veridger.application.write.WriteResult.SaveResult;
 
 /** SVC-PRV-01 to SVC-PRV-03: who created what. */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class ProvenanceTest {
 
@@ -95,6 +98,7 @@ class ProvenanceTest {
                                 .param(s.projectId()).param(Scenario.AUTHOR).query(Long.class).single()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8515")
     @ParameterizedTest
     @MethodSource("createdRows")
     @DisplayName("SVC-PRV-01: a batch of the first host author stamps every row it creates with that author")
@@ -116,6 +120,7 @@ class ProvenanceTest {
         assertThat(created.byOther().applyAsLong(s)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8516")
     @Test
     @DisplayName("SVC-PRV-02: a project and a code added by the owner operations are stamped user:owner")
     void prv02_ownerOperations(Scenario s) {
@@ -127,6 +132,7 @@ class ProvenanceTest {
                 .param("OWNED" + s.code()).query(Long.class).single()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8517")
     @Test
     @DisplayName("SVC-PRV-03: an edit by another author leaves created_by alone")
     void prv03_editKeepsTheCreator(Scenario s) {

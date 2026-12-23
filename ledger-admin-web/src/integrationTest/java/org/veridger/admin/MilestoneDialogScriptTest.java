@@ -23,6 +23,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -48,6 +50,7 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>The browser is looked up at the usual places of Chrome, Chromium and Edge of the operating system ({@link HeadlessBrowser};
  * the GitHub runners and the development PCs have one); the test fails, it is not skipped, when there is none.
  */
+@VeridgerKind("INT")
 @AdminTest
 class MilestoneDialogScriptTest {
 
@@ -120,6 +123,7 @@ class MilestoneDialogScriptTest {
     @TempDir
     private Path work;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7749")
     @Test
     @DisplayName("AWM-13: in the browser, the bulk dialog groups the selection by readiness and asks for force only when a milestone that is not ready is in it: the ready selection sends force=false without the notice; empty and blocked ones send force=true with the notice and both groups; confirming posts the bulk form with every identifier")
     void awm13_bulkDialogComputesForceAndGroups() throws Exception {
@@ -181,6 +185,7 @@ class MilestoneDialogScriptTest {
                 .containsAll(others.stream().map(id -> "milestoneIds=" + id).toList());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7750")
     @Test
     @DisplayName("AWM-14: in the browser, the quick selection checks at most the cap of the page and says so; a box checked beyond the cap is unchecked again with the same message")
     void awm14_quickSelectionStopsAtTheCap() throws Exception {
@@ -213,6 +218,7 @@ class MilestoneDialogScriptTest {
         assertThat(result.get("toastsAfterClick").asInt()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7751")
     @Test
     @DisplayName("AWM-15: in the browser, closing one milestone that is not ready opens the confirmation (the single action, its identifier, force=true) and sends nothing, also after the page script is set up again as the in-page navigation does after it replaces the page; a ready milestone is sent at once")
     void awm15_singleCloseOfABlockedMilestoneIsIntercepted() throws Exception {
@@ -302,6 +308,7 @@ class MilestoneDialogScriptTest {
         assertThat(result.get("verified").get("unverified").isNull()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7752")
     @Test
     @DisplayName("AWF-05: in the browser, closing or archiving one empty milestone opens the confirmation (force=true, the empty group) and sends nothing, as for a blocked one; the warning that archiving hides release criteria shows only for archiving a milestone with a criterion not met, alone or in a selection; archiving one ready milestone is sent at once")
     void awf05_singleChangesOfEmptyMilestonesAreConfirmedAndArchiveWarns() throws Exception {
@@ -371,6 +378,7 @@ class MilestoneDialogScriptTest {
         assertThat(texts(post.get("fields"))).contains("milestoneId=" + ready, "status=ARCHIVED", "force=false");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7753")
     @Test
     @DisplayName("AWF-06: in the browser, after a status change from the bottom of a long milestone list (one milestone, and a selection through the confirmation), the page keeps its place and the result of the change is shown in view in the live region of the page, which keeps its node and announces the text of the result")
     void awf06_aChangeThatKeepsThePlaceShowsItsResultInView() throws Exception {

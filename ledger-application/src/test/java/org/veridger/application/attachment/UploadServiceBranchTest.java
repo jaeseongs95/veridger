@@ -27,6 +27,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.UploadCommands.Begin;
 import org.veridger.application.attachment.UploadCommands.BeginFile;
 import org.veridger.application.attachment.UploadCommands.Begun;
@@ -75,6 +77,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Branch and boundary tests for {@link UploadService} covering validation, quotas, replay conflicts,
  * chunk races, completion fallbacks, capability paths, and deliverable-origin reader authorization.
  */
+@VeridgerKind("UNIT")
 class UploadServiceBranchTest {
 
     private static final Instant NOW = Instant.parse("2026-11-05T12:00:00Z");
@@ -135,6 +138,7 @@ class UploadServiceBranchTest {
                 state, expiresAt, NOW, NOW, null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0490")
     @Test
     @DisplayName("planBegin validates null fields, long names, delete characters, null purpose, and quotas")
     void planBeginValidationAndQuotaBoundaries() {
@@ -199,6 +203,7 @@ class UploadServiceBranchTest {
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_LIMIT));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0491")
     @Test
     @DisplayName("begin rejects missing active key id and detects seq or sha256 replay conflicts")
     void beginActiveKeyAndReplayConflicts() {
@@ -248,6 +253,7 @@ class UploadServiceBranchTest {
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_OPERATION_CONFLICT));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0489")
     @Test
     @DisplayName("planChunk and recordChunk cover capability path, expiry, duplicate retries, and concurrent races")
     void planAndRecordChunkBranches() {
@@ -329,6 +335,7 @@ class UploadServiceBranchTest {
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_CHUNK_CONFLICT));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0488")
     @Test
     @DisplayName("planFinish and completeUpload cover empty rows, ownership checks, corrupt sequences, and race fallbacks")
     void planFinishAndCompleteUploadBranches() {
@@ -422,6 +429,7 @@ class UploadServiceBranchTest {
                         e -> assertThat(e.code()).isEqualTo(LookupCode.ARTIFACT_NOT_FOUND));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0487")
     @Test
     @DisplayName("linkedInProjects resolves deliverable beforeData snapshots, changes maps, and missing file views")
     void readerAuthorizationAndFileViewBranches() {

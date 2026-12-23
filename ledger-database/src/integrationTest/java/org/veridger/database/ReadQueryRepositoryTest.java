@@ -17,6 +17,8 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.AttentionQueryRepository;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.CriterionQueryRepository;
@@ -66,6 +68,7 @@ import org.veridger.domain.value.OperationKey;
 /**
  * The query repositories behind the read tools: lookups, filters, keyset pages, search, history, counts, and attention.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class ReadQueryRepositoryTest {
 
@@ -108,6 +111,7 @@ class ReadQueryRepositoryTest {
         ctx.tx(() -> links.add(CriterionLink.toTask(criterion.id(), task.id(), Seed.ALICE)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0329")
     @Test
     void lookupFindsTheIdsOfEachKindAndIgnoresTheRest() {
         OneOfEach one = oneOfEach();
@@ -161,6 +165,7 @@ class ReadQueryRepositoryTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0333")
     @Test
     void specListPagesNewestFirstAndFiltersByStatusPriorityAndParent() {
         Project project = seed.project();
@@ -176,6 +181,7 @@ class ReadQueryRepositoryTest {
                 MaxRows.DEFAULT, null).rows()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0332")
     @Test
     void taskListPagesNewestFirstThroughEqualTimesAndFilters() {
         Project project = seed.project();
@@ -202,6 +208,7 @@ class ReadQueryRepositoryTest {
                 MaxRows.DEFAULT, null).rows()).hasSize(7);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0341")
     @Test
     void criterionListPagesByIdDescendingWithFilters() {
         Project project = seed.project();
@@ -229,6 +236,7 @@ class ReadQueryRepositoryTest {
 
     private static final Set<SearchQueryRepository.Kind> EVERY_KIND = Set.of(SearchQueryRepository.Kind.values());
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0339")
     @Test
     void searchFindsKeywordsInEveryKindIgnoringCaseAndTreatingWildcardsAsText() {
         Project project = seed.project();
@@ -255,6 +263,7 @@ class ReadQueryRepositoryTest {
                 EVERY_KIND), MaxRows.DEFAULT, null).rows()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0335")
     @Test
     void searchAnyAllExcludeKindsAndTimeRange() {
         Project project = seed.project();
@@ -276,6 +285,7 @@ class ReadQueryRepositoryTest {
                 .extracting(SearchQueryRepository.Hit::title).containsExactlyInAnyOrder("alpha", "beta");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0337")
     @Test
     void searchPagesWithoutDuplicatesThroughEqualTimes() {
         Project project = seed.project();
@@ -300,6 +310,7 @@ class ReadQueryRepositoryTest {
         assertThat(seen).hasSize(8).doesNotHaveDuplicates();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0340")
     @Test
     void historyFiltersAreCombinedAndPagedAscending() {
         Project project = seed.project();
@@ -356,6 +367,7 @@ class ReadQueryRepositoryTest {
                 base.entityId(), project.id(), base.op(), base.author(), base.atFrom(), base.atTo());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0334")
     @Test
     void countsPerStateAndPerUtcDayForOneProjectAndForAll() {
         Project project = seed.project();
@@ -378,6 +390,7 @@ class ReadQueryRepositoryTest {
         assertThat(stats.issueBreakdown(null).byStatus().get("OPEN")).isGreaterThanOrEqualTo(3L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0331")
     @Test
     void attentionPagesByKindAndIdWithFilters() {
         Project project = seed.project();
@@ -397,6 +410,7 @@ class ReadQueryRepositoryTest {
                 .isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0336")
     @Test
     void linkListsFindTheOtherSide() {
         OneOfEach one = oneOfEach();
@@ -417,6 +431,7 @@ class ReadQueryRepositoryTest {
         assertThat(links.criteriaOfTask(task.id())).containsExactly(criterion.id().value());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0338")
     @Test
     void issueTaskIdFilterCriterionRollupsLinkCountsAndAttentionDetails() {
         Project project = seed.project();

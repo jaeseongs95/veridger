@@ -10,6 +10,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
@@ -36,6 +38,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * It is the transition of the review tools with the rules of the states, recorded with the owner and the reason; the
  * owner is the exception to the independent-session rule, an agent session is not.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class ConsoleTransitionTest {
 
@@ -57,6 +60,7 @@ class ConsoleTransitionTest {
         return kind == HistoryEntity.ISSUE ? "RESOLVED" : "COMPLETED";
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8173")
     @Test
     @DisplayName("the choices of each entity are the states its graph allows from where the record is")
     void choices(Scenario s) {
@@ -86,6 +90,7 @@ class ConsoleTransitionTest {
         Expect.fails(() -> console.choices("criterion", "no-such-criterion"), LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8174")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("the owner verifies what is reported, recorded as the reviewer with the owner and the reason")
@@ -109,6 +114,7 @@ class ConsoleTransitionTest {
         assertThat(row.involvesVerification()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8175")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("the same verification by the session that did the work, over MCP, is refused as before")
@@ -124,6 +130,7 @@ class ConsoleTransitionTest {
         assertThat(move(s, kind, record.id(), 2, "VERIFIED").to()).isEqualTo("VERIFIED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8176")
     @Test
     @DisplayName("the owner decides a release gate MET, and moves it on without evidence or attachment")
     void criterion(Scenario s) {
@@ -137,6 +144,7 @@ class ConsoleTransitionTest {
         assertThat(move(s, HistoryEntity.CRITERION, gate.id(), 2, "ACTIVE").to()).isEqualTo("ACTIVE");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8177")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("the owner opens a verified record again, and the worker can write and report it again")
@@ -175,6 +183,7 @@ class ConsoleTransitionTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8178")
     @Test
     @DisplayName("the reason is required; a stale version, an unknown state and a refused move are refused as for an agent")
     void refusals(Scenario s) {
@@ -215,6 +224,7 @@ class ConsoleTransitionTest {
         assertThat(s.issue(fresh.id()).status().name()).isEqualTo("OPEN");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8179")
     @Test
     @DisplayName("the same operation key answers the same result, and a changed request under it is refused")
     void replay(Scenario s) {
@@ -229,6 +239,7 @@ class ConsoleTransitionTest {
                 ConflictCode.OPERATION_CONFLICT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8180")
     @Test
     @DisplayName("the owner verifies at once a record whose return stands; after a worker change it is not offered")
     void reversal(Scenario s) {
@@ -257,6 +268,7 @@ class ConsoleTransitionTest {
                 Scenario.REASON), TransitionCode.TRANSITION_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8181")
     @Test
     @DisplayName("the owner needs no grant and is no author of the work, so the console works on any project")
     void noGrantIsNeeded(Scenario s) {

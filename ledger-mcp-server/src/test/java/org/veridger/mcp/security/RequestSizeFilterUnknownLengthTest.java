@@ -26,14 +26,18 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.util.unit.DataSize;
 import org.springframework.web.servlet.HandlerExceptionResolver;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.support.TestMcpProperties;
 import org.veridger.web.BoundedBodyFilter;
 
 /**
  * RequestSizeFilter enforces maxRequestSize on unknown-length bodies even without Transfer-Encoding (e.g. HTTP/2).
  */
+@VeridgerKind("UNIT")
 class RequestSizeFilterUnknownLengthTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6760")
     @Test
     @DisplayName("unknown Content-Length without Transfer-Encoding exceeding maxBytes is refused with RequestTooLargeException")
     void unknownLengthWithoutTransferEncodingRefused() throws Exception {
@@ -61,6 +65,7 @@ class RequestSizeFilterUnknownLengthTest {
         assertThat(response.getStatus()).isEqualTo(413);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6761")
     @Test
     @DisplayName("RequestSizeFilter scales default 1 MiB ceiling when attachment manifest limit exceeds 1024 KiB")
     void scalesDefaultLimitForLargeManifestPolicy() throws Exception {

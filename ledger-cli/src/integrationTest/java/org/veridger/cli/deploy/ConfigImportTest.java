@@ -23,6 +23,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.util.PropertyPlaceholderHelper;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * SPL-003, SPL-004 and SPL-006: what each process imports of the secret directory, and what it then has in its
@@ -30,6 +32,7 @@ import org.springframework.util.PropertyPlaceholderHelper;
  * "Configuration Trees"), so the secret directory is never a tree. Each service imports the folder {@code common} and its own,
  * and the command line tool imports the folders it needs. The key files of the attachments are below no tree at all.
  */
+@VeridgerKind("INT")
 class ConfigImportTest {
 
     private static final String TREE = "optional:configtree:";
@@ -60,6 +63,7 @@ class ConfigImportTest {
         return properties;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9130")
     @Test
     @DisplayName("SPL-003 each service imports the folder common and its own as configuration trees of their own, never the secret directory: the MCP server common and mcp, the admin web common and admin (Linux and Windows)")
     void spl003_theServicesImportTheirFolders() {
@@ -85,6 +89,7 @@ class ConfigImportTest {
         assertThat(cli).containsExactly("/etc/x/secrets/common/", "/etc/x/secrets/mcp/");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9131")
     @Test
     @DisplayName("SPL-004 the key folder of the attachments is below no configuration tree that any service or the command line tool imports (the trees are read from the real strings)")
     void spl004_theKeyFolderIsInNoTree() throws IOException {
@@ -120,6 +125,7 @@ class ConfigImportTest {
     static class Empty {
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9132")
     @Test
     @DisplayName("SPL-006 the Environment of each process holds the secrets of its folders and not those of another: the MCP server has the password and the token of the agents, the admin web the password and the admin secrets, the command line tool the password and the token of the agents; the key file is a property of none (on the base: attachment-keys.<file> in both services)")
     void spl006_theEnvironmentHoldsTheSecretsOfItsFoldersOnly() throws IOException {

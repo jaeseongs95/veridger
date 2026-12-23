@@ -13,8 +13,10 @@ from pathlib import Path
 from unittest import mock
 
 import commit_hygiene
+from veridger_sdk import veridger_kind
 
 
+@veridger_kind("UNIT")
 class CommitHygieneTest(unittest.TestCase):
     def test_clean_conventional_commits_pass(self) -> None:
         clean_messages = [

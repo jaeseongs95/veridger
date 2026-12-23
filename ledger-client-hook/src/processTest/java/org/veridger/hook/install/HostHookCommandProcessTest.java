@@ -22,12 +22,14 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.Client;
 import org.veridger.hook.install.HookInstallEnvironment.CommandStyle;
 import org.veridger.hook.install.HookInstallEnvironment.SmokeResult;
 import org.veridger.testing.HostShells;
 
 /** Each stored form of the hook command, run by the shell of its host with a jar in a folder whose name is hard to quote. */
+@VeridgerKind("CLI")
 class HostHookCommandProcessTest {
 
     private static final Duration LIMIT = Duration.ofSeconds(60);

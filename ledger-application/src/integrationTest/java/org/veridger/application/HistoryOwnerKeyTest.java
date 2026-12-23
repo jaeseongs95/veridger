@@ -11,6 +11,8 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.application.read.DateRange;
@@ -39,6 +41,7 @@ import org.veridger.domain.rule.HistoryEntity;
  * and never read from the key. The project and the milestones of a row are stored with it too: the lists read those, so a row
  * that stores no project is in none, and no key is ever matched against the ids to pick one.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class HistoryOwnerKeyTest {
 
@@ -93,6 +96,7 @@ class HistoryOwnerKeyTest {
         return s.historyRow(historyId).ownerKey();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8289")
     @Test
     @DisplayName("a case, a link and a deliverable row store the entity of the command as owner (also an id that holds | or @), a row of an entity itself stores none")
     void aRowStoresTheOwnerOfItsCommand(Scenario s) {
@@ -135,6 +139,7 @@ class HistoryOwnerKeyTest {
                 .extracting(HistoryEntry::ownerKey).containsOnlyNulls();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8290")
     @Test
     @DisplayName("the rows of a batch (a case that is written when the batch flushes, a link) store their owner too")
     void theRowsOfABatchStoreTheirOwner(Scenario s) {
@@ -152,6 +157,7 @@ class HistoryOwnerKeyTest {
                 .param("key", issue + "|%").query(String.class).list()).containsExactly(issue);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8291")
     @Test
     @DisplayName("the row that corrects a case, a link or a deliverable row has the owner of the row it corrects")
     void aCorrectionKeepsTheOwnerOfTheRowItCorrects(Scenario s) {
@@ -328,6 +334,7 @@ class HistoryOwnerKeyTest {
         assertThat(fastMeta.milestones()).doesNotContainKeys(createdBefore.toArray(Long[]::new));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8292")
     @Test
     @DisplayName("Writes populate history.project_id directly across moves, cross-project links, batches, and corrections")
     void everyWritePopulatesProjectId(Scenario s) {

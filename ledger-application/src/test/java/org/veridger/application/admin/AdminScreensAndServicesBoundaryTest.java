@@ -24,6 +24,8 @@ import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.read.DetailService;
@@ -80,11 +82,13 @@ import tools.jackson.databind.json.JsonMapper;
  * {@link VerificationScreens}, {@link MilestoneScreens}, {@link ItemStatusService}, {@link ProjectService},
  * and {@link CommonCodeService}.
  */
+@VeridgerKind("UNIT")
 class AdminScreensAndServicesBoundaryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-13T10:00:00Z");
     private static final Clock FIXED_CLOCK = Clock.fixed(T0, ZoneOffset.UTC);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6005")
     @Test
     @DisplayName("DetailScreens covers task ruleCheckCompletion, empty/no-members/overflow/all-met testsCard branches")
     void detailScreensCoversAllTestsCardAndRuleWarningBranches() {
@@ -188,6 +192,7 @@ class AdminScreensAndServicesBoundaryTest {
         assertThat(metCard.blocks()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6006")
     @Test
     @DisplayName("ProjectScreens covers AttributeField controls, inputs parsing edge cases, 5-arg constructor, and inactive definitions")
     void projectScreensCoversControlsInputsAndInactiveDefs() {
@@ -239,6 +244,7 @@ class AdminScreensAndServicesBoundaryTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6007")
     @Test
     @DisplayName("VerificationScreens covers blank/null/explicit project selections, testsEnabled combinations, and empty projects")
     void verificationScreensCoversProjectAndTestsTabCombinations() {
@@ -358,6 +364,7 @@ class AdminScreensAndServicesBoundaryTest {
         assertThat(overflowView.unmetPreview()).hasSize(10);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6008")
     @Test
     @DisplayName("ItemStatusService, ProjectService, and CommonCodeService cover remaining convenience and branch paths")
     void itemStatusProjectAndCommonCodeServiceBoundaries() {

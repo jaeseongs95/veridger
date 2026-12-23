@@ -35,6 +35,7 @@ import org.springframework.security.oauth2.server.resource.authentication.Bearer
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.servlet.function.ServerRequest;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthProtocolError;
 import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.application.oauth.OAuthTokenService.AuthenticatedOAuthCaller;
@@ -51,6 +52,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Verifies that MCP bearer authentication, 401 challenges, OAuth token rejections, and 404 session rejections
  * emit concise reason-code logs without leaking raw tokens, secrets, or session IDs.
  */
+@VeridgerKind("UNIT")
 @CapturedLog.Of(value = {McpBearerAuthenticationProvider.class, OAuthBearerEntryPoint.class, OAuthTokenController.class,
         BoundedStreamableServerTransportProvider.class}, level = Level.INFO)
 class McpRejectionLoggingTest {

@@ -18,6 +18,8 @@ import org.springframework.boot.test.context.ConfigDataApplicationContextInitial
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * HK-051: the settings of the hook (the key folder, the home folder and the account) are bound by Boot into
@@ -25,6 +27,7 @@ import org.springframework.core.env.SystemEnvironmentPropertySource;
  * defaults are the ones of the earlier versions. The environment of a test is a map in the place of the real one, so no
  * test depends on the machine's variables.
  */
+@VeridgerKind("INT")
 class KeyStorePropertiesTest {
 
     private static final Path KEYS = Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath().resolve("hook-key-dir");
@@ -40,6 +43,7 @@ class KeyStorePropertiesTest {
                 .withPropertyValues(properties);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9395")
     @Test
     @DisplayName("HK-051 the environment variable LEDGER_HOOK_KEY_DIR (an absolute path) is the key folder, whatever the home folder is")
     void theEnvironmentVariableNamesTheKeyFolder() {
@@ -52,6 +56,7 @@ class KeyStorePropertiesTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9396")
     @Test
     @DisplayName("HK-051 the variable absent or blank: the key folder is <home>/.veridger/host-keys")
     void withoutTheVariableTheHomeFolderDecides() {
@@ -66,6 +71,7 @@ class KeyStorePropertiesTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9397")
     @Test
     @DisplayName("HK-051 without the variable and without a home folder no key folder is named (Unconfigured), and the application still starts")
     void noFolderAtAll() {
@@ -75,6 +81,7 @@ class KeyStorePropertiesTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9398")
     @Test
     @DisplayName("HK-051 the home folder is that of the process (user.home) and the account is the account of the process as the server and the command line tool know it (ProcessHandle: with its domain on Windows), not the bare user.name")
     void homeAndAccountAreThoseOfTheProcess() {
@@ -87,6 +94,7 @@ class KeyStorePropertiesTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9399")
     @Test
     @DisplayName("an account named by the setting ledger.hook.user-name is used as it is")
     void anAccountGivenIsUsedAsItIs() {
@@ -96,6 +104,7 @@ class KeyStorePropertiesTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9400")
     @Test
     @DisplayName("HK-051 a relative key folder does not stop the start: the key store refuses every load with FOLDER_UNAVAILABLE (HK-036)")
     void aRelativeFolderIsRefusedByTheStoreNotByTheStart() {

@@ -15,6 +15,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mockito;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.ingest.XmlCaseMerger;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.ErrorCode;
@@ -32,6 +34,7 @@ import org.veridger.cli.support.TransferTestServer.Reply;
 import org.veridger.domain.value.Sha256;
 import tools.jackson.databind.json.JsonMapper;
 
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class TestsCliCommandsBoundaryTest {
 
@@ -54,6 +57,7 @@ class TestsCliCommandsBoundaryTest {
         return mock;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9313")
     @Test
     void testStagingFileRejectsMalformedPathsSizesJsonShapesAndFields() throws Exception {
         // InvalidPathException via NUL char (portable across OSes).
@@ -129,6 +133,7 @@ class TestsCliCommandsBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9314")
     @Test
     void testFileSetHandlesSingleMissingWildcardsInvalidGlobsAndRecursivePatterns() throws Exception {
         Path sub = Files.createDirectories(tmp.resolve("sub/deep"));
@@ -162,6 +167,7 @@ class TestsCliCommandsBoundaryTest {
                         e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9315")
     @Test
     void testsConvertCommandRefusesUnreadableInvalidTargetsAndUnwritableOutput() {
         CliMessages messages = cliMessages();
@@ -193,6 +199,7 @@ class TestsCliCommandsBoundaryTest {
                         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9316")
     @Test
     void testsUploadSyncAndStatusRejectInvalidOperandsOptionsAndManifestContent(Cli cli) throws Exception {
         Path xml = Files.writeString(tmp.resolve("TEST-one.xml"),

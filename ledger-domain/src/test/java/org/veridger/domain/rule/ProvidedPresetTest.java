@@ -13,8 +13,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The sets of permissions that the product offers. */
+@VeridgerKind("UNIT")
 class ProvidedPresetTest {
 
     /** The permissions that no preset gives: the owner chooses them one by one. */

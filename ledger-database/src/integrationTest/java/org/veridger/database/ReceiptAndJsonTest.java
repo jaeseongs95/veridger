@@ -48,9 +48,12 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.json.JsonMapper;
 
 /** REPO-017, REPO-018, REPO-041 (receipts) and REPO-019 (JSON text columns). */
+@VeridgerKind("INT")
 @DatabaseTest
 class ReceiptAndJsonTest {
 
@@ -72,6 +75,7 @@ class ReceiptAndJsonTest {
                 LedgerTestContext.START);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0138")
     @DisplayName("REPO-017: a second insert of the same operation key is a duplicate key")
     @Test
     void repo017_aSecondInsertOfTheSameOperationKeyIsADuplicateKey() {
@@ -109,6 +113,7 @@ class ReceiptAndJsonTest {
         return new TwoInserts(first, second);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0140")
     @DisplayName("REPO-018: a duplicate waits for the first inserter and succeeds after its rollback")
     @Test
     void repo018_aDuplicateWaitsForTheFirstInserterAndSucceedsAfterItsRollback() throws Exception {
@@ -119,6 +124,7 @@ class ReceiptAndJsonTest {
         assertThat(inserts.second().get(10, TimeUnit.SECONDS).operationKey()).isEqualTo(id);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0144")
     @DisplayName("REPO-018: a duplicate of a committed receipt fails after the wait")
     @Test
     void repo018_aDuplicateOfACommittedReceiptFailsAfterTheWait() throws Exception {
@@ -136,6 +142,7 @@ class ReceiptAndJsonTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0141")
     @DisplayName("REPO-041: a receipt round trips and the response is filled in once")
     @Test
     void repo041_aReceiptRoundTripsAndTheResponseIsFilledInOnce() {
@@ -163,6 +170,7 @@ class ReceiptAndJsonTest {
      * operation_key). Two authors may hold one key, the same pair twice is a duplicate key, the lookup by the pair
      * finds the receipt of the right author only, and finish touches only the receipt of its author.
      */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0145")
     @Test
     void opk013_theReceiptKeyIsAuthorAndOperationKey() {
         OperationKey key = new OperationKey(UUID.randomUUID().toString());
@@ -196,6 +204,7 @@ class ReceiptAndJsonTest {
     }
 
     /** OPK-013: an operation key of the full 128 characters round-trips through the receipt and the history row. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0139")
     @Test
     void opk013_anOperationKeyRoundTripsThroughReceiptAndHistory() {
         OperationKey key = new OperationKey("k한" + "x".repeat(125) + "-");
@@ -272,6 +281,7 @@ class ReceiptAndJsonTest {
                 new OperationKey(UUID.randomUUID().toString()), null, null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1113")
     @DisplayName("REPO-019: json text round trips exactly")
     @ParameterizedTest
     @MethodSource("bodies")
@@ -288,6 +298,7 @@ class ReceiptAndJsonTest {
                 .isEqualTo(body);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0142")
     @DisplayName("REPO-019: a missing before data stays sql null")
     @Test
     void repo019_aMissingBeforeDataStaysSqlNull() {

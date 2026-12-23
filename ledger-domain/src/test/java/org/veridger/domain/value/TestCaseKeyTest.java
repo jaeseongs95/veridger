@@ -11,10 +11,12 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
 /** The key of a test case: its test reference in NFC without control characters. */
+@VeridgerKind("UNIT")
 class TestCaseKeyTest {
 
     private static ValidationReason reasonOf(Runnable call) {
@@ -24,7 +26,7 @@ class TestCaseKeyTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.value.TestManagementDomainBoundaryTest.testCaseKeyConstructorAndControlCategoryChecksEnforceNormalizationAndSafety()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2214")
     void testCaseKeyConstructorAndControlCategoryChecksEnforceNormalizationAndSafety() {
         // the last one is decomposed: an e and a combining acute accent are not NFC
         for (String notNormalized : new @Nullable String[] {null, "", " padded ", "te\u0301st"}) {
@@ -54,7 +56,7 @@ class TestCaseKeyTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.TestCaseDomainTest.keyNormalized()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2201")
     @DisplayName("TCM-DOM-02 a case key is trimmed and put in NFC, and its hash is the SHA-256 of the normalized key")
     void keyNormalized() {
         TestCaseKey decomposed = TestCaseKey.of("  com.acme.CaféTest#ok  ", "cases[0].key");
@@ -64,7 +66,7 @@ class TestCaseKeyTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.TestCaseDomainTest.keyRefused()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2203")
     @DisplayName("TCM-DOM-03 a case key over 512 bytes of UTF-8, blank, with a control or bidi character or a ledger id is refused")
     void keyRefused() {
         assertThat(TestCaseKey.of("가".repeat(170), "k").value()).hasSize(170);

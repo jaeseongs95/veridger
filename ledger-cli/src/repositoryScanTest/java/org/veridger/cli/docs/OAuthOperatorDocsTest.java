@@ -24,12 +24,15 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.core.io.ClassPathResource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.docs.Markdown.Table;
 
 /**
  * ODX-07 to ODX-11: the operator documents of OAuth follow the code: the settings with their defaults, the paths a proxy
  * passes, the redirect URI rule, the guide to connect a remote client and what it says about {@code _hostAttestation}.
  */
+@VeridgerKind("UNIT")
 class OAuthOperatorDocsTest {
 
     private static final String MCP_PROPERTIES = "ledger-mcp-server/src/main/java/org/veridger/mcp/config/LedgerMcpProperties.java";
@@ -116,6 +119,7 @@ class OAuthOperatorDocsTest {
                 .filter(table -> table.rowOf("ledger.jdbc.url") != null).findFirst().orElseThrow();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6164")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("ODX-07: the configuration table of the installation guide has a row for every component of the OAuth settings "
@@ -152,6 +156,7 @@ class OAuthOperatorDocsTest {
         assertThat(Repository.read("docs/remote-mcp-clients" + suffix(language))).doesNotContain("auth-code-ttl");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6165")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("ODX-08: the proxy rules of the installation guide and the guide to connect a remote client name every path "
@@ -179,6 +184,7 @@ class OAuthOperatorDocsTest {
         assertThat(reaching).doesNotContain("`/mcp` included, stays behind").doesNotContain("`/mcp`를 포함한 다른 모든 경로는");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6166")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("ODX-09: the usage of oauth-client-add states the redirect URI rule of the code (https, or http on 127.0.0.1, "
@@ -209,6 +215,7 @@ class OAuthOperatorDocsTest {
                 ? "커스텀 URI 스킴은 받지 않습니다" : "custom\\s+URI scheme such as `com.example.app:/callback` is not accepted");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6167")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("ODX-10: the guide to connect a remote client is a how-to linked from the documentation index: it links the "
@@ -235,6 +242,7 @@ class OAuthOperatorDocsTest {
                 + suffix(language.other()))).fences());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6168")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("ODX-11: the concepts, the architecture, the MCP reference and the guide say that an OAuth client sends no "

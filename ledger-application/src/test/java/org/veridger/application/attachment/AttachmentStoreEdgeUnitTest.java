@@ -20,6 +20,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentStore.Page;
 import org.veridger.application.support.StoreFixture;
 import org.veridger.application.support.StoreFixture.Written;
@@ -35,6 +37,7 @@ import org.veridger.files.FileModes;
 /**
  * Exhaustive unit tests for {@link AttachmentStore} edge, validation, corruption, tail-recovery, rekey, and quarantine branches.
  */
+@VeridgerKind("UNIT")
 class AttachmentStoreEdgeUnitTest {
 
     private StoreFixture fixture;
@@ -51,6 +54,7 @@ class AttachmentStoreEdgeUnitTest {
         fixture.close();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0466")
     @Test
     @DisplayName("AST-01 Page value semantics and encryptedBytesUpperBound overflow boundaries")
     void pageSemanticsAndUpperBoundMath() {
@@ -77,6 +81,7 @@ class AttachmentStoreEdgeUnitTest {
         assertThat(AttachmentStore.encryptedBytesUpperBound(4097L, 1)).isEqualTo(4097L + 3 * SegmentCipher.OVERHEAD);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0467")
     @Test
     @DisplayName("AST-02 append validates data, handles missing/truncated/closed files, tail mismatches, and overlapping locks")
     void appendEdgeAndFailureBranches() throws IOException {
@@ -161,6 +166,7 @@ class AttachmentStoreEdgeUnitTest {
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_CHUNK_CONFLICT));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0464")
     @Test
     @DisplayName("AST-03 finish handles missing/truncated/incomplete/mismatched/bad-endMark and idempotent sealed retries")
     void finishEdgeAndFailureBranches() throws IOException {
@@ -229,6 +235,7 @@ class AttachmentStoreEdgeUnitTest {
         assertThat(store.finish(key, fixture.keyId(), size1, 1L, chunk.length, chunkSha)).isEqualTo(finishedSize);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0468")
     @Test
     @DisplayName("AST-04 stream, read, verify, and rekey validate inputs, reject empty/missing/tampered files, and clean up failed rekeys")
     void streamReadVerifyAndRekeyBranches() throws IOException {
@@ -321,6 +328,7 @@ class AttachmentStoreEdgeUnitTest {
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0465")
     @Test
     @DisplayName("AST-05 list, quarantine, restore, purgeQuarantine, remove, and PrivateFiles unsafe-directory checks")
     void folderOperationsAndPrivateFilesGuard() throws IOException {

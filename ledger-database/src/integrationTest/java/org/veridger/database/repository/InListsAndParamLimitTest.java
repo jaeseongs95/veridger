@@ -14,6 +14,8 @@ import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
@@ -29,9 +31,11 @@ import org.veridger.domain.value.JsonDocument;
 /**
  * Boundary tests for {@link InLists} multi-occurrence chunking and repository IN-list chunking / empty-list guards.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class InListsAndParamLimitTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0319")
     @Test
     @DisplayName("InLists.chunks accounts for repeated bindings per query so total bound parameters stay within portable limits")
     void chunksAccountsForRepeatedBindingsAndGuardsEmptyOrInvalidInput() {
@@ -47,6 +51,7 @@ class InListsAndParamLimitTest {
         assertThat(fiveBindings.stream().mapToInt(List::size).sum()).isEqualTo(1200);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0317")
     @Test
     @DisplayName("repositories handle empty and large (>500) IN-list inputs via portable chunking without exceeding parameter limits")
     void repositoriesChunkLargeListsAndGuardEmptyLists(LedgerTestContext ctx) {
@@ -129,6 +134,7 @@ class InListsAndParamLimitTest {
                 .contains(author);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0318")
     @Test
     @DisplayName("listedPage and countListed guard empty filters and non-positive limits, deduplicate across chunks, and sort by ALIAS, RECENT, and EXPIRY")
     void listedPageMultiChunkSortsDeduplicatesAndTruncates(LedgerTestContext ctx) {

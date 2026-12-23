@@ -19,9 +19,11 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.JsonNode;
 
 /** Work is reported as done with the evidence that shows it, and in no other way. */
+@VeridgerKind("E2E")
 @ShowsPurpose(Purpose.COMPLETION)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class CompletionPurposeTest {

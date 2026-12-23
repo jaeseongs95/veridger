@@ -16,18 +16,22 @@ import org.veridger.application.support.Uploads;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
 import org.springframework.test.context.TestPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ATA-030: {@code attachment-budget-bytes} 4 KiB (and {@code max-file-bytes} 2 KiB, so that an upload of 2 KiB is under the file limit) with
  * kept attachments of 3 KiB. An upload that would pass the budget is refused with ARTIFACT_LIMIT and no row; what is kept is neither deleted nor
  * made unreadable.
  */
+@VeridgerKind("INT")
 @AttachmentContext
 @TestPropertySource(properties = {"ledger.attachments.max-file-bytes=2KB", "ledger.attachments.attachment-budget-bytes=4KB"})
 class AttachmentBudgetTest {
 
     private static final int KIB = 1024;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8010")
     @Test
     @DisplayName("ATA-030: with kept attachments of 3 KiB a begin of 2 KiB is refused with ARTIFACT_LIMIT and no row; the kept attachments still read and nothing is deleted; a begin of 1 KiB still fits")
     void ata030_theBudgetOfTheKeptAttachments(Scenario s) {

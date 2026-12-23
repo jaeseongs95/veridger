@@ -14,6 +14,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.support.RequiresPosixPermissions;
@@ -23,6 +25,7 @@ import org.veridger.cli.support.RequiresPosixPermissions;
  * (owner-only), and the folders are made when their first secret is stored. The store of one folder is {@code SecretStore}
  * (SEC-001 to SEC-028, unchanged).
  */
+@VeridgerKind("UNIT")
 class SecretVaultTest {
 
     @TempDir
@@ -46,6 +49,7 @@ class SecretVaultTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6429")
     @Test
     @RequiresPosixPermissions
     @DisplayName("SPL-002 each secret is stored in its folder: 0700 for the secret directory and the folder, 0600 for the file; only the folders that are used are made; nothing is stored at the top")
@@ -71,6 +75,7 @@ class SecretVaultTest {
         assertThat(Files.readString(admin)).isEqualTo("admin-token");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6430")
     @Test
     @RequiresPosixPermissions
     @DisplayName("SPL-002 exists and load look in the folder of the name; a secret of another folder is not seen")
@@ -91,6 +96,7 @@ class SecretVaultTest {
         assertThat(names(secrets().resolve("mcp"))).containsExactly("ledger.mcp.token");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6431")
     @Test
     @RequiresPosixPermissions
     @DisplayName("SPL-002 a name that is no secret of the product is refused by every operation before anything is made or read")
@@ -107,6 +113,7 @@ class SecretVaultTest {
         assertThat(Files.exists(secrets())).as("nothing is made").isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6432")
     @Test
     @RequiresPosixPermissions
     @DisplayName("SPL-011 a file where the secret directory belongs is UNEXPECTED_FILE_TYPE from check and from store, before anything is made or written")
@@ -127,6 +134,7 @@ class SecretVaultTest {
         assertThat(names(etc())).containsExactly("secrets");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6433")
     @Test
     @RequiresPosixPermissions
     @DisplayName("SPL-002 the settings folder belongs to the installation: without it nothing is made (PARENT_MISSING), as for the secret directory before")

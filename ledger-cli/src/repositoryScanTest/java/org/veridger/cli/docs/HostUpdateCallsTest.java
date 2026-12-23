@@ -25,6 +25,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.CliCommand;
 
 /**
@@ -32,6 +33,7 @@ import org.veridger.cli.CliCommand;
  * usage line of {@code host-update} (never positional words), and the thin installers delegate directly to
  * {@code ledger-cli.jar install} rather than invoking {@code host-update} sub-operations directly.
  */
+@VeridgerKind("UNIT")
 class HostUpdateCallsTest {
 
     /** A call: the operation and the rest of the line. */

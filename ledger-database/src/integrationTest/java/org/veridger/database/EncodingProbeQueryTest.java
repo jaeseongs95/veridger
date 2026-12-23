@@ -10,6 +10,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.support.ReportingDataSource;
 import org.veridger.domain.error.InfrastructureCode;
@@ -20,6 +21,7 @@ import org.veridger.domain.error.InfrastructureException;
  * No database here. How the answer of a database is judged is {@code DatabaseEncodingTest}; the probe on the test PostgreSQL is
  * RUN-029 in {@code SchemaMigratorTest}.
  */
+@VeridgerKind("INT")
 class EncodingProbeQueryTest {
 
     private static SqlBuilder reporting(String product) throws SQLException {

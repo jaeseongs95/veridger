@@ -12,6 +12,8 @@ import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.console.OAuthUiProperties;
 import org.veridger.admin.web.ViewModeService;
 
@@ -20,11 +22,13 @@ import org.veridger.admin.web.ViewModeService;
  * console page says which); {@link Ui#oauthEnabled()} is true only in console mode with the switch on; the error page asks
  * {@link Ui#signedIn()}.
  */
+@VeridgerKind("UNIT")
 class UiOAuthMenuTest {
 
     private static final LedgerSourceProperties SOURCE = new LedgerSourceProperties(LedgerSourceProperties.PUBLIC_REPOSITORY);
     private static final ViewModeService VIEW_MODES = new ViewModeService(new ServerProperties());
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5990")
     @Test
     @DisplayName("OAW-05: Ui.oauth() (the menu entry) is true in console mode with ledger.admin.oauth.enabled on or off and false "
             + "in setup mode; Ui.oauthEnabled() is true only in console mode with the switch on")
@@ -38,6 +42,7 @@ class UiOAuthMenuTest {
         assertThat(new Ui(AdminMode.SETUP, SOURCE, settings(true), VIEW_MODES).oauthEnabled()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5991")
     @Test
     @DisplayName("OAW-10: Ui.signedIn() is false without an authentication and for the anonymous one, true for a signed-in "
             + "browser")

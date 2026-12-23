@@ -13,6 +13,8 @@ import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.AttachmentFlow.DownloadMetadata;
 import org.veridger.application.attachment.AttachmentFlow.TicketedRead;
@@ -37,6 +39,7 @@ import org.veridger.domain.value.AuthorId;
  * missing sequence, the two ids of a status call, the default file of a download, the order of the checks of a read with a
  * ticket.
  */
+@VeridgerKind("INT")
 @AttachmentContext
 class AttachmentToolInputsTest {
 
@@ -44,6 +47,7 @@ class AttachmentToolInputsTest {
         return Base64.getEncoder().encodeToString(bytes);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8079")
     @Test
     @DisplayName("a chunk from the fields of a call needs its sequence (REQUIRED at sequence, before the upload is looked at) and is received as the chunk record is")
     void chunkNeedsItsSequence(Scenario s) {
@@ -62,6 +66,7 @@ class AttachmentToolInputsTest {
                 ValidationReason.MUST_BE_LOWER_CASE_HEX, "64");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8080")
     @Test
     @DisplayName("a status call names exactly one of uploadId and attachmentId: none, both, or an empty one beside a named one are refused at uploadId; one of them answers")
     void statusNamesExactlyOneId(Scenario s) {
@@ -88,6 +93,7 @@ class AttachmentToolInputsTest {
         assertThat(attachment.attachmentId()).isEqualTo(attachmentId);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8081")
     @Test
     @DisplayName("a download request without seq is for the first file (0) and answers what the request for seq 0 answers; seq 1 is the second file; a file that is not there is not found")
     void aMissingSeqIsTheFirstFile(Scenario s) {
@@ -116,6 +122,7 @@ class AttachmentToolInputsTest {
         Expect.fails(() -> flow.requestDownload(actor, attachmentId, 5), LookupCode.ARTIFACT_NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8082")
     @Test
     @DisplayName("a read with a ticket checks offsetBytes first (the ticket is not asked), then asks the ticket (its failure is the failure of the call), then reads as the claims say; a missing maxBytes is a whole chunk")
     void aReadWithATicketChecksInOrder(Scenario s) {

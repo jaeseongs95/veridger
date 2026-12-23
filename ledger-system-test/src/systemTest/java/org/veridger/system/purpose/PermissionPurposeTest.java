@@ -34,6 +34,7 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.system.InstalledProduct;
 import org.veridger.system.purpose.Owner.Input;
 import org.veridger.system.purpose.Session.Answer;
@@ -41,6 +42,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /** A session reads and does what the owner allowed it on the project that the owner allowed it for, and nothing else. */
+@VeridgerKind("E2E")
 @ShowsPurpose(Purpose.PERMISSION)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class PermissionPurposeTest {

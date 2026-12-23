@@ -19,13 +19,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.jspecify.annotations.Nullable;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.files.InMemoryFileSystem.Node;
 import org.veridger.testing.files.InMemoryFileSystem;
 
 /** The link checks of the module: a symbolic link or a reparse point is refused by every read and change, never followed. */
+@VeridgerKind("UNIT")
 class PathGuardsTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5926")
     @Test
     @DisplayName("requireNotLink gives the attributes of a plain path and refuses a link or a reparse point; readPlainIfPresent is empty "
             + "for a missing path; requirePlainDirectory gives the attributes of a folder and refuses a file")
@@ -57,7 +60,7 @@ class PathGuardsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.FilesGuardsAndKindBoundaryTest.requireNoLinkAncestorsHandlesRootMissingAndNonDirectoryAncestors(Path)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2281")
     @DisplayName("requireNoLinkAncestors passes a root, missing folders and a path without a root, and refuses a file, a link or a "
             + "reparse point above the path")
     void theFoldersAboveAPath(@TempDir Path temp) throws IOException {
@@ -198,7 +201,7 @@ class PathGuardsTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.InMemoryViewsTest.linkReparseNonDirectoryAndMissingViewGuards()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2292")
     @DisplayName("every reader and changer of the module refuses a reparse point and changes nothing: the ACL access, the ACL protection, "
             + "the private folder, the POSIX access and protection and the modes; a file system that lists a view it does not hand "
             + "out is an IOException")

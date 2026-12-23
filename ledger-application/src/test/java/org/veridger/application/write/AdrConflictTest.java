@@ -6,12 +6,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 
 /** ADR-45: the refusal of a conditional row write that found another version names the row and both versions. */
+@VeridgerKind("UNIT")
 class AdrConflictTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1130")
     @Test
     @DisplayName("ADR-45: a row found at another version, or gone (-1), is VERSION_CONFLICT with the entity, the id, the expected and the current version")
     void theConflictNamesBothVersions() {

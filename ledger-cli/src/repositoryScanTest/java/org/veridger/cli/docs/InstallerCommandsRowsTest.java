@@ -11,11 +11,14 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * INS-023 and INS-033: the commands that the two server installers start. The scripts are read as text; a word is a
  * command when it stands in the code of the script (a comment line is not code), whole and in lower case.
  */
+@VeridgerKind("UNIT")
 class InstallerCommandsRowsTest {
 
     private static final Pattern NOT_A_WORD = Pattern.compile("[^A-Za-z0-9_.-]+");
@@ -49,6 +52,7 @@ class InstallerCommandsRowsTest {
         return wordsAsWritten(script, commentStart).stream().map(word -> word.toLowerCase(Locale.ROOT)).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6147")
     @Test
     @DisplayName("INS-023: install.sh starts only native bootstrap tools and ledger-cli.jar, never package managers, database tools, scripting engines, or Cloudflare")
     void ins023_theShellInstallerStartsNoForbiddenCommand() {
@@ -63,6 +67,7 @@ class InstallerCommandsRowsTest {
         assertThat(wordsAsWritten("deploy/install.sh", "#")).doesNotContain("pg_dump");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6148")
     @Test
     @DisplayName("INS-033: install.cmd starts only stock Windows bootstrap tools, copy, rmdir, and ledger-cli.jar, never scripting engines, package installers, registry tools, takeown, cacls, or Cloudflare")
     void ins033_theWindowsInstallerStartsOnlyTheAllowedCommands() {

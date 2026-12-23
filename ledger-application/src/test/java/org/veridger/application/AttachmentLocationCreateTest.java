@@ -36,12 +36,15 @@ import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * a place for new uploads that the owner makes by its name alone, below {@code <attachment directory>/locations}. The
  * screen's process only checks and records (it may not write there); the folder is made by the MCP server
  * ({@link AttachmentManagedLocationTest}). A refusal changes nothing: no row, no audit, no folder.
  */
+@VeridgerKind("UNIT")
 class AttachmentLocationCreateTest {
 
     private static final OwnerIdentity OWNER = mock(OwnerIdentity.class);
@@ -72,6 +75,7 @@ class AttachmentLocationCreateTest {
         return directory.resolve("locations").resolve(name);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1425")
     @Test
     @DisplayName("a plain new name is recorded as <attachment directory>/locations/<name> and audited; this process makes no folder")
     void createsByName() {
@@ -84,6 +88,7 @@ class AttachmentLocationCreateTest {
                 .doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1427")
     @ParameterizedTest
     @NullSource
     @ValueSource(strings = {"", " ", "..", ".", "a/b", "a\\b", "../x", "..\\x", "/etc", "C:", "c:x", "A", "Archive", ".hidden",
@@ -96,6 +101,7 @@ class AttachmentLocationCreateTest {
         verifyNoInteractions(repository, uploads, audit);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1419")
     @Test
     @DisplayName("a name of 64 characters is refused and one of 63 is accepted")
     void nameLength() {
@@ -103,6 +109,7 @@ class AttachmentLocationCreateTest {
         assertThat(service.create("a".repeat(63), OWNER)).isEqualTo(Change.SAVED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1417")
     @Test
     @DisplayName("a place that is already in use is UNCHANGED and writes nothing")
     void unchanged() {
@@ -114,6 +121,7 @@ class AttachmentLocationCreateTest {
         verifyNoInteractions(audit);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1426")
     @Test
     @DisplayName("the attachment directory is missing: UNAVAILABLE and nothing is recorded")
     void attachmentDirectoryMissing() {
@@ -125,6 +133,7 @@ class AttachmentLocationCreateTest {
         verifyNoInteractions(audit);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1421")
     @Test
     @DisplayName("a folder of that name that holds other things is NOT_EMPTY; an empty one and one that holds the folders of the files and the quarantine are accepted")
     void existingFolder() throws IOException {
@@ -145,6 +154,7 @@ class AttachmentLocationCreateTest {
         verify(repository, never()).select(anyString(), eq(foreignFolder.toString()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1423")
     @Test
     @DisplayName("a place that is registered is the product's own even with other files in it (it is chosen again)")
     void registeredPlaceIsChosenAgain() throws IOException {
@@ -155,6 +165,7 @@ class AttachmentLocationCreateTest {
         assertThat(service.create("used", OWNER)).isEqualTo(Change.SAVED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1422")
     @Test
     @DisplayName("a place that overlaps a registered directory, and an attachment directory inside the key directory, are OVERLAPPING")
     void overlapping() {
@@ -167,6 +178,7 @@ class AttachmentLocationCreateTest {
         assertThat(inKeys.create("two", OWNER)).isEqualTo(Change.OVERLAPPING);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1424")
     @Test
     @DisplayName("the list of the screen offers the places it made again and nothing else; a place that is chosen from the list is checked as by its name")
     void createdPathsAndSelectByPath() {
@@ -184,6 +196,7 @@ class AttachmentLocationCreateTest {
                 .isEqualTo(Change.NOT_ALLOWED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1420")
     @Test
     @DisplayName("a locations folder that is a link or junction out of the attachment directory, and a place that is a link or junction, are UNAVAILABLE and nothing is recorded")
     void linksAreRefused() throws IOException {
@@ -225,6 +238,7 @@ class AttachmentLocationCreateTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1418")
     @Test
     @DisplayName("a place that is a file where a folder belongs is UNAVAILABLE on every system")
     void fileInsteadOfFolder() throws IOException {

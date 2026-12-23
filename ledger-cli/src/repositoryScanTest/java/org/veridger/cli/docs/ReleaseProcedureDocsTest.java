@@ -10,16 +10,20 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The release procedure of the contributor rules and the development guide checks milestone readiness before publishing, so
  * that rejected work is settled before the release. It ends with the record of the published release in the ledger of the
  * project, so that a milestone whose release is public does not keep reading as planned.
  */
+@VeridgerKind("UNIT")
 class ReleaseProcedureDocsTest {
 
     private static final Pattern LAST_STEP = Pattern.compile("(?ms)^6\\. (.*?)(?=^\\S|\\z)");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6193")
     @Test
     @DisplayName("AGENTS.md release rules require independent pre-release verification (VERIFIED/MET, never author-only RESOLVED), zero open blockers across release lines, release note hygiene review, and post-publish read-back")
     void contributorReleaseRulesRequireSettlingReturnedWorkAndCheckingReadiness() {
@@ -34,6 +38,7 @@ class ReleaseProcedureDocsTest {
                 .doesNotContain("해결(`RESOLVED`/`VERIFIED`)");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6194")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("REL-16: both development guides enforce the pre-release independent verification gate before tagging/publishing, release note hygiene/accuracy review, and post-publish body read-back verification")
@@ -58,6 +63,7 @@ class ReleaseProcedureDocsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6195")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("the last step of the release procedure updates the milestone of the release in the ledger with the publication record, in both languages")
@@ -81,6 +87,7 @@ class ReleaseProcedureDocsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6196")
     @Test
     @DisplayName("AGENTS.md operational deployment gate requires independent approval, zero open blockers, and chronological pre-start ledger task registration")
     void contributorRulesEnforceOperationalDeploymentAndChronologicalLedgerGates() {
@@ -90,6 +97,7 @@ class ReleaseProcedureDocsTest {
                 "착수하기 전에 장부 작업을 먼저 생성·연결하고 `ACTIVE`로 전환", "사후에 장부 작업을 소급 등록하지 않는다");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6197")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("Both operations guides enforce independent pre-deployment verification and chronological ledger registration")

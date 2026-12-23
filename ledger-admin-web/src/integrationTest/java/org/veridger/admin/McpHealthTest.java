@@ -33,11 +33,14 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.client.RestClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ADM-045, ADM-046: the MCP status of the overview is one Spring RestClient GET of exactly the configured URL, with
  * time limits and nothing secret; whatever happens the page renders, and only a configured http(s) URL is ever asked.
  */
+@VeridgerKind("INT")
 @AdminTest
 class McpHealthTest {
 
@@ -86,6 +89,7 @@ class McpHealthTest {
                 new Expected(Mode.HANGS, McpStatus.State.DOWN, McpStatus.Reason.TIMEOUT, "did not answer in time"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1089")
     @ParameterizedTest
     @EnumSource(value = Mode.class)
     @DisplayName("ADM-045: the overview shows UP / DOWN with the reason for every answer of the MCP server; the page renders")
@@ -108,6 +112,7 @@ class McpHealthTest {
                 .contains(up ? "data-state=\"UP\"" : "class=\"badge badge-DOWN\"").contains(expected.text());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0018")
     @Test
     @DisplayName("ADM-045: the request is a GET of exactly the configured URL and carries no credential")
     void adm045_exactRequestWithoutSecrets() throws Exception {
@@ -122,6 +127,7 @@ class McpHealthTest {
         assertThat(request.headerNames()).doesNotContain("authorization", "cookie", "x-api-key");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0016")
     @Test
     @DisplayName("ADM-045: a refused connection is DOWN (unreachable)")
     void adm045_refusedConnection() throws Exception {
@@ -136,6 +142,7 @@ class McpHealthTest {
         assertThat(client.status()).isEqualTo(new McpStatus(McpStatus.State.DOWN, McpStatus.Reason.UNREACHABLE));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0019")
     @Test
     @DisplayName("ADM-046: without a configured URL the indicator says not configured and no request is made")
     void adm046_notConfigured() {
@@ -148,6 +155,7 @@ class McpHealthTest {
         assertThat(MCP.seen()).hasSize(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0015")
     @Test
     @DisplayName("ADM-046: a URL that is not http or https stops the start; a request parameter never chooses the URL")
     void adm046_onlyHttpUrlsFromConfiguration() throws Exception {

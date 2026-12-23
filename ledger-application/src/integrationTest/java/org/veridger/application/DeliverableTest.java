@@ -15,6 +15,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.support.Expect;
@@ -46,6 +48,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Universal deliverable recording and check amendments across issues, specifications, and tasks.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class DeliverableTest {
 
@@ -60,6 +63,7 @@ class DeliverableTest {
         return s.bean(RecordDeliverableService.class).recordDeliverable(actor, s.withEvidence(actor, command));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8205")
     @Test
     @DisplayName("DLV-01: recording a deliverable on an OPEN issue moves it to RESOLVED and assigns owner")
     void dlv01_firstIssueDeliverable(Scenario s) {
@@ -77,6 +81,7 @@ class DeliverableTest {
                 "login"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8206")
     @ParameterizedTest
     @EnumSource(DeliverableTarget.class)
     void amendingCheckMetadataDoesNotReportCompletion(DeliverableTarget kind, Scenario s) {
@@ -96,6 +101,7 @@ class DeliverableTest {
         assertThat(amended.transitionHistoryId()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8207")
     @Test
     @DisplayName("DLV-02: check_result must be passed, failed, or cancelled, and requires check_ref")
     void dlv02_checkResultValidation(Scenario s) {
@@ -113,6 +119,7 @@ class DeliverableTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8208")
     @Test
     @DisplayName("DLV-03: unknown DELIVERABLE_KIND code is refused with CODE_INVALID")
     void dlv03_unknownDeliverableKind(Scenario s) {
@@ -134,6 +141,7 @@ class DeliverableTest {
         assertThat(second.transitionHistoryId()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8209")
     @Test
     @DisplayName("DLV-05: duplicate deliverable without check_ref is DELIVERABLE_ALREADY_RECORDED; amending check facts writes EDIT and blocks amender from self-verifying (VRF-052)")
     void dlv05_amendAndSelfVerifyGuard(Scenario s) {
@@ -162,6 +170,7 @@ class DeliverableTest {
                 s.withEvidence(amender, s.move("issue", i.id(), 3, "VERIFIED", Scenario.EVIDENCE))), TransitionCode.SAME_SESSION);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8210")
     @Test
     @DisplayName("DLV-06: mark_completed=false keeps OPEN status; task deliverable moves PLANNED task to COMPLETED")
     void dlv06_noMarkAndTaskDeliverable(Scenario s) {
@@ -191,6 +200,7 @@ class DeliverableTest {
                 new CheckCase("none", null));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8211")
     @ParameterizedTest
     @MethodSource("checkCases")
     @DisplayName("DLV-07: external check metadata is optional; independent reviewer can verify")
@@ -210,6 +220,7 @@ class DeliverableTest {
         assertThat(stored == null ? null : stored.token()).isEqualTo(res);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8212")
     @Test
     @DisplayName("DLV-08: history, unknown target, missing grant, UTC offset normalization, and merged issue deliverable")
     void dlv08_historyAuthTimeAndMerged(Scenario s) {
@@ -240,6 +251,7 @@ class DeliverableTest {
         assertThat(onMerged.targetState()).isEqualTo("MERGED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8213")
     @Test
     @DisplayName("DLV-09: same deliverable_ref at distinct locations records separate deliverables, while same location amends")
     void dlv09_distinctLocationsAreDistinctDeliverables(Scenario s) {

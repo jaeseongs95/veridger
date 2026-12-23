@@ -27,6 +27,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.Counter;
@@ -72,6 +74,7 @@ import org.veridger.domain.value.Sha256;
  * REPO-023, REPO-024, REPO-038 and SCH-014: the application runs on a least-privilege account (the owner applies
  * the schema and the grants of {@code db-templates/dml-grants.sql} through {@code GrantApplier}, INS-001 to INS-003); the history cannot be changed through it.
  */
+@VeridgerKind("INT")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @ExtendWith(LedgerDatabaseExtension.class)
 class DmlAccountTest {
@@ -347,6 +350,7 @@ class DmlAccountTest {
                 "ALTER TABLE project ADD COLUMN extra INTEGER");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0438")
     @DisplayName("REPO-023 / VER-26: the application account may append to the history and the verification records and read the schema history")
     @ParameterizedTest
     @MethodSource("statementsTheApplicationAccountMayRun")
@@ -354,6 +358,7 @@ class DmlAccountTest {
         assertThatCode(() -> allowed(sharedApp(), sql)).doesNotThrowAnyException();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0440")
     @DisplayName("REPO-023 / REPO-024 / REPO-038 / VER-26: the application account cannot change history, the verification records or the schema")
     @ParameterizedTest
     @MethodSource("statementsTheApplicationAccountMustNotRun")
@@ -391,6 +396,7 @@ class DmlAccountTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0439")
     @Test
     void theWholeWorkflowRunsOnTheRestrictedAccount() {
         try (Env env = environment(true, true); LedgerTestContext ctx = LedgerTestContext.onMigrated(env.app(), env.name())) {
@@ -439,6 +445,7 @@ class DmlAccountTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9471")
     @DisplayName("SCH-014: the migration is refused for the application account but it can read the history")
     @Test
     void sch014_theMigrationIsRefusedForTheApplicationAccountButItCanReadTheHistory() throws Exception {

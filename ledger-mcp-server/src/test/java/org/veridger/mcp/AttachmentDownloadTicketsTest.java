@@ -9,11 +9,15 @@ import static org.mockito.Mockito.when;
 import java.time.Clock;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.upload.AttachmentDownloadTickets;
 import tools.jackson.databind.json.JsonMapper;
 
+@VeridgerKind("UNIT")
 class AttachmentDownloadTicketsTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6568")
     @Test
     void aTicketIsBoundToOneFileAndExpiresAtTheDeadline() {
         Instant now = Instant.parse("2026-11-10T00:00:00Z");

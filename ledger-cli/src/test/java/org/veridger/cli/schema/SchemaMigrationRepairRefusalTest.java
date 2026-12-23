@@ -20,6 +20,8 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneNameRepairService;
 import org.veridger.application.admin.MilestoneOrderBackfill;
 import org.veridger.cli.CliMessages;
@@ -42,6 +44,7 @@ import org.veridger.domain.error.ValidationReason;
  * CLI and never with an exception that reaches the operator as a stack trace: a refusal of the ledger as LEDGER_REFUSED with its
  * code (and, for a validation failure, the field and the reason), a database failure as DATABASE_FAILED.
  */
+@VeridgerKind("UNIT")
 class SchemaMigrationRepairRefusalTest {
 
     private static <T> ObjectProvider<T> provider(@Nullable T bean) {
@@ -80,6 +83,7 @@ class SchemaMigrationRepairRefusalTest {
                         List.of()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6384")
     @ParameterizedTest(name = "{1} for {0}")
     @MethodSource("failures")
     @DisplayName("a failure of the milestone name repair after the schema files ends migrate with a named failure (LEDGER_REFUSED with the code of a refusal of the ledger, DATABASE_FAILED for the database), not an unhandled exception")
@@ -103,6 +107,7 @@ class SchemaMigrationRepairRefusalTest {
         verifyNoInteractions(backfill);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6385")
     @ParameterizedTest(name = "{1} for {0}")
     @MethodSource("failures")
     @DisplayName("MSO-14: a failure of the numbering of milestones after the name repair ends migrate with a named failure as the repair does (LEDGER_REFUSED with the code, DATABASE_FAILED for the database); without the backfill bean nothing is numbered")

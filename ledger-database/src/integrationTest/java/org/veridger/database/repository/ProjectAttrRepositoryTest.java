@@ -19,6 +19,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Project;
@@ -30,6 +32,7 @@ import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.ProjectId;
 
 /** The attribute definitions and the attribute values of projects. Some reads count over every project, so the tests of this class share a database of their own and clear the values before each test. */
+@VeridgerKind("INT")
 class ProjectAttrRepositoryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-10T09:00:00Z");
@@ -96,6 +99,7 @@ class ProjectAttrRepositoryTest {
         return current.bean(JdbcClient.class).sql("SELECT COUNT(*) FROM project").query(Long.class).single();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7456")
     @Test
     @DisplayName("the definitions are listed in their display order and found by name; an unknown name finds none")
     void theDefinitions() {
@@ -108,6 +112,7 @@ class ProjectAttrRepositoryTest {
         assertThat(attrs().findDefinition("no_such_attr")).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7457")
     @Test
     @DisplayName("the values of a project are by attribute, its main code first; the values of every project are by project; a "
             + "replacement with none removes them")
@@ -130,6 +135,7 @@ class ProjectAttrRepositoryTest {
         assertThat(attrs().values(first.id().value())).extracting(ProjectAttrValue::attr).containsExactly("test_cases");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7458")
     @Test
     @DisplayName("the projects are counted by their main code, each once, and under no code those without one; narrowed to some "
             + "projects, only those count, and none count nothing")

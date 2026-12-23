@@ -13,6 +13,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 
@@ -20,6 +22,7 @@ import org.veridger.cli.FailureException;
  * SPL-001: the one place that says which secret belongs in which folder. The names are the properties that the
  * processes read.
  */
+@VeridgerKind("UNIT")
 class SecretFolderTest {
 
     static Stream<Arguments> routed() {
@@ -32,6 +35,7 @@ class SecretFolderTest {
                 Arguments.of("spring.security.oauth2.client.registration.second.client-secret", SecretFolder.ADMIN));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6391")
     @ParameterizedTest(name = "[{index}] {0}")
     @MethodSource("routed")
     @DisplayName("SPL-001 each secret of the product has its folder: the database password is common, the token of the agents is the MCP server's, the admin secrets (also the OpenID Connect client secret) the admin web's")
@@ -39,6 +43,7 @@ class SecretFolderTest {
         assertThat(SecretFolder.of(new SecretName(name))).isEqualTo(folder);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6392")
     @ParameterizedTest(name = "[{index}] {0}")
     @ValueSource(strings = {"cloudflare-api-token", "ledger.mcp", "ledger.administrator", "ledger.admin.", "ledger.admin.oidc-secret",
         "ledger.admin.tokens", "ledger.admin.agent-token.x", "ledger.jdbc.passwords",
@@ -52,6 +57,7 @@ class SecretFolderTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6393")
     @Test
     @DisplayName("SPL-001 the folders are common, admin and mcp, in the order the installer makes them, and each name is a plain folder name")
     void spl001_theFolders() {

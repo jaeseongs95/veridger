@@ -16,6 +16,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.GrantService.RevokeCommand;
@@ -37,9 +39,11 @@ import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 
 /** SVC-GRT-01 to SVC-GRT-05 and SVC-GRT-11 to SVC-GRT-15 (SVC-GRT-06 needs both databases and is in the race test). */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class GrantProjectTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8275")
     @Test
     @DisplayName("SVC-GRT-01: one row per scope, an earlier live grant of the same key is closed, nothing is deleted")
     void grt01_grant(Scenario s) {
@@ -57,6 +61,7 @@ class GrantProjectTest {
                 .param(author).query(Long.class).single()).isEqualTo(3);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8276")
     @Test
     @DisplayName("direct grant works for any valid <vendor>:<session_id> without session key or session token prerequisites")
     void directGrantWorksWithoutKeyOrToken(Scenario s) {
@@ -70,6 +75,7 @@ class GrantProjectTest {
                 + "AND subject LIKE ? || '|%'").param(author).query(Long.class).single()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8277")
     @Test
     @DisplayName("SVC-GRT-13: an unknown project and an empty scope list keep their codes")
     void grt13_earlierRefusalsKeepTheirCodes(Scenario s) {
@@ -110,6 +116,7 @@ class GrantProjectTest {
                         null), refusal("expires_at", ValidationReason.MUST_BE_ISO_8601_INSTANT)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8278")
     @ParameterizedTest
     @MethodSource("badGrants")
     @DisplayName("SVC-GRT-02: invalid grants are refused")
@@ -120,6 +127,7 @@ class GrantProjectTest {
         Expect.ends(() -> s.bean(GrantService.class).grant(onProject, TestOwners.OWNER), bad.expected());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8279")
     @Test
     @DisplayName("SVC-GRT-03: a revoke closes exactly the matching live grants and counts them")
     void grt03_revoke(Scenario s) {
@@ -137,6 +145,7 @@ class GrantProjectTest {
                 .param(author).query(Long.class).single()).isEqualTo(3);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8280")
     @Test
     @DisplayName("SVC-GRT-03: a scope without a project is refused")
     void grt03_scopeNeedsAProject(Scenario s) {
@@ -144,6 +153,7 @@ class GrantProjectTest {
                 "project", ValidationReason.REQUIRED_WITH_SCOPE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8281")
     @Test
     @DisplayName("SVC-GRT-04: whoami lists the live grants only, by project and scope")
     void grt04_whoami(Scenario s) {
@@ -187,6 +197,7 @@ class GrantProjectTest {
         assertThat(afterRevoke.login()).isEqualTo("ledger_author");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8282")
     @Test
     @DisplayName("SVC-GRT-04: a malformed author gets format-not-ok and no grants")
     void grt04_malformed(Scenario s) {
@@ -218,6 +229,7 @@ class GrantProjectTest {
                         refusal("project_title", ValidationReason.MUST_BE_AT_MOST_CHARS, "200")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8283")
     @ParameterizedTest
     @MethodSource("newProjects")
     @DisplayName("SVC-GRT-05: a project needs a valid id, code and title")
@@ -235,6 +247,7 @@ class GrantProjectTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8284")
     @Test
     @DisplayName("SVC-GRT-05: a new project starts at zero and is stamped user:owner")
     void grt05_counters(Scenario s) {
@@ -248,6 +261,7 @@ class GrantProjectTest {
                 .param(s.projectId()).query(Long.class).single()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8285")
     @Test
     @DisplayName("SVC-GRT-05: a duplicate id or code")
     void grt05_duplicates(Scenario s) {
@@ -257,6 +271,7 @@ class GrantProjectTest {
                 ConflictCode.DUPLICATE_KEY);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8286")
     @Test
     @DisplayName("SVC-GRT-14: syncProjectScopes reconciles added, kept, and revoked scopes atomically and live/liveAll reflect state")
     void grt14_syncProjectScopesAndLiveQueries(Scenario s) {

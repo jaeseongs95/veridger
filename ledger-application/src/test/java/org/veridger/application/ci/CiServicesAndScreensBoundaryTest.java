@@ -27,6 +27,8 @@ import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.MilestoneService.Milestone;
@@ -78,6 +80,7 @@ import org.veridger.domain.value.Sha256;
  * Security and validation boundary tests for {@link ProjectCiScreens}, {@link CiAuthService},
  * {@link CiTokenService}, and {@link CiOidcExchangeService}.
  */
+@VeridgerKind("UNIT")
 class CiServicesAndScreensBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
@@ -87,6 +90,7 @@ class CiServicesAndScreensBoundaryTest {
     private static final StepUpState VERIFIED = StepUpState.verified(StepUpState.METHOD_PASSKEY, NOW, () -> true);
     private static final StepUpState UNVERIFIED = StepUpState.unverified(StepUpState.METHOD_PASSKEY);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6012")
     @Test
     @DisplayName("ProjectCiScreens enforces step-up, cross-project isolation, claim-rule syntax, and form validation")
     void projectCiScreensBoundaries() {
@@ -238,6 +242,7 @@ class CiServicesAndScreensBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6013")
     @Test
     @DisplayName("CiAuthService enforces token prefix dispatch and live DB checks for ci: and ci-oidc: callers")
     void ciAuthServiceBoundaries() {
@@ -346,6 +351,7 @@ class CiServicesAndScreensBoundaryTest {
                 .isInstanceOf(TrustException.class).extracting(e -> ((TrustException) e).code()).isEqualTo(TrustCode.CI_CREDENTIAL_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6014")
     @Test
     @DisplayName("CiTokenService validates issuance, revocation races, listing bounds, and authentication boundaries")
     void ciTokenServiceBoundaries() {
@@ -427,6 +433,7 @@ class CiServicesAndScreensBoundaryTest {
         assertThat(service.authenticate(raw)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6015")
     @Test
     @DisplayName("CiOidcExchangeService is non-transactional and enforces input validation, TTL clamping, replay, mid-flight policy changes, rate limit, and auth liveness")
     void ciOidcExchangeServiceBoundaries() {

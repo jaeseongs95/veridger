@@ -42,12 +42,15 @@ import org.veridger.testing.database.TestDriverRegistration;
 import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilters;
 import org.veridger.testing.Waits;
 import java.time.Duration;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The cases that need a real servlet container, because they are about what Tomcat and the firewall do with HTTP
  * itself: the attributes of the session cookie and the session id after the sign-in (ADM-009, ADM-014, fixation), the
  * end of a session (ADM-012), the Host allow list (ADM-027) and the paths that must never reach a handler (ADM-035).
  */
+@VeridgerKind("INT")
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY, AdminTestSettings.INSECURE_COOKIE,
@@ -105,6 +108,7 @@ class RealServerTest {
         return new RealHttp(port);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7857")
     @Test
     @DisplayName("ADM-009/ADM-014: the session cookie is HttpOnly and SameSite=Strict under the configured name; the sign-in "
             + "gives a new session id and the old one is dead (fixation)")
@@ -122,6 +126,7 @@ class RealServerTest {
         http.assertSessionRenewed(login, before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7858")
     @Test
     @DisplayName("ANS-06: on the real server nobody signed in gets no session cookie from a page that needs the sign-in (sent "
             + "to /login or refused 401) or from a form sent without a session (refused 403); the sign-in page sets one, and "
@@ -143,6 +148,7 @@ class RealServerTest {
         assertThat(page.sessionCookieLine()).as("the session of the token of the sign-in forms").isPresent();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7859")
     @Test
     @DisplayName("ADM-012/PSK-ENR-03: the session of the sign-in with a code lives a quarter of an hour (the time to register a passkey) and is rejected once its lifetime has passed")
     void adm012_sessionLifetime() throws InterruptedException {
@@ -186,6 +192,7 @@ class RealServerTest {
                 new HostHeader("an unlisted host with a port", "rebinding.example:8865", 403));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7860")
     @ParameterizedTest
     @MethodSource("hosts")
     @DisplayName("ADM-027: the Host header must be on the allow list; otherwise 403 DNS_REBINDING_BLOCKED, also on /healthz")
@@ -202,6 +209,7 @@ class RealServerTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7861")
     @Test
     @DisplayName("ADM-027: an empty Host header is refused")
     void adm027_emptyHost() throws IOException {
@@ -215,6 +223,7 @@ class RealServerTest {
                 "/css/base.css%00");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7862")
     @ParameterizedTest
     @MethodSource("hostilePaths")
     @DisplayName("ADM-035: a path with an encoded slash, a double slash or a dot segment is refused (400) and never serves a file")

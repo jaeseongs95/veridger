@@ -25,6 +25,8 @@ import java.util.function.LongSupplier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The deadlines of a host call on the clock of the test ({@link TimingRig}): when a call gives up, that it does not wait for a
@@ -32,6 +34,7 @@ import org.junit.jupiter.api.io.TempDir;
  * budget, that it sees a program end. Each case states the time on the fake clock at which the call ended, exactly: it is
  * what the code decides from the deadlines, and the same on an idle and on a loaded machine. Wall time decides nothing here.
  */
+@VeridgerKind("INT")
 class HookCallTimingTest {
 
     private static final int CONCURRENT_CALLS = 4;
@@ -61,6 +64,7 @@ class HookCallTimingTest {
         return "try the call again in a few seconds (the log of the resident hook program is " + rig.state.logFile() + ")";
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9497")
     @Test
     @DisplayName("HTD-01 a host call that finds no program and starts one that never gets ready gives up exactly at the start deadline of a host call (8 s on the clock of the test), with exit 2, nothing on stdout and the message that the program goes on starting; one program was started and none was ended")
     void aProgramThatNeverGetsReadyIsGivenUpAtTheDeadline(@TempDir Path dir) throws IOException {
@@ -79,6 +83,7 @@ class HookCallTimingTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9498")
     @Test
     @DisplayName("HTD-02 a host call whose budget began 3 s before (the start of the JVM of the client) waits for a program that never gets ready only for what is left of its 9 s budget: it gives up 6 s later, so the whole call ends at its budget, below the 10 s of the host")
     void theStartWaitIsCutToTheBudgetLeft(@TempDir Path dir) throws IOException {
@@ -93,6 +98,7 @@ class HookCallTimingTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9499")
     @Test
     @DisplayName("HTD-03 a host call to a program of this build that runs is the one request: it is answered with the answer of the program, starts nothing and does not pause at all (0 ms on the clock of the test)")
     void aReadyProgramIsCalledWithoutWaiting(@TempDir Path dir) throws IOException {
@@ -110,6 +116,7 @@ class HookCallTimingTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9500")
     @Test
     @DisplayName("HTD-04 a host call that finds no program (the recovery after a restart of the PC) starts one, with the command of the program, and is answered at the first look after the program got ready: ready after 1234 ms, answered at 1240 ms (the next look every 20 ms), and the program is left running")
     void aCallThatStartsTheProgramIsAnsweredOnceItIsReady(@TempDir Path dir) throws IOException {
@@ -130,6 +137,7 @@ class HookCallTimingTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9501")
     @Test
     @DisplayName("HTD-13 a program that gets ready between the look of a call and the startup lock (another client started it) is found again under the lock: the call is answered by it and starts nothing, without a pause")
     void aProgramReadyByTheTimeTheLockIsTakenIsNotStartedAgain(@TempDir Path dir) throws IOException {
@@ -149,6 +157,7 @@ class HookCallTimingTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9502")
     @Test
     @DisplayName("HTD-05 four host calls at once that find no program start exactly one: the other three wait on the startup lock and are answered by it; four more calls are answered by the same program without a start or a pause")
     void fourConcurrentCallsStartOneProgram(@TempDir Path dir) throws Exception {
@@ -216,6 +225,7 @@ class HookCallTimingTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9503")
     @Test
     @DisplayName("HTD-06 a body of more than 1 MB is carried to the running program and back unchanged without a pause, and also by a call that has to start the program first (answered at the first look after it got ready)")
     void aOneMegabyteBodyIsCarriedWithinTheBudget(@TempDir Path dir) throws IOException {
@@ -238,6 +248,7 @@ class HookCallTimingTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9504")
     @Test
     @DisplayName("HTD-07 a live program of this build that takes no call (it answers 401) and does not end is waited for 5 s, then ended (that process only), and a new program is started: ready 1 s after its start, the call is answered at 6 s, inside its 9 s budget")
     void aLiveProgramThatTakesNoCallIsReplacedWithinTheBudget(@TempDir Path dir) throws IOException {
@@ -258,6 +269,7 @@ class HookCallTimingTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9505")
     @Test
     @DisplayName("HTD-08 when the replacement of such a program does not get ready within what is left of the budget (4 s after the wait of 5 s), the call gives up exactly at its budget of 9 s with exit 2 and the message that the program goes on starting")
     void theReplacementIsCutToTheBudget(@TempDir Path dir) throws IOException {
@@ -278,6 +290,7 @@ class HookCallTimingTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9506")
     @Test
     @DisplayName("HTD-09 a program that took no call and is still ending when the budget ends is not ended for want of time: the call fails as out of time at its budget, and nothing is started in its place")
     void aProgramIsNotEndedForWantOfTime(@TempDir Path dir) throws IOException {
@@ -297,6 +310,7 @@ class HookCallTimingTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9507")
     @Test
     @DisplayName("HTD-10 a program that ends while it starts (a program file that cannot run) fails the call as soon as the end is seen, not at the deadline: ended 300 ms after its start, the call ends at 300 ms with exit 2 and the exit code of the program")
     void aProgramThatEndsWhileStartingFailsAtOnce(@TempDir Path dir) throws IOException {
@@ -313,6 +327,7 @@ class HookCallTimingTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9508")
     @Test
     @DisplayName("HTD-11 while another start holds the startup lock (the word start of the installation), a host call does not start a second program: it gives up exactly at its start deadline of 8 s with the message that the program is being started by another call; the word start itself waits up to 60 s and succeeds with a program that gets ready after 9.5 s")
     void aHostCallDoesNotOutwaitAnotherStart(@TempDir Path dir) throws IOException {
@@ -345,6 +360,7 @@ class HookCallTimingTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9509")
     @Test
     @DisplayName("HTD-12 the word start gives up at its own deadline of 60 s for a program that never gets ready, with the message that it goes on starting")
     void theStartWordGivesUpAtItsOwnDeadline(@TempDir Path dir) throws IOException {

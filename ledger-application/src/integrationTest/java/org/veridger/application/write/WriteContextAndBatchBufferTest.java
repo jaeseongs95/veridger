@@ -11,6 +11,8 @@ import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
@@ -59,6 +61,7 @@ import org.veridger.domain.value.TaskId;
  * Tests for {@link WriteContext} pin/grant/relation-direction guards and {@link BatchBuffer} deferral,
  * latest-link-author lookup, replay preservation, and surrogate-ID patching on flush.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class WriteContextAndBatchBufferTest {
 
@@ -67,6 +70,7 @@ class WriteContextAndBatchBufferTest {
                 OperationKey.parse(Scenario.uuid()), batch);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8917")
     @Test
     @DisplayName("Non-batched WriteContext pins entities, checks relation direction, and appends history immediately")
     void nonBatchedWriteContextBehavior(Scenario s) {
@@ -112,6 +116,7 @@ class WriteContextAndBatchBufferTest {
         }));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8918")
     @Test
     @DisplayName("Batched WriteContext rejects unpinned entities, unauthorized targets, and unheld relation directions")
     void batchedWriteContextGuardsAndMarkCreated(Scenario s) {
@@ -216,6 +221,7 @@ class WriteContextAndBatchBufferTest {
         pinnedProjectCtx.pinProject(rows, project);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8919")
     @Test
     @DisplayName("BatchBuffer tracks held relation kinds, filters latestLinkAuthor, and flushes all WriteResult variants")
     void batchBufferLatestLinkAuthorAndFlushPatching(Scenario s) {
@@ -347,6 +353,7 @@ class WriteContextAndBatchBufferTest {
                 r -> assertThat(r.historyId()).isEqualTo(issue.historyId()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8920")
     @Test
     @DisplayName("A new batch containing an already-answered derived operation key replays that op and flushes remaining ops")
     void batchReplaysPreExecutedDerivedOpEndToEnd(Scenario s) {
@@ -371,6 +378,7 @@ class WriteContextAndBatchBufferTest {
                 ConflictCode.OPERATION_CONFLICT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8921")
     @Test
     @DisplayName("BatchBuffer latestRecordedVerification honors operation order and skips verifications retracted in the same batch")
     void batchBufferLatestRecordedVerificationSkipsRetracted(Scenario s) {

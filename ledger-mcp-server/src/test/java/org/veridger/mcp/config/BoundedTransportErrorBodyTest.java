@@ -31,6 +31,8 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.servlet.function.HandlerFunction;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import reactor.core.publisher.Mono;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
@@ -40,6 +42,7 @@ import tools.jackson.databind.json.JsonMapper;
  * session is a JSON-RPC 2.0 error, not a serialized exception. A client that is told the session is gone (404) has to
  * read that body to start a new session, and the body must not carry a stack trace or class names.
  */
+@VeridgerKind("UNIT")
 class BoundedTransportErrorBodyTest {
 
     private static final String UNKNOWN_SESSION = "00000000-0000-0000-0000-000000000000";
@@ -58,6 +61,7 @@ class BoundedTransportErrorBodyTest {
         return fixture.create(false, null, Duration.ofSeconds(30), maxSessions, clock);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6677")
     @Test
     @DisplayName("ERR-BODY-01 a request with a session id that no session has (as after a restart) is 404 with a JSON-RPC error body, for POST, GET and DELETE")
     void unknownSessionIsJsonRpcNotFound() throws Exception {
@@ -81,6 +85,7 @@ class BoundedTransportErrorBodyTest {
                 "Session not found");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6678")
     @Test
     @DisplayName("ERR-BODY-02 a malformed message, a missing session id and a wrong Accept header are 400 with a JSON-RPC error body")
     void malformedRequestsAreJsonRpcBadRequest() throws Exception {
@@ -106,6 +111,7 @@ class BoundedTransportErrorBodyTest {
                 McpSchema.ErrorCodes.INVALID_REQUEST, "Session ID required in mcp-session-id header");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6679")
     @Test
     @DisplayName("ERR-BODY-03 an initialize that cannot be served (no session factory yet) is 503 with a JSON-RPC internal error body")
     void initializeWithoutFactoryIsJsonRpcServiceUnavailable() throws Exception {
@@ -113,6 +119,7 @@ class BoundedTransportErrorBodyTest {
                 McpSchema.ErrorCodes.INTERNAL_ERROR, "Session factory not initialized");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6680")
     @Test
     @DisplayName("ERR-BODY-04 an initialize when every session slot is in use and none can be reclaimed is 503 with a JSON-RPC internal error body; the first one was served")
     void initializeAtCapacityIsJsonRpcServiceUnavailable() throws Exception {
@@ -133,6 +140,7 @@ class BoundedTransportErrorBodyTest {
                 McpSchema.ErrorCodes.INTERNAL_ERROR, "Maximum number of concurrent sessions reached");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6681")
     @Test
     @DisplayName("ERR-BODY-05 an initialize that the session factory refuses is 400 with a JSON-RPC invalid params error body")
     void initializeRefusedByTheFactoryIsJsonRpcBadRequest() throws Exception {
@@ -145,6 +153,7 @@ class BoundedTransportErrorBodyTest {
                 McpSchema.ErrorCodes.INVALID_PARAMS, "Failed to initialize session");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6682")
     @Test
     @DisplayName("ERR-BODY-06 requests received after shutdown starts return 503 with a JSON-RPC error body")
     void requestsDuringShutdownReturnJsonRpcServiceUnavailable() throws Exception {

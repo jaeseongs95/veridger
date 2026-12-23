@@ -11,12 +11,15 @@ import java.util.PropertyResourceBundle;
 import java.util.ResourceBundle;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Attachment tool descriptions after HTTP ticket transfer: a local file travels with the CLI,
  * and artifact_chunk and artifact_download_chunk are only for clients that have no HTTP path to the server. The test reads
  * the message bundles directly, so it needs no database.
  */
+@VeridgerKind("UNIT")
 class AttachmentDescriptionsTest {
 
     private static final String ENGLISH_ONLY = "Only for clients that have no HTTP path to the server.";
@@ -28,6 +31,7 @@ class AttachmentDescriptionsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6566")
     @Test
     @DisplayName("ATA-047: artifact_chunk is the path of a client without HTTP, never of a local file; begin and read name the CLI")
     void englishDescriptionsSendLocalFilesThroughTheCli() throws IOException {
@@ -48,6 +52,7 @@ class AttachmentDescriptionsTest {
         assertThat(english.getString("param.artifact_data")).contains("only for clients that have no HTTP path");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6567")
     @Test
     @DisplayName("ATA-047: the Korean descriptions say the same about artifact_chunk, artifact_begin and artifact_read")
     void koreanDescriptionsSayTheSame() throws IOException {

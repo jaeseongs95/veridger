@@ -16,10 +16,14 @@ import java.util.EnumSet;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The ACL entries of an owner-only and of a service-readable folder or file. */
+@VeridgerKind("UNIT")
 class ServicePrincipalAclTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5940")
     @Test
     @DisplayName("the owner-only ACL is one full-control ALLOW entry, inherited by the files and folders of a folder and not set on a file")
     void ownerOnly() {
@@ -33,6 +37,7 @@ class ServicePrincipalAclTest {
         assertThat(ServicePrincipalAcl.ownerOnly(OWNER, false)).singleElement().satisfies(file -> assertThat(file.flags()).isEmpty());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5941")
     @Test
     @DisplayName("the service-readable ACL adds a read entry for the service (folder read with traversal, file read without), unless the "
             + "service is the owner")
@@ -48,6 +53,7 @@ class ServicePrincipalAclTest {
         assertThat(ServicePrincipalAcl.ownerAndService(OWNER, OWNER, true)).isEqualTo(ServicePrincipalAcl.ownerOnly(OWNER, true));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5942")
     @Test
     @DisplayName("an entry is a service read only when it allows the service at most the read of a folder on a folder and of a file "
             + "on a file; metadata is harmless, data is not")

@@ -14,11 +14,13 @@ import java.util.StringJoiner;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The calls of the fragments: those of a fragment that declares its values by hints instead of a parameter list, for which
  * Thymeleaf checks nothing, pass all the values it declares, and the name of a fragment in a call means that fragment only.
  */
+@VeridgerKind("UNIT")
 class TemplateFragmentContractTest {
 
     private static final Path TEMPLATES = Path.of("src", "main", "resources", "templates");

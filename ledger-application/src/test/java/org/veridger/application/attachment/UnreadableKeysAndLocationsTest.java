@@ -18,6 +18,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.attachment.AttachmentLocations.Change;
 import org.veridger.application.support.AttachmentSettings;
@@ -31,6 +32,7 @@ import org.veridger.testing.files.FaultFileSystem;
 import org.veridger.testing.files.FaultFileSystem.Operation;
 
 /** A key file or a folder that cannot be looked at is never told as missing: a key is not "gone" and a place is not "free". */
+@VeridgerKind("UNIT")
 class UnreadableKeysAndLocationsTest {
 
     private static final OwnerIdentity OWNER = mock(OwnerIdentity.class);

@@ -61,6 +61,8 @@ import org.springframework.util.unit.DataSize;
 import org.springframework.web.servlet.function.HandlerFunction;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthSettingService;
 import org.veridger.application.oauth.OAuthSettingService.EffectiveSetting;
 import org.veridger.application.oauth.OAuthTokenPolicyService;
@@ -81,6 +83,7 @@ import tools.jackson.databind.json.JsonMapper;
  * session IDs, isolating distinct OAuth clients sharing an author, enforcing per-principal caps, and deduplicating
  * concurrent recovery of the same session ID.
  */
+@VeridgerKind("UNIT")
 @Isolated("captures the shared log of the bounded transport, which the other transport tests write to")
 class BoundedTransportSessionRecoveryTest {
 
@@ -101,6 +104,7 @@ class BoundedTransportSessionRecoveryTest {
         SecurityContextHolder.clearContext();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6698")
     @Test
     @DisplayName("Server-issued OAuth session ID transparently recovers across server restart and is reused on subsequent calls")
     void serverIssuedSessionIdRecoversAcrossRestartAndReusesSession() throws Exception {
@@ -128,6 +132,7 @@ class BoundedTransportSessionRecoveryTest {
         verify(restartFactory, times(1)).startSession(any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6699")
     @Test
     @DisplayName("Arbitrary, forged, malformed, or wrong-secret session IDs are never recovered and always return 404")
     void arbitraryAndForgedSessionIdsAreRejected() throws Exception {
@@ -166,6 +171,7 @@ class BoundedTransportSessionRecoveryTest {
         verify(factory, times(0)).startSession(any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6700")
     @Test
     @DisplayName("Distinct OAuth clients sharing the same AuthorId cannot access or recover each other's sessions")
     void crossClientSameAuthorRemainsIsolated() throws Exception {
@@ -189,6 +195,7 @@ class BoundedTransportSessionRecoveryTest {
         assertThat(afterRestart.activeSessionCount()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6701")
     @Test
     @DisplayName("Revoked OAuth token family is never recovered")
     void revokedFamilyIsNotRecovered() throws Exception {
@@ -207,6 +214,7 @@ class BoundedTransportSessionRecoveryTest {
         assertThat(afterRestart.activeSessionCount()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6702")
     @Test
     @DisplayName("Per-principal session cap prevents a single OAuth client from exhausting global maxSessions")
     void perPrincipalCapIsolatesOtherCallers() throws Exception {
@@ -230,6 +238,7 @@ class BoundedTransportSessionRecoveryTest {
         assertThat(transport.activeSessionCount()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6703")
     @Test
     @DisplayName("Concurrent recovery of the same session ID deduplicates into a single startSession call for both POST and GET followers")
     void concurrentRecoveryOfSameSessionIdIsDeduplicated() throws Exception {
@@ -292,6 +301,7 @@ class BoundedTransportSessionRecoveryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6704")
     @Test
     @DisplayName("Concurrent recovery leader failure releases capacity reservations and wakes followers cleanly with 404")
     void concurrentRecoveryLeaderFailureReleasesReservationsAndWakesFollowers() throws Exception {
@@ -353,6 +363,7 @@ class BoundedTransportSessionRecoveryTest {
         assertThat(afterRestart.activeSessionCount()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6705")
     @Test
     @DisplayName("Recovery fails closed on missing factory, shutdown, or liveFamilies exception, and closes sessions created mid-shutdown")
     void recoveryFailsClosedOnMissingFactoryLiveCheckExceptionOrShutdownRace() throws Exception {
@@ -409,6 +420,7 @@ class BoundedTransportSessionRecoveryTest {
         assertThat(sendPost(shuttingDownMidRecovery, null, INITIALIZE, caller).statusCode().value()).isEqualTo(503);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6706")
     @Test
     @DisplayName("Recovery and initialize enforce per-principal and global capacity eviction and reject when all sessions are busy in-flight")
     void recoveryAndInitializeEnforcePerPrincipalAndGlobalCapacity() throws Exception {
@@ -487,6 +499,7 @@ class BoundedTransportSessionRecoveryTest {
         assertThat(globalTarget.activeSessionCount()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6707")
     @Test
     @DisplayName("Session ID redaction, null secret ephemeral key, servlet getUserPrincipal fallback, OAuth init failure cleanup, and the family check with the existing-token lifetime of the OAuth policy, refused when OAuth is off")
     void constructorBoundsServletPrincipalFallbackAndOAuthTokenHook() throws Exception {
@@ -571,6 +584,7 @@ class BoundedTransportSessionRecoveryTest {
                 endpointPolicy));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6708")
     @Test
     @DisplayName("Non-canonical Base64URL tag aliases decoding to the same MAC bytes are rejected")
     void rejectsNonCanonicalBase64UrlTagAliases() throws Exception {
@@ -605,6 +619,7 @@ class BoundedTransportSessionRecoveryTest {
         verify(restartFactory, never()).startSession(any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6709")
     @Test
     @DisplayName("Blank secret generates a per-instance ephemeral MAC key instead of a static fallback")
     void blankSecretUsesEphemeralRandomKeyAcrossRestarts() throws Exception {
@@ -625,6 +640,7 @@ class BoundedTransportSessionRecoveryTest {
         verify(secondFactory, never()).startSession(any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6710")
     @Test
     @DisplayName("Idle-evicted OAuth session transparently recovers on the next POST request")
     void idleEvictedOAuthSessionRecoversOnNextPost() throws Exception {
@@ -649,6 +665,7 @@ class BoundedTransportSessionRecoveryTest {
         verify(factory, times(2)).startSession(any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6711")
     @Test
     @DisplayName("DELETE /mcp never recovers a missing or post-restart session and returns 404")
     void deleteDoesNotRecoverRestartedSession() throws Exception {
@@ -669,6 +686,7 @@ class BoundedTransportSessionRecoveryTest {
         verify(restartFactory, never()).startSession(any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6712")
     @Test
     @DisplayName("DEBUG logs and SseSessionTransport exceptions redact raw session IDs")
     void debugLogsAndSseTransportExceptionsRedactRawSessionId() throws Exception {
@@ -736,6 +754,7 @@ class BoundedTransportSessionRecoveryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6713")
     @Test
     @DisplayName("Concurrent OAuth initializations, non-monotonic oldest session eviction, and recovery races with completion or shutdown stay consistent")
     void concurrentOAuthInitNonMonotonicEvictionAndPostLiveCheckRaces() throws Exception {

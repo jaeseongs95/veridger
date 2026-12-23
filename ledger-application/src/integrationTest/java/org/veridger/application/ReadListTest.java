@@ -19,6 +19,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.ProjectService;
@@ -52,6 +54,7 @@ import org.veridger.domain.error.ValidationReason;
  * SVC side of MCR-002 to MCR-009: every list of the read tools pages the same way (row limit, truncated, next
  * cursor, stability, damaged cursors). One fixture of 137 rows per kind is built once for the whole class.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class ReadListTest {
 
@@ -137,6 +140,7 @@ class ReadListTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8579")
     @ParameterizedTest
     @EnumSource(Tool.class)
     @DisplayName("MCR-002: a limit of 1 and of 1000 is accepted")
@@ -151,6 +155,7 @@ class ReadListTest {
                 .map(limit -> Arguments.of(tool, limit)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8580")
     @ParameterizedTest(name = "{0} with max_rows {1}")
     @MethodSource("everyToolWithEachBadLimit")
     @DisplayName("MCR-003: a limit outside 1..1000 or with a fraction is refused and named")
@@ -162,6 +167,7 @@ class ReadListTest {
                 fraction ? new String[0] : new String[] {"1", "1000"});
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8581")
     @ParameterizedTest
     @EnumSource(Tool.class)
     @DisplayName("MCR-004: without a limit 50 rows come, with truncated and a cursor")
@@ -172,6 +178,7 @@ class ReadListTest {
         assertThat(page.nextCursor()).isNotBlank();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8582")
     @ParameterizedTest
     @EnumSource(Tool.class)
     @DisplayName("MCR-005: exactly the limit is not truncated and has no cursor")
@@ -184,6 +191,7 @@ class ReadListTest {
         assertThat(exact.nextCursor() == null).isEqualTo(total <= 1000);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8583")
     @ParameterizedTest
     @EnumSource(Tool.class)
     @DisplayName("MCR-006: one row more than the limit is truncated and has a cursor")
@@ -196,6 +204,7 @@ class ReadListTest {
         assertThat(page.nextCursor()).isNotBlank();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8584")
     @ParameterizedTest
     @EnumSource(Tool.class)
     @DisplayName("MCR-007: following the cursor gives every row exactly once, the last page is not truncated")
@@ -214,6 +223,7 @@ class ReadListTest {
         assertThat(page.nextCursor()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8585")
     @ParameterizedTest
     @EnumSource(value = Tool.class, names = {"ISSUES", "SPECS", "TASKS", "HISTORY", "SEARCH"})
     @DisplayName("MCR-008: new rows and edits between two pages cause no duplicate and no repeated row")
@@ -248,6 +258,7 @@ class ReadListTest {
                 .map(damage -> Arguments.of(tool, damage)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8586")
     @ParameterizedTest(name = "{0} with a {1} cursor")
     @MethodSource("everyToolWithEachDamage")
     @DisplayName("MCR-009: a garbage, a cut or a foreign cursor is refused")
@@ -264,6 +275,7 @@ class ReadListTest {
                 damage == Damage.FOREIGN ? ValidationReason.CURSOR_OTHER_LIST : ValidationReason.CURSOR_DAMAGED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8587")
     @ParameterizedTest
     @EnumSource(value = Tool.class, names = {"PROJECTS", "CODES"}, mode = EnumSource.Mode.EXCLUDE)
     @DisplayName("MCR-009: a cursor made for other filters is refused")

@@ -17,6 +17,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ContractVectors;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -26,6 +28,7 @@ import tools.jackson.databind.node.ObjectNode;
  * program, which shares only the attestation module with the server) and the server are two programs that each define these; the vector files of the test fixture
  * of {@code ledger-attestation} are what both are tested against (the server side runs the same files).
  */
+@VeridgerKind("INT")
 @ExtendWith(HookExtension.class)
 class ContractVectorsTest {
 
@@ -60,6 +63,7 @@ class ContractVectorsTest {
         return text.length() > 40 ? text.substring(0, 37) + "... (" + text.length() + ")" : text;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9332")
     @ParameterizedTest
     @MethodSource("validAuthors")
     @DisplayName("HK-042 every valid author vector is an Author, and its parts put together give the vector back")
@@ -69,6 +73,7 @@ class ContractVectorsTest {
         assertThat(author.vendor() + ":" + author.session().value()).isEqualTo(text);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9333")
     @ParameterizedTest
     @MethodSource("invalidAuthors")
     @DisplayName("HK-042 no invalid author vector is an Author (the whole text counts, nothing is trimmed)")
@@ -76,6 +81,7 @@ class ContractVectorsTest {
         assertThat(Author.parse(text)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9334")
     @Test
     @DisplayName("HK-042 the value refuses what the format refuses: its compact constructor checks the vendor and the owner rule")
     void theValueChecksItself() {
@@ -88,6 +94,7 @@ class ContractVectorsTest {
         assertThat(new Author("user", new HostId("owner")).value()).isEqualTo("user:owner");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9335")
     @Test
     @DisplayName("HK-042 the author of a vendor and a host id is <vendor prefix>:<host id>, and the three prefixes are claude, codex, gemini")
     void authorOfAVendorAndAHostId() {
@@ -102,6 +109,7 @@ class ContractVectorsTest {
 
     // ---------------------------------------------------------------- HK-043 tool names
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9336")
     @Test
     @DisplayName("HK-043 the attested tools of the hook are exactly the 23 write, 5 attachment, and 21 read tool vectors (49 total), in the same order")
     void writeToolsAreTheVectors() {
@@ -125,6 +133,7 @@ class ContractVectorsTest {
                 .containsExactlyInAnyOrderElementsOf(texts(tools.path("attachment")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9337")
     @Test
     @DisplayName("HK-043 ATA-021 the attestation of an attachment tool is issued for its snake_case name, and whoami, rule_drafts, attachments, and read tools carry no operation key")
     void attachmentToolsAreSnakeCaseAndHaveNoOperationKey() {
@@ -143,6 +152,7 @@ class ContractVectorsTest {
                 .containsExactlyElementsOf(expectedKeyless);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9338")
     @Test
     @DisplayName("OPK-016 the contract vectors name the twenty-one ledger write tools that carry the operationKey: WriteTool.carriesOperationKey() is true for exactly those (the twenty-three write vectors minus ledger_whoami and ledger_rule_drafts) and false for whoami, rule_drafts, the five attachment tools and all twenty-one read tools")
     void exactlyTheKeyedLedgerWriteToolsCarryTheOperationKey() {
@@ -174,6 +184,7 @@ class ContractVectorsTest {
         assertThat(tools.path("description").stringValue()).contains("operationKey").doesNotContainIgnoringCase("request_id");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9339")
     @Test
     @DisplayName("OPK-022 the vector lists operationKeyClaim and operationKeyArgument: carriesOperationKey() is true exactly for operationKeyClaim; operationKeyArgument is operationKeyClaim plus artifact_begin; both only name write or attachment tools")
     void theOperationKeyListsMatchTheHook() {
@@ -202,6 +213,7 @@ class ContractVectorsTest {
         assertThat(argument.stream().filter(name -> !claim.contains(name))).containsExactly("artifact_begin");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9340")
     @Test
     @DisplayName("HK-043 every read tool vector is attested by the hook without an operationKey")
     void readToolsAreAttestedWithoutOperationKey() {
@@ -213,6 +225,7 @@ class ContractVectorsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9341")
     @Test
     @DisplayName("HK-043 the download tool vectors are no write tools of the hook: the ticket of artifact_read authorizes them, so the hook never signs them")
     void downloadToolsAreNotWriteTools() {
@@ -256,6 +269,7 @@ class ContractVectorsTest {
         return Hosts.cross(digestVectors());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9342")
     @ParameterizedTest
     @MethodSource("digestVectorCases")
     @DisplayName("HK-056 the arguments digest of the token that the hook signs is the digest of the contract vector, the one the server computes from the same arguments (an attachment chunk of 349504 characters included; the vector that holds the reserved member is sent without it, the hook refuses a call that carries it)")
@@ -268,6 +282,7 @@ class ContractVectorsTest {
         assertThat(stamp.claims().argumentsDigest()).isEqualTo(vector.digest());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9343")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-056 the vector file holds the reserved member in one vector: sent as it is, the hook refuses it and signs nothing")
@@ -279,6 +294,7 @@ class ContractVectorsTest {
         assertThat(fixture.keyDirectory()).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9344")
     @Test
     @DisplayName("HK-043 the vector files are UTF-8 JSON that the hook tests can read")
     void vectorFilesAreReadable() {

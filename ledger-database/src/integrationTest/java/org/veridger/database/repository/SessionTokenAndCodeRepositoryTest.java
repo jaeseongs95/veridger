@@ -29,6 +29,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ParameterizedPreparedStatementSetter;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.ReceiptCompletionRepository.FinishedReceipt;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
 import org.veridger.database.repository.SchemaHistoryRepository.Row;
@@ -56,6 +58,7 @@ import org.veridger.testing.database.TestSchema;
  * Database and boundary tests for {@link SessionTokenStateRepository}, {@link CommonCodeRepository},
  * {@link SchemaHistoryRepository}, and {@link ReceiptCompletionRepository}.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class SessionTokenAndCodeRepositoryTest {
 
@@ -69,6 +72,7 @@ class SessionTokenAndCodeRepositoryTest {
         ctx = context;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0201")
     @Test
     @DisplayName("session token state repository queries live tokens, touches last used, and revokes once")
     void sessionTokenLifecycleQueriesTouchAndRevoke() {
@@ -171,6 +175,7 @@ class SessionTokenAndCodeRepositoryTest {
         return -1;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0202")
     @Test
     @DisplayName("common code repository supports transactional reads, versioned updates, direction holds, and cache fallbacks")
     void commonCodeRepositoryHandlesTransactionsOptimisticLockingAndCacheFallbacks() {
@@ -273,6 +278,7 @@ class SessionTokenAndCodeRepositoryTest {
         assertThat(isolated.catalog(CodeGroup.ISSUE_CATEGORY).entries()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0200")
     @Test
     @DisplayName("schema history repository folds identifiers, escapes patterns, validates schema names, and guards succeed")
     void schemaHistoryRepositoryCoversMetadataHelpersValidationAndSucceedFailure(Databases databases)

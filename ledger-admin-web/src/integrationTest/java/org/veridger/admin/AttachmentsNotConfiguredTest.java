@@ -24,12 +24,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ATA-023 and ATD-07, the installation without attachments ({@code ledger.attachments.directory} is not set): the beans of the
  * attachments do not exist, the attachments page says so, the history page still works and says that the content is not available,
  * and the download is 404.
  */
+@VeridgerKind("INT")
 @AdminTest
 class AttachmentsNotConfiguredTest {
 
@@ -48,6 +51,7 @@ class AttachmentsNotConfiguredTest {
     @Autowired
     private ApplicationContext context;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7580")
     @Test
     @DisplayName("ATD-07: without attachments the page keeps its title and the link to the deliverables and shows one warning "
             + "that names the setting and the installation guide; no summary, no settings card, no server note, no count")
@@ -67,6 +71,7 @@ class AttachmentsNotConfiguredTest {
         assertThat(korean).contains("<h1>첨부</h1>", "설정 방법은 설치 안내를 보세요.");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7581")
     @Test
     @DisplayName("ata023_notConfigured: without the attachment settings the history row offers only the details dialog, the details show the metadata and a message instead of the content, and the download is 404")
     void ata023_notConfigured() throws Exception {

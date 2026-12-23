@@ -30,6 +30,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.gate.Target;
@@ -73,6 +74,7 @@ import org.veridger.domain.value.Reason;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TestCaseText;
 
+@VeridgerKind("UNIT")
 class TestCaseSaveOperationBoundaryUnitTest {
 
     private static final Instant T0 = Instant.parse("2026-12-16T00:00:00Z");

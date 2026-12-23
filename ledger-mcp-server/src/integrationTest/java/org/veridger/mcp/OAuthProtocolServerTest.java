@@ -32,6 +32,8 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.ManualClientCommand;
 import org.veridger.application.oauth.OAuthConsentService;
@@ -55,6 +57,7 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code insufficient_scope} challenge, a token response carries a refresh token only with {@code offline_access}, and
  * a listening SSE stream opened with an access token ends when its token family is revoked instead of receiving more.
  */
+@VeridgerKind("INT")
 @McpServerTest
 @TestPropertySource(properties = {
     "ledger.test.context=mcp-oauth-protocol",
@@ -152,6 +155,7 @@ class OAuthProtocolServerTest {
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0739")
     @Test
     @DisplayName("OAP-05: /mcp answers a token without mcp:tools 403 insufficient_scope with the scope it needs; a token with it opens a session")
     void tokenWithoutMcpToolsIsInsufficientScope(RawHttp rawHttp) throws Exception {
@@ -172,6 +176,7 @@ class OAuthProtocolServerTest {
         assertThat(opened.status()).isEqualTo(200);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0737")
     @Test
     @DisplayName("OAP-04: the token response of a grant without offline_access has no refresh_token member")
     void tokenResponseWithoutOfflineAccessHasNoRefreshToken() throws Exception {
@@ -221,6 +226,7 @@ class OAuthProtocolServerTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0738")
     @Test
     @DisplayName("OAP-10: a listening SSE stream ends when the token family that opened it is revoked; a stream of a live family keeps receiving")
     void listeningStreamEndsAfterRevocation(RawHttp rawHttp) throws Exception {
@@ -247,6 +253,7 @@ class OAuthProtocolServerTest {
                 Header.bearer(revoked.accessToken())).status()).isEqualTo(401);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0736")
     @Test
     @DisplayName("RES-07: with OAuth on, a request to /mcp without a token, with a wrong opaque or forged JWT-shaped token, or a GET without one is refused with 401 without a cookie and without a servlet session; an OAuth session (initialize, tools/list, its listening SSE stream) works with its Mcp-Session-Id and makes no servlet session either")
     void noRequestToMcpMakesAServletSession(RawHttp rawHttp) throws Exception {

@@ -22,8 +22,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The canonical JSON text of RFC 8785 (JCS) that the arguments digest is taken over: ATT-030 to ATT-032, ATT-054. */
+@VeridgerKind("UNIT")
 class JsonCanonicalizerTest {
 
     static Map<String, @Nullable Object> object(@Nullable Object... pairs) {
@@ -35,7 +37,7 @@ class JsonCanonicalizerTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.attestation.ArgumentsDigestTest.rfcSample()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1803")
     @DisplayName("ATT-030 the sample of RFC 8785 section 3.2.2 gives exactly the output of the RFC")
     void theSampleOfTheRfc() {
         Map<String, @Nullable Object> input = object(
@@ -64,7 +66,7 @@ class JsonCanonicalizerTest {
 
     @ParameterizedTest
     @MethodSource("numbers")
-    @VeridgerCase(testRef = "org.veridger.attestation.ArgumentsDigestTest.numberText(Number, String)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1798")
     @DisplayName("ATT-031 a number is the ECMAScript text of its double (five layouts: integer, fraction, leading zeros, exponent), the "
             + "same for Integer, Long, Double, BigInteger and BigDecimal")
     void aNumberIsTheTextOfItsDouble(Number value, String expected) {
@@ -78,7 +80,7 @@ class JsonCanonicalizerTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.attestation.ClaimsAndDigestTest.canonicalNumbersRfc8785()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1774")
     @DisplayName("ATT-054 the integer types (byte, short, int, long, BigInteger) and float keep their exact text; the smallest subnormal "
             + "and normal doubles have the shortest decimal")
     void eachNumberTypeKeepsItsText() {
@@ -99,7 +101,7 @@ class JsonCanonicalizerTest {
 
     @ParameterizedTest
     @MethodSource("integersOutOfRange")
-    @VeridgerCase(testRef = "org.veridger.attestation.ArgumentsDigestTest.integersBeyondTheExactRangeAreRefused(Number)")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1792")
     @DisplayName("An integer outside [-(2**53)+1, (2**53)-1] is an IllegalArgumentException, alone, nested and in the digest")
     void anIntegerBeyondTheExactRangeIsRefused(Number integer) {
         assertThatThrownBy(() -> JsonCanonicalizer.canonicalize(integer)).isInstanceOf(IllegalArgumentException.class);
@@ -108,7 +110,7 @@ class JsonCanonicalizerTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.attestation.ArgumentsDigestTest.decimalsKeepTheTextOfTheirDouble()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1793")
     @DisplayName("A decimal number is the text of its double as RFC 8785 says: 0.10 is 0.1, 1e300 and a BigDecimal beyond 2**53 are "
             + "accepted; a Number type that is no JSON number is refused")
     void aDecimalIsTheTextOfItsDouble() {
@@ -120,7 +122,7 @@ class JsonCanonicalizerTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.attestation.ArgumentsDigestTest.powersOfTwoAndSubnormalsMatchRfc8785ShortestDecimal()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1797")
     @DisplayName("RFC 8785 section 3.2.2.3: asymmetric 2^p boundaries and tiny subnormals match the shortest decimal of ECMA-262, and "
             + "all 2,098 powers of two round trip with the fewest digits")
     void powersOfTwoAndSubnormalsHaveTheShortestDecimal() {
@@ -166,7 +168,7 @@ class JsonCanonicalizerTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.attestation.ArgumentsDigestTest.stringsAndMemberOrder()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1801")
     @DisplayName("ATT-032 strings have the minimal escapes of RFC 8785 (control characters only, a space and DEL as they are); member "
             + "names are sorted by UTF-16 code units")
     void stringsHaveTheMinimalEscapesAndMembersTheirOrder() {
@@ -185,6 +187,7 @@ class JsonCanonicalizerTest {
                 .isEqualTo("{\"\":5,\"B\":3,\"a\":4,\"\uD83D\uDE00\":2,\"" + fb33 + "\":1}");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5863")
     @Test
     @DisplayName("ATT-034 a value nested 256 deep is canonical; one level more is an IllegalArgumentException")
     void nestingStopsAfter256Levels() {

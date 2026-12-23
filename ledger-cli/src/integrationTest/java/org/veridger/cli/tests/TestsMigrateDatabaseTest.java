@@ -27,6 +27,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
@@ -41,6 +42,7 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code tests-migrate export} and {@code tests-migrate renumber} on a ledger whose test cases still have the test names of
  * Veridger 17, with the steps on the sources between them, which run without the database.
  */
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class TestsMigrateDatabaseTest {
 

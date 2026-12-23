@@ -21,6 +21,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.application.attachment.UploadCommands.Received;
@@ -41,6 +43,7 @@ import tools.jackson.databind.json.JsonMapper;
  * before the body is read. They let a refusal of the application through to the advice of the server, which answers it
  * with the one status of its failure (LedgerFailureStatusTest).
  */
+@VeridgerKind("UNIT")
 class AttachmentTransferControllersTest {
 
     /** The version header of a client of this release: these cases are about the ticket, not the version. */
@@ -56,6 +59,7 @@ class AttachmentTransferControllersTest {
     private final JsonMapper json = JsonMapper.builder().build();
     private final AttachmentFlow flow = mock(AttachmentFlow.class);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6774")
     @Test
     void anUploadWithoutTheTicketOfThatUploadIsForbiddenBeforeAnythingIsRead() throws Exception {
         AttachmentUploadTickets tickets = new AttachmentUploadTickets(clock, json);
@@ -78,6 +82,7 @@ class AttachmentTransferControllersTest {
         verify(file, never()).getBytes();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6775")
     @Test
     void aValidTicketReachesTheApplicationAsItsAuthor() throws Exception {
         AttachmentUploadTickets tickets = new AttachmentUploadTickets(clock, json);

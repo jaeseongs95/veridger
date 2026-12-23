@@ -15,6 +15,8 @@ import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.read.AdrReadService;
 import org.veridger.application.read.AdrReadService.AdrDetail;
@@ -62,6 +64,7 @@ import org.veridger.testing.TestOwners;
  * forms with both ends written in one call, links, grants, the decision of the owner at the console, and the reads (list,
  * detail with the chain, ledger_get, search, history).
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class AdrTest {
 
@@ -111,6 +114,7 @@ class AdrTest {
         return adrs(s).save(Scenario.AUTHOR, createAs(s, title, "ACCEPTED", null, null));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7992")
     @Test
     @DisplayName("ADR-10: a new record gets the next number of its project and starts PROPOSED at version 1 with a CREATE row in the history of its project; the same operation key replays the answer")
     void createNumbersTheRecordAndWritesItsHistory(Scenario s) {
@@ -140,6 +144,7 @@ class AdrTest {
                 org.veridger.domain.value.ProjectId.of(s.projectId()), null, null))).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7993")
     @Test
     @DisplayName("ADR-11: a proposed record changes its title and text; an empty text clears it; a call that changes nothing, a stale version, a move to another project and an unknown record are refused")
     void aProposedRecordIsEdited(Scenario s) {
@@ -167,6 +172,7 @@ class AdrTest {
         assertThat(row(s, created.id()).version()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7994")
     @Test
     @DisplayName("ADR-12: accepting records the server time as the decision; the title and each part of the text of an accepted record are refused with ADR_DECIDED and nothing changes; owner, links and milestones still change")
     void anAcceptedRecordIsImmutable(Scenario s) {
@@ -211,6 +217,7 @@ class AdrTest {
         assertThat(s.bean(AdrRepository.class).links(AdrId.of(created.id()))).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7995")
     @Test
     @DisplayName("ADR-13: the status moves PROPOSED to ACCEPTED or REJECTED and ACCEPTED to DEPRECATED; a rejected record never opens again, no record goes back to PROPOSED, and SUPERSEDED and DEPRECATED are final")
     void theStatusMovesOnlyForward(Scenario s) {
@@ -236,6 +243,7 @@ class AdrTest {
                 .as("the same status is no change").isEqualTo(TransitionCode.NOTHING_CHANGES);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7996")
     @Test
     @DisplayName("ADR-14: a new record accepted with supersedes=[A, B] moves A and B to SUPERSEDED by it in the same call, with a history row on each; a record superseded already, one not accepted, and one of another project are refused and change nothing")
     void supersedesWritesBothEnds(Scenario s) {
@@ -278,6 +286,7 @@ class AdrTest {
                 .as("no refused call left a record").isEqualTo(4);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7997")
     @Test
     @DisplayName("ADR-15: moving A to SUPERSEDED with superseded_by=B records B on A only when B is an accepted record of the project; superseded_by without SUPERSEDED, SUPERSEDED without it, and A itself are refused")
     void supersededByNamesTheAcceptedSuccessor(Scenario s) {
@@ -306,6 +315,7 @@ class AdrTest {
                 .containsKeys("status", "superseded_by");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7998")
     @Test
     @DisplayName("ADR-16: links to an issue, a specification and a task of the project and to an active milestone are added and removed with ADR_LINK and ADR history rows; a target of another project, a closed milestone, an unknown kind and a repeated link are refused")
     void linksChangeInAnyStatus(Scenario s) {
@@ -369,6 +379,7 @@ class AdrTest {
         return copy;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7999")
     @Test
     @DisplayName("ADR-17: adr_create alone writes a proposed record; deciding at creation, superseding, linking and every change of a record need adr_update; a session without grants writes nothing")
     void approvalNeedsTheUpdateGrant(Scenario s) {
@@ -392,6 +403,7 @@ class AdrTest {
         assertThat(decided.author()).isEqualTo(updater);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8000")
     @Test
     @DisplayName("ADR-18: the owner accepts, rejects and deprecates at the console with a reason as the reviewer; superseding, a reason or target that is missing and a stale version are refused there")
     void theOwnerDecidesAtTheConsole(Scenario s) {
@@ -423,6 +435,7 @@ class AdrTest {
         assertThat(row(s, one.id()).status()).isEqualTo(AdrStatus.DEPRECATED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8001")
     @Test
     @DisplayName("ADR-19: the list shows the records in force or proposed by default, newest number first, pages with a cursor, and narrows by status and text; a bad status and a missing project are refused")
     void theListFiltersAndPages(Scenario s) {
@@ -460,6 +473,7 @@ class AdrTest {
                 .as("a cursor of another filter").satisfies(refusal("cursor", ValidationReason.CURSOR_OTHER_FILTERS));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8002")
     @Test
     @DisplayName("ADR-20: the detail of a record in the middle of a chain shows the records it replaced before it and the ones that replaced it after it, with the last accepted record as the decision in force; a record that supersedes two shows both; an unknown id is NOT_FOUND and find answers empty for a text that is no id")
     void theDetailShowsTheChain(Scenario s) {
@@ -490,6 +504,7 @@ class AdrTest {
         assertThat(reads.find(a.id())).isPresent();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8003")
     @Test
     @DisplayName("ADR-21: ledger_get finds records with their state and version and details them, search finds them by keyword with kind adr, and the history of the project and of a milestone holds their rows")
     void theReadsOfTheLedgerSeeRecords(Scenario s) {
@@ -529,6 +544,7 @@ class AdrTest {
                 null, null, 50, null, "M-ADR")).items()).extracting(HistoryService.HistoryView::entityId)
                 .contains(adr.id()).doesNotContain(issue);
     }
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8004")
     @Test
     @DisplayName("ADR-49: ledger_correct, alone or in a batch, marks a history row of a decision record or of its link as erroneous only for a session that holds adr_update in the project of the record, as for the rows of the other records; the record itself is unchanged")
     void correctingARowOfARecordNeedsTheUpdateGrant(Scenario s) {
@@ -574,6 +590,7 @@ class AdrTest {
         assertThat(s.history(HistoryEntity.ADR, created.id()).getLast().correctsId()).isEqualTo(createRow.id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8005")
     @Test
     @DisplayName("ADR-50: COMMITTED ADR updates that only change links or only supersede an older ADR return the positive history_id of the first written history row instead of -1")
     void linkOnlyAndSupersedesOnlyUpdatesReturnPositiveHistoryId(Scenario s) {
@@ -614,6 +631,7 @@ class AdrTest {
         assertThat(moved.toState()).isEqualTo("SUPERSEDED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8006")
     @Test
     @DisplayName("ADR-51: ADR milestone links accept milestone_id across milestone renames (including synthetic IDs over 100 chars) as well as backward-compatible milestone names")
     void milestoneLinksAcceptMilestoneIdAcrossRename(Scenario s) {

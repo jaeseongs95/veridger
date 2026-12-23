@@ -16,12 +16,15 @@ import org.veridger.application.support.Uploads;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
 import org.springframework.test.context.TestPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ATA-010: {@code max-file-bytes} 1 KiB, {@code staging-budget-bytes} 2 KiB and {@code max-open-per-owner} 2 (the settings of the
  * context). An upload over a limit or the budget is refused with ARTIFACT_LIMIT and no row, and nothing is cut: what was accepted keeps its
  * declared size.
  */
+@VeridgerKind("INT")
 @AttachmentContext
 @TestPropertySource(properties = {"ledger.attachments.max-file-bytes=1KB", "ledger.attachments.staging-budget-bytes=2KB",
         "ledger.attachments.max-open-per-owner=2"})
@@ -33,6 +36,7 @@ class AttachmentLimitsTest {
         return failure.args().stream().anyMatch(arg -> arg.contains(text));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8029")
     @Test
     @DisplayName("ATA-010: a file over the limit, a third open upload and a begin over the budget of the open uploads are refused with ARTIFACT_LIMIT and no row; the accepted ones keep their size")
     void ata010_limitsAndTheStagingBudget(Scenario s) {

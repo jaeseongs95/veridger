@@ -23,9 +23,11 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.Waits;
 
 /** The child processes of the host updater run within a time limit; a child of the Java runtime stands in for pg_dump and migrate. */
+@VeridgerKind("CLI")
 class HostUpdateProcessTest {
 
     /**

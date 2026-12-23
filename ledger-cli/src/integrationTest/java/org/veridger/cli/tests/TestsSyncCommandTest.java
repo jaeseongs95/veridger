@@ -21,6 +21,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.ingest.IngestFormatException;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.ExitStatus;
@@ -39,6 +41,7 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code tests-sync plan} and {@code tests-sync send} on the real wiring of the command line tool: a manifest is read on this
  * machine as the server will read it, and sent with the ticket of the saved answer of {@code ledger_test_sync} alone.
  */
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class TestsSyncCommandTest {
 
@@ -82,6 +85,7 @@ class TestsSyncCommandTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9322")
     @Test
     @DisplayName("TCM-CLI-07 tests-sync plan reads a manifest as the server will and prints its size, SHA-256, suite, tests and numbers; a file of results, a manifest with no test, one of an earlier version, a file that is not NDJSON and a plan given --staging are refused before anything is sent")
     void planChecksTheManifestFirst(Cli cli) throws Exception {
@@ -165,6 +169,7 @@ class TestsSyncCommandTest {
         assertThat(readBytes[0]).isEqualTo(payload.length);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9323")
     @Test
     @DisplayName("TCM-CLI-08 tests-sync send sends the manifest with the ticket of the saved answer of ledger_test_sync alone and prints the ingest id to sync from; a manifest that is not the declared one is refused before a byte is sent; no output holds the ticket")
     void sendUsesTheTicketAlone(Cli cli) throws Exception {

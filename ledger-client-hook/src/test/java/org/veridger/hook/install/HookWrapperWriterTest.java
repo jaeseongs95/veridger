@@ -12,8 +12,10 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.install.HookWrapperWriter.WrapperKind;
 
+@VeridgerKind("UNIT")
 class HookWrapperWriterTest {
 
     @TempDir

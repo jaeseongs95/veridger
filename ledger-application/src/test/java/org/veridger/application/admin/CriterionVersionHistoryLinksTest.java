@@ -15,6 +15,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.database.repository.CriterionRepository;
@@ -29,6 +30,7 @@ import tools.jackson.databind.json.JsonMapper;
  * CVL-18: the links of the history are read from every LINK and UNLINK row of a criterion, without a database. A row whose
  * changes cannot be read is a damaged row, not a row that names no version: the read fails and returns no part of the links.
  */
+@VeridgerKind("UNIT")
 class CriterionVersionHistoryLinksTest {
 
     private final CriterionVersionArchiveRepository archive = mock(CriterionVersionArchiveRepository.class);

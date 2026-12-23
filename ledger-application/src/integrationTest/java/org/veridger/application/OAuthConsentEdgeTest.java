@@ -16,6 +16,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.ManualClientCommand;
 import org.veridger.application.oauth.OAuthAdminService.RegisteredClient;
@@ -48,6 +50,7 @@ import org.veridger.domain.value.Sha256;
  * limit, another resource, an unknown scope, an author that is not a session author, and a grant on an unknown
  * project. Grant selections without a project or a scope are skipped, and a blank handoff is refused.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthConsentEdgeTest {
 
@@ -64,6 +67,7 @@ class OAuthConsentEdgeTest {
                 ValidationCode.VALIDATION_FAILED)).reason();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8420")
     @Test
     @DisplayName("OAP-17: a request without its parts, of another response type, with a malformed challenge, a long state, another resource or an unknown scope is refused")
     void malformedAuthorizationRequests(Scenario s) {
@@ -114,6 +118,7 @@ class OAuthConsentEdgeTest {
                 LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8421")
     @Test
     @DisplayName("OAP-17: the approval refuses no command, an author that is not a session author and a grant on an unknown project; it skips empty selections, opens a new session generation after a disabled one, and a blank handoff is refused")
     void approvalInputs(Scenario s, @TempDir Path keys) {
@@ -184,6 +189,7 @@ class OAuthConsentEdgeTest {
                 "oauth_pending_consent=" + OAuthConsentService.MAX_STATE_LENGTH);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8422")
     @Test
     @DisplayName("OAuth authorize state supports payloads over 1000 chars up to 4096 chars end-to-end and rejects 4097 chars")
     void longStateRoundTripsUpTo4096CharsAndRejects4097(Scenario s, @TempDir Path keys) {
@@ -222,6 +228,7 @@ class OAuthConsentEdgeTest {
                 ValidationCode.VALIDATION_FAILED)).reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8423")
     @Test
     @DisplayName("manual client with trailing path wildcard binds concrete callback URI on auth code, enforces exact URI on token exchange, and supports metadata edit while keeping secret and auditing OAUTH_CLIENT_EDITED")
     void manualWildcardFlowAndClientEdit(Scenario s, @TempDir Path keys) {

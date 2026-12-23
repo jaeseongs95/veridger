@@ -25,6 +25,8 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.AttentionService.BoundedCount;
 import org.veridger.application.read.AttentionService.HydratedItem;
 import org.veridger.application.read.CatalogService.CodesQuery;
@@ -97,11 +99,13 @@ import org.veridger.domain.value.TaskId;
  * Branch and boundary unit tests for {@link ListService}, {@link SearchService}, {@link StatsService},
  * and {@link AttentionService}.
  */
+@VeridgerKind("UNIT")
 class ReadServicesBranchTest {
 
     private static final Instant T1 = Instant.parse("2026-11-05T10:00:00Z");
     private static final Instant T2 = Instant.parse("2026-11-05T11:00:00Z");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1295")
     @Test
     @DisplayName("AWM-01: a damaged or foreign cursor is refused by the criteria list as by its sibling lists, also when the milestone named does not exist; an unknown milestone with no cursor is NOT_FOUND")
     void criteriaCheckTheCursorBeforeAnUnknownMilestone() {
@@ -128,6 +132,7 @@ class ReadServicesBranchTest {
         verify(criterionRepo, never()).page(any(), any(), any(), any(), any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1292")
     @Test
     @DisplayName("AWM-02: the roll-ups of a milestone named explicitly are not narrowed by the archive, as its criteria are not; without a name the archive side is kept")
     void rollupsOfANamedMilestoneIgnoreTheArchiveSide() {
@@ -159,6 +164,7 @@ class ReadServicesBranchTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1293")
     @Test
     @DisplayName("ListService covers version filters, countMatches, rollups, link counts, attention mismatches, and damaged cursors")
     void listServiceBranches() {
@@ -357,6 +363,7 @@ class ReadServicesBranchTest {
         assertThat(service.criterionLinkCounts(List.of("PRJ-C-1")).get("PRJ-C-1").total()).isEqualTo(6L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1296")
     @Test
     @DisplayName("SearchService validates version scoping, entity kinds, excluded states, null dates, and damaged cursors")
     void searchServiceBranches() {
@@ -430,6 +437,7 @@ class ReadServicesBranchTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1290")
     @Test
     @DisplayName("StatsService covers lightweight project counts, day buckets across entities, and extra severities")
     void statsServiceBranches() {
@@ -485,6 +493,7 @@ class ReadServicesBranchTest {
                 new DayCount(d3, 0L, 0L, 3L));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1294")
     @Test
     @DisplayName("AttentionService hydrates mixed entity details, keeps nulls for missing details, and bounds counts")
     void attentionServiceBranches() {
@@ -540,6 +549,7 @@ class ReadServicesBranchTest {
         verify(attentionRepo).counts(ProjectId.of("p1"), 5, subset);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1289")
     @Test
     @DisplayName("CatalogService and HistoryService cover ProjectView default active, blank code group, missing version, and sort cursor checks")
     void catalogAndHistoryServiceBranches() {
@@ -674,6 +684,7 @@ class ReadServicesBranchTest {
         verify(historyQueryRepo, org.mockito.Mockito.times(2)).count(lastWeek, oldestFirst, null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1291")
     @Test
     @DisplayName("GetService and ListService fail closed on null-project targets and return matchingCount=0 on disallowed taskId")
     void getServiceAndListServiceIsolationEdgeBranches() {

@@ -58,6 +58,8 @@ import org.springframework.security.web.webauthn.management.WebAuthnRelyingParty
 import org.springframework.util.SimpleIdGenerator;
 import org.springframework.util.unit.DataSize;
 import org.springframework.web.context.request.NativeWebRequest;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.reauth.ReauthService.PasskeyAssertionBody;
@@ -79,6 +81,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * Boundary tests for {@link ReauthSession}, {@link ReauthService}, {@link ReauthController}, and
  * {@link StepUpReauthResolver} across token, passkey, and OIDC step-up re-authentication paths.
  */
+@VeridgerKind("UNIT")
 class AdminReauthBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-13T10:00:00Z");
@@ -123,6 +126,7 @@ class AdminReauthBoundaryTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0405")
     @Test
     @DisplayName("ReauthSession extracts sign-in methods, checks expiry/method/future bounds, and sanitizes return paths")
     void reauthSessionMethodExtractionResolveAndSafeReturnTo() {
@@ -184,6 +188,7 @@ class AdminReauthBoundaryTest {
         assertThat(ReauthSession.safeReturnTo(" /rules?tab=global ")).isEqualTo("/rules?tab=global");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0403")
     @Test
     @DisplayName("ReauthService.verifyToken rejects wrong method, blank/null token, and invalid credentials, and stamps valid token")
     void verifyTokenCoversAllPaths() {
@@ -219,6 +224,7 @@ class AdminReauthBoundaryTest {
         assertThat(ReauthSession.resolve(request, tokenActor, FIXED_CLOCK).verified()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0401")
     @Test
     @DisplayName("ReauthService.passkeyOptions handles unavailable WebAuthn, null fields, and allowCredentials with transports")
     void passkeyOptionsCoversMissingOperationsAndDescriptorMapping() {
@@ -278,6 +284,7 @@ class AdminReauthBoundaryTest {
         assertThat(defaults.allowCredentials()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0404")
     @Test
     @DisplayName("ReauthService.verifyPasskey validates session, payload, attachments, userHandle, auth failures, and interruption")
     void verifyPasskeyCoversValidationAttachmentsFailuresAndInterrupt() throws Exception {
@@ -445,6 +452,7 @@ class AdminReauthBoundaryTest {
                 problems.problem(refused, Locale.KOREAN).getDetail());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5999")
     @Test
     @DisplayName("ReauthService.beginOidc and ReauthController.beginOidc handle missing, non-iterable, empty, and active OIDC registrations")
     void beginOidcCoversRegistrationDiscoveryAndControllerDelegation() {
@@ -533,6 +541,7 @@ class AdminReauthBoundaryTest {
         assertThat(ReauthSession.takeOidc(session)).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0402")
     @Test
     @DisplayName("StepUpReauthResolver returns unverified when principal is absent or not an Authentication")
     void stepUpReauthResolverHandlesMissingAndAuthenticatedPrincipals() throws NoSuchMethodException {

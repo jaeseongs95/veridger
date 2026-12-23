@@ -38,6 +38,8 @@ import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.core.io.ClassPathResource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.GetWithDetailsService;
@@ -64,6 +66,7 @@ import org.veridger.mcp.tool.ReadOutputs;
  * that reaches the model, the Korean one says the same) and the code constants that the descriptions quote, so they need no
  * database: a rule that a description states changes with the code or fails here.
  */
+@VeridgerKind("UNIT")
 class ToolDescriptionsTest {
 
     private static final ResourceBundle EN = bundle("/messages/mcp.properties");
@@ -127,6 +130,7 @@ class ToolDescriptionsTest {
 
     // ------------------------------------------------------------------ write tools
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6598")
     @Test
     @DisplayName("MCW-045: creating a task needs purpose and success_condition (they may be empty strings); the descriptions of the tool and of the two fields say so")
     void taskCreationRequiresPurposeAndSuccessCondition() {
@@ -139,6 +143,7 @@ class ToolDescriptionsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6599")
     @Test
     @DisplayName("MCW-045: severity and category are always required to create an issue; the text keeps no 1.x condition on the status")
     void severityAndCategoryAreAlwaysRequired() {
@@ -150,6 +155,7 @@ class ToolDescriptionsTest {
         assertThat(en("tool.ledger_issue_save")).contains("an active category and severity (both always required)");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6600")
     @Test
     @DisplayName("MCW-045: a spec or task with a server-issued ID, and a spec that has children, cannot move to another project; the descriptions say so")
     void projectMoveLimitsAreDescribed() {
@@ -163,6 +169,7 @@ class ToolDescriptionsTest {
         assertThat(ko("field.project_id")).contains("옮길 수 없다", "자유 형식", "자식 명세");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6601")
     @Test
     @DisplayName("MCW-045: the four save tools name ledger_review for a VERIFIED record and explain milestone assignment")
     void saveToolsPointToTheReviewAndTheBatchForMilestones() {
@@ -178,6 +185,7 @@ class ToolDescriptionsTest {
         assertThat(ko("tool.ledger_record_case")).contains("VERIFIED", "ledger_review");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6602")
     @Test
     @DisplayName("MCW-045: ledger_batch counts op_index from 1 and the paths of the validation errors from 0; param ops names every kind of operation and the rename and the limit of 200 in total")
     void batchDescriptionsStateTheCounting() {
@@ -194,6 +202,7 @@ class ToolDescriptionsTest {
         assertThat(BatchOpKind.MAX_OPS_PER_BATCH).isEqualTo(200);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6603")
     @Test
     @DisplayName("MCW-045: param attachment_id sends local files through ledger-cli attachments-upload and never through artifact_chunk; both languages")
     void attachmentIdSaysHowToUploadLocalFiles() {
@@ -204,6 +213,7 @@ class ToolDescriptionsTest {
                 "attachments-upload send", "--url", "artifact_finish", "artifact_chunk로 보내지 않는다");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6604")
     @Test
     @DisplayName("MCW-045: param transition_to lists the states that ledger_transition accepts for each entity (the ones that are no verification state, and no UNKNOWN for a task)")
     void transitionTargetsMatchTheStates() {
@@ -234,6 +244,7 @@ class ToolDescriptionsTest {
         return Arrays.stream(matcher.group(1).split(",")).map(String::trim).collect(Collectors.toCollection(TreeSet::new));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6605")
     @Test
     @DisplayName("MCW-045: whoami says what can_verify_login means; ledger_review keeps project verify and names the field that a criterion lacks (resolved_by and completed_by exist on issue, spec and task only)")
     void whoamiAndReviewTexts() {
@@ -249,6 +260,7 @@ class ToolDescriptionsTest {
         assertThat(jsonNames(ReadOutputs.Criterion.class)).doesNotContain("resolved_by", "completed_by");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6606")
     @Test
     @DisplayName("MCW-045: both operation keys name OPERATION_CONFLICT; a failed write does not consume the key and keys belong to the session")
     void operationKeysStateTheConflict() {
@@ -260,6 +272,7 @@ class ToolDescriptionsTest {
         assertThat(ko("param.operation_key")).contains("키를 소모하지 않는다", "세션별");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6607")
     @Test
     @DisplayName("MCW-045: the ID parameters of the save tools state the rules of an ID given on create (project code, canonical zero padding, not above the next number)")
     void saveIdsStateTheRulesOfAGivenId() {
@@ -269,6 +282,7 @@ class ToolDescriptionsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6608")
     @Test
     @DisplayName("MCW-045: correct names deliverable_update for deliverables; history_id says where the ID comes from; evidence_sha256 needs attachment_id; merged_into names the target rule; times need Z or an offset")
     void smallerWriteTexts() {
@@ -288,6 +302,7 @@ class ToolDescriptionsTest {
 
     // ------------------------------------------------------------------ read tools
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6609")
     @Test
     @DisplayName("MCR-014: keywords are required unless project and milestone are given; milestone needs project and answers an unregistered name with NOT_FOUND; milestone_id is described beside it")
     void searchRulesAreDescribed() {
@@ -302,6 +317,7 @@ class ToolDescriptionsTest {
                 "archived milestones", "no creation time");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6610")
     @Test
     @DisplayName("MCR-014: the attention kinds of param attention_kind are all AttentionKind values, the kinds of the list tools each under the record type that owns it")
     void attentionKindsAreListedByRecordType() {
@@ -320,6 +336,7 @@ class ToolDescriptionsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6611")
     @Test
     @DisplayName("param attention_kind names exactly the list tools that take it and sends the criterion kinds to ledger_attention, since ledger_criteria has no attention argument")
     void attentionKindNamesOnlyTheToolsThatTakeIt() {
@@ -345,6 +362,7 @@ class ToolDescriptionsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6612")
     @Test
     @DisplayName("MCR-014: the filters that a list tool names in 'Filter by' are arguments of that tool (status, parent_id, milestone, not state, parent)")
     void listToolsNameTheirRealArguments() {
@@ -360,6 +378,7 @@ class ToolDescriptionsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6613")
     @Test
     @DisplayName("MCR-014: the numbers of the detail tools are the code constants: 10 IDs of include_details, the last 5 changes")
     void detailToolsQuoteTheirLimits() {
@@ -376,6 +395,7 @@ class ToolDescriptionsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6614")
     @Test
     @DisplayName("MCR-014: ledger_issue explains end (a or b), merged_symptom cases, the owner and the resolver; ledger_spec and ledger_task explain completed_by")
     void detailTextsExplainTheirFields() {
@@ -391,6 +411,7 @@ class ToolDescriptionsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6615")
     @Test
     @DisplayName("MCR-014: ledger_history reads oldest first and says why entity_id of a record does not find its cases, deliverables and links")
     void historyTextsStateTheOrderAndTheKeys() {
@@ -401,6 +422,7 @@ class ToolDescriptionsTest {
         assertThat(en("param.history_ids")).contains("empty list means no ID filter");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6616")
     @Test
     @DisplayName("MCR-014: ledger_projects matches a display_name as a case-insensitive substring; ledger_criteria, ledger_search and ledger_stats leave out archived milestones; ledger_attention covers all four entity kinds")
     void listAndStatsTexts() {
@@ -426,6 +448,7 @@ class ToolDescriptionsTest {
                         HistoryEntity.CRITERION);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6617")
     @Test
     @DisplayName("MCR-014: ledger_codes names the fields of a code row (the JSON names of CodeRow); the filters name the limits of the code: 32 characters of a priority, the Z of a time")
     void codeAndFilterTexts() {
@@ -445,6 +468,7 @@ class ToolDescriptionsTest {
         assertThat(en("param.owner")).doesNotContainIgnoringCase("role").contains("owner_actor_id");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6618")
     @Test
     @DisplayName("MCR-014: param project is required for the four list tools, the decision record list, the test case read and the work rules read only, "
             + "and the text of the shared parameter says exactly that for the four (the other three have texts of their own)")
@@ -471,6 +495,7 @@ class ToolDescriptionsTest {
 
     // ------------------------------------------------------------------ attachment tools and the server instructions
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6619")
     @Test
     @DisplayName("ATA-048: the server instructions name ledger-cli, --url and attachment_id, and refer only to tools that exist")
     void instructionsTellTheCliPathAndTheServerAddress() {
@@ -483,6 +508,7 @@ class ToolDescriptionsTest {
                 .isSubsetOf(ToolNames.all());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6620")
     @Test
     @DisplayName("VER-43: the tool map of the server instructions names every tool of the server, so a tool added by a later "
             + "feature is not left out of the map")
@@ -498,6 +524,7 @@ class ToolDescriptionsTest {
         return Objects.requireNonNull(yaml.getObject(), "application.yml").getProperty("spring.ai.mcp.server.instructions");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6621")
     @Test
     @DisplayName("ATA-048: artifact_begin and artifact_read give the arguments of the CLI commands and the --url rule, in English and Korean")
     void beginAndReadNameTheCliArguments() {
@@ -509,6 +536,7 @@ class ToolDescriptionsTest {
         assertThat(en("tool.artifact_read")).contains("the output file must not exist");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6622")
     @Test
     @DisplayName("ATA-048: artifact_finish names ARTIFACT_BUSY, ARTIFACT_EXPIRED, a new operationKey after a hash mismatch; the 10 minutes are the default upload TTL")
     void finishNamesTheRecoveries() {
@@ -530,6 +558,7 @@ class ToolDescriptionsTest {
         return properties.uploadTtl().toMinutes();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6623")
     @Test
     @DisplayName("ATA-048: artifact_chunk takes 1..262144 bytes and none for an empty file; artifact_data quotes the chunk size and the base64 length of the code")
     void chunkTextsQuoteTheCodeLimits() {
@@ -545,6 +574,7 @@ class ToolDescriptionsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6624")
     @Test
     @DisplayName("ATA-048: artifact_status separates received from the next chunk number; artifact_download_chunk names the fields of its page; artifact_attachment_id names the ledger as a source")
     void statusDownloadAndIdTexts() {
@@ -561,6 +591,7 @@ class ToolDescriptionsTest {
         assertThat(jsonNames(ReadOutputs.History.class)).contains("attachment_id");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6625")
     @Test
     @DisplayName("ATA-048: artifact_operation_key states what a repeated key does while the upload is open and after artifact_finish; host_attestation states that artifact_download_chunk takes none")
     void keyAndAttestationTexts() {
@@ -572,6 +603,7 @@ class ToolDescriptionsTest {
         assertThat(ToolContract.DOWNLOAD).containsExactly("artifact_download_chunk");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6626")
     @Test
     @DisplayName("ATA-048: param result_fields states the limits of ResultOptions (16 paths of up to 4 names) and that structured_only turns the text into OK")
     void resultOptionTexts() throws ReflectiveOperationException {
@@ -584,6 +616,7 @@ class ToolDescriptionsTest {
         assertThat(ko("param.structured_only")).contains("OK", "structuredContent");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6627")
     @Test
     @DisplayName("ATA-048: with no active category the text tells the caller to ask the server owner, who runs ledger-cli code-set")
     void emptyCatalogTextSendsTheCallerToTheOwner() {
@@ -607,6 +640,7 @@ class ToolDescriptionsTest {
             Map.entry("field.goal_label", TextRule.GOAL_LABEL), Map.entry("field.code", TextRule.CRITERION_CODE),
             Map.entry("field.criterion_text", TextRule.CRITERION_TEXT));
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6628")
     @Test
     @DisplayName("MCC-029: the number of characters that a field description names is the limit of TextRule, in English and Korean")
     void fieldLimitsAreTheLimitsOfTheCode() {
@@ -714,6 +748,7 @@ class ToolDescriptionsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6629")
     @Test
     @DisplayName("MCC-029: the limit of a field that has a bounded column is the width of the column (title, priority, origin_quote, milestone_name, goal_label, criterion code)")
     void fieldLimitsAreTheWidthOfTheColumns() throws IOException {
@@ -737,6 +772,7 @@ class ToolDescriptionsTest {
         return Integer.parseInt(found.group(1));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6630")
     @Test
     @DisplayName("MCC-029: the header counts of the bundles are the tools of the server: 50 in all, 23 write, 6 attachment, 21 read tools, and each section holds exactly those tools")
     void headerAndSectionCountsAreTheToolCounts() throws IOException {
@@ -784,6 +820,7 @@ class ToolDescriptionsTest {
         return sections;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6631")
     @Test
     @DisplayName("MCC-029: the note that ends the line of a relation kind is a message of the bundle (catalog.directed, catalog.undirected), not an English literal of ToolCatalog")
     void directionNotesAreBundleTexts() {
@@ -797,6 +834,7 @@ class ToolDescriptionsTest {
                 .map(Field::getName).toList()).noneMatch(name -> name.endsWith("_NOTE"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6632")
     @Test
     @DisplayName("MCC-029: English and Korean keys say the same: every key has both texts, and a key has the same numbers of two digits or more, the same upper-case codes and the same tool names in both")
     void bothLanguagesNameTheSameThings() {
@@ -826,6 +864,7 @@ class ToolDescriptionsTest {
         return new TreeSet<>(bundle.keySet());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6633")
     @Test
     @DisplayName("MCC-029: the descriptions use none of the words of earlier editions (role, REPORTED_DONE, report done, defect, reopen)")
     void noWordOfAnEarlierEditionIsLeft() {

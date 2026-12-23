@@ -24,6 +24,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.TestScreens.CaseDetailResult;
 import org.veridger.application.admin.TestScreens.CaseListRequest;
 import org.veridger.application.admin.TestScreens.EditCaseForm;
@@ -84,6 +86,7 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.PageCursor;
 
+@VeridgerKind("UNIT")
 class TestScreensBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-01T12:00:00Z");
@@ -148,6 +151,7 @@ class TestScreensBoundaryTest {
         return new CaseListRequest(null, null, kind, state, priority, false, q, 10, null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5823")
     @Test
     void casesSelectProjectValidationCaseDetailRedirectAndMutationsCoverAllBranches() {
         Harness h = harness();
@@ -328,6 +332,7 @@ class TestScreensBoundaryTest {
         verify(h.consoleTests).changeCaseMilestone(OWNER, "ACME-TC-UNIT-0002", "M1", false, "op-link-prior");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5824")
     @Test
     void waiversDecideWaiverBulkLinkCarryOverAndCursorInstantValidationCoverAllBranches() {
         Harness h = harness();
@@ -459,6 +464,7 @@ class TestScreensBoundaryTest {
                 .isNotBlank().isNotEqualTo("   ");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5825")
     @Test
     void runsAndRunDetailCoverPaginationFallbacksAndNullGuards() {
         Harness h = harness();
@@ -507,6 +513,7 @@ class TestScreensBoundaryTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5826")
     @Test
     void untruncatedViewsNavStatesAndBlankFiltersCoverRemainingBranches() {
         Harness h = harness();
@@ -599,6 +606,7 @@ class TestScreensBoundaryTest {
         assertThat(((RunItemView) Objects.requireNonNull(popRd.attributes().get("run"))).ingestError()).isNotNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6011")
     @Test
     void selectProjectHonorsActiveDefaultProjectOverAlphabeticalOrder() {
         Harness h = harness();

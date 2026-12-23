@@ -15,6 +15,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.HistoryService.HistoryQuery;
 import org.veridger.application.read.HistoryService.HistoryView;
@@ -50,6 +52,7 @@ import org.veridger.domain.value.OperationKey;
 /**
  * ATA-012 (the service side): optional {@code attachment_id} across author, reviewer, and batch write operations.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class AttachmentRecordTest {
 
@@ -213,6 +216,7 @@ class AttachmentRecordTest {
         return rows.getFirst();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8052")
     @ParameterizedTest
     @MethodSource("cases")
     @DisplayName("ATA-012: an attachment of the writing author is stored in history.attachment_id")
@@ -228,6 +232,7 @@ class AttachmentRecordTest {
         assertThat(referencing(s, attachment)).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8053")
     @Test
     @DisplayName("ATA-012: record_deliverable puts the id on the DELIVERABLE row, not on the target's TRANSITION row")
     void ata012_recordDeliverableCarriesItOnTheDeliverableRow(Scenario s) {
@@ -242,6 +247,7 @@ class AttachmentRecordTest {
         assertThat(s.historyRow(result.transitionHistoryId()).attachmentId()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8054")
     @Test
     @DisplayName("ATA-012: a record without attachment_id has none")
     void ata012_withoutAttachmentIsNull(Scenario s) {
@@ -255,6 +261,7 @@ class AttachmentRecordTest {
         assertThat(read(s, task.historyId()).attachmentId()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8055")
     @Test
     @DisplayName("ATA-012: the operations of one batch each carry their own id on their own row")
     void ata012_batchOperationsCarryIt(Scenario s) {
@@ -273,6 +280,7 @@ class AttachmentRecordTest {
         assertThat(s.historyRow(historyId(result.results().get(2))).attachmentId()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8056")
     @ParameterizedTest
     @MethodSource("cases")
     @DisplayName("ATA-012: an id that does not exist fails with ARTIFACT_NOT_FOUND and writes nothing")
@@ -291,6 +299,7 @@ class AttachmentRecordTest {
         assertThat(historyRows(s, operationKey)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8057")
     @ParameterizedTest
     @MethodSource("cases")
     @DisplayName("ATA-012: the attachment of another author fails with ARTIFACT_NOT_FOUND and writes nothing")
@@ -308,6 +317,7 @@ class AttachmentRecordTest {
         assertThat(referencing(s, foreign)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8058")
     @ParameterizedTest
     @MethodSource("cases")
     @DisplayName("ATA-012: an id that is not a UUID is a validation failure and writes nothing")
@@ -325,6 +335,7 @@ class AttachmentRecordTest {
         assertThat(historyRows(s, operationKey)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8059")
     @Test
     @DisplayName("ATA-012: in a batch a bad attachment id rolls back earlier operations")
     void ata012_batchIsOneTransaction(Scenario s) {
@@ -346,6 +357,7 @@ class AttachmentRecordTest {
         assertThat(receipts(s, batchKey)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8060")
     @ParameterizedTest
     @MethodSource("cases")
     @DisplayName("ATA-012: replay returns stored response; differing attachment is OPERATION_CONFLICT")

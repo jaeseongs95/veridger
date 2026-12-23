@@ -13,9 +13,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("UNIT")
 class PasskeyPagesUnitTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5814")
     @Test
     @DisplayName("PasskeyPages resolves success query flag from parameter map and raw query string")
     void passkeyPagesQueryFlagAndEnrollingModel() {

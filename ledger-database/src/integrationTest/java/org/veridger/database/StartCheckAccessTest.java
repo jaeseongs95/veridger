@@ -13,6 +13,8 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.GrantTemplate;
 import org.veridger.database.schema.SchemaGuard;
 import org.veridger.database.schema.SchemaProperties;
@@ -28,6 +30,7 @@ import org.veridger.testing.database.TestSchemaServices;
  * web run through {@link SchemaGuard}, and that the command line tool runs on demand): every table of the grant template must be
  * readable, and a configured schema that the account may not use is named as such instead of a missing table.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class StartCheckAccessTest {
 
@@ -57,6 +60,7 @@ class StartCheckAccessTest {
                 TestSchemaServices.utcCheck(app, Clock.systemUTC()), properties(schema));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0314")
     @Test
     @DisplayName("FUP-30: on a schema of every file, the start check of the application account stops with SCHEMA_TABLE_NOT_GRANTED naming each table of the grant template whose read is refused to it, one table at a time, the tables 15.0.0 added included; with every grant it passes")
     void everyTableOfTheTemplateIsChecked() {
@@ -83,6 +87,7 @@ class StartCheckAccessTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0315")
     @Test
     @DisplayName("FUP-31: a schema with its history and every table grant but without the right of the application account to use the schema stops the start check of that account (the guard of the servers and the verifier of the command line tool) with SCHEMA_NOT_USABLE naming the account and the schema, not a missing relation; once the account may use the schema it passes")
     void aSchemaTheAccountMayNotUseIsNamed() {
@@ -106,6 +111,7 @@ class StartCheckAccessTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0316")
     @Test
     @DisplayName("FUP-32: the history is looked for in the configured schema only: a configured schema that does not exist is SCHEMA_HISTORY_MISSING although another schema of the database, which the account may use, has a history table of the same name")
     void aHistoryOfAnotherSchemaIsNotCounted() {

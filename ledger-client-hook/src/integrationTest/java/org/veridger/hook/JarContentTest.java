@@ -17,12 +17,15 @@ import java.util.jar.JarInputStream;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * HK-018 (contents) and the static half of HK-021 (manifest, class file version). The jar is the executable jar of the
  * Spring Boot plugin: the classes of the module are in {@code BOOT-INF/classes}, every dependency is a nested jar in
  * {@code BOOT-INF/lib}, and the launcher of Spring Boot is at the top.
  */
+@VeridgerKind("INT")
 class JarContentTest {
 
     private static final Path JAR = Path.of(System.getProperty("ledger.hook.resident.jar"));
@@ -86,6 +89,7 @@ class JarContentTest {
         return names;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9374")
     @Test
     @DisplayName("HK-018 the jar holds only the module's classes, the launcher of Spring Boot, nested jars of the attestation classes, Jackson and Spring Boot with its logging, and the licence texts")
     void onlyModuleAndItsLibraries() throws IOException {
@@ -107,6 +111,7 @@ class JarContentTest {
         assertThat(nestedEntries("jackson-databind-")).anyMatch(n -> n.startsWith("tools/jackson/databind/"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9375")
     @Test
     @DisplayName("HK-018 no JDBC driver, no web server, no secret or configuration file with secrets, no XML file (so no logback-spring.xml: the logging is configured in code only), no signature or module descriptor")
     void nothingElse() throws IOException {
@@ -125,6 +130,7 @@ class JarContentTest {
                 .noneMatch(n -> !n.endsWith(".class") && !n.startsWith("META-INF/services/") && SECRET_NAME.matcher(n).find());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9376")
     @Test
     @DisplayName("HK-021 the manifest names the launcher of Spring Boot as Main-Class and org.veridger.hook.Main as Start-Class, allows native access, and the jar is the only thing needed to run it (no Class-Path)")
     void manifest() throws IOException {
@@ -137,6 +143,7 @@ class JarContentTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9377")
     @Test
     @DisplayName("HK-021 the module's classes are Java 25 class files (major 69): older JDKs refuse them with UnsupportedClassVersionError")
     void classFilesNeedJava25() throws IOException {
@@ -154,6 +161,7 @@ class JarContentTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9378")
     @Test
     @DisplayName("HK-018 the licence and notice texts of the dependencies are kept in the jar under META-INF/third-party")
     void licenceTextsAreKept() throws IOException {

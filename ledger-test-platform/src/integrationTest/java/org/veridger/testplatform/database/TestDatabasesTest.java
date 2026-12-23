@@ -21,9 +21,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaProperties;
 
+@VeridgerKind("INT")
 class TestDatabasesTest {
 
     private static final TestDatabases DATABASES = TestDatabases.shared();
@@ -51,6 +54,7 @@ class TestDatabasesTest {
         return onBase().sql("SELECT count(*) FROM pg_database WHERE datname = ?").param(database).query(Integer.class).single() == 1;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7508")
     @Test
     @DisplayName("a new database holds the schema of the product at the version of the newest schema file, in the schema ledger")
     void aNewDatabaseIsMigrated() {
@@ -67,6 +71,7 @@ class TestDatabasesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7509")
     @Test
     @DisplayName("two databases are independent: a table and row written in one are absent in the other")
     void databasesAreIndependent() {
@@ -91,6 +96,7 @@ class TestDatabasesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7510")
     @Test
     @DisplayName("closing a database closes its pools and drops it; closing it twice does nothing")
     void closeDropsTheDatabase() {
@@ -108,6 +114,7 @@ class TestDatabasesTest {
         assertThatThrownBy(database::owner).isInstanceOf(IllegalStateException.class).hasMessageContaining("closed");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7511")
     @Test
     @DisplayName("only the owner and the application account may connect: PUBLIC holds no right on a new database")
     void onlyTheTwoAccountsMayConnect() throws SQLException {
@@ -123,6 +130,7 @@ class TestDatabasesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7512")
     @Test
     @DisplayName("an empty database has no schema of the product and the encoding and collation of the base database")
     void anEmptyDatabaseHasTheLocaleOfTheBase() {
@@ -138,6 +146,7 @@ class TestDatabasesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7513")
     @Test
     @DisplayName("the template is named after the digest of the schema files, built once and reused: another JVM's view copies the same one")
     void theTemplateIsReused() {
@@ -171,6 +180,7 @@ class TestDatabasesTest {
         assertThat(broken.openDatabases()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7514")
     @Test
     @DisplayName("the sweep drops a copy of an earlier run and the template of other schema files, and keeps a young copy and the current template")
     void theSweepDropsLeftovers() {
@@ -193,6 +203,7 @@ class TestDatabasesTest {
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("closed");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7515")
     @Test
     @DisplayName("a copy takes a fraction of the time of the migration it replaces (printed, not asserted: the time is the machine's)")
     void copyTimeIsPrinted() {
@@ -216,6 +227,7 @@ class TestDatabasesTest {
         assertThat(perCopy).isPositive();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7516")
     @Test
     @DisplayName("a database at a version holds exactly the schema files up to it, from a template named after that version and the digest "
             + "of those files; a version without a template (none, the newest or beyond) is refused")
@@ -236,6 +248,7 @@ class TestDatabasesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7517")
     @Test
     @DisplayName("a template of a version is kept by the sweep while its files are those on the class path; one of other files is dropped")
     void theSweepKeepsTheTemplatesOfTheCurrentFiles() {
@@ -251,6 +264,7 @@ class TestDatabasesTest {
         assertThat(exists(stale)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7518")
     @Test
     @DisplayName("a pool of its own runs its sessions in the zone asked for; a text that is no zone name is refused")
     void aPoolOfItsOwnRunsInItsZone() {

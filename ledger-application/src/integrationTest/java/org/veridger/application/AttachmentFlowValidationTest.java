@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.UploadCommands.Begin;
@@ -31,9 +33,11 @@ import org.veridger.domain.value.Sha256;
 /**
  * Boundary and failure-path validation tests for {@link AttachmentFlow} and {@link UploadService}.
  */
+@VeridgerKind("INT")
 @AttachmentContext
 class AttachmentFlowValidationTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8022")
     @Test
     void changingTheManifestLimitAppliesToNewUploadsAndPreservesReplays(Scenario s) {
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
@@ -55,6 +59,7 @@ class AttachmentFlowValidationTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8023")
     @Test
     @DisplayName("ATA-VAL-01 AttachmentFlow and UploadService reject invalid begin, chunk, status, and read inputs")
     void validatesBeginChunkStatusAndReadBoundaries(Scenario s) {

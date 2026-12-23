@@ -13,6 +13,8 @@ import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthKeyBootstrapService;
 import org.veridger.application.oauth.OAuthKeyStore;
 import org.veridger.application.oauth.OAuthKeyStore.LoadedKey;
@@ -34,6 +36,7 @@ import org.veridger.domain.rule.OAuthKeyState;
  * is refused; the key that signs can only be one that is loaded. At startup the active key on disk stays active, a
  * verify-only key on disk signs again when no active key is on disk, and an empty key list is refused.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthKeyFilesTest {
 
@@ -43,6 +46,7 @@ class OAuthKeyFilesTest {
         return (InfrastructureException) failure;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8429")
     @Test
     @DisplayName("OAP-16: a missing key directory is made with its parents and holds one new key, which a second start loads again")
     void missingDirectoryIsMade(@TempDir Path root) {
@@ -55,6 +59,7 @@ class OAuthKeyFilesTest {
         assertThat(store.requireActiveSigningMaterial().keyId()).isEqualTo(first.getFirst().keyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8430")
     @Test
     @DisplayName("OAP-16: a key file without both lines, named for another key or with an unreadable key is refused as an unusable signing key")
     void brokenKeyFilesAreRefused(@TempDir Path root) throws Exception {
@@ -76,6 +81,7 @@ class OAuthKeyFilesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8431")
     @Test
     @DisplayName("OAP-16: a key path that is a file is refused as unsafe storage")
     void keyPathThatIsAFile(@TempDir Path root) throws Exception {
@@ -84,6 +90,7 @@ class OAuthKeyFilesTest {
                 InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE, InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8432")
     @Test
     @DisplayName("OAP-16: no key signs before one is loaded, an unknown key cannot be chosen, an in-memory key signs, and an unreadable public key row cannot be published")
     void keyChoiceAndPublication() {
@@ -103,6 +110,7 @@ class OAuthKeyFilesTest {
                 null)))).code()).isEqualTo(InfrastructureCode.INTEGRITY_VIOLATION);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8433")
     @Test
     @DisplayName("OAP-16: a new key file beside the active key is recorded as verify-only, and of two active keys on disk one stays active")
     void newKeyBesideTheActiveOne(Scenario s, @TempDir Path keys, @TempDir Path other) throws Exception {
@@ -132,6 +140,7 @@ class OAuthKeyFilesTest {
                 .isEqualTo(OAuthKeyState.VERIFY_ONLY);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8434")
     @Test
     @DisplayName("OAP-16: at startup the active key on disk stays active, a verify-only key on disk signs again when no active key is on disk, and an empty key list is refused")
     void reconciliation(Scenario s, @TempDir Path first, @TempDir Path second) {

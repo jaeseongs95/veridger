@@ -11,6 +11,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.application.support.StoreFixture;
 import org.veridger.domain.error.InfrastructureCode;
@@ -23,6 +25,7 @@ import org.veridger.domain.value.StorageKey;
  * removed the row and the file, it finds no file and says so (ARTIFACT_CORRUPTED, the answer for a file that is missing). It
  * leaves no new empty file without a row. The first chunk of an upload, and the finish of an upload with no chunk, make the file.
  */
+@VeridgerKind("UNIT")
 class AttachmentStoreMissingFileTest {
 
     private static final byte[] CHUNK = "a chunk of a review report".getBytes(StandardCharsets.UTF_8);
@@ -46,6 +49,7 @@ class AttachmentStoreMissingFileTest {
                 failure -> assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_CORRUPTED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1691")
     @Test
     @DisplayName("a later chunk of an upload whose file is gone is ARTIFACT_CORRUPTED and makes no file")
     void aLaterChunkMakesNoFile() {
@@ -56,6 +60,7 @@ class AttachmentStoreMissingFileTest {
         assertThat(fixture.fileOf(key)).as("no empty file without a row is left").doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1690")
     @Test
     @DisplayName("the finish of an upload with chunks whose file is gone is ARTIFACT_CORRUPTED and makes no file")
     void aFinishMakesNoFile() {
@@ -66,6 +71,7 @@ class AttachmentStoreMissingFileTest {
         assertThat(fixture.fileOf(key)).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1689")
     @Test
     @DisplayName("the first chunk makes the file, and so does the finish of an empty upload that has no chunk")
     void theFirstChunkAndTheEmptyUploadMakeTheFile() throws Exception {

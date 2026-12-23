@@ -58,6 +58,8 @@ import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.testing.SoftwarePasskey;
 import org.veridger.testing.TestOwners;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -67,6 +69,7 @@ import tools.jackson.databind.json.JsonMapper;
  * passkey re-authentication for global rule sets. Headless Chromium checks that markup in a rule never runs, the
  * responsive layout across all 9 viewports, and the warnings of sensitive rule scopes on grants and OAuth consent.
  */
+@VeridgerKind("INT")
 @AdminTest
 @TestPropertySource(properties = "ledger.admin.oauth.enabled=true")
 class WorkRulesWebTest {
@@ -107,6 +110,7 @@ class WorkRulesWebTest {
     @TempDir
     private Path work;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7936")
     @Test
     @DisplayName("AC1 & AC2: owner adds 2 rules and publishes with RULE_PUBLISH audit; preview diff matches revision diff, NO_CHANGE disabled, VERSION_CONFLICT blocks stale publish")
     void ac1And2_addPublishPreviewConflictAndNoChange() throws Exception {
@@ -174,6 +178,7 @@ class WorkRulesWebTest {
                 .andExpect(status().isConflict());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7937")
     @Test
     @DisplayName("AC3 & AC4: proposal ACCEPT stages draft without bumping rev, REJECT requires reason, and XSS script payload never executes in headless browser")
     void ac3And4_proposalsAndHeadlessXssSafety() throws Exception {
@@ -226,6 +231,7 @@ class WorkRulesWebTest {
                 .andExpect(redirectedUrl("/projects/" + p.project() + "/rules?tab=proposals"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7938")
     @Test
     @DisplayName("AC5, AC6, AC10: shared set lifecycle, linked projects read-only view, shared-set proposals, and passkey re-auth for global toggle/publish + RULES_LIMIT")
     void ac5_6_10_sharedSetsAndGlobalPasskeyReauth() throws Exception {
@@ -339,6 +345,7 @@ class WorkRulesWebTest {
         assertThat(workRulesRead.findSet(code).allProjects()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7939")
     @Test
     @DisplayName("AC7 & AC8: rules_enforce ACK/CHECK confirmation info + verification_required=N guard, and CHECK owner completion warns & audits without blocking")
     void ac7And8_enforcementGuardAndOwnerCheckOverride() throws Exception {
@@ -400,6 +407,7 @@ class WorkRulesWebTest {
         assertThat(overrideAudits).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7940")
     @Test
     @DisplayName("AC11: delegated publish badge, proposal decider, Owner decision/Stale proposal badges, and revert drafts confirmation count")
     void ac11_delegatedPublishRevisionsBadgesAndRevert() throws Exception {
@@ -477,6 +485,7 @@ class WorkRulesWebTest {
         assertThat(workRulesRead.draftsOfSet(projectSet.setCode())).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7941")
     @Test
     @DisplayName("Unauthenticated access refused, populated work-rules screens pass all 9 viewports with zero document and table-wrap overflow, the author preset leaves out verify/test_review/rule_publish/rule_propose, and OAuth consent supports scope presets and warnings")
     void ac9And12_authzNineViewportsAndSensitiveScopeWarnings() throws Exception {

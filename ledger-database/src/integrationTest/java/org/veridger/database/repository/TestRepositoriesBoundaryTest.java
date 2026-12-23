@@ -13,6 +13,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
@@ -35,6 +37,7 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.Sha256;
 
+@VeridgerKind("INT")
 @DatabaseTest
 class TestRepositoriesBoundaryTest {
 
@@ -49,6 +52,7 @@ class TestRepositoriesBoundaryTest {
         seed = new Seed(ctx);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-5573")
     @Test
     void testCaseRunScopeWaiverIngestAndMilestonePinRepositoriesCoverAllQueryAndGuardBranches() {
         Project project = seed.project();
@@ -264,6 +268,7 @@ class TestRepositoriesBoundaryTest {
                 .isInstanceOf(org.veridger.domain.error.ValidationException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0045")
     @Test
     void projectAttrRepositoryCoversStaleUpdateInUseAndCountByMainCodeWithAllowedProjects() {
         Project p1 = seed.project();
@@ -291,6 +296,7 @@ class TestRepositoriesBoundaryTest {
         assertThat(scopedCounts.get(null)).isEqualTo(1L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-5574")
     @Test
     void bulkEnabledCasesNonCiStateTrackingAndLinkedSeqBoundariesWorkCleanly() {
         Project project = seed.project();

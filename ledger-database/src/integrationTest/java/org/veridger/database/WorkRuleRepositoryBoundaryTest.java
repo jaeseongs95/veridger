@@ -12,6 +12,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IdAllocator;
@@ -51,12 +53,14 @@ import org.veridger.domain.workrule.WorkRuleSetState;
  * Direct PostgreSQL boundary tests for {@link WorkRuleReadRepository} and {@link WorkRuleMutationRepository},
  * covering zero/missing lookups, conditional lock returns, acknowledgements, waivers, and proposal filters.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 @ExtendWith(LedgerDatabaseExtension.class)
 class WorkRuleRepositoryBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-13T00:00:00Z");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0321")
     @Test
     @DisplayName("WorkRuleReadRepository and WorkRuleMutationRepository handle missing rows, rev-0 guards, acks, waivers, and proposals")
     void readAndMutationRepositoryBoundaries(LedgerTestContext ctx) {

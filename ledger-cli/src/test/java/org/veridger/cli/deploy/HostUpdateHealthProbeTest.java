@@ -23,7 +23,9 @@ import javax.net.ssl.SSLSession;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("UNIT")
 class HostUpdateHealthProbeTest {
 
     private static HttpResponse<InputStream> response(int status, String body) {

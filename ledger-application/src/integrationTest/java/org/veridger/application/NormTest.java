@@ -17,6 +17,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.history.Change;
 import org.veridger.application.history.ChangeSet;
@@ -45,6 +47,7 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 
 /** SVC-NORM-01 to SVC-NORM-05: an empty string is NULL or refused, never stored (SVC-NORM-04 is in the receipt test). */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class NormTest {
 
@@ -136,6 +139,7 @@ class NormTest {
                         .param(param).query(Long.class).single()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8381")
     @ParameterizedTest
     @MethodSource("blankOptionalFields")
     @DisplayName("SVC-NORM-01: a blank optional field is stored as NULL")
@@ -144,6 +148,7 @@ class NormTest {
         assertThat(blank.countNullRows().apply(s, parameter)).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8382")
     @Test
     @DisplayName("SVC-NORM-01: a blank check_ref with a check_result is a validation failure")
     void norm01_resultNeedsAReference(Scenario s) {
@@ -203,6 +208,7 @@ class NormTest {
                                 "          ")), ValidationCode.REASON_INVALID, "reason", ValidationReason.MUST_BE_CHARS_RANGE));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8383")
     @ParameterizedTest
     @MethodSource("blankRequiredFields")
     @DisplayName("SVC-NORM-02 / SVC-CAS-03: a blank required field is refused and named; long descriptive texts that may be empty follow")
@@ -214,6 +220,7 @@ class NormTest {
                 + "WHERE project_id = ?)").param(s.projectId()).query(Long.class).single()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8384")
     @Test
     @DisplayName("SVC-NORM-03: a blank evidence_uri equals none")
     void norm03_blankEvidence(Scenario s) {
@@ -223,6 +230,7 @@ class NormTest {
                 TransitionCode.EVIDENCE_REQUIRED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8385")
     @Test
     @DisplayName("SVC-NORM-05: setting an optional field to blank clears it and the history records [old, null]")
     void norm05_clearing(Scenario s) {

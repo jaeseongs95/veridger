@@ -9,9 +9,11 @@ import java.time.Instant;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.rule.OAuthKeyState;
 
 /** The signing keys of OAuth. */
+@VeridgerKind("UNIT")
 class OAuthSigningKeyTest {
 
     private static final Instant CREATED = Instant.parse("2026-11-01T00:00:00Z");
@@ -21,7 +23,7 @@ class OAuthSigningKeyTest {
     private static final Duration LIFETIME = Duration.ofMinutes(15);
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.OAuthProtocolDomainTest.retiredKeyVerifiesForOneLifetime()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2271")
     @DisplayName("OAP-09: active and verify-only keys verify at any time; a retired key until one token lifetime after its retirement")
     void retiredKeyVerifiesForOneLifetime() {
         OAuthSigningKey active = new OAuthSigningKey("k1", "pk", OAuthKeyState.ACTIVE, CREATED, null);

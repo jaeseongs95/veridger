@@ -31,6 +31,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.ci.CiAuthService;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.gate.WriteGate;
@@ -76,6 +77,7 @@ import org.veridger.domain.value.Reason;
  * rows, and both refuse the same result (each in its own error). The digests keep their bytes, since stored runs and shards hold
  * them.
  */
+@VeridgerKind("UNIT")
 class TestResultRowsTest {
 
     private static final Instant NOW = Instant.parse("2026-12-01T12:00:00Z");

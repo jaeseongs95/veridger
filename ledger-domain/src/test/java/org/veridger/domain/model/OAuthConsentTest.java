@@ -8,8 +8,10 @@ import java.time.Instant;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The pending consents and key requests of OAuth. */
+@VeridgerKind("UNIT")
 class OAuthConsentTest {
 
     private static final Instant T0 = Instant.parse("2026-12-10T10:00:00Z");
@@ -17,7 +19,7 @@ class OAuthConsentTest {
     private static final Instant T_EXP = T0.plusSeconds(3600);
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.CiAndOAuthDomainBoundaryTest.pendingConsentAndKeyRequestBoundaries()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2091")
     @DisplayName("OAuthPendingConsent and OAuthKeyRequest distinguish live/pending from expired/consumed/fulfilled")
     void pendingConsentAndKeyRequestBoundaries() {
         OAuthPendingConsent live = new OAuthPendingConsent("ocn_1", "oc_1", "passkey:owner",

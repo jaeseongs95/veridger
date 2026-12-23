@@ -20,12 +20,16 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.util.unit.DataSize;
 import org.springframework.web.servlet.HandlerExceptionResolver;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Admin RequestSizeFilter enforces maxRequestSize on unknown-length bodies even without Transfer-Encoding.
  */
+@VeridgerKind("UNIT")
 class RequestSizeFilterUnknownLengthTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0223")
     @Test
     @DisplayName("admin filter refuses unknown Content-Length without Transfer-Encoding exceeding maxBytes with PAYLOAD_TOO_LARGE")
     void adminUnknownLengthWithoutTransferEncodingRefused() throws Exception {

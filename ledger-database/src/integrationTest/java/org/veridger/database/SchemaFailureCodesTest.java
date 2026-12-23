@@ -28,6 +28,8 @@ import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.MigrationDataCheckRepository;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SessionClockRepository;
@@ -51,6 +53,7 @@ import org.veridger.testing.database.TestSchemaServices;
  * SchemaHistoryTest, DatabaseEncodingTest, GrantTemplateTest, JvmZoneTest and TimeZoneTest provoke are not made again, the list of
  * the codes is checked as a whole. No test here reads a message wording.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class SchemaFailureCodesTest {
 
@@ -68,6 +71,7 @@ class SchemaFailureCodesTest {
         return catchThrowableOfType(InfrastructureException.class, call::run);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0299")
     @Test
     @DisplayName("SCH-033: a file with a name that is no version, two files of one version and a gap in the versions are SCHEMA_FILE_NAME_INVALID, SCHEMA_VERSION_DUPLICATE and SCHEMA_VERSION_GAP with the file name, the version and the two versions as arguments")
     void theFilesOfTheSchemaAreRefusedWithTheirCodes(@TempDir Path directory) throws IOException {
@@ -107,6 +111,7 @@ class SchemaFailureCodesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0296")
     @Test
     @DisplayName("SCH-033: a location whose files cannot be read is SCHEMA_FILES_UNREADABLE with the location as its argument and the read failure as its cause")
     void aLocationThatCannotBeReadIsRefusedWithItsCause(@TempDir Path directory) {
@@ -141,6 +146,7 @@ class SchemaFailureCodesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0298")
     @Test
     @DisplayName("SCH-033: a database that cannot be connected to is SCHEMA_DATABASE_UNREACHABLE with no argument and the connection failure as its cause, for the verifier and for the session zone check")
     void aDatabaseThatCannotBeReachedIsRefusedWithItsCause(@TempDir Path directory) throws IOException {
@@ -169,6 +175,7 @@ class SchemaFailureCodesTest {
         assertThat(checked.getCause()).isSameAs(connection);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0300")
     @Test
     @DisplayName("SCH-033: a session whose clock gives no value is SESSION_CLOCK_UNREADABLE with no argument")
     void aSessionClockWithoutAValueIsRefused() {
@@ -206,6 +213,7 @@ class SchemaFailureCodesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0295")
     @Test
     @DisplayName("SCH-033: a history table that cannot be created and is not there afterwards is SCHEMA_HISTORY_NOT_CREATED with no argument and the failure of the creation as its cause")
     void aHistoryTableThatCannotBeCreatedIsRefusedWithItsCause(Databases databases, @TempDir Path directory)
@@ -237,6 +245,7 @@ class SchemaFailureCodesTest {
         return bundle.stringPropertyNames().stream().sorted().toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0297")
     @Test
     @DisplayName("SCH-033: the codes of the migrator, the verifier, the grant applier and the UTC check are the SCHEMA codes and the two zone codes and the clock code of the domain module, and every one has its message in both languages")
     void everyCodeOfTheSchemaFailuresHasItsMessageInBothLanguages() throws IOException {

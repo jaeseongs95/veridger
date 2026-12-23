@@ -17,11 +17,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.install.HookInstallEnvironment.SmokeResult;
 import org.veridger.hook.install.SystemHookAutostart.CommandOutput;
 import org.veridger.testing.ChildJvm;
 
 /** The process boundary of the installer against real child processes. */
+@VeridgerKind("CLI")
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 class SystemHookAutostartProcessTest {
 

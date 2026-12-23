@@ -16,6 +16,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
@@ -43,6 +45,7 @@ import org.veridger.domain.value.IssueId;
 import tools.jackson.databind.json.JsonMapper;
 
 /** SVC-CAS-01 to SVC-CAS-16: observed cases under an issue. */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class CaseTest {
 
@@ -58,6 +61,7 @@ class CaseTest {
         return s.bean(IssueCaseRepository.class).findByIssueIdOrderById(IssueId.of(issue));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8129")
     @Test
     @DisplayName("SVC-CAS-01: a case keeps every field and the result carries contract keys")
     void cas01_fullCase(Scenario s) {
@@ -78,6 +82,7 @@ class CaseTest {
                 "author", "login"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8130")
     @Test
     @DisplayName("SVC-CAS-02: one CREATE history row of the case without before_data")
     void cas02_history(Scenario s) {
@@ -91,6 +96,7 @@ class CaseTest {
         assertThat(rows.getFirst().beforeData()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8131")
     @Test
     @DisplayName("SVC-CAS-04/05: an issue that is not there and one of a project without any grant are answered alike")
     void cas04_05_authAndNotFound(Scenario s) {
@@ -99,6 +105,7 @@ class CaseTest {
         Expect.fails(() -> record(s, Scenario.AUTHOR, observeSeen(s.issueId(9))), LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8132")
     @Test
     @DisplayName("SVC-CAS-06/07: replay vs operation conflict")
     void cas06_07_replayAndConflict(Scenario s) {
@@ -113,6 +120,7 @@ class CaseTest {
                 Scenario.REASON, null, null, null)), ConflictCode.OPERATION_CONFLICT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8133")
     @Test
     @DisplayName("SVC-CAS-08/10/11/15: merged issue refusal, batch cases, batch rollback on merged, and case correction")
     void cas08_10_11_15_mergedBatchAndCorrect(Scenario s) {
@@ -172,6 +180,7 @@ class CaseTest {
                         refusal("observed_at", ValidationReason.MUST_BE_ISO_8601_INSTANT)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8134")
     @ParameterizedTest
     @MethodSource("limits")
     @DisplayName("SVC-CAS-16: field limits of a case")

@@ -31,6 +31,7 @@ import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.testing.TestOwners;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -41,6 +42,7 @@ import tools.jackson.databind.json.JsonMapper;
  * session. The hook jar signs {@code _hostAttestation} with the host key and denies any {@code _hostAttestation} that the
  * model supplies. The MCP Java SDK client sends exactly what the hook returned.
  */
+@VeridgerKind("E2E")
 @McpServerTest
 class HookRoundTripTest {
 

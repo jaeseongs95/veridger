@@ -18,6 +18,8 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.workrule.WorkRuleModels;
 import org.veridger.application.workrule.WorkRuleNoticeService;
 import org.veridger.application.write.WriteStatus;
@@ -33,6 +35,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Boundary tests for {@link WorkRuleOutputs} DTO mapping, the lists that its JSON leaves out, and
  * {@link WorkRuleNoticeEnricher} fallback/argument-extraction paths.
  */
+@VeridgerKind("UNIT")
 class WorkRuleOutputsAndEnricherBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-13T00:00:00Z");
@@ -47,6 +50,7 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6768")
     @Test
     @DisplayName("WorkRuleOutputs reads a list that the JSON leaves out as empty, maps RuleChangePair, nullable draft/proposal enums, and empty notices/checks")
     void workRuleOutputsNullNormalizationAndMappings() {
@@ -141,6 +145,7 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
                 200, 0, 65536, List.of(retireProp), true);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6769")
     @Test
     @DisplayName("WorkRuleNoticeEnricher handles unknown Noticeable, null arguments, non-Map batch ops, and blank/zero hint filters")
     void noticeEnricherFallbackAndArgumentBoundaries() {

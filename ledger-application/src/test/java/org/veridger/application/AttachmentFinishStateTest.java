@@ -12,6 +12,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.application.attachment.SegmentCipher;
 import org.veridger.application.support.StoreFixture;
@@ -26,6 +28,7 @@ import org.veridger.domain.value.StorageKey;
  * guard that the finish sets. No operating system is asked for: the bit is changed with {@code java.io.File}, which works on every file
  * system the JDK supports.
  */
+@VeridgerKind("UNIT")
 class AttachmentFinishStateTest {
 
     private static final byte[] FIRST = "the first chunk of a review report ".getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -62,6 +65,7 @@ class AttachmentFinishStateTest {
         return new Appended(key, stored, plain);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1625")
     @Test
     @DisplayName("ATA-028 / ATA-038: a file whose permission bit says read only but whose row says STAGING and that has no end segment is still open: the finish closes it")
     void aReadOnlyBitDoesNotCloseAFileThatHasNoEndSegment() throws IOException {
@@ -79,6 +83,7 @@ class AttachmentFinishStateTest {
         assertThat(page.totalSize()).isEqualTo(up.plain().length);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1626")
     @Test
     @DisplayName("ATA-028 / ATA-038: a writable file that has the valid end segment is closed: a repeated finish appends nothing and a chunk is refused")
     void aWritableBitDoesNotOpenAFileThatHasTheEndSegment() throws IOException {
@@ -113,6 +118,7 @@ class AttachmentFinishStateTest {
         assertThat(Files.readAllBytes(file)).isEqualTo(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1624")
     @Test
     @DisplayName("ATA-028 / ATA-038: a tail that is not the end segment is ARTIFACT_INCOMPLETE whatever the bit says, and the bytes stay")
     void aTailThatIsNoEndSegmentIsIncompleteWhateverTheBitSays() throws IOException {

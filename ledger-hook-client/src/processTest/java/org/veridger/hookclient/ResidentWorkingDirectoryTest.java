@@ -12,13 +12,17 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The resident program runs in the temporary folder of the system, never in the working directory of the client: a host starts
  * the client in the directory of the user's project, which can hold settings files of its own.
  */
+@VeridgerKind("CLI")
 class ResidentWorkingDirectoryTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1445")
     @Test
     @DisplayName("HEI-09 / WCL-19 the launcher starts the resident program with the temporary folder of the client environment as its working directory, not the working directory of the client")
     void theProgramRunsInTheTemporaryFolder(@TempDir Path dir) throws Exception {

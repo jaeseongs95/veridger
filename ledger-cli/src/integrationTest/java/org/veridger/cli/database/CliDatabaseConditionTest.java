@@ -29,6 +29,8 @@ import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.env.CommandLinePropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * CLI-PRN-08 (plan 5): the condition that gives the CLI its database beans, in an {@code ApplicationContextRunner} with a bean
@@ -36,6 +38,7 @@ import org.springframework.core.env.CommandLinePropertySource;
  * registration is a real one: the PostgreSQL driver jar of the test database, checked by the registrar of the product.
  * The first operand is what Boot's command line property source calls {@code nonOptionArgs}.
  */
+@VeridgerKind("INT")
 class CliDatabaseConditionTest {
 
     @Configuration(proxyBeanMethods = false)
@@ -84,6 +87,7 @@ class CliDatabaseConditionTest {
                 "ledger.jdbc.driver.registered-at=" + registration.registeredAt());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9123")
     @Test
     @DisplayName("CLI-PRN-08 no driver registered: no database bean, whichever command is run")
     void noDriver() {
@@ -91,6 +95,7 @@ class CliDatabaseConditionTest {
         runner("project-add").run(context -> assertThat(context).doesNotHaveBean("databaseBean"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9124")
     @Test
     @DisplayName("CLI-PRN-08 a usable registration and a command that uses the database: the bean exists")
     void registeredAndDatabaseCommand() {
@@ -98,6 +103,7 @@ class CliDatabaseConditionTest {
         registered("grant").run(context -> assertThat(context).hasBean("databaseBean"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9125")
     @Test
     @DisplayName("an operand that holds ${...} as text (the name of a code) does not stop the condition: the command is still a database command and the bean exists")
     void anOperandWithAPlaceholderIsText() {
@@ -105,6 +111,7 @@ class CliDatabaseConditionTest {
                 .run(context -> assertThat(context).hasNotFailed().hasBean("databaseBean"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9126")
     @Test
     @DisplayName("CLI-PRN-08 a usable registration and a command that does not use the database (secret-set, token-generate, render-deploy ...): no bean, so such a command runs when the database is down")
     void registeredAndCommandWithoutDatabase() {
@@ -159,6 +166,7 @@ class CliDatabaseConditionTest {
         assertThat(jar.loads()).as("the failed load was not tried again").hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9127")
     @Test
     @DisplayName("CLI-PRN-08 a registered jar that was changed after the registration (another digest): no bean and the context still starts (the warning names the problem)")
     void changedJar() throws Exception {

@@ -8,6 +8,8 @@ import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.AdrReadService;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.write.BatchResult;
@@ -19,10 +21,12 @@ import org.veridger.application.write.WriteStatus;
  * among the results of a batch (no batch operation writes a record today; the result type of the application is closed, so
  * the mapping must hold for it).
  */
+@VeridgerKind("UNIT")
 class AdrOutputsTest {
 
     private static final Instant T0 = Instant.parse("2026-12-01T00:00:00Z");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6767")
     @Test
     @DisplayName("ADR-44: a detail keeps its links on the wire, and a record write in a batch result is a saved item whose author and login are the batch's")
     void theWireRecordsKeepTheValues() {

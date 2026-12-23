@@ -32,6 +32,8 @@ import org.junit.jupiter.api.function.Executable;
 import org.springframework.stereotype.Component;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.database.LedgerRefusals;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.testing.ArchitectureRules;
@@ -40,10 +42,12 @@ import org.veridger.testing.SourceRules;
 /**
  * Cross-module architecture, exception-seal, component, and boundary rules consolidated in {@code ledger-arch-checks}.
  */
+@VeridgerKind("UNIT")
 class BoundariesAndExceptionsTest {
 
     private static final JavaClasses ALL_MAIN = ArchitectureRules.productionClasses("org.veridger");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1720")
     @Test
     @DisplayName("LedgerException hierarchy is closed and sealed")
     void ledgerExceptionIsSealedAndClosed() {
@@ -53,6 +57,7 @@ class BoundariesAndExceptionsTest {
         assertThat(Arrays.stream(permitted)).allMatch(sub -> sub.getPackageName().equals(LedgerException.class.getPackageName()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1721")
     @Test
     @DisplayName("Deleted ServiceAccountAccess wrapper is absent and ServicePrincipalAcl lives in ledger-files")
     void noServiceAccountAccessWrapperAnywhere() {
@@ -61,6 +66,7 @@ class BoundariesAndExceptionsTest {
                 .check(ALL_MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1717")
     @Test
     @DisplayName("LedgerRefusals is a Spring @Component bean with non-static translate")
     void ledgerRefusalsIsComponentWithoutStaticTranslate() {
@@ -76,6 +82,7 @@ class BoundariesAndExceptionsTest {
                 .check(ALL_MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1718")
     @Test
     @DisplayName("@Transactional is confined to @Service classes")
     void transactionalOnlyOnServices() {
@@ -87,6 +94,7 @@ class BoundariesAndExceptionsTest {
                 .check(ALL_MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1719")
     @Test
     @DisplayName("Core, release, domain, database, application, web and hook-client modules stay free of reverse downstream dependencies")
     void pureModulesDependOnNoDownstreamOrSpring() {
@@ -129,6 +137,7 @@ class BoundariesAndExceptionsTest {
                 .check(ALL_MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6031")
     @Test
     @DisplayName("No production class calls symlink-following Files.setOwner or Files.setPosixFilePermissions")
     void noSymlinkFollowingOwnerOrPosixMutators() {
@@ -184,6 +193,7 @@ class BoundariesAndExceptionsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1722")
     @Test
     @DisplayName("JNA is used only by the package-private boundary classes WindowsAccountNames, WindowsPinnedDirectory and WindowsIsolatedProcess, reached only by WellKnownAccounts, PinnedDirectory and ResidentLauncher respectively, and the foreign function API is absent")
     void theOperatingSystemIsCalledFromOneBoundaryClass() {
@@ -208,6 +218,7 @@ class BoundariesAndExceptionsTest {
                 .should().dependOnClassesThat().haveNameMatching(processBoundary).check(ALL_MAIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6032")
     @Test
     @DisplayName("Repository-wide ARC-033: no operating system detection in any module main or test sources or adapters, and file system capabilities are probed in ledger-files only")
     void repositoryWideOsNeutralityAndFileCapabilityBoundary() throws java.io.IOException {

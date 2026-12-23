@@ -12,10 +12,13 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaProperties;
 
 /** the installed schema version comes from the bundled schema files, wherever they are configured to be. */
+@VeridgerKind("INT")
 class BundledSchemaVersionTest {
 
     @EnableConfigurationProperties(SchemaProperties.class)
@@ -25,6 +28,7 @@ class BundledSchemaVersionTest {
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withUserConfiguration(BundledSchemaVersion.class);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7949")
     @Test
     @DisplayName("UPD-SCH-03: with no schema settings the version is the newest file of the default location")
     void defaultLocation() {
@@ -33,6 +37,7 @@ class BundledSchemaVersionTest {
                 .isEqualTo(files.getLast().version()).isGreaterThanOrEqualTo(25));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7950")
     @Test
     @DisplayName("UPD-SCH-04: ledger.schema.location moves the files it reads; an empty location gives 0")
     void configuredLocation(@TempDir Path dir) throws Exception {

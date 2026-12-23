@@ -24,6 +24,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.slf4j.LoggerFactory;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
@@ -52,6 +54,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * that names clients, token families, authors and actors, and never a token, an authorization code, a handoff or a client
  * secret.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthOperationsLogTest {
 
@@ -62,6 +65,7 @@ class OAuthOperationsLogTest {
     private static final TokenPolicy POLICY = new TokenPolicy(ISSUER, RESOURCE, Duration.ofMinutes(15), Duration.ofDays(30));
     private static final String VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-operations-log";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8446")
     @Test
     @DisplayName("OAW-19: registration, issue, refresh, refresh-token reuse, code replay, RFC 7009, owner and client revocation "
             + "are logged with their client and family IDs at INFO, DEBUG and WARN; no line carries a token, a code, a "

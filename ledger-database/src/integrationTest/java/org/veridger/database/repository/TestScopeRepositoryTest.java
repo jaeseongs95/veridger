@@ -12,6 +12,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.TestScopeRepository.Owner;
 import org.veridger.database.repository.TestScopeRepository.Selector;
 import org.veridger.database.support.DatabaseTest;
@@ -24,6 +26,7 @@ import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestSelectorMode;
 
 /** The test scope of an issue or a task: its selectors and the test cases they select, kept per milestone. */
+@VeridgerKind("INT")
 @DatabaseTest
 class TestScopeRepositoryTest {
 
@@ -55,6 +58,7 @@ class TestScopeRepositoryTest {
         return new Selector(project, owner.entity(), owner.id(), number, milestone, mode, kind, pattern, "user:owner", T0);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7476")
     @Test
     @DisplayName("the selectors of an owner read back whole in their order; the next number follows the highest one, 1 without any; "
             + "a selector is removed by its number once")
@@ -82,6 +86,7 @@ class TestScopeRepositoryTest {
         assertThat(scopes.selectors(issue)).containsExactly(second);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7477")
     @Test
     @DisplayName("the members of an owner are replaced as a whole, in case order; an empty set leaves none; a member is added once and "
             + "removed by its case")
@@ -110,6 +115,7 @@ class TestScopeRepositoryTest {
         assertThat(scopes.memberCount(issue)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7478")
     @Test
     @DisplayName("the members of an owner are paged after a case, at most as many as asked for")
     void membersArePaged() {
@@ -145,6 +151,7 @@ class TestScopeRepositoryTest {
                 + "ORDER BY case_id").param(task.id()).query((rs, _) -> rs.getString(1)).list();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7479")
     @Test
     @DisplayName("the owners of a case are found in the project, at most as many as asked for, and in a milestone; the members of a "
             + "milestone are grouped by owner")
@@ -163,6 +170,7 @@ class TestScopeRepositoryTest {
         assertThat(scopes.membersOfMilestone(later)).containsExactly(entry(task, Set.of(ids.get(0))));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7480")
     @Test
     @DisplayName("a case leaves the scopes of one milestone, or every scope of its project")
     void aCaseLeavesTheScopes() {

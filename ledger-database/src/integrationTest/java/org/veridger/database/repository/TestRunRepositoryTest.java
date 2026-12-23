@@ -19,6 +19,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.TestRunRepository.CaseResult;
 import org.veridger.database.repository.TestRunRepository.Result;
 import org.veridger.database.repository.TestRunRepository.Run;
@@ -37,6 +39,7 @@ import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.value.Sha256;
 
 /** The test runs of a milestone, their shards and results, the latest state of each case and the summary of the milestone, as they are listed and paged. */
+@VeridgerKind("INT")
 @DatabaseTest
 class TestRunRepositoryTest {
 
@@ -108,6 +111,7 @@ class TestRunRepositoryTest {
         return new Result(cases.get(caseIndex), 1, outcome, false, 1, 10L, outcome == TestOutcome.PASS ? null : "it broke");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7470")
     @Test
     @DisplayName("a run is found by its key; a page of runs is the newest first, before a run number, filtered by milestone, state and "
             + "source")
@@ -130,6 +134,7 @@ class TestRunRepositoryTest {
                 .containsExactly(1L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7471")
     @Test
     @DisplayName("the shards of a run are recorded once each and listed in their order with their hash and row count")
     void shardsOfARun() {
@@ -257,6 +262,7 @@ class TestRunRepositoryTest {
         assertThat(expected.partCount()).isEqualTo(3);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7472")
     @Test
     @DisplayName("a page of results is in case order after a case, filtered to the unmet ones, to one outcome, or to a text in the id, "
             + "title or purpose of the case, the text taken literally")
@@ -283,6 +289,7 @@ class TestRunRepositoryTest {
                 .containsExactly(cases.get(1));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7473")
     @Test
     @DisplayName("the published results of a case across the milestones of a project are the newest run first, before a run number; "
             + "an unpublished run is not among them")
@@ -392,6 +399,7 @@ class TestRunRepositoryTest {
         assertThat(runs.countedStates(project, later)).containsOnlyKeys(cases.get(0));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7475")
     @Test
     @DisplayName("putting the summary of a milestone writes it when it is missing and otherwise replaces its counts and bumps its "
             + "version")

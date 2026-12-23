@@ -16,6 +16,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
 import org.veridger.cli.support.EnglishMessages;
@@ -30,6 +32,7 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code attachments-download} transfers the original over HTTP with the signed ticket of the plan and nothing else: no MCP
  * connection, no bearer token, no browser sign-in. The size and the SHA-256 of the plan are checked before the file appears.
  */
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class AttachmentsDownloadCommandTest {
 
@@ -41,6 +44,7 @@ class AttachmentsDownloadCommandTest {
 
     private final JsonMapper mapper = JsonMapper.builder().build();
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8922")
     @DisplayName("ATA-046: saves the verified original with the ticket alone")
     @ParameterizedTest(name = "url path={0}")
     @ValueSource(strings = {"", "/", "/mcp"})
@@ -71,6 +75,7 @@ class AttachmentsDownloadCommandTest {
         CORRUPT, SHORT, LONG
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8923")
     @DisplayName("ATA-046: a download with the wrong bytes leaves no file and prints nothing of the payload")
     @ParameterizedTest
     @EnumSource(Failure.class)
@@ -90,6 +95,7 @@ class AttachmentsDownloadCommandTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8924")
     @DisplayName("ATA-046: a refused download names the status and never follows a redirect")
     @Test
     void aRefusedDownloadNamesTheStatusAndNeverFollowsARedirect(Cli cli) throws Exception {
@@ -109,6 +115,7 @@ class AttachmentsDownloadCommandTest {
         assertNothingLeftBehind(target);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8925")
     @DisplayName("CMP-11: every download names the version of ledger-cli; a server of another major version that refuses it is CLIENT_VERSION_UNSUPPORTED with the address, the version of ledger-cli and the major version of the server")
     @Test
     void aServerOfAnotherMajorVersionIsToldAsSuch(Cli cli) throws Exception {
@@ -134,6 +141,7 @@ class AttachmentsDownloadCommandTest {
         assertNothingLeftBehind(target);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8926")
     @DisplayName("ATA-046: a server failure or an unreachable server is a failed transfer")
     @Test
     void aServerFailureOrAnUnreachableServerIsAFailedTransfer(Cli cli) throws Exception {
@@ -152,6 +160,7 @@ class AttachmentsDownloadCommandTest {
         assertNothingLeftBehind(target);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8927")
     @Test
     void aConnectionThatEndsBeforeTheDeclaredLengthIsAFailedTransferThatLeavesNoFile(Cli cli) throws Exception {
         Path plan = plan();
@@ -163,6 +172,7 @@ class AttachmentsDownloadCommandTest {
         assertNothingLeftBehind(target);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8928")
     @DisplayName("ATA-046: an oauth option and an unusable url are refused")
     @Test
     void anOauthOptionAndAnUnusableUrlAreRefused(Cli cli) throws Exception {
@@ -199,6 +209,7 @@ class AttachmentsDownloadCommandTest {
         assertThat(directory.resolve("original.txt")).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8929")
     @Test
     void withoutAnUrlTheLocalServerIsTried(Cli cli) throws Exception {
         Path plan = plan();
@@ -211,6 +222,7 @@ class AttachmentsDownloadCommandTest {
         assertThat(target).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8930")
     @Test
     void rejectsMalformedPlansAndUnexpectedOperands(Cli cli) throws Exception {
         Path target = directory.resolve("original.txt");

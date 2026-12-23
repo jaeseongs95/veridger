@@ -15,6 +15,8 @@ import org.veridger.application.support.Uploads;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
 import org.springframework.test.context.TestPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ATA-042, design test 20 (edition 9): the attachment budget counts the declared sizes of the open uploads too. With
@@ -22,6 +24,7 @@ import org.springframework.test.context.TestPropertySource;
  * over the budget) is refused with ARTIFACT_LIMIT and {@code details.limit} {@code attachment-budget}; a new upload of 1 KiB (exactly the
  * budget) still fits; what is kept still reads. (The staging budget has its own value, so that this test has a context of its own.)
  */
+@VeridgerKind("INT")
 @AttachmentContext
 @TestPropertySource(properties = {"ledger.attachments.max-file-bytes=2KB", "ledger.attachments.staging-budget-bytes=3KB",
         "ledger.attachments.attachment-budget-bytes=4KB"})
@@ -29,6 +32,7 @@ class AttachmentOpenBudgetTest {
 
     private static final int KIB = 1024;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8030")
     @Test
     @DisplayName("ATA-042: kept 2 KiB + an open upload of 1 KiB + a new begin of 2 KiB is over the attachment budget of 4 KiB: ARTIFACT_LIMIT (attachment-budget); a begin of 1 KiB fits")
     void ata042_theBudgetCountsTheOpenUploads(Scenario s) {

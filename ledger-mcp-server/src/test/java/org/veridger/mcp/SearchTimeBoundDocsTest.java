@@ -13,12 +13,15 @@ import java.util.Properties;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * the texts the model reads say that a creation time bound of {@code ledger_search} leaves the criteria out (a
  * criterion has no creation time), in the description of the tool and in the two parameters, in both languages. The search
  * itself answers an empty page without a notice for criteria only with a bound; the rule is what the texts must tell.
  */
+@VeridgerKind("UNIT")
 class SearchTimeBoundDocsTest {
 
     private static Properties bundle(String name) throws IOException {
@@ -30,6 +33,7 @@ class SearchTimeBoundDocsTest {
         return properties;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6586")
     @ParameterizedTest
     @CsvSource({
         "mcp.properties,tool.ledger_search,no creation time",

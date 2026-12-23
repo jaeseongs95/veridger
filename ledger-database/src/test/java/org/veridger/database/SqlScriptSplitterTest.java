@@ -12,6 +12,8 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.SqlScriptSplitter;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -21,8 +23,10 @@ import org.veridger.domain.error.InfrastructureException;
  * the migration runs and the import of an older ledger runs again. It is no wider than the constructs of the files (comments,
  * strings, quoted names) and every one of them is held here.
  */
+@VeridgerKind("UNIT")
 class SqlScriptSplitterTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6509")
     @Test
     @DisplayName("splitter: statements end at the semicolon, in the order of the script, with the white space inside a "
             + "statement kept and none around it; the last statement needs no semicolon, and empty pieces are no statements")
@@ -33,6 +37,7 @@ class SqlScriptSplitterTest {
         assertThat(SqlScriptSplitter.split(" \n ; ;\n")).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6510")
     @Test
     @DisplayName("splitter: a comment is dropped with the semicolons in it, a whole-line one and one after a statement, and a "
             + "script of comments only has no statement")
@@ -43,6 +48,7 @@ class SqlScriptSplitterTest {
         assertThat(SqlScriptSplitter.split("SELECT 1 -- no newline at the end; of the script")).containsExactly("SELECT 1");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6511")
     @Test
     @DisplayName("splitter: a block comment is dropped with the semicolons in it and leaves a space where it was; it does not nest")
     void aBlockCommentHidesItsSemicolons() {
@@ -52,6 +58,7 @@ class SqlScriptSplitterTest {
         assertThat(SqlScriptSplitter.split("/* a /* b */ SELECT 1; */ SELECT 2")).containsExactly("SELECT 1", "*/ SELECT 2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6512")
     @Test
     @DisplayName("splitter: a semicolon, two hyphens or a comment mark inside a string or a quoted name is text, and a doubled "
             + "quote does not end the string")
@@ -66,6 +73,7 @@ class SqlScriptSplitterTest {
         assertThat(SqlScriptSplitter.split("SELECT 'a'''; SELECT 2")).containsExactly("SELECT 'a'''", "SELECT 2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6513")
     @Test
     @DisplayName("splitter: a string, a quoted name or a block comment that is not closed is refused with the line where it "
             + "opens, never read to the end of the script as one statement")
@@ -80,6 +88,7 @@ class SqlScriptSplitterTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6514")
     @Test
     @DisplayName("splitter: the schema file of the owner key reads as one ALTER, the fill statements and one CREATE INDEX, "
             + "although its comments hold semicolons")

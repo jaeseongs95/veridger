@@ -13,11 +13,13 @@ import static org.mockito.Mockito.when;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
 /** What {@link IdentifierComparison#require} refuses from the two answers of the database (asked of PostgreSQL in IdentifierComparisonTest). */
+@VeridgerKind("UNIT")
 class IdentifierComparisonRefusalTest {
 
     @Test

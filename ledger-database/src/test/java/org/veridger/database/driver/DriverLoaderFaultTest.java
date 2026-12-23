@@ -20,6 +20,8 @@ import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.testing.files.FaultFileSystem;
@@ -30,6 +32,7 @@ import org.veridger.testing.files.FaultFileSystem.Operation;
  * file system ({@link FaultFileSystem}) or made with real folders: each failure is DRIVER_INVALID naming what went
  * wrong, the jar is never loaded and no private copy of it is left behind.
  */
+@VeridgerKind("UNIT")
 class DriverLoaderFaultTest {
 
     private static final String DRIVER = "org.veridger.database.fake.FakeDriverA";
@@ -60,6 +63,7 @@ class DriverLoaderFaultTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6517")
     @Test
     @DisplayName("OCV-23: a jar that cannot be read (not readable, a read that fails, a file that is no regular file once opened) is DRIVER_INVALID naming the jar, and no private copy is left")
     void aJarThatCannotBeReadIsInvalid() throws IOException {
@@ -87,6 +91,7 @@ class DriverLoaderFaultTest {
         assertThat(filesIn(copies)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6518")
     @Test
     @DisplayName("OCV-24: a private copy that cannot be made (its folder is gone) or cannot be written is DRIVER_INVALID saying so; the jar is unchanged and no copy is left")
     void aPrivateCopyThatCannotBeMadeIsInvalid() throws IOException {

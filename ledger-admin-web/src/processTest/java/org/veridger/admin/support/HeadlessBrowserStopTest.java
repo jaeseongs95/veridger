@@ -19,18 +19,22 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The stop of the process tree of a run, on processes of the test: each says when it was started, ends when it is stopped (or
  * never), may start a process as it is stopped, and counts how often it was stopped and how often its children were read. The
  * clock of the stop gives the next second each time a process is seen to end, so the outcome does not depend on timing.
  */
+@VeridgerKind("CLI")
 class HeadlessBrowserStopTest {
 
     /** The moment the clock of the stop starts from; every process of the test is dated against it. */
     private static final Instant ZERO = Instant.parse("2000-01-01T00:00:00Z");
     private static final Duration GRACE = Duration.ofMillis(200);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1325")
     @Test
     @DisplayName("PRT-01: a child whose start comes after its parent was seen to end is left alone, also when it shows up "
             + "under a parent that ended in an earlier round; the children of each ended process are read once")
@@ -59,6 +63,7 @@ class HeadlessBrowserStopTest {
                 .containsExactly(1, 1, 1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1326")
     @Test
     @DisplayName("PRT-02: each process of a round is read against the moment it was seen to end itself, not the end of the "
             + "last process of the round: a process started between the two is left alone, an older child is stopped")
@@ -80,6 +85,7 @@ class HeadlessBrowserStopTest {
         assertThat(List.of(first.reads, second.reads, older.reads)).containsExactly(1, 1, 1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1327")
     @Test
     @DisplayName("PRT-03: a process that is still alive when the grace has passed is a failure of the stop that names it, not "
             + "a stopped process; the other processes are still stopped and the children of the live one are not read")
@@ -104,6 +110,7 @@ class HeadlessBrowserStopTest {
         assertThat(child.isAlive()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1328")
     @Test
     @DisplayName("PRT-04: a child whose start cannot be read is left alone")
     void prt04_aChildWithoutAStartIsLeftAlone() throws IOException {
@@ -117,6 +124,7 @@ class HeadlessBrowserStopTest {
         assertThat(unknown.stops).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1329")
     @Test
     @DisplayName("PRT-05: a tree that starts a new process each time one of it is stopped is a failure after 100 rounds")
     void prt05_aTreeThatNeverStopsStartingIsAFailure() {
@@ -129,6 +137,7 @@ class HeadlessBrowserStopTest {
         assertThat(first.stops).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1330")
     @Test
     @DisplayName("PRT-06: a process of the tree is added once, and what it holds is seen to end once")
     void prt06_aProcessIsAddedOnce() {
@@ -143,6 +152,7 @@ class HeadlessBrowserStopTest {
         assertThat(tree.contains(new FakeProcess(at(0)))).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1317")
     @Test
     @DisplayName("PRT-07: a pre-existing process whose exited parent id was reused on Windows, and its newer descendants, "
             + "are left alone while a real child started within the parent's lifetime is stopped")
@@ -167,6 +177,7 @@ class HeadlessBrowserStopTest {
         assertThat(preExistingChild.isAlive()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1318")
     @Test
     @DisplayName("PRT-08: the current JVM, its ancestors, and descendants behind a protected process are never stopped")
     void prt08_protectedProcessAndItsDescendantsAreNeverStopped() throws IOException {

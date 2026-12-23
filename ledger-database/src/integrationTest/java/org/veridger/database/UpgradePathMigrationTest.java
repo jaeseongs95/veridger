@@ -23,6 +23,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
 import org.veridger.database.repository.SchemaHistoryRepository.Row;
 import org.veridger.database.schema.MigrationFile;
@@ -48,6 +50,7 @@ import org.veridger.testing.database.TestSchemaServices;
  * of this major version and a new database are migrated. The older databases are made on the PostgreSQL of the test PC by the
  * shipped files of their releases (the files up to their last schema version) with a row of data each.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class UpgradePathMigrationTest {
 
@@ -127,6 +130,7 @@ class UpgradePathMigrationTest {
                 .query((rs, _) -> rs.getString(1)).list();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9486")
     @ParameterizedTest(name = "a database whose highest schema version is V{0}")
     @ValueSource(ints = {28, 32, 35, 41, 54, 55})
     @DisplayName("CMP-13 a database that a release before the last of the previous major version migrated (12.x V28, 13.x/14.0 V32, 14.2 V35, 15.0.4 V41, 16.0 V54, 16.1 V55) is refused with SCHEMA_UPGRADE_PATH naming its version, 17.0.2 and V56, and nothing is changed: no history row, no table, the data as it was")
@@ -150,6 +154,7 @@ class UpgradePathMigrationTest {
         assertThat(history(schema.dataSource())).isEqualTo(historyBefore);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9487")
     @Test
     @DisplayName("CMP-13 an older database without ledger data (no project) is migrated like a new installation: it holds nothing that the upgrade could carry wrongly")
     void anOlderDatabaseWithoutDataIsMigratedLikeANewOne(Databases databases) {
@@ -161,6 +166,7 @@ class UpgradePathMigrationTest {
         assertThat(TestSchemaServices.history(schema.dataSource()).holdsProject()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9488")
     @Test
     @DisplayName("CMP-14 a database of 17.0.2 (V56 without a release-line mark) is migrated by 18.x to its newest version and keeps its data, and the new versions are recorded as usual")
     void theLastReleaseOfThePreviousMajorIsUpgraded(Databases databases) {
@@ -233,6 +239,7 @@ class UpgradePathMigrationTest {
         assertRefusedBeforeTheLastRelease(schema, "35");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9489")
     @Test
     @DisplayName("CMP-26 an UpgradePath with requireReleaseMark=true rejects a mark whose digest differs, outcome is FAILED, or release line differs")
     void aMarkOfAnotherFormIsNoMark() {
@@ -251,6 +258,7 @@ class UpgradePathMigrationTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9490")
     @Test
     @DisplayName("CMP-26 a database at V35 without ledger data is migrated like a new installation")
     void aV35DatabaseWithoutDataIsMigrated(Databases databases) {
@@ -267,6 +275,7 @@ class UpgradePathMigrationTest {
                         + rs.getInt(2) + "/" + rs.getString(3) + "/" + rs.getString(4) + "/" + rs.getString(5)).list();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9491")
     @Test
     @DisplayName("CMP-14 a database of this major version (at V57) is migrated on; an up-to-date one applies nothing; a new database gets every version")
     void thisMajorVersionAndANewDatabaseAreMigrated(Databases databases) {
@@ -279,6 +288,7 @@ class UpgradePathMigrationTest {
         assertThat(shipped(fresh).migrate()).hasSize(NEWEST);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9492")
     @Test
     @DisplayName("CMP-15 the files of an earlier release (up to V56) still migrate an older database: the check guards the files of this major version only")
     void theFilesOfAnEarlierReleaseAreNotRefused(Databases databases) {
@@ -288,6 +298,7 @@ class UpgradePathMigrationTest {
         assertThat(shipped(schema).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(57, NEWEST).boxed().toList());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9493")
     @Test
     @DisplayName("CMP-16 the rule as a value: no applied version, a run whose newest file is the minimum or below, a database beyond the minimum or at it with the mark of the release, passes; a database below the minimum or at it without the mark is refused only when the run goes beyond it and the database holds data, which is asked only then; FAILED attempts do not count; the path needs a version and a release")
     void theRule() {
@@ -338,6 +349,7 @@ class UpgradePathMigrationTest {
         assertThatThrownBy(() -> new UpgradePath(35, null)).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9494")
     @Test
     @DisplayName("CMP-16 the minimum of this release is the schema version of the last release of 17.x: a shipped file, below the newest one")
     void theMinimumIsAShippedVersionBelowTheNewest() {

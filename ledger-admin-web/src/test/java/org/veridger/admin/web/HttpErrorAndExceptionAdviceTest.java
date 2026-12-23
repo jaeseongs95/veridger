@@ -36,6 +36,8 @@ import org.springframework.web.servlet.DispatcherServlet;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.i18n.AcceptHeaderLocaleResolver;
 import org.thymeleaf.spring6.SpringTemplateEngine;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
@@ -50,6 +52,7 @@ import org.veridger.domain.error.ValidationReason;
  * Verifies {@link HttpErrorCode} status mapping and every representation, recovery, binding, and internal-error
  * branch of {@link AdminHttpExceptionAdvice}.
  */
+@VeridgerKind("UNIT")
 class HttpErrorAndExceptionAdviceTest {
 
     private static final UUID FIXED_TRACE = UUID.fromString("00000000-0000-4000-8000-000000000042");
@@ -73,6 +76,7 @@ class HttpErrorAndExceptionAdviceTest {
         return request;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6001")
     @ParameterizedTest
     @CsvSource({
             "400, VALIDATION_FAILED",
@@ -93,6 +97,7 @@ class HttpErrorAndExceptionAdviceTest {
         assertThat(HttpErrorCode.of(HttpStatusCode.valueOf(statusCode))).isEqualTo(expected);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0322")
     @Test
     @DisplayName("Exception advice binder trims text inputs and converts blank strings to null")
     void adviceBinderTrimsTextAndConvertsBlankToNull() {
@@ -108,6 +113,7 @@ class HttpErrorAndExceptionAdviceTest {
         assertThat(editor.getValue()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0321")
     @Test
     @DisplayName("Exception advice adds trace ids only for server infrastructure failures and handles integrity and unexpected errors")
     void adviceTraceIdIntegrityAndUnexpectedHandlers() {
@@ -144,6 +150,7 @@ class HttpErrorAndExceptionAdviceTest {
                 .containsEntry("traceId", FIXED_TRACE.toString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0323")
     @Test
     @DisplayName("Exception advice handleExceptionInternal adds missing codes, preserves existing properties, and passes non-problem bodies")
     void adviceHandleExceptionInternalCoversProblemAndNonProblemBodies() {
@@ -217,6 +224,7 @@ class HttpErrorAndExceptionAdviceTest {
                 .containsExactlyInAnyOrder(HttpHeaders.ALLOW, HttpHeaders.CONTENT_TYPE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0324")
     @Test
     @DisplayName("Exception advice chooses JSON or HTML error views and applies form recovery field marking rules")
     void adviceRenderNegotiationAndHtmlRecoveryBranches() {

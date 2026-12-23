@@ -7,6 +7,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.McpServerTest;
@@ -22,6 +24,7 @@ import org.veridger.mcp.tool.ReadOutputs;
  * as an unknown value (VALIDATION_FAILED on {@code match} with the allowed values). The re-registration of the catalogue when
  * the revision of the codes moves is {@code CatalogChangeTest}.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class SearchMatchTest {
 
@@ -30,6 +33,7 @@ class SearchMatchTest {
                 .map(ReadOutputs.Hit::id).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0567")
     @Test
     @DisplayName("MCC-PRN-04: the schema of ledger_search offers the match values ANY and ALL")
     void mccPrn04_theSchemaOffersAnyAndAll(McpSession session) {

@@ -12,6 +12,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.CodeListing;
 import org.veridger.mcp.support.Calls;
@@ -24,6 +26,7 @@ import org.veridger.mcp.support.ToolNames;
 import org.veridger.mcp.tool.ReadOutputs.CodeRow;
 
 /** MCW cases about what the write tools declare: names, schemas, enumerations, descriptions. */
+@VeridgerKind("INT")
 @McpServerTest
 class WriteSchemaTest {
 
@@ -34,6 +37,7 @@ class WriteSchemaTest {
         return SchemaView.of(session.mapper(), session.tool(tool).inputSchema());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0578")
     @Test
     @DisplayName("E-01 / E-02 / MCW-001: tools/list holds all 23 write tools and no tool that executes SQL or searches objects")
     void listHoldsTheWriteToolsAndNoSqlTool(McpSession session) {
@@ -43,6 +47,7 @@ class WriteSchemaTest {
                 .noneMatch(name -> name.startsWith("execute_sql") || name.startsWith("search_objects"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0571")
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.ToolNames#write")
     @DisplayName("MCW-002: _hostAttestation is an optional string, author_id, request_id and batch_request_id are not "
@@ -61,6 +66,7 @@ class WriteSchemaTest {
         return ToolNames.write().filter(tool -> !"ledger_whoami".equals(tool) && !"ledger_rule_drafts".equals(tool));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0570")
     @ParameterizedTest(name = "{0}")
     @MethodSource("keyedWriteTools")
     @DisplayName("MCW-002: the twenty-one keyed write tools declare operationKey as a required string, 1..128 characters (ledger_batch: "
@@ -80,6 +86,7 @@ class WriteSchemaTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0574")
     @Test
     @DisplayName("MCW-002: ledger_whoami can scope the reported grants and supports the shared response options")
     void whoamiDeclaresAttestationAndResponseOptions(McpSession session) {
@@ -90,6 +97,7 @@ class WriteSchemaTest {
         assertThat(schema.required()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0580")
     @Test
     @DisplayName("MCW-002 / MCW-PRN-01: no object of a write schema is a map of free keys: since the batch binds the fields "
             + "of a save as the same record as ledger_save, the fields of a batch operation list their keys too")
@@ -102,6 +110,7 @@ class WriteSchemaTest {
         assertThat(withOpenObject).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0576")
     @Test
     void milestoneLinksDeclareTheThreeSupportedRecordKinds(McpSession session) {
         var batch = input(session, "ledger_batch");
@@ -121,6 +130,7 @@ class WriteSchemaTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0573")
     @Test
     @DisplayName("MCW-014: ledger_transition offers the author-channel states only, ledger_review all of them")
     void transitionOffersNoVerificationState(McpSession session) {
@@ -132,6 +142,7 @@ class WriteSchemaTest {
         assertThat(reviewer).contains("VERIFIED", "MET", "NOT_MET");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0579")
     @Test
     @DisplayName("E-16 / MCW-014: sending VERIFIED to ledger_transition is VALIDATION_FAILED naming the allowed states")
     void transitionRefusesVerified(McpSession session, Scenario scenario) {
@@ -246,6 +257,7 @@ class WriteSchemaTest {
         assertThat(kinds).doesNotContain("issue_task [").doesNotContain("criterion_task [");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0575")
     @Test
     void milestoneAssociationIsDiscoverableFromTheCreationTools(McpSession session) {
         assertThat(List.of("ledger_issue_save", "ledger_spec_save", "ledger_task_save", "ledger_criterion_save"))
@@ -254,6 +266,7 @@ class WriteSchemaTest {
         assertThat(session.tool("ledger_batch").description()).contains("op=milestone", "link/unlink existing records");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0582")
     @Test
     @DisplayName("MCW-017: the description of ledger_review states domain-neutral review rules: automated checks are "
             + "optional metadata, the reviewer inspects the actual deliverable, and rework goes to resolved_by / completed_by")

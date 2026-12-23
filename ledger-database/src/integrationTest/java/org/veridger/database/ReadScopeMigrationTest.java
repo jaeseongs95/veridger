@@ -15,6 +15,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.database.repository.IdAllocator;
@@ -35,6 +37,7 @@ import org.veridger.testing.database.TestSchema;
  * {@code READ}, {@code id_counter(SESSION_GRANT)} advances past backfilled ids, and {@link GrantStateRepository#liveReadProjectIds}
  * returns exact-case live read projects only.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class ReadScopeMigrationTest {
 
@@ -47,6 +50,7 @@ class ReadScopeMigrationTest {
         return SchemaFiles.shippedUpTo(temp.resolve("v" + last), last);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9479")
     @Test
     @DisplayName("V53 backfills READ once per non-revoked (author, project), preserves expiry bounds, skips revoked-only pairs, and advances id_counter")
     void v53BackfillsReadGrantsAndAdvancesCounter(Databases databases) {

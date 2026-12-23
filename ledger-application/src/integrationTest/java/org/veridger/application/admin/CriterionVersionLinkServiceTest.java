@@ -17,6 +17,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CriterionVersionLinkService.Entry;
 import org.veridger.application.admin.CriterionVersionLinkService.Link;
 import org.veridger.application.admin.CriterionVersionLinkService.Match;
@@ -45,6 +47,7 @@ import org.veridger.testing.database.LockWaits;
  * that writes nothing, a run that waits for a project another owner command holds, and the archived links on the criterion
  * detail.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class CriterionVersionLinkServiceTest {
 
@@ -90,6 +93,7 @@ class CriterionVersionLinkServiceTest {
         return s.bean(CriterionVersionLinkService.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8844")
     @Test
     @DisplayName("CVL-10: the history holds, per criterion and version name, the last LINK row unless a later UNLINK row undid it: a 12.x row is HISTORY (no version id), a row of the upgrade decision keep is HISTORY_KEEP with its version id (a LINK row of another decision is HISTORY with it), a discard row of the upgrade undoes the 12.x link; rows whose changes name no version, an empty name or no project are not links; a project filter reads only that project")
     void theHistoryHoldsTheLinksThatWereNotUndone(Scenario s) {
@@ -128,6 +132,7 @@ class CriterionVersionLinkServiceTest {
                         new Link(q, "Q-C-1", null, "5.0", Source.HISTORY, other));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8845")
     @Test
     @DisplayName("CVL-11: each link is matched to the milestone of the same id and name, else of the same name, else of the same id (renamed since); a link of no such milestone is NO_MATCH, of a criterion not in the ledger NO_CRITERION, of the criterion's own milestone OWN_MILESTONE, of an archived link RESTORED, the rest RESTORABLE; a recorded discard is shown and changes nothing of the status; the plan writes nothing")
     void eachLinkIsMatchedToTheMilestoneItsVersionBecame(Scenario s) {
@@ -171,6 +176,7 @@ class CriterionVersionLinkServiceTest {
                 .param(c).query(Long.class).single()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8846")
     @Test
     @DisplayName("CVL-12: restore writes one archive row per RESTORABLE link with the original values, its milestone, source, history row, time and owner, and one CRIT_LINK_RESTORED audit row each (subject criterion|version name); the other links get nothing; a link given up before is restored; a second run writes nothing and reports the links as RESTORED")
     void restoreWritesEachRestorableLinkOnceAndAuditsIt(Scenario s) {
@@ -222,6 +228,7 @@ class CriterionVersionLinkServiceTest {
         assertThat(s.ownerAuditCount()).isEqualTo(auditRows);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8847")
     @Test
     @DisplayName("CVL-13: discard writes one CRIT_LINK_DISCARDED audit row per link that is restorable, of no milestone or of no criterion and not given up yet (detail with the values of the link), nothing for a restored link or the criterion's own milestone, and changes no archive row; a second run writes nothing")
     void discardRecordsEachLinkOnceAndChangesNothingElse(Scenario s) {
@@ -265,6 +272,7 @@ class CriterionVersionLinkServiceTest {
         assertThat(s.ownerAuditCount()).isEqualTo(auditRows);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8848")
     @Test
     @DisplayName("CVL-14: a restore waits for a project that another owner command holds and matches the links again under the pin: the link that command archived meanwhile is RESTORED and not inserted again (no duplicate key), the other link is restored")
     void restoreMatchesTheLinksAgainUnderThePin(Scenario s)
@@ -311,6 +319,7 @@ class CriterionVersionLinkServiceTest {
                 .containsExactly("cli:other", "test:owner");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8849")
     @Test
     @DisplayName("CVL-15: the criterion detail lists its archived links in the order of their version names with the version name and id as they were, the milestone id and its current name, the source and the time; a criterion without any has an empty list")
     void theDetailShowsTheArchivedLinks(Scenario s) {
@@ -339,6 +348,7 @@ class CriterionVersionLinkServiceTest {
         assertThat(details.criterion(plain).archivedVersionLinks()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8850")
     @Test
     @DisplayName("CVL-17: a restored link whose milestone was renamed since is still RESTORED and is not matched again")
     void aRestoredLinkStaysRestored(Scenario s) {

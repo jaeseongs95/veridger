@@ -12,6 +12,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.McpServerTest;
@@ -28,12 +30,14 @@ import org.veridger.mcp.support.ServletSessions;
  * served, makes a servlet session or sets a cookie. An MCP session is the {@code Mcp-Session-Id} of the transport, not a
  * servlet session.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class McpSessionlessRequestTest {
 
     @Autowired
     private ApplicationContext context;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0730")
     @Test
     @DisplayName("RES-05: with OAuth off, a request to /mcp without the token, with a wrong, malformed or non-bearer credential, or with a cookie is refused (401, or 403 with a cookie) without a cookie and without making a servlet session")
     void refusedRequestsMakeNoSession(RawHttp http) {

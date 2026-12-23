@@ -21,6 +21,8 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.GrantService;
@@ -65,6 +67,7 @@ import org.veridger.domain.value.IssueId;
 import org.veridger.testing.database.LockWaits;
 
 /** SVC-RACE-01 to SVC-RACE-11, SVC-GRT-06: real threads and latches, committed on the PostgreSQL of the test PC. */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class RaceTest {
 
@@ -118,6 +121,7 @@ class RaceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8518")
     @Test
     @DisplayName("SVC-RACE-01 (a): a merge that is not committed yet makes the case wait, then the case is refused")
     void race01_mergeFirst(Scenario s) throws Exception {
@@ -129,6 +133,7 @@ class RaceTest {
         assertThat(s.issue(race.source()).status()).isEqualTo(IssueStatus.MERGED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8519")
     @Test
     @DisplayName("SVC-RACE-01 (b): a case that is not committed yet makes the merge wait, the case then belongs to the target")
     void race01_caseFirst(Scenario s) throws Exception {
@@ -145,6 +150,7 @@ class RaceTest {
                 .mapToLong(h -> Objects.requireNonNull(h.id())).max().orElseThrow()).isEqualTo(mergeResult.historyId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8520")
     @Test
     @DisplayName("SVC-RACE-09: 20 sequential and 20 parallel cases do not touch the version, a save still succeeds")
     void race09_caseCounterDoesNotBumpTheVersion(Scenario s) {
@@ -173,6 +179,7 @@ class RaceTest {
         assertThat(s.history(HistoryEntity.ISSUE, d.id())).hasSize((int) issueHistory + 1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8521")
     @Test
     @DisplayName("SVC-RACE-02: two transitions with the same expected version: one commits, one is a version conflict")
     void race02_transitions(Scenario s) {
@@ -189,6 +196,7 @@ class RaceTest {
         assertThat(s.issue(i.id()).version()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8522")
     @Test
     @DisplayName("SVC-RACE-03: two edits with the same expected version: one commits, one is a version conflict")
     void race03_edits(Scenario s) {
@@ -203,6 +211,7 @@ class RaceTest {
                 Optional.of(ConflictCode.VERSION_CONFLICT));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8523")
     @Test
     @DisplayName("SVC-RACE-04: two deliverables of one OPEN issue: one RESOLVED transition, a deliverable row for each success")
     void race04_twoDeliverables(Scenario s) {
@@ -220,6 +229,7 @@ class RaceTest {
                 .isEqualTo(outcomes.stream().filter(Outcome::succeeded).count());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8524")
     @RepeatedTest(30)
     @DisplayName("SVC-RACE-11 (principle 4.4): a record_deliverable and a transition of the same OPEN issue at the same time, with no lock statement: both write the issue row before any counter, so neither waits for the other while holding one (no deadlock)")
     void race11_deliverableAgainstTransition(Scenario s) {
@@ -236,6 +246,7 @@ class RaceTest {
                 .isEqualTo(outcomes.getFirst().succeeded() ? 1 : 0);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8525")
     @Test
     @DisplayName("SVC-RACE-05: two reviewers verify the same issue: exactly one VERIFIED")
     void race05_twoVerifications(Scenario s) {
@@ -255,6 +266,7 @@ class RaceTest {
         assertThat(s.issue(i.id()).status()).isEqualTo(IssueStatus.VERIFIED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8526")
     @Test
     @DisplayName("SVC-RACE-06: two identical links: one is made, the other changes nothing, no duplicate-key error")
     void race06_identicalLinks(Scenario s) {
@@ -271,6 +283,7 @@ class RaceTest {
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_task WHERE issue_id = ?").param(i.id()).query(Long.class).single()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8527")
     @Test
     @DisplayName("SVC-RACE-07: a revocation waits for a write that holds the grant, afterwards nothing is accepted")
     void race07_revokeWaitsForTheWrite(Scenario s) throws Exception {
@@ -285,6 +298,7 @@ class RaceTest {
                 TrustCode.SESSION_NOT_GRANTED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8528")
     @RepeatedTest(200)
     @DisplayName("SVC-RACE-07: a write against a revocation: a refused write left nothing, none after the revoke")
     void race07_writeAgainstRevoke(Scenario s) {
@@ -302,6 +316,7 @@ class RaceTest {
                 s.issueFields("after"))))).contains(TrustCode.SESSION_NOT_GRANTED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8529")
     @Test
     @DisplayName("SVC-RACE-08: a code added while saves use it: each save sees the old or the new set, nothing else")
     void race08_codeSetVersusSave(Scenario s) {
@@ -322,6 +337,7 @@ class RaceTest {
         assertThat(outcomes.getFirst().failure()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8530")
     @Test
     @DisplayName("SVC-GRT-06 (principle 4.4): two grants of the same key at the same time leave exactly one live grant")
     void grt06_parallelGrants(Scenario s) {
@@ -342,6 +358,7 @@ class RaceTest {
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM session_grant WHERE author_id = ?").param(author).query(Long.class).single()).isEqualTo(succeeded);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8531")
     @Test
     @DisplayName("REM-001: linking a free-text task across a concurrent uncommitted move to another project re-authorizes after the move and fails SESSION_NOT_GRANTED")
     void rem001_linkWaitsAndRechecksMovedProject(Scenario s) throws Exception {
@@ -364,6 +381,7 @@ class RaceTest {
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM criterion_link WHERE criterion_id = ?").param(c.id()).query(Long.class).single()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8532")
     @RepeatedTest(5)
     @DisplayName("REM-005: concurrent mutual merges A->B and B->A never both succeed and never create a cycle")
     void rem005_mutualMergeSerializesWithoutCycle(Scenario s) {
@@ -385,6 +403,7 @@ class RaceTest {
         assertThat(rowA.status() == IssueStatus.MERGED && rowB.status() == IssueStatus.MERGED).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8533")
     @Test
     @DisplayName("REM-005: an uncommitted A->B merge holds B so a concurrent B->A waits and fails MERGE_TARGET_INVALID")
     void rem005_uncommittedMutualMergeIsSerialized(Scenario s) throws Exception {
@@ -399,6 +418,7 @@ class RaceTest {
         assertThat(s.issue(b.id()).mergedInto()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8534")
     @Test
     @DisplayName("REM-005: merging A into B across a concurrent B->VERIFIED transition cannot leave A merged into a VERIFIED issue without B seeing A")
     void rem005_mergeIntoConcurrentVerify(Scenario s) throws Exception {
@@ -416,6 +436,7 @@ class RaceTest {
         assertThat(s.issue(a.id()).status()).isEqualTo(IssueStatus.OPEN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8535")
     @Test
     @DisplayName("REM-009: criterion_task pins task before milestone_criterion so concurrent task move blocks without AB-BA deadlock")
     void rem009_criterionTaskPinsTaskBeforeCriterionConcurrentWithMove(Scenario s) throws Exception {
@@ -433,6 +454,7 @@ class RaceTest {
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM criterion_link WHERE criterion_id = ?").param(c.id()).query(Long.class).single()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8536")
     @Test
     @DisplayName("record_deliverable on a spec or task across a concurrent uncommitted move to another project re-authorizes after the move and fails SESSION_NOT_GRANTED")
     void r2Blocking3_recordDeliverableWaitsAndRechecksMovedProject(Scenario s) throws Exception {
@@ -461,6 +483,7 @@ class RaceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8537")
     @Test
     @DisplayName("save edit on spec, task, or criterion across a concurrent uncommitted move re-authorizes after the move and fails SESSION_NOT_GRANTED")
     void saveEditWaitsAndRechecksMovedProject(Scenario s) throws Exception {
@@ -495,6 +518,7 @@ class RaceTest {
         assertThat(s.criterion(criterion.id()).criterionText()).isNotEqualTo("unauthorized edit");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8538")
     @Test
     @DisplayName("(a): concurrent 2-node spec cycle A->B vs B->A serializes on project lock and never commits a cycle")
     void concurrentTwoNodeSpecCycleIsPrevented(Scenario s) throws Exception {
@@ -527,6 +551,7 @@ class RaceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8539")
     @Test
     @DisplayName("(b): concurrent 3-node spec cycle A->B, B->C, C->A never commits a cycle")
     void concurrentThreeNodeSpecCycleIsPrevented(Scenario s) {
@@ -550,6 +575,7 @@ class RaceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8540")
     @Test
     @DisplayName("(c): concurrent spec project move A(P1->P2) and attaching child B(P1, parent=A) serializes without cross-project parent")
     void concurrentSpecMoveAndAttachChildIsSerialized(Scenario s) throws Exception {
@@ -592,6 +618,7 @@ class RaceTest {
         assertThat(s.spec(a2.id()).projectId().value()).isEqualTo(s.projectId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8541")
     @Test
     @DisplayName("same-author concurrent move (high->low project) and edit/link/deliverable/correct never deadlock on session_grant")
     void sameAuthorConcurrentMoveAndWriteBetweenTwoProjectsNeverDeadlocks(Scenario s) {
@@ -645,6 +672,7 @@ class RaceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8542")
     @Test
     @DisplayName("multi-op batch (reverse project/entity/counter order) concurrent with single writes and grant revocation never deadlocks")
     void batchConcurrentWithSingleWritesAndGrantRevocationNeverDeadlocks(Scenario s) {
@@ -728,6 +756,7 @@ class RaceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8543")
     @Test
     @DisplayName("concurrent spec project move past hierarchy pin returns sealed CONCURRENT_MODIFICATION before stale grant check")
     void specHierarchyPinRaceReturnsSealedConcurrentModificationBeforeStaleGrantCheck(Scenario s) throws Exception {
@@ -767,6 +796,7 @@ class RaceTest {
         assertThat(s.spec(spec.id()).projectId().value()).isEqualTo(pLow);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8544")
     @Test
     @DisplayName("same-project {ISSUE, SPEC, TASK} + DELIVERABLE batch concurrent with GrantService.revoke never deadlocks")
     void sameProjectDeliverableAndWriteScopesBatchVsRevokeNeverDeadlocks(Scenario s) {
@@ -823,6 +853,7 @@ class RaceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8545")
     @Test
     @DisplayName("concurrent reverse-scope GrantService.grant calls on live grants never deadlock and preserve return order")
     void concurrentReverseScopeGrantsNeverDeadlock(Scenario s) {

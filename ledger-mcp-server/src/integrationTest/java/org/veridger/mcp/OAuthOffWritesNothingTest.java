@@ -11,6 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.McpServerTest;
@@ -26,6 +27,7 @@ import org.veridger.mcp.support.Scenario;
  * an OAuth counter. The shared context of {@link McpServerTest} is that installation. No test class of that context
  * turns OAuth on, so its schema is the one to read.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class OAuthOffWritesNothingTest {
 

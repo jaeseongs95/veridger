@@ -20,6 +20,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.ExitStatus;
 import org.veridger.cli.support.CliExtension;
@@ -39,6 +41,7 @@ import org.veridger.domain.workrule.WorkRuleRole;
  * End-to-end CLI tests for {@code rules-import}, {@code rules-publish}, {@code rules-export} ({@code --check}),
  * and {@code rule-set} against a real migrated PostgreSQL schema.
  */
+@VeridgerKind("INT")
 @ExtendWith({ OutputCaptureExtension.class, CliExtension.class, EnglishMessages.class })
 class WorkRulesCommandsTest {
 
@@ -68,6 +71,7 @@ class WorkRulesCommandsTest {
         return run(cli, new RecordingOutput(), args);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9299")
     @Test
     @DisplayName("Work rules CLI import, dry-run, publish (delegated=0, revive), deterministic export, --check exit 0/3, lang detection, NOFOLLOW and foreign-file guard")
     void importPublishExportCheckAndSafetyGuards(Cli cli) throws IOException {
@@ -236,6 +240,7 @@ class WorkRulesCommandsTest {
         assertThat(staleKo.exitCode()).isEqualTo(ExitStatus.OPERATOR_STEP.code());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9300")
     @Test
     @DisplayName("Shared rule-set lifecycle and --confirm guard for all-projects toggle and global publish")
     void sharedRuleSetAndConfirmGuard(Cli cli) throws IOException {

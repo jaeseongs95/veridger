@@ -14,10 +14,12 @@ import org.springframework.boot.diagnostics.FailureAnalysis;
 import org.springframework.boot.diagnostics.FailureAnalyzer;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.core.io.support.SpringFactoriesLoader;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
 /** The report of a start on a PostgreSQL server that is too old, as Spring Boot asks for it. */
+@VeridgerKind("UNIT")
 class DatabaseVersionFailureAnalyzerTest {
 
     private final DatabaseVersionFailureAnalyzer analyzer = new DatabaseVersionFailureAnalyzer();

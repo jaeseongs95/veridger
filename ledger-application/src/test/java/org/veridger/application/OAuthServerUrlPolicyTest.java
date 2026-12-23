@@ -8,6 +8,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthUriPolicy;
 
 /**
@@ -15,8 +17,10 @@ import org.veridger.application.oauth.OAuthUriPolicy;
  * authorization endpoint, the resource URL of the admin web) are {@code https}; plain {@code http} is accepted for a
  * loopback host only (RFC 8414 section 2, OAuth 2.1 TLS requirement).
  */
+@VeridgerKind("UNIT")
 class OAuthServerUrlPolicyTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1354")
     @ParameterizedTest
     @ValueSource(strings = {
         "http://ledger.example.test/mcp",
@@ -41,6 +45,7 @@ class OAuthServerUrlPolicyTest {
         assertThat(OAuthUriPolicy.originOf(raw)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1355")
     @ParameterizedTest
     @CsvSource({
         "https://ledger.example.com/mcp, https://ledger.example.com/mcp",
@@ -58,6 +63,7 @@ class OAuthServerUrlPolicyTest {
         assertThat(OAuthUriPolicy.canonicalHttpUri(raw)).contains(canonical);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1356")
     @ParameterizedTest
     @CsvSource({
         "https://ledger.example.com:8443/mcp, https://ledger.example.com:8443",

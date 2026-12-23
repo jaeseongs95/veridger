@@ -10,6 +10,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.CiExchangeTokenRepository;
 import org.veridger.database.repository.CiTokenRepository;
 import org.veridger.database.repository.Counter;
@@ -49,6 +51,7 @@ import org.veridger.domain.value.Sha256;
  * {@link OidcJtiRepository}, {@link CiExchangeTokenRepository}, {@link CiTokenRepository},
  * {@link OAuthTokenRepository}, {@link OAuthPendingConsentRepository}, and {@link OAuthClientRepository}.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class CiAndOAuthRepositoryBoundaryTest {
 
@@ -90,6 +93,7 @@ class CiAndOAuthRepositoryBoundaryTest {
         return pid;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0366")
     @Test
     @DisplayName("OidcTrustRepository, OidcJtiRepository, CiExchangeTokenRepository, and CiTokenRepository enforce optimistic locking, replay, and batch pruning")
     void ciRepositoriesLifecycleAndBoundaries() {
@@ -170,6 +174,7 @@ class CiAndOAuthRepositoryBoundaryTest {
         assertThat(ctx.tx(() -> ciTokens.revoke(ctId, START.plusSeconds(25), "owner"))).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0367")
     @Test
     @DisplayName("OAuthTokenRepository, OAuthPendingConsentRepository, and OAuthClientRepository cover project filters, zero-batch guards, and revoked-DCR immediate pruning")
     void oauthRepositoriesBoundaryPaths() {

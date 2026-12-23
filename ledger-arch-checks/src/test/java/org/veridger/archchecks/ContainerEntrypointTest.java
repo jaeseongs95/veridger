@@ -16,6 +16,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.HostShells;
 
@@ -25,6 +26,7 @@ import org.veridger.testing.HostShells;
  * is the working folder. The arguments reach the entry point through a script and not on the command line of the shell: a shell on
  * Windows replaces a file name pattern on the command line it is started with before any script runs.
  */
+@VeridgerKind("UNIT")
 class ContainerEntrypointTest {
 
     private static final String LIB_DIR = "LIB_DIR=\"/opt/veridger/lib\"";

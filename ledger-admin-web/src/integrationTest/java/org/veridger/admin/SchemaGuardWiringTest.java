@@ -9,6 +9,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.console.ConsoleConfiguration;
 import org.veridger.admin.console.ConsoleDatabaseConfiguration;
 import org.veridger.database.driver.LedgerDataSourceConfiguration;
@@ -22,8 +24,10 @@ import org.veridger.database.schema.LedgerSchemaGuardConfiguration;
  * refusals themselves, and that a refused start writes nothing, are asserted on the guard in the database module
  * ({@code SchemaMigratorTest}, {@code SchemaGuardRefusalTest}).
  */
+@VeridgerKind("INT")
 class SchemaGuardWiringTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7864")
     @Test
     @DisplayName("SCH-010: the console's database configuration imports the schema guard next to the data source, and the console scans its package")
     void sch010_theConsoleImportsTheGuard() {

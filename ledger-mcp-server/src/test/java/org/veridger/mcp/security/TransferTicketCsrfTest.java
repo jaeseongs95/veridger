@@ -15,12 +15,15 @@ import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestHandler;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * the CSRF protection of {@code POST /attachments/upload-chunk} stays on, and its token is the signed upload ticket. Run
  * with the filter of Spring Security itself, so what the chain does is what is tested: a request that carries a valid ticket
  * passes, any other one is answered with 403 by the filter, before the body is read.
  */
+@VeridgerKind("UNIT")
 class TransferTicketCsrfTest {
 
     private static final String HEADER = "X-Veridger-Upload";
@@ -51,6 +54,7 @@ class TransferTicketCsrfTest {
         return new Outcome(response.getStatus(), chain.getRequest() != null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6763")
     @Test
     @DisplayName("the filter lets a POST with a valid ticket pass, and answers a POST with no ticket, an invalid one, or two headers with 403 without passing it on")
     void onlyAValidTicketPasses() throws Exception {
@@ -66,6 +70,7 @@ class TransferTicketCsrfTest {
         assertThat(run(request("DELETE", "forged"))).as("another unsafe method, forged").isEqualTo(new Outcome(403, false));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6764")
     @Test
     @DisplayName("the token of the request is read from the ticket header only, never from the _csrf parameter, so a body is not parsed to find it")
     void theParameterIsNotATokenAndIsNotRead() throws Exception {
@@ -90,6 +95,7 @@ class TransferTicketCsrfTest {
                 .isEqualTo("ticket-1");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6765")
     @Test
     @DisplayName("a request that Spring Security treats as safe (GET, HEAD, OPTIONS, TRACE) needs no ticket from the CSRF filter")
     void safeMethodsAreNotChecked() throws Exception {
@@ -98,6 +104,7 @@ class TransferTicketCsrfTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6766")
     @Test
     @DisplayName("the repository holds nothing: the expected token is the valid ticket of the request, nothing is saved, and a token that is made for a request without a ticket is random and never equal")
     void theRepositoryIsStateless() {

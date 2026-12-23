@@ -27,6 +27,7 @@ import org.junit.platform.launcher.core.LauncherFactory;
 import org.veridger.adapter.junit5.TestCollection;
 import org.veridger.adapter.junit5.TestEntry;
 import org.veridger.adapter.junit5.VeridgerJUnitDiscovery;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.adapter.junit5.VeridgerTestExecutionListener;
 import org.veridger.application.tests.ingest.TestNdjsonReader;
 import org.veridger.application.tests.ingest.TestRecord;
@@ -38,6 +39,7 @@ import org.veridger.application.tests.ingest.TestRecord.TestLine;
  * scan reads from the text are compared with the ones that the JUnit adapter discovers in the classes and with the ones that its
  * listener writes for a run of them. If they differed, a test would lose its number whenever the other way was used.
  */
+@VeridgerKind("UNIT")
 class JavaScannerParityTest {
 
     private static final Map<String, String> SOURCES = new LinkedHashMap<>();

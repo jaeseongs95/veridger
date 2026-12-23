@@ -9,6 +9,8 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.Snapshot;
 import org.veridger.application.json.LedgerJson;
@@ -35,6 +37,7 @@ import org.veridger.domain.value.TaskId;
  * read by {@code HistoryKey} (with and without owner_key, refused when two readings remain), merged-issue changes, and
  * correction chains.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class CorrectOperationEdgeTest {
 
@@ -67,6 +70,7 @@ class CorrectOperationEdgeTest {
         return nextId;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8899")
     @Test
     @DisplayName("Endpoint discovery returns empty for null or unknown history IDs and typed refs for all four entities")
     void referencedEndpointsCoversNullUnknownAndAllFourEntities(Scenario s) {
@@ -89,6 +93,7 @@ class CorrectOperationEdgeTest {
                 new CorrectOperation.EndpointRef.CriterionRef(CriterionId.of(crit.id()), Scope.CRITERION_UPDATE));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8900")
     @Test
     @DisplayName("Deliverable corrections resolve via before_data snapshot, changes, and the key, and refuse a key not in the form")
     void deliverableCorrectionsCoverSnapshotChangesAndEntityIdFallbacks(Scenario s) {
@@ -176,6 +181,7 @@ class CorrectOperationEdgeTest {
         assertThat(Expect.firstIssue(refusal).reason()).isEqualTo(ValidationReason.HISTORY_KEY_UNREADABLE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8901")
     @Test
     @DisplayName("Merged issue changes edge cases, malformed single-entity IDs, and self-referencing correction chains")
     void mergedIssueChangesMalformedIdsAndOriginChains(Scenario s) {

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.TestTagRepository.CaseTag;
 import org.veridger.database.repository.TestTagRepository.Tag;
 import org.veridger.database.support.DatabaseTest;
@@ -24,6 +25,7 @@ import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.TestTagState;
 
 /** The tags of a project and of its cases: found by code and by name, changed under their version, given to cases and taken away. */
+@VeridgerKind("INT")
 @DatabaseTest
 class TestTagRepositoryTest {
 

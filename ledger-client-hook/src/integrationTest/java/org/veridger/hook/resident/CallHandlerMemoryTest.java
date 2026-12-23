@@ -15,6 +15,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.HookBeans;
 import org.veridger.hookclient.HookAnswer;
 import org.veridger.hookclient.HookCall;
@@ -23,6 +24,7 @@ import org.veridger.hookclient.ResidentClient;
 import org.veridger.hookclient.Wire;
 
 /** {@link CallHandler} admits a call by the memory it declares, over loopback HTTP, and reads the declared length strictly. */
+@VeridgerKind("INT")
 class CallHandlerMemoryTest {
 
     private static final long MIB = 1024L * 1024L;

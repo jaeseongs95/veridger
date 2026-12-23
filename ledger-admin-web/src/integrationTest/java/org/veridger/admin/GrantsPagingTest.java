@@ -44,6 +44,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.web.util.UriComponents;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.web.util.UriUtils;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * the grants list reads and shows the sessions one keyset page at a time, with the
@@ -51,6 +53,7 @@ import org.springframework.web.util.UriUtils;
  * aggregates. The tests give their sessions a host of their own, so that the page they ask for does not depend on what other
  * tests left in the shared database. No test compares a time.
  */
+@VeridgerKind("INT")
 @AdminTest
 class GrantsPagingTest {
 
@@ -137,6 +140,7 @@ class GrantsPagingTest {
         return html(browser, request);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7704")
     @Test
     @DisplayName("the grants list pages forward and back by author, a page holds the limit, and the last page has no next link")
     void pagesForwardAndBack() throws Exception {
@@ -168,6 +172,7 @@ class GrantsPagingTest {
         assertThat(link(start, "prev")).as("the first page has no previous link").isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7705")
     @Test
     @DisplayName("a page that holds exactly the limit has no next link, a cursor past the end and an unmatched search give an empty page, limit is kept within 1 and 100")
     void boundariesAndEmptyPages() throws Exception {
@@ -207,6 +212,7 @@ class GrantsPagingTest {
         assertThat(cards(list(browser, "host", host))).as("without a limit the page is the default one").hasSize(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7706")
     @Test
     @DisplayName("the search matches the session ID or the alias in any case and takes % and _ literally, the host filter takes the exact host")
     void searchAndHost() throws Exception {
@@ -230,6 +236,7 @@ class GrantsPagingTest {
         assertThat(list(browser, "host", host)).contains("<option value=\"" + host + "\" selected=\"selected\">");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7707")
     @Test
     @DisplayName("the project name and permission filters keep the sessions that hold a live grant that fits both, a bundle grant holds the permissions it covers, a revoked grant holds none")
     void projectAndPermissionFilters() throws Exception {
@@ -285,6 +292,7 @@ class GrantsPagingTest {
         assertThat(cards(followLink(browser, paged, "next"))).containsExactly(verifier);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7708")
     @Test
     @DisplayName("a deleted session is not listed, a session of two generations is listed once, and the counts are those of the whole list, not of the page")
     void generationsAndCountsOfTheWholeList() throws Exception {
@@ -316,6 +324,7 @@ class GrantsPagingTest {
         assertThat(grants.countSessions(SessionListFilter.ALL)).isEqualTo(sessions);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7709")
     @Test
     @DisplayName("the summary counts the listed sessions that hold a live grant and those that hold none, over the whole list; each count links to the list of that status")
     void summaryCountsSessionsWithAndWithoutLiveGrants() throws Exception {
@@ -341,6 +350,7 @@ class GrantsPagingTest {
         assertThat(cards(list(browser, "host", host, "status", "granted"))).containsExactly(host + ":holds");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7710")
     @Test
     @DisplayName("more sessions than a page: the default page holds 50, the limit 100 holds them all, a form that is shown again names its session even when the page does not list it")
     void defaultPageAndFormRecovery() throws Exception {
@@ -368,6 +378,7 @@ class GrantsPagingTest {
         assertThat(recovery).contains("id=\"session-alias-author-label\" class=\"hint\">Recovered label<");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7711")
     @Test
     @DisplayName("the list needs the owner's sign-in; a grant still needs the CSRF token and its page goes back to the list")
     void signInAndCsrf() throws Exception {

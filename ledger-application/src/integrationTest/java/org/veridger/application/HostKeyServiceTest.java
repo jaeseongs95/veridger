@@ -13,6 +13,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.HostKeyService;
 import org.veridger.application.admin.HostKeyService.PresentedKey;
 import org.veridger.application.admin.HostKeyService.Registered;
@@ -34,6 +36,7 @@ import org.veridger.testing.TestOwners;
  * SVC-HK-01 to SVC-HK-10: the owner's registration, revocation and listing of host keys ({@link HostKeyService}): the label,
  * the idempotent registration, the two uniqueness rules, the audit trail, and what the owner pastes.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class HostKeyServiceTest {
 
@@ -63,6 +66,7 @@ class HostKeyServiceTest {
         return s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = ? AND subject = ?").param(operation).param(subject).query(Long.class).single();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8308")
     @Test
     @DisplayName("SVC-HK-01 a key is registered under a label: its row, the fingerprint, who registered it, and one HOST_KEY_REGISTERED audit row")
     void registersAKey(Scenario s) {
@@ -84,6 +88,7 @@ class HostKeyServiceTest {
                 + "AND detail = ?").param(label).param("key=" + fingerprint(pair)).query(Long.class).single()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8309")
     @Test
     @DisplayName("SVC-HK-02 the same key under the same label again is idempotent: the existing row, no second row, no second audit row; the key text may have white space")
     void registeringAgainChangesNothing(Scenario s) {
@@ -98,6 +103,7 @@ class HostKeyServiceTest {
         assertThat(audits(s, "HOST_KEY_REGISTERED", label)).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8310")
     @Test
     @DisplayName("SVC-HK-03 the same key under another label, and another key under a live label, are refused DUPLICATE_KEY; nothing is written or audited")
     void uniquenessRules(Scenario s) {
@@ -117,6 +123,7 @@ class HostKeyServiceTest {
         assertThat(keys.liveKeys().stream().filter(key -> key.label().equals(otherLabel))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8311")
     @Test
     @DisplayName("SVC-HK-04 revoking closes the key by its fingerprint (any letter case) or its label, records HOST_KEY_REVOKED, keeps the row, and frees the label and the key")
     void revokes(Scenario s) {
@@ -148,6 +155,7 @@ class HostKeyServiceTest {
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM host_key WHERE label = ?").param(firstLabel).query(Long.class).single()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8312")
     @Test
     @DisplayName("SVC-HK-05 revoking a key that is not live (unknown, already revoked, blank) is NOT_FOUND or REQUIRED, and nothing is audited")
     void revokeRefusals(Scenario s) {
@@ -168,6 +176,7 @@ class HostKeyServiceTest {
         assertThat(audits(s, "HOST_KEY_REVOKED", label)).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8313")
     @ParameterizedTest
     @ValueSource(strings = {"-a", ".a", "a b", "a:b", "한글", "revoked:1", "a/b"})
     @DisplayName("SVC-HK-06 a label that has not the format of a label (a letter or digit first, then letters, digits, dot, underscore, hyphen) is VALIDATION_FAILED path label, MUST_MATCH")
@@ -179,6 +188,7 @@ class HostKeyServiceTest {
         assertThat(Expect.firstIssue(failure).reasonArgs()).containsExactly(HostKey.LABEL_FORMAT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8314")
     @Test
     @DisplayName("SVC-HK-07 a missing label or key, a label of the form of a fingerprint, a key that is not an Ed25519 key: VALIDATION_FAILED; nothing is stored")
     void badInput(Scenario s) {
@@ -200,6 +210,7 @@ class HostKeyServiceTest {
         assertThat(keys.liveKeys().stream().filter(key -> key.fingerprint().equals(fingerprint(pair)))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8315")
     @Test
     @DisplayName("SVC-HK-08 present reads the bare key and the three-line block of the hook command: the canonical key, its fingerprint and the server of the block (null for the bare key)")
     void presentsWhatTheOwnerPasted(Scenario s) {
@@ -211,6 +222,7 @@ class HostKeyServiceTest {
         assertThat(keys.present(block)).isEqualTo(new PresentedKey(text(pair), fingerprint(pair), "test.ledger"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8316")
     @Test
     @DisplayName("SVC-HK-09 a block with a missing or extra line (the old four-line block with an author included), a changed fingerprint line, or a bad key is refused with its reason; null is REQUIRED")
     void refusesBadBlocks(Scenario s) {
@@ -237,6 +249,7 @@ class HostKeyServiceTest {
         assertThat(Expect.firstIssue(missing).reason()).isEqualTo(ValidationReason.REQUIRED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8317")
     @Test
     @DisplayName("SVC-HK-10 the owner identity of an MCP-less tool is kept as given: the registrar of the row is the owner identity and the audit actor is the same")
     void registrarIsTheOwner(Scenario s) {

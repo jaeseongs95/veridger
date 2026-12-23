@@ -18,6 +18,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.CommonCodeService.CodeResult;
@@ -38,8 +40,10 @@ import org.veridger.domain.value.OwnerIdentity;
  * Boundary tests for {@link CodeSetCommand} attribute column option parsing (duplicate flag rejection and empty
  * clearing flag).
  */
+@VeridgerKind("UNIT")
 class CodeSetCommandBoundaryTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6262")
     @Test
     @DisplayName("CodeSetCommand rejects duplicate --atrbNN options and converts valueless --atrbNN into blank clearing entry")
     void rejectsDuplicateAtrbAndHandlesEmptyClearOption() {

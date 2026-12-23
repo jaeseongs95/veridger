@@ -23,8 +23,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.testing.Waits;
 import java.time.Duration;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Edge, argument-quoting, Win32 failure-path, error-cleanup, and handle-isolation tests for {@link WindowsIsolatedProcess}. */
+@VeridgerKind("CLI")
 class WindowsIsolatedProcessEdgeTest {
 
     private static final int ERROR_INSUFFICIENT_BUFFER = 122;
@@ -39,6 +42,7 @@ class WindowsIsolatedProcessEdgeTest {
     private static final long PROCESS_HANDLE_ID = 0x1003L;
     private static final long THREAD_HANDLE_ID = 0x1004L;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1446")
     @Test
     @DisplayName("SizeT default and value constructors preserve unsigned pointer-width values")
     void sizeTConstructorsPreserveValues() {
@@ -57,6 +61,7 @@ class WindowsIsolatedProcessEdgeTest {
                 .hasMessageContaining("empty");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1447")
     @Test
     @DisplayName("Spawn reports IOException when kernel32 native boundary is unavailable on this host")
     void spawnReportsIoExceptionWhenKernel32Unavailable(@TempDir Path work) {
@@ -82,6 +87,7 @@ class WindowsIsolatedProcessEdgeTest {
         assertThat(WindowsIsolatedProcess.linkKernel32(() -> linked)).isSameAs(linked);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1448")
     @Test
     @DisplayName("Fake kernel CreateFileW failures cover null, zero, and negative-one invalid handle boundaries and release opened NUL handle")
     void fakeKernelCreateFileFailuresAndInvalidHandleBoundaries(@TempDir Path work) {
@@ -109,6 +115,7 @@ class WindowsIsolatedProcessEdgeTest {
         assertThat(logFail.deleteAttrCalls).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1449")
     @Test
     @DisplayName("Fake kernel attribute-list and CreateProcessW failures report Win32 errors and release all acquired resources")
     void fakeKernelAttributeListAndCreateProcessFailuresCleanUpResources(@TempDir Path work) {
@@ -164,6 +171,7 @@ class WindowsIsolatedProcessEdgeTest {
         assertThat(createFail.closedHandles).containsExactly(LOG_HANDLE_ID, NUL_HANDLE_ID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1450")
     @Test
     @DisplayName("Fake kernel post-CreateProcessW and SpawnResources cleanup errors close process handle best-effort and record suppressed failures")
     void fakeKernelPostCreateProcessCleanupAndResourceReleaseErrors(@TempDir Path work) throws IOException {
@@ -231,6 +239,7 @@ class WindowsIsolatedProcessEdgeTest {
         assertThat(nullThreadHandle.closedHandles).containsExactly(LOG_HANDLE_ID, NUL_HANDLE_ID, PROCESS_HANDLE_ID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1451")
     @Test
     @DisplayName("Fake kernel StartedProcess covers liveness, exit codes including 259, WaitForSingleObject and GetExitCodeProcess errors, and idempotent or failing close")
     void fakeKernelStartedProcessLifecycleAndErrorBranches(@TempDir Path work) throws IOException {
@@ -301,6 +310,7 @@ class WindowsIsolatedProcessEdgeTest {
                 .hasCauseInstanceOf(IOException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1452")
     @Test
     @DisplayName("Spawn fails with CreateFileW IOException when log file parent directory does not exist and releases opened NUL handle")
     void spawnFailsWhenLogFileCannotBeOpened(@TempDir Path work) {
@@ -313,6 +323,7 @@ class WindowsIsolatedProcessEdgeTest {
                 .hasMessageContaining("error");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1453")
     @Test
     @DisplayName("Spawn fails with CreateProcessW IOException when working directory does not exist")
     void spawnFailsWhenWorkingDirectoryDoesNotExist(@TempDir Path work) {
@@ -327,6 +338,7 @@ class WindowsIsolatedProcessEdgeTest {
                 .hasMessageContaining("error");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1454")
     @Test
     @DisplayName("Spawn appends to an existing log file without truncating prior content and isolates stdin to NUL")
     void spawnAppendsToExistingLogAndIsolatesStdin(@TempDir Path work) throws IOException, InterruptedException {

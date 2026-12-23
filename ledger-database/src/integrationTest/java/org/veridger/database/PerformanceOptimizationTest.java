@@ -23,6 +23,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.AttentionQueryRepository;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.CommonCodeRepository;
@@ -65,6 +67,7 @@ import org.veridger.domain.value.Sha256;
  * disjoint UNION ALL issue relations, bounded attention counts, single-round-trip findAny, IdAllocator.reserveRange,
  * CommonCodeRepository revision-cohered caching, and ReceiptCompletionRepository.finishAll).
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class PerformanceOptimizationTest {
 
@@ -119,6 +122,7 @@ class PerformanceOptimizationTest {
                         "pk_history");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0258")
     @Test
     @DisplayName("PERF-DB-02: GrantStateRepository active_key lookup ignores revoked grants and updates live grant")
     void grantStateUsesActiveKeyCorrectly() {
@@ -155,6 +159,7 @@ class PerformanceOptimizationTest {
         assertThat(grants.findById(liveId).orElseThrow().lastUsedAt()).isEqualTo(usedAt);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0259")
     @Test
     @DisplayName("PERF-DB-03: LinkRepository.relationsOf UNION ALL returns both sides sorted by (a, b, kind)")
     void linkRelationsOfUnionAllMatchesBothEndsInOrder() {
@@ -181,6 +186,7 @@ class PerformanceOptimizationTest {
         assertThat(mid.get(1).b()).isEqualTo(i3.id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0254")
     @Test
     @DisplayName("PERF-DB-04: AttentionQueryRepository.counts matches row counts and respects cap")
     void attentionCountsMatchesRowsAndRespectsCap() {
@@ -199,6 +205,7 @@ class PerformanceOptimizationTest {
         assertThat(capped.get(AttentionKind.OPEN_NO_OWNER).atLeast()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0256")
     @Test
     @DisplayName("PERF-DB-05: EntityLookupRepository.findAny resolves all four entity types in one round-trip")
     void entityLookupFindAnyResolvesAllFourTypes() {
@@ -223,6 +230,7 @@ class PerformanceOptimizationTest {
         assertThat(byId.get(criterion.id().value())).isEqualTo(HistoryEntity.CRITERION);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0250")
     @Test
     @DisplayName("PERF-DB-06: IdAllocator.reserveRange allocates an exact contiguous block")
     void idAllocatorReserveRangeAllocatesContiguousBlock() {
@@ -232,6 +240,7 @@ class PerformanceOptimizationTest {
         assertThat(after).isEqualTo(first + 25);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0251")
     @Test
     @DisplayName("PERF-DB-07: CommonCodeRepository cache reflects revision bumps and never caches rolled-back writes")
     void commonCodeCacheCoherenceAcrossRevisionAndRollback() {
@@ -276,6 +285,7 @@ class PerformanceOptimizationTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0257")
     @Test
     @DisplayName("PERF-DB-08: ReceiptCompletionRepository.finishAll batch-updates reserved receipts and reports conflicts")
     void receiptCompletionFinishAllBatchUpdates() {
@@ -307,6 +317,7 @@ class PerformanceOptimizationTest {
         assertThat(alreadyFinished).contains(items.getFirst().operationKey());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0252")
     @NullMarked
     @Test
     @DisplayName("PERF-DB-09: ReceiptCompletionRepository.finishAll fails closed if batch driver returns SUCCESS_NO_INFO")
@@ -328,6 +339,7 @@ class PerformanceOptimizationTest {
         assertThat(repo.finishAll(items)).isEqualTo(key1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0255")
     @Test
     @DisplayName("PERF-DB-11: HistoryQueryRepository lightweight projections return transitions and newest summaries without loading JSON blobs")
     void historyLightweightProjectionsReturnExactMetadata() {

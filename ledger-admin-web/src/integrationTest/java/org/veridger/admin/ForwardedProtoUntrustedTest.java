@@ -17,11 +17,14 @@ import org.springframework.context.annotation.Import;
 import org.veridger.testing.database.TestDatabaseScanFilter;
 import org.veridger.testing.database.TestDriverRegistration;
 import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilters;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ADM-026 (untrusted peer): when the peer is not one of the configured trusted proxies (the only trusted proxy here is
  * another address), the forwarding headers are ignored and the cookie is not made {@code Secure} by them.
  */
+@VeridgerKind("INT")
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY, AdminTestSettings.INSECURE_COOKIE,
@@ -34,6 +37,7 @@ class ForwardedProtoUntrustedTest {
     @LocalServerPort
     private int port;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7672")
     @Test
     @DisplayName("ADM-026: X-Forwarded-Proto: https from a peer that is not a trusted proxy is ignored")
     void adm026_untrustedPeerCannotMakeTheCookieSecure() {

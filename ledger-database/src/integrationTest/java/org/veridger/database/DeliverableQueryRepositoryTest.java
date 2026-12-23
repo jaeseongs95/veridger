@@ -39,12 +39,15 @@ import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * DLM-08: the list query of the deliverables of every project: the project and the title come from the target row, every filter
  * is a condition of the one statement, the page is one statement with the row limit of the product, and no attachment table is
  * read.
  */
+@VeridgerKind("INT")
 @LedgerDataJdbcTest
 class DeliverableQueryRepositoryTest {
 
@@ -90,6 +93,7 @@ class DeliverableQueryRepositoryTest {
         return page.rows().stream().map(Row::id).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0243")
     @Test
     @DisplayName("DLM-08: the rows of a project come from its issues, specs and tasks (a target that does not exist has no project "
             + "and no title), newest first; each filter narrows the one statement; the page is one statement with the row limit "

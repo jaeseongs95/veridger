@@ -11,6 +11,8 @@ import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
@@ -73,11 +75,13 @@ import org.veridger.testing.TestOwners;
  * Boundary tests for {@link WorkRuleNoticeService}, {@link WorkRuleModels}, {@link WorkRuleAckGate},
  * and {@link WorkRuleEnforcementPolicy}.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class WorkRuleNoticeBoundaryTest {
 
     private static final String PUBLISH_REASON = "publish rules for notice boundary verification";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8887")
     @Test
     @DisplayName("WorkRuleNoticeService resolves notices across all WriteResult variants, batches, hints, and entity lookups")
     void noticeResolutionAcrossAllWriteResultTypesAndHints(Scenario s) {
@@ -209,6 +213,7 @@ class WorkRuleNoticeBoundaryTest {
                 .containsExactly(p1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8888")
     @Test
     @DisplayName("WorkRuleAckGate enforces bypass rules, empty active rule sets, cache reuse, and unacked refusal details")
     void ackGateBoundariesAndPolicyParsing(Scenario s) {
@@ -270,6 +275,7 @@ class WorkRuleNoticeBoundaryTest {
         ackGate.requireAcknowledgedForLockedHead(author, pid, 0L, null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8889")
     @Test
     @DisplayName("WorkRuleModels and TogglePreview normalize null collections to empty immutable lists")
     void modelCompactConstructorsNormalizeNullLists() {

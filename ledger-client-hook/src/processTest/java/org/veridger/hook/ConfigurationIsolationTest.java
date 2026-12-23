@@ -13,6 +13,8 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -29,6 +31,7 @@ import tools.jackson.databind.JsonNode;
  * so the outcome does not depend on how long a start takes on a loaded machine (HK-017, REM-008). The log of the program
  * is read as well: a settings file that was read would show there (a DEBUG line), not on the output of a call.
  */
+@VeridgerKind("CLI")
 @ExtendWith(HookExtension.class)
 class ConfigurationIsolationTest {
 
@@ -85,6 +88,7 @@ class ConfigurationIsolationTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1345")
     @Test
     @DisplayName("HK-055 / HEI-10 real jar in a project directory (no key folder variable, a temporary folder with the same files): empty input gives not one byte on stdout and none on stderr, exit 0, and starts no resident program")
     void emptyInputInAProjectDirectory(HookJar workspaceJar) throws IOException {
@@ -97,6 +101,7 @@ class ConfigurationIsolationTest {
         assertThat(isolated.jar().home().resolve(".veridger")).as("no state and no copy of the program").doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1346")
     @Test
     @DisplayName("HK-055 real jar in a project directory, resident program started by start in a temporary folder with the same files, no key folder variable: stamping outputs clean JSON on stdout, signed with the key of the default key folder of the home; host-key prints its three lines and its key file is in that default key folder; no hostile key folder exists and the log of the program holds no DEBUG line")
     void settingsOfTheProjectAreNotUsed(HookJar workspaceJar) throws IOException {

@@ -31,11 +31,14 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The budget of a whole host call: the wait for a start, the wait for the answer and the waits of the retry end together within
  * {@link HookClient#CALL_BUDGET_MILLIS}, below the 10 s that the hosts allow a hook.
  */
+@VeridgerKind("CLI")
 class HookClientCallBudgetTest {
 
     private static final String SECRET = ClientSetup.SECRET;
@@ -44,6 +47,7 @@ class HookClientCallBudgetTest {
     /** The input of the host calls: not blank, so the call needs the program (a blank one is answered without it). */
     private static final byte[] CALL_INPUT = "{}".getBytes(StandardCharsets.UTF_8);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1406")
     @Test
     @DisplayName("RHS-18 the budget of a host call counts the start of the JVM of the client: a client whose process started 8.7 s before its first line has 0.3 s left, and a call that finds a program that takes no call ends at 0.3 s on the clock of the test with the message of a call out of time, ending and starting nothing")
     void theStartOfTheProcessIsPartOfTheBudget(@TempDir Path dir) throws Exception {
@@ -66,6 +70,7 @@ class HookClientCallBudgetTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1407")
     @Test
     @DisplayName("RHS-22 the start of the process is read off the wall clock and counted from 0 (a start after now is a step of the clock) to 5 s (so that a step of the clock cannot spend the budget alone); a platform that does not tell it counts from now; this JVM counts the time since its start")
     void theStartOfTheProcessIsBoundedAndKnown() {
@@ -100,6 +105,7 @@ class HookClientCallBudgetTest {
         return new HookClient(rig.jar, rig.finder, rig.client, rig.launcher, rig.processes, 1_500, rig.ticker);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1408")
     @Test
     @DisplayName("RHS-10 when the budget is spent while the program that took no call is still alive, the call fails with the message of a call out of time at its budget of 1.5 s on the clock of the test, and the program is neither ended for want of time nor replaced")
     void aProgramIsNotEndedForWantOfTime(@TempDir Path dir) throws Exception {
@@ -117,6 +123,7 @@ class HookClientCallBudgetTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1409")
     @Test
     @DisplayName("RES-03 when the wait for a program that took no call is cut by the budget, the call fails as out of time and the program is not ended for want of time, even with half a millisecond of the budget left after the wait (a budget of 300.5 ms on the clock of the test: the wait ends at 300 ms)")
     void aWaitCutByTheBudgetEndsNothing(@TempDir Path dir) throws Exception {
@@ -135,6 +142,7 @@ class HookClientCallBudgetTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1410")
     @Test
     @DisplayName("RHS-11 a call whose budget is spent before it finds a program starts none and asks nothing: the message of a call out of time")
     void aSpentBudgetStartsNothing(@TempDir Path dir) throws Exception {
@@ -145,6 +153,7 @@ class HookClientCallBudgetTest {
         assertThat(setup.state().logFile()).as("no program was started").doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1411")
     @Test
     @DisplayName("RHS-12 the request to the program waits for its answer only as long as the budget lasts, and a spent budget makes no request at all: with no answer timeout of its own, a client whose budget has 500 ms left gives up with the message of a late answer (only the budget can end that wait; the bound of 60 s only keeps a wait without end from hanging the build)")
     void theAnswerIsWaitedForWithinTheBudget() throws Exception {
@@ -189,6 +198,7 @@ class HookClientCallBudgetTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1412")
     @Test
     @DisplayName("RHS-13 the replacement of a program of another build that does not end stops when the deadline of the start does: a message that names its pid and what to do, also when the deadline is spent before the replacement begins")
     void theReplacementOfAnotherBuildEndsWithTheDeadline(@TempDir Path dir) throws Exception {
@@ -211,6 +221,7 @@ class HookClientCallBudgetTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1413")
     @Test
     @DisplayName("RHS-14 a host call that finds no program starts one and is answered within its budget: the exit code and the streams of the answer are the program's (exit 3 here), whatever the words of the call")
     void aCallThatStartsTheProgramIsAnswered(@TempDir Path dir) throws Exception {
@@ -248,6 +259,7 @@ class HookClientCallBudgetTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1414")
     @Test
     @DisplayName("RHS-15 a program that closes the connection without an answer has taken the call: it fails with the name of the failure, and the call is not asked again")
     void aConnectionClosedWithoutAnAnswerFails() throws Exception {

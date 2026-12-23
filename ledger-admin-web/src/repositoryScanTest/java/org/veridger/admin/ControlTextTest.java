@@ -20,12 +20,14 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * What the templates tell about their controls, with the sentences of both message bundles: the accessible name of a control
  * holds the text it shows (someone who speaks to the browser says what is on the button), and a field with a least length
  * says that length before it is sent.
  */
+@VeridgerKind("UNIT")
 class ControlTextTest {
 
     private static final Path RESOURCES = Path.of("src", "main", "resources");

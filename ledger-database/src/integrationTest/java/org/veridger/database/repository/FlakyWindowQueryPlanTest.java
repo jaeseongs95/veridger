@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.TestRunRepository.Result;
 import org.veridger.database.repository.TestRunRepository.Run;
 import org.veridger.database.support.DatabaseTest;
@@ -36,6 +37,7 @@ import org.veridger.domain.value.Sha256;
  * Verifies exact window boundaries, CI vs non-CI filtering, {@code linked_seq} cutoffs, and PostgreSQL
  * {@code EXPLAIN (ANALYZE, BUFFERS)} indexed top-N plans for {@link TestRunRepository#flakyInWindow}.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class FlakyWindowQueryPlanTest {
 

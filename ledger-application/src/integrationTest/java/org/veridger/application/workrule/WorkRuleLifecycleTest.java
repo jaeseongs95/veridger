@@ -11,6 +11,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.support.LedgerServiceTest;
@@ -41,6 +43,7 @@ import org.veridger.testing.TestOwners;
  * End-to-end PostgreSQL tests for work-rule set lifecycle, namespace uniqueness, drafts, immutable revisions,
  * overrides, limits, ADR references, revert, and Markdown import.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class WorkRuleLifecycleTest {
 
@@ -79,6 +82,7 @@ class WorkRuleLifecycleTest {
                 null, null, null, null, null, null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8883")
     @Test
     @DisplayName("Namespace uniqueness, draft isolation before publish, NO_CHANGE vs source_quote change, and revive ver_no")
     void lifecycleDraftsPublishNoChangeSourceQuoteAndRevive(Scenario s) {
@@ -172,6 +176,7 @@ class WorkRuleLifecycleTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8884")
     @Test
     @DisplayName("Rev monotonicity on unlink/relink, exact empty composition hash, set link constraints, and reorder")
     void revMonotonicityAndSharedSetLinking(Scenario s) {
@@ -252,6 +257,7 @@ class WorkRuleLifecycleTest {
         assertThat(sets.retireSharedSet(demo, TestOwners.OWNER).state()).isEqualTo(WorkRuleSetState.RETIRED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8885")
     @Test
     @DisplayName("Overrides validation (missing, same-set, cycle), ADR reference validation, revert, and markdown import")
     void overridesAdrRevertAndMarkdownImport(Scenario s) {
@@ -372,6 +378,7 @@ class WorkRuleLifecycleTest {
         assertThat(rev1.setRevNo()).isEqualTo(1L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8886")
     @Test
     @DisplayName("RULES_LIMIT enforces 200 active rules per set and 65536 canonical bytes")
     void rulesLimitsEnforced(Scenario s) {

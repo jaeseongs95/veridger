@@ -24,6 +24,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.TestPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.config.BoundedStreamableServerTransportProvider;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpTestSettings;
@@ -38,6 +40,7 @@ import org.veridger.mcp.support.RawHttp.Reply;
  * maxSessions + POST-only session survival across keep-alive ticks), MCP-04 (413 application/problem+json even with
  * Accept: text/event-stream), and MCP-05 (/healthz Origin enforcement + duplicate Origin header rejection).
  */
+@VeridgerKind("INT")
 @McpServerTest
 @TestPropertySource(properties = {
     "ledger.test.context=security-hardening",
@@ -62,6 +65,7 @@ class SecurityHardeningTest {
     @Autowired
     private BoundedStreamableServerTransportProvider transport;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9518")
     @Test
     @DisplayName("SEC-MCP-02: /healthz is outside RequestSizeFilter so an unauthenticated oversized request does not return 413")
     void mcp02_healthzDoesNotBufferChunkedBodies() throws IOException {
@@ -70,6 +74,7 @@ class SecurityHardeningTest {
         assertThat(raw).startsWith("HTTP/1.1 200 ");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9519")
     @Test
     @DisplayName("SEC-MCP-04: oversized or invalid-charset POST /mcp with Accept: text/event-stream returns 413/415 application/problem+json (never 406)")
     void mcp04_oversizedRequestWithSseAcceptReturns413ProblemJson() throws IOException {
@@ -91,6 +96,7 @@ class SecurityHardeningTest {
         assertThat(badCharset).containsIgnoringCase("application/problem+json");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9520")
     @Test
     @DisplayName("SEC-MCP-05: /healthz rejects disallowed browser Origin and duplicate Origin headers (401 anonymous, 403 authenticated)")
     void mcp05_originValidationCoversHealthzAndDuplicateHeaders(RawHttp http) throws IOException {
@@ -118,6 +124,7 @@ class SecurityHardeningTest {
         assertThat(dupRawAuth).startsWith("HTTP/1.1 403 ");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9521")
     @Test
     @DisplayName("SEC-MCP-03: atomic maxSessions admission under concurrency never exceeds cap, and POST-only sessions survive keep-alive ticks")
     void mcp03_atomicMaxSessionsAndPostOnlySurvival(RawHttp http) throws Exception {
@@ -173,6 +180,7 @@ class SecurityHardeningTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9522")
     @Test
     @DisplayName("SEC-MCP-06: cookie-less POST /mcp without Bearer is 401, while cookie-bearing POST /mcp without CSRF token is 403")
     void mcp06_csrfEnforcedWhenCookiesPresentAndBearerRequiredWithoutCookies(RawHttp http) throws IOException {

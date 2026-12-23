@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.database.LedgerRefusals.Context;
@@ -32,6 +34,7 @@ import org.veridger.domain.error.ValidationReason;
  * CLI-PRN-07: the one translation of a refusal of the ledger into the refusal of the CLI, for every kind of
  * {@code LedgerException}.
  */
+@VeridgerKind("UNIT")
 class LedgerRefusalsTest {
 
     private static final LedgerRefusals REFUSALS = new LedgerRefusals();
@@ -49,6 +52,7 @@ class LedgerRefusalsTest {
         assertThat(failure.arguments()).as("%s in %s", refused.code(), context).containsExactly(arguments);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6263")
     @Test
     @DisplayName("CLI-PRN-07 generic: every kind of refusal is LEDGER_REFUSED with its code; a validation failure adds the first path and reason and never a value")
     void generic() {
@@ -70,6 +74,7 @@ class LedgerRefusalsTest {
                 Context.GENERIC, ErrorCode.LEDGER_REFUSED, "CODE_REQUIRED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6264")
     @Test
     @DisplayName("CLI-PRN-07 an infrastructure failure (an integrity violation included) is LEDGER_REFUSED with its code in every context")
     void infrastructure() {
@@ -79,6 +84,7 @@ class LedgerRefusalsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6265")
     @Test
     @DisplayName("VRF-051 & every conflict code is named by the translation; ID_COUNTER_CHANGED and CONCURRENT_MODIFICATION are LEDGER_REFUSED with their code")
     void everyConflictCodeIsTranslated() {
@@ -97,6 +103,7 @@ class LedgerRefusalsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6266")
     @Test
     @DisplayName("CLI-HK-13 host-key-register: DUPLICATE_KEY is HOST_KEY_IN_USE and a validation failure of the label is INVALID_HOST_LABEL, without an argument (no value the owner typed is echoed); every other refusal is LEDGER_REFUSED")
     void hostKeyRegister() {
@@ -115,6 +122,7 @@ class LedgerRefusalsTest {
                 ErrorCode.LEDGER_REFUSED, "VALIDATION_FAILED: label MUST_MATCH");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6267")
     @Test
     @DisplayName("CLI-PSK-01 passkey-code: PASSKEY_ALREADY_REGISTERED is the CLI refusal of the same name, without an argument; every other refusal, and the same refusal in another context, is LEDGER_REFUSED")
     void passkeyCode() {
@@ -126,6 +134,7 @@ class LedgerRefusalsTest {
                 ErrorCode.LEDGER_REFUSED, "PASSKEY_ALREADY_REGISTERED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6268")
     @Test
     @DisplayName("CLI-HK-13 host-key-revoke: NOT_FOUND is NO_LIVE_HOST_KEY without an argument; every other refusal is LEDGER_REFUSED")
     void hostKeyRevoke() {
@@ -137,6 +146,7 @@ class LedgerRefusalsTest {
                 ErrorCode.LEDGER_REFUSED, "NOT_FOUND");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6269")
     @Test
     @DisplayName("OAW-17 oauth-client-revoke and oauth-grant-revoke: NOT_FOUND is NO_LIVE_OAUTH_CLIENT and NO_LIVE_OAUTH_GRANT "
             + "without an argument; every other refusal is LEDGER_REFUSED")

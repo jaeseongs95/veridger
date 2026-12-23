@@ -33,6 +33,8 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.driver.LedgerDataSourceConfiguration;
 import org.veridger.database.driver.LedgerJdbcProperties;
 import org.veridger.database.driver.RegisteredDriver;
@@ -57,6 +59,7 @@ import org.veridger.testing.database.TestSchemaServices;
  * reads the registration file at its start like the three programs do; the driver of a start is told apart by a build mark
  * that the test writes into its own copy of the PostgreSQL driver jar.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class DriverRegistrationRestartTest {
 
@@ -132,6 +135,7 @@ class DriverRegistrationRestartTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0176")
     @Test
     @DisplayName("DRV-010: a driver registered while the application runs leaves the running pool as it is and is used from the next start")
     void drv010_aNewRegistrationIsAppliedAfterTheRestart(Databases databases, @TempDir Path directory)
@@ -184,6 +188,7 @@ class DriverRegistrationRestartTest {
                 found -> assertThat(found.code().nameEn()).isEqualTo("Smoke"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0177")
     @Test
     @DisplayName("DRV-011: the PostgreSQL driver registered, then registered again from a second copy of the jar: each start uses the registered driver and both pass the smoke of a write and a read")
     void drv011_eachStartUsesTheRegisteredDriver(Databases databases, @TempDir Path directory) throws Exception {

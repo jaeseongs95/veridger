@@ -16,6 +16,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.GrantService.RevokeCommand;
@@ -40,6 +42,7 @@ import org.veridger.testing.database.LockWaits;
  * (a second connection holds one row, the statement under test is waited for, and the rows it holds are read from a third
  * connection) and not by the clock. No test mocks a lock order and none retries a deadlock.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class GrantLockOrderTest {
 
@@ -119,6 +122,7 @@ class GrantLockOrderTest {
         return rows.stream().filter(row -> !free.contains(row)).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8271")
     @Test
     @DisplayName("SVC-LOCK-01: a revocation without a project locks the live grants in the order of the write gate: project by its characters, then scope, whatever the collation of the database")
     void lock01_revocationLocksInTheOrderOfTheWriteGate(Scenario s) throws Exception {
@@ -182,6 +186,7 @@ class GrantLockOrderTest {
         }));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8272")
     @Test
     @DisplayName("SVC-LOCK-02: a grant holds no counter row of the owner while it waits for the project row: project, then grant rows, then numbers")
     void lock02_grantHoldsNoNumberWhileItWaitsForTheProject(Scenario s) throws Exception {
@@ -207,6 +212,7 @@ class GrantLockOrderTest {
         running.get(60, TimeUnit.SECONDS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8273")
     @Test
     @DisplayName("SVC-LOCK-03: two grants contending on project and owner audit counters never deadlock")
     void lock03_concurrentGrantsNeverDeadlock(Scenario s) throws Exception {
@@ -227,6 +233,7 @@ class GrantLockOrderTest {
         assertThat(running.isDone() && holder.isDone()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8274")
     @Test
     void concurrentRegrantOnAnotherProjectStartsAfterTheRevokedGeneration(Scenario s) throws Exception {
         List<String> projectIds = projects(s);

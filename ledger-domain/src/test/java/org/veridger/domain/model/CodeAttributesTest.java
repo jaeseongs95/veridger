@@ -11,6 +11,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.AttributeFormat;
@@ -22,10 +23,11 @@ import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.TextRule;
 
 /** The attributes of a common code. */
+@VeridgerKind("UNIT")
 class CodeAttributesTest {
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.DomainModelsAndRulesBoundaryTest.codeAttributesEnforcesSlotCountLengthAndGroupChecks()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2110")
     @DisplayName("CodeAttributes enforces slot count, length limits, varargs padding, and group checks")
     void codeAttributesEnforcesSlotCountLengthAndGroupChecks() {
         for (List<@Nullable String> notTenSlots : Arrays.<@Nullable List<@Nullable String>>asList(null, List.of("only-one"))) {
@@ -62,7 +64,7 @@ class CodeAttributesTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.DomainModelsAndRulesBoundaryTest.commonCodeNormalizesNullAttributes()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2109")
     @DisplayName("CommonCode canonical constructor normalizes null attributes to CodeAttributes.NONE")
     void commonCodeNormalizesNullAttributes() {
         CommonCode code = new CommonCode(CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), "웹", "Web",

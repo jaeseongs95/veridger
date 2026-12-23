@@ -11,6 +11,8 @@ import java.util.concurrent.Callable;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.CommonCodeService.CodeResult;
@@ -36,6 +38,7 @@ import org.veridger.testing.TestOwners;
  * time, a creation whose read saw no row, and the second seed. The other cases of the code lists are in
  * {@link CommonCodeTest}.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class CommonCodeSeedAndRaceTest {
 
@@ -61,6 +64,7 @@ class CommonCodeSeedAndRaceTest {
         return s.bean(CodeRevisionRepository.class).current();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8142")
     @Test
     @DisplayName("SVC-CC-12: eight calls that add the same new code at the same time leave one row and one added audit row; one call adds it, the others answer empty or end with DUPLICATE_KEY")
     void cc12_concurrentAddIfAbsent(Scenario s) {
@@ -88,6 +92,7 @@ class CommonCodeSeedAndRaceTest {
         assertThat(auditRows(s, subject)).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8143")
     @Test
     @DisplayName("SVC-CC-13: eight calls that set the same new code at the same time leave one row and one added audit row; every call that fails ends with DUPLICATE_KEY or VERSION_CONFLICT")
     void cc13_concurrentSetOfANewCode(Scenario s) {
@@ -112,6 +117,7 @@ class CommonCodeSeedAndRaceTest {
         assertThat(stored.nameEn()).as("the row holds one of the commands").startsWith("Name ");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8144")
     @Test
     @DisplayName("SVC-CC-15: a seed leaves the code that the owner changed as it is, adds the absent code once, and the second seed adds none")
     void cc15_theSecondSeedAddsNone(Scenario s) {
@@ -141,6 +147,7 @@ class CommonCodeSeedAndRaceTest {
                 .isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8145")
     @Test
     @DisplayName("SVC-CC-16: a creation whose read saw no row meets the primary key and ends with DUPLICATE_KEY, for addIfAbsent and for set, with one row and one added audit row")
     void cc16_aSimultaneousCreationEndsWithDuplicateKey(Scenario s) {

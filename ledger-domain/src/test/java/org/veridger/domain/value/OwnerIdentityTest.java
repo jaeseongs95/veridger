@@ -8,10 +8,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The identity of the owner at a sign-in provider. */
+@VeridgerKind("UNIT")
 class OwnerIdentityTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5905")
     @Test
     @DisplayName("an owner identity is 1 to 300 characters with a visible glyph and without control or format characters, kept as it is")
     void theIdentity() {

@@ -12,6 +12,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.driver.DriverDataSources;
 import org.veridger.database.support.ReportingDataSource;
 import org.veridger.domain.error.InfrastructureCode;
@@ -24,6 +26,7 @@ import org.veridger.testing.database.TestDatabase;
  * PC, and a connection that reports another product name (no other DBMS is needed). The pools that the driver tests make with the
  * PostgreSQL URL (DRV-006, DRV-019) are the accepting side of {@code create}.
  */
+@VeridgerKind("INT")
 class DriverProductCheckTest {
 
     private static InfrastructureCode codeOf(DataSource pool, String url) {
@@ -31,6 +34,7 @@ class DriverProductCheckTest {
                 () -> DriverDataSources.requireConfiguredProduct(pool, url)).code();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0370")
     @Test
     @DisplayName("SQB-008 the URL of the product the pool connects to is accepted")
     void theUrlOfTheConnectedProductIsAccepted() {
@@ -39,6 +43,7 @@ class DriverProductCheckTest {
                 .doesNotThrowAnyException();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0371")
     @Test
     @DisplayName("SQB-008 a URL of another product than PostgreSQL is refused, and a PostgreSQL URL whose connection reports another product is refused with both named")
     void aUrlOfAnotherProductIsRefused() throws Exception {

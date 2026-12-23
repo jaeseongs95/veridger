@@ -18,6 +18,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
 import org.veridger.cli.support.CliExtension.Outcome;
@@ -28,6 +30,7 @@ import org.veridger.cli.support.RecordingOutput;
  * seed bundle and nothing else, needs no database and no driver; the classes that used to hold the defaults as constants ask for
  * them now.
  */
+@VeridgerKind("INT")
 @ExtendWith(CliExtension.class)
 class InstallDefaultCommandTest {
 
@@ -39,6 +42,7 @@ class InstallDefaultCommandTest {
                 Arguments.of("admin-port", "8865"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8993")
     @ParameterizedTest
     @MethodSource("defaults")
     @DisplayName("SET-007 / SET-018 install-default <name> prints the value of the bundle on one line and nothing else, without a driver and without a database bean")
@@ -60,6 +64,7 @@ class InstallDefaultCommandTest {
                 Arguments.of(new String[] { "install-default", "mcp-port", "--mcp-port=1" }, ErrorCode.UNKNOWN_OPTION));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8994")
     @ParameterizedTest
     @MethodSource("refusals")
     @DisplayName("SET-007 an unknown name, no name, a second name and an option are usage errors (exit 2) and print nothing")
@@ -73,6 +78,7 @@ class InstallDefaultCommandTest {
         assertThat(output.info()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8995")
     @Test
     @DisplayName("SET-009 DeployLayout, DeployParameters, DeployInputReader and McpCheckCommand hold neither the default name nor a default port: they ask InstallDefaults")
     void theClassesHoldNoDefaultOfTheirOwn() throws IOException {

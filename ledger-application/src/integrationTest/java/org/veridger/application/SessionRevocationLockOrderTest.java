@@ -16,6 +16,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.AdminSessionService;
 import org.veridger.application.admin.AdminSessionService.IssuedSession;
 import org.veridger.application.admin.AdminSessionService.RestoreStatus;
@@ -43,6 +45,7 @@ import org.veridger.testing.database.LockWaits;
  * not by the clock: a second connection holds the counter or a row, and the operation under test is waited for in
  * {@code pg_stat_activity}. The rows it holds are read from a third connection with SKIP LOCKED. No test retries a deadlock.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class SessionRevocationLockOrderTest {
 
@@ -149,6 +152,7 @@ class SessionRevocationLockOrderTest {
                 ? revocation.detail() + familyId : revocation.detail();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8710")
     @ParameterizedTest(name = "{0}")
     @MethodSource("revocations")
     @DisplayName("LKO-01: a revocation that the server makes itself (another client on a check or a restore, a token used again, a family of another sign-in) waits for the audit counter holding no family row, and then revokes the family and writes its audit row")
@@ -167,6 +171,7 @@ class SessionRevocationLockOrderTest {
         assertRevokedAndAudited(s, revocation, issued.familyId(), before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8711")
     @ParameterizedTest(name = "{0}")
     @MethodSource("revocations")
     @DisplayName("LKO-02: a revocation that the server makes itself and a lowering of the lifetime that meet on the same family never deadlock: both end, the family is revoked with its audit row, and the lowering writes its own")
@@ -188,6 +193,7 @@ class SessionRevocationLockOrderTest {
         assertThat(OwnerAuditRows.details(s, "SESSION_POLICY_SET")).hasSize(policyRows + 1).last().isEqualTo("ttlMinutes=15");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8712")
     @ParameterizedTest(name = "{0}")
     @MethodSource("revocations")
     @DisplayName("LKO-07: a revocation that the server makes itself while a sign-out of the same family is open takes its audit number, waits for the family row and finds the family signed out: the family keeps LOGOUT and no audit row is written")
@@ -208,6 +214,7 @@ class SessionRevocationLockOrderTest {
         assertThat(auditCounter(s)).as("%s: its audit number is left unused", revocation.name()).isEqualTo(counter + 1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8713")
     @Test
     @DisplayName("LKO-03: a restore whose token another restore rotated while it waited, longer ago than the grace, revokes the family as REUSE_DETECTED: it waits for the audit counter holding no family row, then revokes the family and writes its SESSION_COMPROMISE row")
     void reuseFoundAfterWaitingTakesTheAuditCounterBeforeTheFamily(Scenario s) throws Exception {

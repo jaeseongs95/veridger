@@ -53,10 +53,13 @@ import org.veridger.domain.value.MaxRows;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * REPO-025 to REPO-028, REPO-034, REPO-036: row limits, keyset pages, search, day ranges, counts, merge chains.
  */
+@VeridgerKind("INT")
 @LedgerDataJdbcTest
 class QueryRepositoryTest {
 
@@ -118,6 +121,7 @@ class QueryRepositoryTest {
                 new PageSize(30, 30, false), new PageSize(1000, 30, false));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1109")
     @DisplayName("REPO-025: one row more than the limit tells the list continues with the row limit of the product")
     @ParameterizedTest
     @MethodSource("pageSizes")
@@ -141,6 +145,7 @@ class QueryRepositoryTest {
                 : here.toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1110")
     @DisplayName("REPO-026: seven rows with the same time are walked exactly once in every order")
     @ParameterizedTest
     @EnumSource(Order.class)
@@ -176,6 +181,7 @@ class QueryRepositoryTest {
                 new Search(List.of("'; DROP TABLE project; --"), KeywordMatch.ANY, List.of()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1111")
     @DisplayName("REPO-027: search is case insensitive and escapes like characters")
     @ParameterizedTest
     @MethodSource("searches")
@@ -189,6 +195,7 @@ class QueryRepositoryTest {
                 .as("injection text is data: the table survives").isPositive();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0175")
     @Test
     void repo027_aSearchWithoutKeywordsIsRefused() {
         assertThatThrownBy(() -> queries.search(seed.project().id(), List.of(), KeywordMatch.ANY, MaxRows.DEFAULT))
@@ -217,6 +224,7 @@ class QueryRepositoryTest {
                 new Range("open end", Instant.parse("2026-11-05T15:00:00Z"), null, List.of("t3")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1112")
     @DisplayName("REPO-028: day ranges are inclusive at both ends")
     @ParameterizedTest
     @MethodSource("ranges")
@@ -228,6 +236,7 @@ class QueryRepositoryTest {
                 .containsExactlyElementsOf(range.titles());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0174")
     @DisplayName("REPO-034: counts and the six attention kinds")
     @Test
     void repo034_countsAndTheSixAttentionKinds() {
@@ -275,6 +284,7 @@ class QueryRepositoryTest {
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("issue attention kind");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0172")
     @DisplayName("REPO-036: a merge chain of depth50 is walked without recursive sql")
     @Test
     void repo036_aMergeChainOfDepth50IsWalkedWithoutRecursiveSql() {

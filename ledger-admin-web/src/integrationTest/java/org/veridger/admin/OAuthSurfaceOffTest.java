@@ -14,6 +14,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.console.OAuthAuthorizeController;
 import org.veridger.admin.console.OAuthClientsController;
 import org.veridger.admin.support.AdminTest;
@@ -26,6 +28,7 @@ import org.veridger.admin.support.Browser.Form;
  * and no anonymous access to the authorization entry; the console page of the owner and its menu entry are there and say that
  * OAuth is off. The context with the switch on is {@link OAuthAdminWebFlowTest}.
  */
+@VeridgerKind("INT")
 @AdminTest
 class OAuthSurfaceOffTest {
 
@@ -35,6 +38,7 @@ class OAuthSurfaceOffTest {
     @Autowired
     private ApplicationContext context;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7801")
     @Test
     @DisplayName("OAW-01: by default ledger.admin.oauth.enabled is false and the authorization controller does not exist: "
             + "every authorization and consent route, read or write, answers 404 to the signed-in owner; the console page is "
@@ -68,6 +72,7 @@ class OAuthSurfaceOffTest {
                 .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7802")
     @Test
     @DisplayName("OAW-02: by default the security chain opens nothing of OAuth to an anonymous browser: "
             + "GET /oauth/authorize goes to the sign-in page like any other page of the console")
@@ -78,6 +83,7 @@ class OAuthSurfaceOffTest {
                 .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7803")
     @Test
     @DisplayName("OAW-03: by default the menu of the console has the OAuth entry too")
     void oaw03_menuShowsOAuthByDefault() throws Exception {

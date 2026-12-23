@@ -25,6 +25,8 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
@@ -35,6 +37,7 @@ import org.veridger.domain.rule.OwnerAction;
  * The checks of a dynamic registration request come before anything is counted, locked or written, and the first
  * count refuses a request over the limit before the owner audit lock is taken.
  */
+@VeridgerKind("UNIT")
 class OAuthDynamicRequestTest {
 
     private static final String REDIRECT = "http://127.0.0.1:51234/oauth/callback";
@@ -68,6 +71,7 @@ class OAuthDynamicRequestTest {
         return (DcrOutcome.Rejected) outcome;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1359")
     @Test
     @DisplayName("OAS-20: a request with no, too many or an unusable redirect URI, an unsupported grant or response type, an unknown client authentication method or a client name over 200 characters is refused with its RFC 7591 error before any client is counted or audit number taken")
     void invalidRequestsAreRefusedBeforeAnyWork() {
@@ -106,6 +110,7 @@ class OAuthDynamicRequestTest {
         verifyNoInteractions(clients, audit);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1360")
     @Test
     @DisplayName("OAS-21: a valid request is refused with temporarily_unavailable when the live dynamic clients already reach the limit, without the owner audit lock; below the limit it goes to the audit with the stripped name, or Dynamic MCP Client when the name is blank, and empty grant or response type lists, code alone and a known method in spaces are accepted")
     void limitAndAcceptedShapes() {

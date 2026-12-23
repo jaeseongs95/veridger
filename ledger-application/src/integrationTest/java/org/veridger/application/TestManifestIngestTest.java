@@ -15,6 +15,8 @@ import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.AttachmentContext;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Scenario;
@@ -44,6 +46,7 @@ import org.veridger.domain.value.Sha256;
  * past its time. Every test uses an author of its own, because the limit of staged files of an author counts in every project
  * of the context.
  */
+@VeridgerKind("INT")
 @AttachmentContext
 class TestManifestIngestTest {
 
@@ -125,6 +128,7 @@ class TestManifestIngestTest {
         return s.bean(LinkedTestRepository.class).ofSuite(s.projectId(), "acme");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8743")
     @Test
     @DisplayName("TCM-UPL-11: a manifest of more than 200 tests is staged, sent under test_sync alone and synced as the suite its header names; staging it again answers the staged file, and syncing it again changes nothing")
     void aLargeManifestComesAsAFile(Scenario s) {
@@ -181,6 +185,7 @@ class TestManifestIngestTest {
                 .isEqualTo(251);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8744")
     @Test
     @DisplayName("TCM-UPL-12: a manifest that holds a result, or whose bytes are not the declared file, syncs nothing and fails with the problem and its line; a manifest is not a file of results, a suite is given with inline tests only, and a file of results is not a manifest")
     void aRefusedManifestSyncsNothing(Scenario s) {
@@ -249,6 +254,7 @@ class TestManifestIngestTest {
         assertThat(s.testCaseCountInProject()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8745")
     @Test
     @DisplayName("TCM-UPL-13: a manifest past abandon-after is not read, even before the reaper ran; the reaper gives it up and deletes its bytes, and another author cannot send its chunks")
     void aManifestPastItsTime(Scenario s) {
@@ -370,6 +376,7 @@ class TestManifestIngestTest {
                 new LinkedTest(second, "acme", "shop.CartTest.adds(int)", "junit5", "src/test/CartTest.java", true));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7400")
     @Test
     @DisplayName("TCM-UPL-16: invalid results upload transitions test_ingest to FAILED_IMPORT in PostgreSQL with WRONG_FORMAT problem")
     void invalidResultsUploadMarksIngestFailedImportInDatabase(Scenario s) {
@@ -390,6 +397,7 @@ class TestManifestIngestTest {
                 .param(stagedRes.runId()).query(String.class).single()).isEqualTo("FAILED_IMPORT");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7401")
     @Test
     @DisplayName("TCM-UPL-17: semantic manifest sync rejection (e.g. a number that the project does not have) transitions test_ingest to FAILED and immediately frees the project staging slot; expired staged files do not block new uploads before reaping")
     void semanticManifestRejectionMarksFailedAndFreesProjectStagingSlot(Scenario s) {

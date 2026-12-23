@@ -14,6 +14,8 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.files.FileKind;
@@ -22,11 +24,13 @@ import org.veridger.testing.files.InMemoryFileSystem;
 /**
  * Unit tests for {@link HostFiles} covering view checks, missing-path save, product jar copying, and failure formatting.
  */
+@VeridgerKind("UNIT")
 class HostFilesUnitTest {
 
     @TempDir
     Path tempDir;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6309")
     @Test
     @DisplayName("HFL-01 requireKind, save(missing), copyProduct, and failure formatting cover all host-file helper paths")
     void hostFilesHelpersAndFailureFormatting() throws IOException {

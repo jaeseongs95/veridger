@@ -16,6 +16,8 @@ import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.ResponseEntity;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.RegisteredClient;
@@ -32,6 +34,7 @@ import org.veridger.mcp.oauth.OAuthRegistrationController.RegistrationResponseBo
  * The registration endpoint passes the configured limit to the service, and answers a registration that lost the last
  * free place to a concurrent one exactly like one refused over the limit; any other conflict is not hidden.
  */
+@VeridgerKind("UNIT")
 class OAuthRegistrationControllerTest {
 
     private static final RegistrationRequestBody BODY = new RegistrationRequestBody("Race",
@@ -48,6 +51,7 @@ class OAuthRegistrationControllerTest {
         return new OAuthRegistrationController(policy, admin);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6741")
     @Test
     @DisplayName("OAS-19: a registration that lost the last free place (CONCURRENT_MODIFICATION) is answered temporarily_unavailable, and another conflict is passed on")
     void lostRaceIsTheLimitAnswer() {
@@ -64,6 +68,7 @@ class OAuthRegistrationControllerTest {
         assertThatThrownBy(() -> controller(otherConflict).register(BODY)).isSameAs(duplicate);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6742")
     @Test
     @DisplayName("OAS-28: with dynamic registration off the endpoint is 404 without calling the service, an empty body is invalid_client_metadata, and a confidential client gets its secret with client_secret_expires_at 0 while a public one gets neither")
     void offEmptyAndSecretShapes() {
@@ -92,6 +97,7 @@ class OAuthRegistrationControllerTest {
         assertThat(publicClient.clientSecretExpiresAt()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6743")
     @Test
     @DisplayName("OAuthRegistrationController returns 404 when OFF and 503 temporarily_unavailable when PAUSED")
     void operationalStateEnforcement() {

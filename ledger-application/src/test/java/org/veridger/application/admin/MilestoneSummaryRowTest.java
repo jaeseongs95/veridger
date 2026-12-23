@@ -19,6 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService.Change;
 import org.veridger.application.admin.MilestoneService.Outcome;
 import org.veridger.application.gate.ProjectPinner;
@@ -34,6 +35,7 @@ import org.veridger.domain.rule.MilestoneStatus;
  * A milestone gets its test summary row in the same call that creates it, on the console and on the author batch alike: the
  * gate and the readiness read that row and never build it on a read.
  */
+@VeridgerKind("UNIT")
 class MilestoneSummaryRowTest {
 
     private MilestoneRepository milestones;

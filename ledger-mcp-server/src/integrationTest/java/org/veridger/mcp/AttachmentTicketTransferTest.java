@@ -11,6 +11,7 @@ import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.attachment.AttachmentProperties;
@@ -34,6 +35,7 @@ import tools.jackson.databind.JsonNode;
  * {@code artifact_begin} and {@code artifact_read} issue is the only credential of {@code /attachments/upload-chunk} and
  * {@code GET /attachments/download}, checked by the real security chains of the running server.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class AttachmentTicketTransferTest {
 

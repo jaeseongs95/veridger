@@ -14,6 +14,8 @@ import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.WorkRuleScreens.CreateSetForm;
 import org.veridger.application.admin.WorkRuleScreens.DraftForm;
@@ -46,6 +48,7 @@ import org.veridger.testing.TestOwners;
  * Boundary tests for {@link WorkRuleScreens}: tab normalization, multidimensional rule filtering,
  * override markers, revision diff clamping, failure-page recovery callbacks, and shared-set mutations.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class WorkRuleScreensBoundaryTest {
 
@@ -66,6 +69,7 @@ class WorkRuleScreensBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8861")
     @Test
     @DisplayName("projectRulesPage handles filters, overrides, tab/rev clamping, draft delete, reorder CSV, and proposal decisions")
     void projectRulesPageFilteringOverridesReorderAndDecisions(Scenario s) {
@@ -220,6 +224,7 @@ class WorkRuleScreensBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8862")
     @Test
     @DisplayName("sharedSetsPage and sharedSetDetailPage cover lifecycle mutations, retired sets, project-set refusal, and failure recovery")
     void sharedSetsLifecycleAndFailureRecovery(Scenario s) {

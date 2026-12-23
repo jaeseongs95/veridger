@@ -41,6 +41,8 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.json.PatchText;
 import org.veridger.domain.value.Patch;
 import org.veridger.mcp.support.ToolNames;
@@ -60,6 +62,7 @@ import tools.jackson.databind.ser.std.ToStringSerializer;
  * class source or any input or output contract type reachable from that tool changes only the affected tool's SHA-256,
  * forcing a focused review of its English and Korean descriptions without triggering noise on unchanged tools.
  */
+@VeridgerKind("UNIT")
 class ToolDescriptionFingerprintsTest {
 
     private static final Pattern SHA256_HEX = Pattern.compile("[0-9a-f]{64}");
@@ -74,6 +77,7 @@ class ToolDescriptionFingerprintsTest {
         return ToolNames.all();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6553")
     @ParameterizedTest(name = "{0}")
     @MethodSource("tools")
     @DisplayName("every MCP tool class and I/O contract matches its recorded SHA-256")
@@ -93,6 +97,7 @@ class ToolDescriptionFingerprintsTest {
                 .isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6554")
     @Test
     @DisplayName("the recorded SHA-256 fingerprints match the registered tools 1:1, in the order of their names, and no message bundle holds one")
     void declarationsMatchRegisteredToolsOneToOne() throws IOException {
@@ -225,6 +230,7 @@ class ToolDescriptionFingerprintsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6555")
     @Test
     @DisplayName("editing a tool class source changes only that tool's SHA-256; LF, CRLF, and CR produce the same SHA-256")
     void sourceChangeAndLineEndingNormalization() throws IOException {
@@ -248,6 +254,7 @@ class ToolDescriptionFingerprintsTest {
         assertThat(baselineCodes).isNotEqualTo(baselineStats);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6556")
     @Test
     @DisplayName("contract-level mutations (DTO fields, @Choice values, @JsonRawValue, @Schema, @JsonIgnore, wildcards, sealed permits) change the canonical I/O contract independently of adapter class name")
     void outputDtoAndChoiceMutationsChangeContractIndependentlyOfClassName() {
@@ -274,6 +281,7 @@ class ToolDescriptionFingerprintsTest {
                 .contains("schemaImpl=java.lang.String", "PERMITTED:org.veridger.mcp.tool.WriteOutputs$MilestoneChanged");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6557")
     @Test
     @DisplayName("mismatch diagnostics guide review of EN/KO keys and never spoon-feed the new SHA-256; single-tool inspector prints descriptions beside live contract")
     void mismatchDiagnosticAndSingleToolInspector() throws IOException {
@@ -388,6 +396,7 @@ class ToolDescriptionFingerprintsTest {
                 Arguments.of("@JsonCreator factory added", CreatorBefore.class, CreatorAfter.class));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6558")
     @ParameterizedTest(name = "{0}")
     @MethodSource("serializationMutations")
     @DisplayName("an annotation that changes the JSON (de)serialization of a reachable type changes the canonical contract")
@@ -395,6 +404,7 @@ class ToolDescriptionFingerprintsTest {
         assertThat(typesOf(after)).as(mutation).isNotEqualTo(typesOf(before));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6559")
     @Test
     @DisplayName("the canonical contract of an annotation does not depend on the name of the type or on members written with their default value")
     void theCanonicalFormIgnoresNamesAndDefaults() {
@@ -404,6 +414,7 @@ class ToolDescriptionFingerprintsTest {
         assertThat(typesOf(PatchedBefore.class)).contains(JsonDeserialize.class.getName(), PatchText.class.getName());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6560")
     @Test
     @DisplayName("the deserializer of every field of SaveFields is in the contract of ledger_batch, the one tool that reaches SaveFields")
     void theDeserializersOfSaveFieldsAreInTheContractOfLedgerBatchOnly() throws NoSuchFieldException {
@@ -436,6 +447,7 @@ class ToolDescriptionFingerprintsTest {
 
     // ------------------------------------------------------------------ the central processing of the served schema
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6561")
     @Test
     @DisplayName("the central processing of the served schema matches its recorded SHA-256")
     void theSchemaProcessingMatchesItsRecordedSha256() throws IOException {
@@ -449,6 +461,7 @@ class ToolDescriptionFingerprintsTest {
                 .isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6562")
     @Test
     @DisplayName("the fingerprint covers every class of the catalog and the reflection that shapes a served schema, and the versions of the schema libraries")
     void theSchemaProcessingCoversTheCatalogAndTheReflection() throws IOException {
@@ -473,6 +486,7 @@ class ToolDescriptionFingerprintsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6563")
     @Test
     @DisplayName("removing the enumeration of the choices or the closing of the objects, any other edit of the processing and another schema library version change the fingerprint; line endings and the code poller do not")
     void centralSchemaMutationsChangeTheFingerprint() throws IOException {
@@ -523,6 +537,7 @@ class ToolDescriptionFingerprintsTest {
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("mcpSdk");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6564")
     @Test
     @DisplayName("the diagnostic of the central processing names the packages, the libraries and the key and never prints a hash")
     void theSchemaProcessingDiagnosticNeverPrintsAHash() {

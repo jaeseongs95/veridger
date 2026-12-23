@@ -11,6 +11,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
@@ -47,6 +49,7 @@ import org.veridger.domain.value.CriterionId;
  * VRF-002 to VRF-050, VRF-052, F6: verified items (issue, spec, task, criterion) refuse edits, deliverables,
  * cases, and merges until reopened by a reviewer, and independent verification blocks every contributor/amender/owner.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class VerifyRulesTest {
 
@@ -78,6 +81,7 @@ class VerifyRulesTest {
         return s.bean(ReviewService.class).review(actor, s.withEvidence(actor, s.move(entity, id, version, to, Scenario.EVIDENCE)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8822")
     @Test
     @DisplayName("VRF-002: record_deliverable of a VERIFIED issue (a new deliverable, check update, no mark) is VERIFIED_ENTITY and writes nothing")
     void vrf002_recordDeliverableIsRefused(Scenario s) {
@@ -97,6 +101,7 @@ class VerifyRulesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8823")
     @Test
     @DisplayName("VRF-003: save of a VERIFIED issue (title, owner, unchanged values) is VERIFIED_ENTITY before NOTHING_CHANGES, a stale version is VERSION_CONFLICT first")
     void vrf003_saveIsRefused(Scenario s) {
@@ -115,6 +120,7 @@ class VerifyRulesTest {
         assertThat(state(s, i.id())).isEqualTo(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8824")
     @Test
     @DisplayName("F6: save and record_deliverable of a VERIFIED spec or task, and save of a MET/NOT_MET criterion, are refused with VERIFIED_ENTITY until reopened")
     void f6_verifiedSpecTaskAndCriterionRefuseEditsUntilReopened(Scenario s) {
@@ -162,6 +168,7 @@ class VerifyRulesTest {
                 .isEqualTo(4);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8825")
     @Test
     @DisplayName("VRF-004: a VERIFIED issue that a reviewer reopened takes record_deliverable and save again")
     void vrf004_reopenedIssueIsChangeableAgain(Scenario s) {
@@ -176,6 +183,7 @@ class VerifyRulesTest {
         assertThat(s.issue(i.id()).title()).isEqualTo("after the reopening");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8826")
     @Test
     @DisplayName("VRF-005: every status but VERIFIED takes record_deliverable and save as before, MERGED included")
     void vrf005_otherStatusesAreUnchanged(Scenario s) {
@@ -203,6 +211,7 @@ class VerifyRulesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8827")
     @Test
     @DisplayName("VRF-006: a batch with a record_deliverable of a VERIFIED issue fails as a whole and names the operation")
     void vrf006_batch(Scenario s) {
@@ -220,6 +229,7 @@ class VerifyRulesTest {
         assertThat(state(s, i.id())).isEqualTo(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8828")
     @Test
     @DisplayName("VRF-009: the replay of a deliverable that was recorded before the issue was verified returns the stored answer")
     void vrf009_replayComesBeforeTheStateCheck(Scenario s) {
@@ -233,6 +243,7 @@ class VerifyRulesTest {
         assertThat(state(s, i.id())).isEqualTo(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8829")
     @Test
     @DisplayName("VRF-012: an issue registrant can verify work done by others, while contributors cannot")
     void vrf012_issueRegistrantCanVerifyOthersWork(Scenario s) {
@@ -261,6 +272,7 @@ class VerifyRulesTest {
         assertThat(s.issue(i.id()).status()).isEqualTo(IssueStatus.VERIFIED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8830")
     @Test
     @DisplayName("VRF-052: spec and task deliverable amenders and owners cannot self-verify")
     void specAndTaskDeliverableAmendersCannotVerify(Scenario s) {
@@ -296,6 +308,7 @@ class VerifyRulesTest {
         assertThat(review(s, independent, "task", t.id(), taskVer, "VERIFIED").to()).isEqualTo("VERIFIED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8831")
     @Test
     @DisplayName("VRF-015: a task is verified by none of the sessions that registered it, own it or completed it at any time")
     void vrf015_taskParticipantsAreRefused(Scenario s) {
@@ -317,6 +330,7 @@ class VerifyRulesTest {
         assertThat(review(s, independent, "task", t.id(), 4, "VERIFIED").to()).isEqualTo("VERIFIED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8832")
     @Test
     @DisplayName("VRF-016: a milestone criterion is judged (MET, NOT_MET) by none of the registrant or completion reporter; leaving MET needs no such check")
     void vrf016_criteriaFollowTheSamePrinciple(Scenario s) {
@@ -337,6 +351,7 @@ class VerifyRulesTest {
                 s.withEvidence(Scenario.AUTHOR, s.move("criterion", c.id(), 3, "UNKNOWN", Scenario.EVIDENCE))).to()).isEqualTo("UNKNOWN");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8833")
     @Test
     @DisplayName("VRF-018: contributors to merged issues cannot verify the result, while a registrant alone can")
     void vrf018_mergedIssueContributorsCannotVerify(Scenario s) {
@@ -360,6 +375,7 @@ class VerifyRulesTest {
         assertThat(review(s, registrarOfB, "issue", a.id(), version, "VERIFIED").to()).isEqualTo("VERIFIED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8834")
     @Test
     @DisplayName("VRF-019: every record_deliverable saves the target row with its version")
     void vrf019_recordDeliverableAlwaysWritesTheIssue(Scenario s) {
@@ -380,6 +396,7 @@ class VerifyRulesTest {
         assertThat(s.issue(i.id()).status()).isEqualTo(IssueStatus.RESOLVED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8835")
     @Test
     @DisplayName("VRF-049: record_deliverable runs no severity code check: an issue with retired severity UNRATED takes deliverables")
     void vrf049_unratedIssueTakesDeliverables(Scenario s) {
@@ -402,6 +419,7 @@ class VerifyRulesTest {
                 ValidationCode.CODE_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8836")
     @Test
     @DisplayName("VRF-050: a state change runs no severity code check: an issue with retired severity UNRATED is moved, verified and merged")
     void vrf050_unratedIssueChangesState(Scenario s) {
@@ -439,6 +457,7 @@ class VerifyRulesTest {
                 ValidationCode.CODE_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8837")
     @RepeatedTest(20)
     @DisplayName("VRF-028: a record_deliverable of the owner and a verification of the same issue at the same time never both succeed")
     void vrf028_deliverableAgainstVerification(Scenario s) {
@@ -461,6 +480,7 @@ class VerifyRulesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8838")
     @Test
     @DisplayName("REM-004: a VERIFIED issue refuses incoming MERGED targets and record_case until a reviewer reopens it")
     void rem004_verifiedIssueRefusesMergeTargetAndRecordCase(Scenario s) {
@@ -498,6 +518,7 @@ class VerifyRulesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8839")
     @Test
     @DisplayName("AUDIT-F1: literal \"owner_actor_id\" in title/summary/purpose does not bypass prior-owner SAME_SESSION blocking")
     void auditF1_literalOwnerActorIdInTextDoesNotBypassPriorOwnerBlocking(Scenario s) {
@@ -541,6 +562,7 @@ class VerifyRulesTest {
         assertThat(review(s, independent, "task", task.id(), taskVersion, "VERIFIED").to()).isEqualTo("VERIFIED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8840")
     @Test
     @DisplayName("AUDIT-F2: a session that edited a milestone criterion (HistoryOp.EDIT) cannot verify it to MET or NOT_MET")
     void auditF2_criterionEditAuthorCannotSelfVerify(Scenario s) {
@@ -562,6 +584,7 @@ class VerifyRulesTest {
         assertThat(s.criterion(criterion.id()).state()).isEqualTo(CriterionState.MET);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8841")
     @Test
     @DisplayName("HistoryOp.EDIT authors on issue/spec/task and OPEN->RESOLVED transition authors on issue cannot self-verify")
     void r2Blocking1_editAuthorsAndIssueResolveReporterCannotSelfVerify(Scenario s) {
@@ -602,6 +625,7 @@ class VerifyRulesTest {
         assertThat(review(s, independent, "task", task.id(), 3, "VERIFIED").to()).isEqualTo("VERIFIED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8842")
     @Test
     @DisplayName("merging an issue into a target in another project requires issue grant on the target project")
     void mergeAuthorizesTargetProjectUnderLock(Scenario s) {
@@ -627,6 +651,7 @@ class VerifyRulesTest {
                         "MERGED", Scenario.REASON, null, null, target.id()))).to()).isEqualTo("MERGED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8843")
     @Test
     @DisplayName("spec parent must stay in the same project, be acyclic, and block orphaning project moves")
     void specParentSameProjectAcyclicAndProjectMoveGuard(Scenario s) {

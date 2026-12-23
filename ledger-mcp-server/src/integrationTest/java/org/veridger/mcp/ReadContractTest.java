@@ -23,6 +23,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.MilestoneService;
@@ -60,9 +62,11 @@ import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
 
 /** MCR cases common to all 21 read tools: schemas, the removed SQL tools, the bearer. */
+@VeridgerKind("INT")
 @McpServerTest
 class ReadContractTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0533")
     @Test
     @DisplayName("ReadCase.all() matches ToolContract.READ without omissions")
     void readCaseCoversAllContractReadTools() {
@@ -128,6 +132,7 @@ class ReadContractTest {
         assertThat(selected.size()).isEqualTo(expectedFields);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0522")
     @Test
     void relatedMilestonesSurviveRenamingAndAppearInOneBatch(McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
@@ -199,6 +204,7 @@ class ReadContractTest {
                 .isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0534")
     @Test
     void theDetailBatchLimitLeavesTheMetadataLimitUnchanged(McpSession session, Scenario scenario) {
         List<String> ids = IntStream.rangeClosed(1, 11).mapToObj(i -> "missing-" + i).toList();
@@ -209,6 +215,7 @@ class ReadContractTest {
         assertThat(tooMany.issues()).extracting(ToolError.Issue::path).containsExactly("ids");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0535")
     @Test
     void projectCatalogShowsTheRenamedDisplayNameAndKeepsItsIdentifiers(McpSession session, Scenario scenario) {
         String id = scenario.projectId() + "-catalog";
@@ -246,6 +253,7 @@ class ReadContractTest {
                 .with("cursor", first.nextCursor())).code()).isEqualTo("VALIDATION_FAILED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0526")
     @Test
     void anAuthorizedAgentCanManageMilestonesAndIssueLinksInOneBatch(McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
@@ -286,6 +294,7 @@ class ReadContractTest {
                 .isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0523")
     @Test
     void anAgentCanLinkAndUnlinkExistingRecordsAcrossMilestoneItemKinds(McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
@@ -349,6 +358,7 @@ class ReadContractTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0525")
     @Test
     void aMilestoneBatchRejectsInvalidSelectionsAndRollsBackOnOutOfProjectItems(McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
@@ -385,6 +395,7 @@ class ReadContractTest {
                 .containsExactly("M1");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0536")
     @Test
     void anAgentCanCreateReadAndScopeAllFourKindsInOneMilestone(McpSession session, Scenario scenario) {
         String project = scenario.projectId();
@@ -458,6 +469,7 @@ class ReadContractTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0537")
     @Test
     @DisplayName("ledger_projects with include_milestones gives each milestone its exact open and total counts of issues, specs and tasks and its criteria counts")
     void projectMilestonesCountTheirItemsExactly(McpSession session, Scenario scenario) {
@@ -514,6 +526,7 @@ class ReadContractTest {
                 .isEqualTo(count));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0532")
     @Test
     void inactiveMilestonesAreHiddenUnlessRequestedAndRejectNewWorkAndFlatSaveLinks(
             McpSession session, Scenario scenario) {
@@ -564,6 +577,7 @@ class ReadContractTest {
         assertThat(attentionCall.isError()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0539")
     @Test
     @DisplayName("flat save tools (ledger_issue_save, ledger_spec_save, ledger_task_save) accept milestone_id across renames, reject mismatched milestone+milestone_id, and ledger_stats readiness reports milestone_id")
     void flatSaveToolsAcceptMilestoneIdAndStatsReadinessCarriesMilestoneId(McpSession session, Scenario scenario) {
@@ -620,6 +634,7 @@ class ReadContractTest {
         assertThat(stats.readiness().totalTasks()).isEqualTo(1L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0530")
     @Test
     void aMilestoneBatchRollsBackOnAnIssueOutsideItsProject(McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
@@ -639,6 +654,7 @@ class ReadContractTest {
         assertThat(scenario.bean(MilestoneService.class).list(other, true)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0521")
     @Test
     void rejectsMilestoneSelectionOnEditsAndRollsBackWhenTheSelectedMilestoneIsMissing(
             McpSession session, Scenario scenario) {
@@ -700,6 +716,7 @@ class ReadContractTest {
         assertThat(more.path("items").get(0).path("id")).isNotEqualTo(rows.path("items").get(0).path("id"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0538")
     @Test
     void malformedResponseOptionsReturnValidationErrors(McpSession session, Scenario scenario) {
         Args call = Args.of().with("_hostAttestation", scenario.actorWith("reader", "read"));
@@ -715,6 +732,7 @@ class ReadContractTest {
         assertThat(badMode.issues()).extracting(ToolError.Issue::path).containsExactly("structured_only");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0541")
     @Test
     void everyToolOffersResponseOptionsAndBatchRetriesKeepTheSameReceipt(McpSession session, Scenario scenario) {
         assertThat(session.tools()).hasSize(50).allSatisfy(tool -> {
@@ -744,6 +762,7 @@ class ReadContractTest {
         assertThat(issue.cases()).filteredOn(c -> "an observed event".equals(c.observation())).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0528")
     @Test
     void attentionAndPermissionQueriesCanReturnOnlyTheContextForTheCurrentAction(McpSession session,
             Scenario scenario) {
@@ -770,6 +789,7 @@ class ReadContractTest {
         assertThat(elsewhere.canVerifyLogin()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0540")
     @Test
     @DisplayName("MCR-001: author_id is declared by ledger_history only, as the filter of MCR-H05; no write tool and "
             + "no attachment tool declares it any more (it was the ignored deprecated key of the write tools)")
@@ -788,6 +808,7 @@ class ReadContractTest {
         return Stream.of("execute_sql_reader", "search_objects_reader");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0527")
     @ParameterizedTest(name = "{0}")
     @MethodSource("removedSqlTools")
     @DisplayName("E-02 / E-31 / MCR-011: the SQL tools of the old server do not exist: the call is a protocol error and changes "
@@ -804,6 +825,7 @@ class ReadContractTest {
         assertThat(session.tools()).extracting(Tool::name).doesNotContain(tool);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0524")
     @Test
     @DisplayName("MCR-011: ledger_codes exists and lists the active groups")
     void theCodesToolExists(McpSession session, Scenario scenario) {
@@ -817,6 +839,7 @@ class ReadContractTest {
                 .contains("code_change", "document", "media", "design", "dataset", "specification", "artifact");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0529")
     @Test
     @DisplayName("MCR-K02: ledger_codes says how a relation kind keeps its two ends: caused_by and blocks are GIVEN (directed), the other kinds and every other group CANONICAL")
     void theCodesToolNamesTheDirection(McpSession session, Scenario scenario) {
@@ -846,6 +869,7 @@ class ReadContractTest {
                 new Unauthorized(tool, "a wrong bearer", List.of(Header.bearer(McpTestSettings.TOKEN + "x")))));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1136")
     @ParameterizedTest(name = "{0}")
     @MethodSource("unauthorizedRequests")
     @DisplayName("MCR-013: without a bearer or with a wrong one every read tool is HTTP 401")

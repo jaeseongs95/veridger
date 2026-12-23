@@ -12,12 +12,14 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestReporter;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.Seed;
 import org.veridger.mcp.support.SharedSeed;
 
 /** The size of {@code tools/list} and of the primary read tool responses, measured over the real MCP transport. */
+@VeridgerKind("INT")
 @McpServerTest
 class ToolsListPayloadBudgetTest {
 

@@ -23,6 +23,8 @@ import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.json.LedgerJson;
@@ -78,6 +80,7 @@ import tools.jackson.databind.json.JsonMapper;
  * {@link OAuthAdminService}, {@link OAuthKeyBootstrapService}, {@link OAuthKeyAdminService}, and
  * {@link OAuthPruneService}.
  */
+@VeridgerKind("UNIT")
 class OAuthServicesBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
@@ -98,6 +101,7 @@ class OAuthServicesBoundaryTest {
         return new AuthorizeQuery("oc_1", REDIRECT, "code", "st1", CHALLENGE, "S256", RESOURCE, "mcp:tools", RESOURCE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1013")
     @Test
     @DisplayName("OAuthConsentService requires every collaborator, always applies the operational state, and enforces pending consent caps, lock races and field binding mismatches")
     void oauthConsentServiceBoundaries() {
@@ -209,6 +213,7 @@ class OAuthServicesBoundaryTest {
         assertThat(service.ensureLiveConsentId(query, "  ", ACTOR)).startsWith("ocn_");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1012")
     @Test
     @DisplayName("OAuthSettingService enforces YAML ceiling clamping, validation errors, narrow-only CLI recovery, and DCR change detection")
     void oauthSettingServiceBoundaries() {
@@ -288,6 +293,7 @@ class OAuthServicesBoundaryTest {
         assertThat(OAuthSettingService.changesDcrSettings(base, new UpdateSettingCommand(OAuthOperationalState.ON, false, 20, null, null))).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1011")
     @Test
     @DisplayName("OAuthAdminService covers DCR host fallback, bulk revoke bounds, filtered paging cursor, and null auditQuery")
     void oauthAdminServiceBoundaries() {
@@ -361,6 +367,7 @@ class OAuthServicesBoundaryTest {
         assertThat(auditPage.nextAfterId()).isEqualTo(10L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1010")
     @Test
     @DisplayName("OAuthKeyBootstrapService, OAuthKeyAdminService, and OAuthPruneService cover rotation boundaries")
     void keyBootstrapAdminAndPruneBoundaries() {

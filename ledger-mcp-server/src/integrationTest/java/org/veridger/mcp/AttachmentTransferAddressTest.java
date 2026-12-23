@@ -24,12 +24,15 @@ import org.veridger.mcp.support.McpTestSettings;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.AttachmentOutputs;
 import org.springframework.test.context.TestPropertySource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * and on a server whose owner has set the address of the transfer ({@code ledger.attachments.transfer.url}) and has
  * not allowed {@code artifact_chunk} (the default): {@code artifact_begin} and {@code artifact_read} give the address to the client
  * as {@code transferUrl}, and {@code artifact_chunk} refuses with {@code ARTIFACT_MCP_CHUNK_DISABLED} and stores nothing.
  */
+@VeridgerKind("INT")
 @McpServerTest
 @TestPropertySource(properties = {McpTestSettings.ATTACHMENTS_TRANSFER_URL + "=https://ledger.example.org",
     McpTestSettings.ATTACHMENTS_MCP_CHUNKS + "=false"})
@@ -52,6 +55,7 @@ class AttachmentTransferAddressTest {
                 .attachmentId();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0782")
     @Test
     @DisplayName("artifact_begin and artifact_read give the address of the server for the transfer as transferUrl")
     void beginAndReadGiveTheAddress(McpSession session, Scenario scenario) {
@@ -68,6 +72,7 @@ class AttachmentTransferAddressTest {
         assertThat(begun.transferUrl()).doesNotContain(begun.files().getFirst().uploadTicket());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0781")
     @Test
     @DisplayName("artifact_chunk is refused with ARTIFACT_MCP_CHUNK_DISABLED (not retryable, the three steps of the CLI in the message), the upload holds no byte, and the tool is still listed")
     void chunkIsRefusedAndStoresNothing(McpSession session, Scenario scenario) {

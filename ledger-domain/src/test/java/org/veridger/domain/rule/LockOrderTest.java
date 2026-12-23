@@ -12,9 +12,11 @@ import java.util.Locale;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.value.ProjectId;
 
 /** The order in which a write takes its locks. */
+@VeridgerKind("UNIT")
 class LockOrderTest {
 
     private record Grant(String project, Scope scope) {
@@ -23,7 +25,7 @@ class LockOrderTest {
     private static final List<String> BYTE_ORDER = List.of("9", "A1", "Zeta", "_x", "a-b", "a1", "a_b", "alpha");
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.LockOrderTest.projectsByBytes()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2117")
     @DisplayName("LOCK-01 projects are ordered by the bytes of their id, not by a collation: Zeta, _x, a-b and alpha keep one order")
     void projectsByBytes() {
         List<ProjectId> shuffled = new ArrayList<>(BYTE_ORDER.stream().map(ProjectId::of).toList());
@@ -36,7 +38,7 @@ class LockOrderTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.LockOrderTest.scopesByName()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2118")
     @DisplayName("LOCK-02 scopes are ordered by their stored names")
     void scopesByName() {
         List<Scope> reversed = new ArrayList<>(List.of(Scope.values()));
@@ -49,7 +51,7 @@ class LockOrderTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.LockOrderTest.grantsByProjectThenScope()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2116")
     @DisplayName("LOCK-03 a grant is ordered by its project first and by its scope second, for every type that carries both")
     void grantsByProjectThenScope() {
         List<Grant> grants = new ArrayList<>();

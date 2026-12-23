@@ -29,6 +29,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.Databases;
@@ -46,6 +47,7 @@ import org.veridger.domain.rule.TestSelectorMode;
  * The upgrade over V64 on a database whose test cases have their tags in one text: each name becomes a tag with a code, the cases
  * and the scope selectors keep the tags they had, and each scope selects the same cases as before.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class TestTagsMigrationTest {
 

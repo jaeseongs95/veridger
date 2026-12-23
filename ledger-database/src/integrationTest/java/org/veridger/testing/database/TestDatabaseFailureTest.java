@@ -20,8 +20,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The failures of the test database support: the first one is the one a test sees, and a wrong setting is refused before it is sent. */
+@VeridgerKind("INT")
 class TestDatabaseFailureTest {
 
     private static final TestDatabaseSettings SETTINGS = new TestDatabaseSettings("jdbc:postgresql://127.0.0.1:1/none", "owner",

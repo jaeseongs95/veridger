@@ -14,6 +14,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.testing.Waits;
 import java.time.Duration;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The deadline of the word {@code start} against the deadline of a host call: {@code start} (the installers and the login
@@ -21,11 +23,13 @@ import java.time.Duration;
  * with its own deadline is tested on the clock of the test ({@code HookCallTimingTest}, HTD-11). The program of these tests is a
  * stub that gets ready later than a host call may wait, the way a cold start of the real program does on a loaded PC.
  */
+@VeridgerKind("CLI")
 class HookClientStartDeadlineTest {
 
     /** How long the stub takes, after its JVM is up, until it is ready: more than a host call may wait. */
     static final long STUB_READY_AFTER_MILLIS = HookClient.START_DEADLINE_MILLIS + 1_500;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1419")
     @Test
     @DisplayName("RHS-01 the start deadline is longer than the one of a host call and well below the 120 s that the systemd user service allows its start")
     void theDeadlinesKeepTheirOrder() {
@@ -34,6 +38,7 @@ class HookClientStartDeadlineTest {
                 .isGreaterThan(HookClient.START_DEADLINE_MILLIS).isLessThanOrEqualTo(120_000L / 2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1420")
     @Test
     @DisplayName("RHS-07 a start that runs out of its deadline says that the program goes on starting, that the call can be tried again in a few seconds, and where the log of the program is")
     void aStartOutOfTimeSaysWhatToDo(@TempDir Path dir) throws Exception {

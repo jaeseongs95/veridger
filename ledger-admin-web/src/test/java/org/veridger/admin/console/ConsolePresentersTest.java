@@ -27,6 +27,8 @@ import org.springframework.validation.MapBindingResult;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.web.FormErrors;
 import org.veridger.application.admin.GrantService.SyncResult;
 import org.veridger.application.admin.MilestoneService.BulkStatusResult;
@@ -42,8 +44,10 @@ import org.veridger.domain.rule.MilestoneStatus;
  * flash sentence, the hand-over of a page and of the page that a refusal shows again, the check of an attachment identifier and
  * the answer of a download. None of these classes calls a service.
  */
+@VeridgerKind("UNIT")
 class ConsolePresentersTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0346")
     @Test
     @DisplayName("ATD-09: the page shows a refused name of a new place and a refused limit again, and neither once it was saved "
             + "(also when the place was already in use); the two forms of the storage card have names of their own")
@@ -62,6 +66,7 @@ class ConsolePresentersTest {
         assertThat(FlashKeys.rejectedLimit(saved, typed)).isEqualTo(shownAgain);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0342")
     @Test
     @DisplayName("the sentence after a synchronization is the unchanged one when nothing was added or revoked, else the synced one; the sentences of a place of attachments follow the answer")
     void flashKeys() {
@@ -100,6 +105,7 @@ class ConsolePresentersTest {
         assertThat((Object[]) flash.getFlashAttributes().get("flashArgs")).containsExactly(3);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0343")
     @Test
     @DisplayName("a page is answered as its view and its model, with the sessions it carries (a page without sessions leaves the labels to read the authors they ask for); the page of a refusal is registered, and an input failure that was found before is raised after the registration")
     void pages() {
@@ -146,6 +152,7 @@ class ConsolePresentersTest {
         assertThat(pages.<PageModel>failureFrom(request, "view", page -> page)).isNotNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0345")
     @Test
     @DisplayName("the pending failure of a form is raised only when the form did not bind")
     void pendingFailure() {
@@ -160,6 +167,7 @@ class ConsolePresentersTest {
         assertThatThrownBy(() -> forms.pending(failed).run()).isInstanceOf(ValidationException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0347")
     @Test
     @DisplayName("an attachment identifier is accepted as it came when it is a UUID, and refused as not found (404) when it is anything else")
     void attachmentIdentifier() {
@@ -171,6 +179,7 @@ class ConsolePresentersTest {
                         failure -> assertThat(failure.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0344")
     @Test
     @DisplayName("the answer of a download is a file to save: status 200, application/octet-stream, the size, the file name as an attachment and nosniff, and the body goes to the stream of the answer")
     void downloadDelivery() throws IOException {

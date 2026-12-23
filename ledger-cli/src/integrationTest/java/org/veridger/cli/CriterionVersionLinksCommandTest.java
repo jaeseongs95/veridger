@@ -18,6 +18,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
 import org.veridger.cli.support.CliExtension.Outcome;
@@ -32,6 +34,7 @@ import org.veridger.domain.error.InfrastructureException;
  * CVL-20 to CVL-27: {@code criterion-version-links list|restore|discard} end to end through the real application against the
  * ledger history source on the PostgreSQL of the test PC (the ledger is a schema of the latest version).
  */
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class CriterionVersionLinksCommandTest {
 
@@ -118,6 +121,7 @@ class CriterionVersionLinksCommandTest {
         assertThat(ledger.jdbc().sql("SELECT COUNT(*) FROM owner_audit").query(Long.class).single()).isEqualTo(audit);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8953")
     @Test
     @DisplayName("CVL-21: restore --dry-run shows what restore would write and writes nothing without asking for a password; restore without --owner-account is refused (exit 2) before any password is asked for")
     void aDryRunWritesNothingAndRestoreNeedsTheOwnerAccount(Cli cli) {
@@ -142,6 +146,7 @@ class CriterionVersionLinksCommandTest {
         assertThat(never.reads()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8954")
     @Test
     @DisplayName("CVL-22: restore --owner-account --stdin writes one archive row and one CRIT_LINK_RESTORED audit row of cli:<user> per restorable link from history, and a second run writes nothing")
     void restoreWritesTheArchiveOnceAndAuditsEachLink(Cli cli) {
@@ -188,6 +193,7 @@ class CriterionVersionLinksCommandTest {
                 .params(id, Timestamp.from(T0), criterion, op, changes, "k" + id, project).update();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8955")
     @Test
     @DisplayName("CVL-23: discard from the history source records each link that is not restored as given up (one CRIT_LINK_DISCARDED row each), warns that 12.x history rows can miss links, changes no archive row, and a second run records nothing; --dry-run of discard writes nothing; a project filter reads one project")
     void discardFromTheHistoryRecordsEachLinkOnce(Cli cli) {
@@ -263,6 +269,7 @@ class CriterionVersionLinksCommandTest {
                 Arguments.of(new String[] { "criterion-version-links", "list", "--app-account=a" }, ErrorCode.UNKNOWN_OPTION));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8956")
     @ParameterizedTest
     @MethodSource("usageRefusals")
     @DisplayName("CVL-25: a wrong command line is refused (exit 2) before any password is asked for and before anything is read or written")
@@ -276,6 +283,7 @@ class CriterionVersionLinksCommandTest {
         assertThat(never.reads()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8957")
     @Test
     @DisplayName("CVL-26: list without links prints the summary of none and no warning; links of the upgrade decision keep alone give no warning (with the owner account on standard input); a criterion id with a control character is printed with ? in its place")
     void noLinksAndControlCharacters(Cli cli) {

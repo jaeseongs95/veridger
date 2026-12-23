@@ -23,12 +23,15 @@ import org.veridger.database.schema.DatabaseEncoding;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.springframework.jdbc.UncategorizedSQLException;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * RUN-026, RUN-027, RUN-028, RUN-032: the judgment of what a database answered to the encoding probe. The judgments are
  * functions of the answer, so the refusals are given the answers of a database that is not UTF-8 as values; no database here and
  * nothing replaced on the real path (the probe itself, on the test PostgreSQL, is RUN-029 in {@code SchemaMigratorTest}).
  */
+@VeridgerKind("UNIT")
 class DatabaseEncodingTest {
 
     private static final String PROBE = SqlBuilder.ENCODING_PROBE_TEXT;
@@ -51,6 +54,7 @@ class DatabaseEncodingTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6487")
     @Test
     @DisplayName("RUN-026 the probe text of three code points is two Korean letters and one emoji outside the BMP, 10 bytes in UTF-8")
     void run026_theProbeTextIsWhatTheDecisionSays() {
@@ -60,6 +64,7 @@ class DatabaseEncodingTest {
         assertThat(PROBE.length()).as("UTF-16 code units").isEqualTo(4);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6488")
     @Test
     @DisplayName("RUN-026 a UTF-8 database answers the length 3 and the text, and is accepted")
     void run026_theAnswerOfAUtf8DatabaseIsAccepted() {
@@ -83,6 +88,7 @@ class DatabaseEncodingTest {
                 Arguments.of(3L, "\uFFFD\uFFFD\uFFFD"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6489")
     @ParameterizedTest
     @MethodSource("refusedAnswers")
     @DisplayName("RUN-027 a length other than 3 or a value other than the probe text is SCHEMA_ENCODING_NOT_UTF8, in English and in Korean")
@@ -98,6 +104,7 @@ class DatabaseEncodingTest {
         return new UncategorizedSQLException("StatementCallback", "SELECT 1", cause);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6490")
     @ParameterizedTest
     @ValueSource(strings = {"22P05", "22021", "22000", "22"})
     @DisplayName("RUN-032 a probe that fails with a SQLSTATE of the class 22 is SCHEMA_ENCODING_NOT_UTF8 naming the SQLSTATE, with the failure as cause")
@@ -115,6 +122,7 @@ class DatabaseEncodingTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6491")
     @ParameterizedTest
     @ValueSource(strings = {"08006", "08001", "42601", "23505", "57014", "2", "HY000", ""})
     @DisplayName("RUN-032 any other SQLSTATE (a lost connection, a syntax error) is returned unchanged, to be propagated")
@@ -125,6 +133,7 @@ class DatabaseEncodingTest {
         assertThat(DatabaseEncoding.probeFailure(failure)).isSameAs(failure);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6492")
     @Test
     @DisplayName("RUN-032 a null SQLSTATE and a failure with no SQLException are propagated; the main SQLException is the first one in the causes")
     void run032_theMainExceptionDecides() {
@@ -138,6 +147,7 @@ class DatabaseEncodingTest {
         assertThat(DatabaseEncoding.probeFailure(deep)).isInstanceOf(InfrastructureException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6493")
     @Test
     @DisplayName("RUN-032 the first SQLSTATE that is not null among the main exception and its next exceptions decides: 22 refuses, any other propagates")
     void run032_theFirstStateOfTheNextChainDecides() {
@@ -161,6 +171,7 @@ class DatabaseEncodingTest {
         assertThat(DatabaseEncoding.probeFailure(other)).isSameAs(other);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6494")
     @Test
     @DisplayName("RUN-032 the walk ends on a loop of next exceptions")
     void run032_aLoopOfNextExceptionsEndsTheWalk() {
@@ -178,6 +189,7 @@ class DatabaseEncodingTest {
         assertThat(DatabaseEncoding.dataExceptionState(failedWith(unnamedA))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6495")
     @Test
     @DisplayName("RUN-032 the walk ends on a loop of causes (A to B to A), with and without an SQLException before the loop")
     void run032_aLoopOfCausesEndsTheWalk() {

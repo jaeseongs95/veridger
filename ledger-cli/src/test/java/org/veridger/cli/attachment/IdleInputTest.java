@@ -15,9 +15,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("UNIT")
 class IdleInputTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6242")
     @Test
     void aStreamThatDeliversIsReadToItsEnd() throws Exception {
         try (IdleInput input = new IdleInput(new ByteArrayInputStream(new byte[] {1, 2, 3}), Duration.ofSeconds(5))) {
@@ -27,6 +31,7 @@ class IdleInputTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6243")
     @Test
     void aStreamThatStopsIsClosedAndTheReadFailsAfterTheIdleTime() throws Exception {
         CountDownLatch blocked = new CountDownLatch(1);
@@ -55,6 +60,7 @@ class IdleInputTest {
         assertThat(closed).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6244")
     @Test
     void aFailureOfTheStreamIsPassedOn() throws Exception {
         InputStream broken = new InputStream() {
@@ -124,6 +130,7 @@ class IdleInputTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6245")
     @Test
     void anUncheckedFailureOfTheStreamBecomesAnIoFailure() throws Exception {
         InputStream broken = new InputStream() {

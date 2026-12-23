@@ -14,11 +14,13 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.TestCasePriority;
 
 /** The texts of a test case: limits, NFC and invisible characters. */
+@VeridgerKind("UNIT")
 class TestCaseTextTest {
 
     private static ValidationReason reasonOf(Runnable call) {
@@ -28,7 +30,7 @@ class TestCaseTextTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.TestCaseDomainTest.TCM-DOM-08 TestCaseText enforces QA field rules, preserves ledger IDs in prose, and blocks control chars")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5372")
     @DisplayName("TCM-DOM-08 TestCaseText enforces QA field rules, preserves ledger IDs in prose, and blocks control chars")
     void qaTextRules() {
         assertThat(TestCaseText.requiredKindCode(" UNIT ", "kind")).isEqualTo("UNIT");
@@ -82,7 +84,7 @@ class TestCaseTextTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.TestCaseDomainTest.TCM-DOM-09 TestCaseText enforces exact codepoint boundaries (including emoji), NFC normalization, and invisible/filler character rejection across text helpers")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5377")
     @DisplayName("TCM-DOM-09 TestCaseText enforces exact codepoint boundaries (including emoji), NFC normalization, and invisible/filler character rejection across text helpers")
     void qaTextBoundariesNfcAndInvisibleGlyphGuards() {
         // Exact code point boundaries for ASCII and supplementary-plane emoji (UTF-16 surrogate pairs)

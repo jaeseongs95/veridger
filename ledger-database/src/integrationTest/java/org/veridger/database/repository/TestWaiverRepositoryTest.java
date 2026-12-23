@@ -10,6 +10,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.TestWaiverRepository.Waiver;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
@@ -20,6 +22,7 @@ import org.veridger.domain.rule.TestWaiverKind;
 import org.veridger.domain.rule.TestWaiverState;
 
 /** The waivers that excuse a test case of a milestone from its result: asked for, decided and expired. */
+@VeridgerKind("INT")
 @DatabaseTest
 class TestWaiverRepositoryTest {
 
@@ -62,6 +65,7 @@ class TestWaiverRepositoryTest {
                 .isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7481")
     @Test
     @DisplayName("an asked waiver reads back whole as requested at version 0; a decision moves it once per version and records who, "
             + "when and why")
@@ -78,6 +82,7 @@ class TestWaiverRepositoryTest {
         assertThat(waivers.find(w("w-2"))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7482")
     @Test
     @DisplayName("the waivers of a milestone in the states asked for are listed by case, then by request")
     void theWaiversOfAMilestone() {
@@ -112,6 +117,7 @@ class TestWaiverRepositoryTest {
                 .containsExactlyInAnyOrder(w("w-old"), w("w-later"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7483")
     @Test
     @DisplayName("a page of waivers is the newest requested first, a tie by id descending, filtered by milestone and state, and goes "
             + "on after a (time, id) key")
@@ -137,6 +143,7 @@ class TestWaiverRepositoryTest {
                 .containsExactly(w("w-1"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7484")
     @Test
     @DisplayName("the waivers of a case are the newest first, at most as many as asked for; the approved cases among some are those "
             + "with an approved waiver on the milestone")
@@ -153,6 +160,7 @@ class TestWaiverRepositoryTest {
         assertThat(waivers.approvedCasesAmong(project, milestone, List.of())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7485")
     @Test
     @DisplayName("the standing waiver of a case is the asked or approved one; expiring ends the standing waivers of the case in one "
             + "milestone, or in every milestone of the project")

@@ -23,8 +23,11 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.csrf.MissingCsrfTokenException;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The refusals of the MCP chain that the access-denied handler answers ({@link McpAccessDeniedHandler}). */
+@VeridgerKind("UNIT")
 class McpAccessDeniedHandlerTest {
 
     private final List<AuthenticationException> challenged = new ArrayList<>();
@@ -51,6 +54,7 @@ class McpAccessDeniedHandlerTest {
         return response.getStatus();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6754")
     @Test
     @DisplayName("RES-08: a CSRF refusal of a caller who is not signed in and sends no cookie is the bearer challenge (nobody, anonymous, not authenticated, an empty cookie list); a cookie, an authenticated caller or another refusal is 403")
     void csrfRefusalsOfClientsWithoutCookiesAreTheBearerChallenge() throws Exception {

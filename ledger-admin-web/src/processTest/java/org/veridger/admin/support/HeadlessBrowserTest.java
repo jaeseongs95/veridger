@@ -34,8 +34,11 @@ import org.veridger.testing.HostShells;
 import org.veridger.testing.Waits;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The helper that finds and runs the headless browser of the script tests, without a browser. */
+@VeridgerKind("CLI")
 class HeadlessBrowserTest {
 
     private static final List<String> COMMON_REFUSED = List.of("", "chrome.exe", "chromium", "usr/bin/chromium",
@@ -50,6 +53,7 @@ class HeadlessBrowserTest {
     @TempDir
     Path dir;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1331")
     @Test
     @DisplayName("AWM-16: browser candidates are absolute local paths for the current host file system and the first executable candidate is chosen")
     void awm16_eachSystemHasItsOwnAbsoluteCandidates() {
@@ -62,6 +66,7 @@ class HeadlessBrowserTest {
         assertThat(HeadlessBrowser.choose(hostCandidates, _ -> false)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1332")
     @Test
     @DisplayName("AWM-17: relative paths, shares, device paths, mixed or duplicate separators, dot segments, and reserved names are refused")
     void awm17_aPathThatIsNotAbsoluteIsRefused() {
@@ -72,6 +77,7 @@ class HeadlessBrowserTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1333")
     @Test
     @DisplayName("AWM-18: a browser that does not finish in time: the run fails with the time-out, and afterwards no process of "
             + "its tree is alive and its profile is removed")
@@ -91,6 +97,7 @@ class HeadlessBrowserTest {
         assertReleased(start, dir.resolve("out.txt"), dir.resolve("err.txt"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1334")
     @Test
     @DisplayName("AWM-18: a run that is interrupted: the interruption is passed on, and afterwards no process of the tree of the "
             + "browser is alive and its profile is removed")
@@ -111,6 +118,7 @@ class HeadlessBrowserTest {
         assertReleased(start, dir.resolve("out.txt"), dir.resolve("err.txt"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1335")
     @Test
     @DisplayName("AWM-18: a browser that keeps starting helpers while it is stopped: a helper started after the tree was read, "
             + "and still starting as its parent is stopped, is stopped too, so no helper keeps the output files of the run open")
@@ -140,6 +148,7 @@ class HeadlessBrowserTest {
         assertReleased(start, dir.resolve("out.txt"), dir.resolve("err.txt"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1336")
     @Test
     @DisplayName("FUP-02: outside Windows the browser is started as the first process of a process group of its own: the first "
             + "starter that can be run (setsid, or perl where there is no setsid) is put before the command, and a run fails "
@@ -170,6 +179,7 @@ class HeadlessBrowserTest {
         return available.isEmpty() ? HeadlessBrowser.groupStarters().stream().map(List::getFirst).toList() : available;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1337")
     @ParameterizedTest(name = "FUP-03 started by {0}")
     @MethodSource("startersHere")
     @DisplayName("FUP-03: where a process-group starter exists, helpers whose parent ended are stopped with the group")
@@ -268,6 +278,7 @@ class HeadlessBrowserTest {
         return handle.info().startInstant().map(started -> !started.isBefore(start.minusSeconds(1))).orElse(true);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1338")
     @Test
     @DisplayName("AWM-19: removing a profile that holds a link to a folder outside it (an NTFS junction on Windows, a symbolic "
             + "link elsewhere) removes the link only: the folder it points to and its file are kept")
@@ -437,6 +448,7 @@ class HeadlessBrowserTest {
         return hasDigit;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1339")
     @Test
     @DisplayName("isStandInChild matches standalone sleep, BusyBox sleep on Alpine, and Windows ping.exe while ignoring shells")
     void isStandInChildMatchesBusyBoxSleepAndIgnoresShell() {
@@ -467,6 +479,7 @@ class HeadlessBrowserTest {
                 null)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1340")
     @Test
     @DisplayName("isZombieOrDeadStat detects Linux Z/X/x states even with spaces or parentheses in comm and treats live or malformed entries as alive")
     void isZombieOrDeadStatDetectsZombieAndDeadStatesSafely() {
@@ -483,6 +496,7 @@ class HeadlessBrowserTest {
         assertThat(HeadlessBrowser.isZombieOrDeadStat("1234 (trailing-only)   ")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1341")
     @Test
     @DisplayName("isZombieOrDead checks procfs validity (self/stat), handles non-ASCII comm bytes, and honors missingMeansDead")
     void isZombieOrDeadReadsProcFsSafely() throws IOException {

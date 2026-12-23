@@ -14,6 +14,8 @@ import java.util.UUID;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.HostKeyService;
 import org.veridger.application.gate.SignedAttestationVerifier;
 import org.veridger.application.gate.ToolCall;
@@ -48,6 +50,7 @@ import org.veridger.testing.TestOwners;
  * makes one by one (the signing stand-in of the other service tests is not used for them). A call is made "as a tool" the
  * way the tool binding of the MCP server makes it: the tool name and the digest of the arguments are bound around the call.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class AttestationGateRowsTest {
 
@@ -117,6 +120,7 @@ class AttestationGateRowsTest {
         return s.requestReceiptCountForKey(operationKey);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8083")
     @Test
     @DisplayName("SVC-GATE-27: an issue time 0, 1, 299 and 300 seconds either side of the server clock is accepted, 301 seconds, 1 hour and 1 day either side is ATTESTATION_TIME_WINDOW (arg 300), and the server clock decides when it moves after the token was made")
     void gate27_serverClockDecidesTheWindow(Scenario s) {
@@ -153,6 +157,7 @@ class AttestationGateRowsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8084")
     @Test
     @DisplayName("SVC-GATE-29: after a host key is revoked a save with it is ATTESTATION_SIGNATURE_INVALID and writes nothing; after another key is registered the old key is still refused and the new key writes")
     void gate29_revokedKeyThenAnotherKey(Scenario s) {
@@ -184,6 +189,7 @@ class AttestationGateRowsTest {
         assertThat(issues(s)).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8085")
     @Test
     @DisplayName("SVC-GATE-30: after a signed save succeeded, the same call again is the stored answer, the same key with other content is OPERATION_CONFLICT, and the same token with another operation key is ATTESTATION_BINDING_MISMATCH; one issue in total")
     void gate30_capturedSignatureWritesNothingNew(Scenario s) {
@@ -207,6 +213,7 @@ class AttestationGateRowsTest {
         assertThat(receipts(s, otherKey)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8086")
     @Test
     @DisplayName("SVC-GATE-31: when several checks fail at once the gate answers in the order signature, binding (tool, operation key, arguments), window, grant, an unknown project is refused as one without a grant, and a verification through the author channel with a garbage attestation is refused for the attestation")
     void gate31_pairsOfSimultaneousFailures(Scenario s) {
@@ -272,6 +279,7 @@ class AttestationGateRowsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8087")
     @Test
     @DisplayName("SVC-GATE-32: a batch token signed for another operation key or for another tool is ATTESTATION_BINDING_MISMATCH with no op_index, and nothing is written")
     void gate32_batchTokenForAnotherKeyOrTool(Scenario s) {
@@ -297,6 +305,7 @@ class AttestationGateRowsTest {
         assertThat(receipts(s, batchId)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8088")
     @Test
     @DisplayName("SVC-GATE-33: whoami lists the grants of the proven author; a token for another tool, outside a tool call, with a wrong key or an unregistered key is its trust code, a malformed author is still answered (author_format_ok=false), null is HOST_ATTESTATION_REQUIRED, and a review is signed for the tool ledger_review, not for ledger_transition")
     void gate33_whoamiAndReviewBindings(Scenario s) {
@@ -351,6 +360,7 @@ class AttestationGateRowsTest {
                 .author()).isEqualTo(reviewer);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8089")
     @Test
     @DisplayName("SVC-GATE-35: the signature and time-window failures carry no token, no signature and no private key in their message, args, details or toString")
     void gate35_failuresDoNotEchoTheToken(Scenario s) {
@@ -408,6 +418,7 @@ class AttestationGateRowsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8090")
     @Test
     @DisplayName("SVC-GATE-37: a signed save (key R, digest D) under the digest D' is ATTESTATION_BINDING_MISMATCH arguments with no receipt, before and after the legitimate call, and the legitimate call under D still succeeds")
     void gate37_otherPayloadCannotWinTheRaceForTheKey(Scenario s) {
@@ -428,6 +439,7 @@ class AttestationGateRowsTest {
         assertThat(receipts(s, key)).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8091")
     @Test
     @DisplayName("SVC-GATE-38: a signed save (R, D) whose business rule fails leaves no receipt; the captured token under D' is ATTESTATION_BINDING_MISMATCH arguments, and only the call with D can be retried with it")
     void gate38_failedSaveLeavesTheTokenBoundToItsDigest(Scenario s) {
@@ -449,6 +461,7 @@ class AttestationGateRowsTest {
         assertThat(receipts(s, key)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8092")
     @Test
     @DisplayName("SVC-GATE-39: no key for an author, a key made up for a registered key id, a zero signature and a signature of another key pair are one answer, ATTESTATION_SIGNATURE_INVALID, for save and whoami (the same code, args, message and details, the author text in none of them); only the server log tells no live key from a wrong signature")
     void gate39_oneAnswerWhateverTheReason(Scenario s) {
@@ -503,6 +516,7 @@ class AttestationGateRowsTest {
         assertThat(issues(s)).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8093")
     @Test
     @DisplayName("OPK-010: a token signed for the operation key A under the key B is ATTESTATION_BINDING_MISMATCH with details.field=operationKey and nothing written; the save with the key A and the same token is written once")
     void opk010_aTokenOfOneKeyCannotCarryAnother(Scenario s) {

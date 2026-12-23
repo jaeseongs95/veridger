@@ -14,6 +14,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
@@ -26,12 +28,14 @@ import org.veridger.testing.SoftwarePasskey;
  * Verifies passkey WebAuthn assertion step-up re-authentication, including method-downgrade refusal and bad-assertion
  * rejection. The OpenID Connect step-up is verified end to end against a provider in {@code OidcTest}.
  */
+@VeridgerKind("INT")
 @AdminTest
 class StepUpReauthMethodsWebTest {
 
     @Autowired
     private MockMvc mvc;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7884")
     @Test
     @DisplayName("Passkey-signed-in owner completes WebAuthn step-up re-auth, rejects bad assertions, and cannot downgrade to token re-auth")
     void passkeyStepUpAssertionAndNoMethodDowngrade() throws Exception {

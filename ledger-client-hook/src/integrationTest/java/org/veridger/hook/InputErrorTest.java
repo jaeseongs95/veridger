@@ -13,9 +13,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.JsonNode;
 
 /** HK-008: broken input. */
+@VeridgerKind("INT")
 @ExtendWith(HookExtension.class)
 class InputErrorTest {
 
@@ -27,6 +30,7 @@ class InputErrorTest {
         return Hosts.cross(MALFORMED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9368")
     @ParameterizedTest
     @MethodSource("malformedTexts")
     @DisplayName("HK-008 malformed JSON: Claude exits 2 with a message on stderr and nothing on stdout; Codex and Antigravity deny explicitly and exit 0")
@@ -34,6 +38,7 @@ class InputErrorTest {
         MalformedAnswers.assertMalformedAnswer(host, fixture.run(host, stdin.getBytes(StandardCharsets.UTF_8)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9369")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-008 invalid UTF-8 bytes are malformed input, not a crash")
@@ -46,6 +51,7 @@ class InputErrorTest {
         return Hosts.cross(List.of("", " ", "\r\n\t "));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9370")
     @ParameterizedTest
     @MethodSource("blankTexts")
     @DisplayName("HK-008 empty or blank stdin: no output, exit 0")
@@ -58,6 +64,7 @@ class InputErrorTest {
         return Hosts.cross(Stream.of("null", "[]", "\"text\"", "7", "true", "1.5").map(Json::of).toList());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9371")
     @ParameterizedTest
     @MethodSource("nonObjectArguments")
     @DisplayName("HK-008 non-object arguments (null, [], \"text\", 7, true, 1.5) of a ledger tool are denied")
@@ -71,6 +78,7 @@ class InputErrorTest {
         return Hosts.cross(List.of("null", "[]", "7", "\"x\"", "{}"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9372")
     @ParameterizedTest
     @MethodSource("notEvents")
     @DisplayName("HK-008 valid JSON that is not a host event (null, [], 7, \"x\", {}) is not a ledger call: untouched")
@@ -79,6 +87,7 @@ class InputErrorTest {
         assertThat(run.document()).isEqualTo(host.untouched());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9373")
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-008 a leading UTF-8 byte order mark does not break parsing")

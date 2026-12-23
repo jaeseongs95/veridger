@@ -33,6 +33,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.secret.SecretFolder;
 import org.veridger.cli.support.RecordingHostAccounts;
 import org.veridger.files.ServicePrincipalAcl;
@@ -46,6 +48,7 @@ import org.veridger.files.WellKnownAccount;
  * ({@link HostFiles}) are replaced by recorders, the folders are real ones below a temporary root (a Windows path becomes a path
  * below the root, {@link WindowsPlatform#hostPath}). The real ACLs are {@code WindowsSecretsTest} and the Windows test server.
  */
+@VeridgerKind("UNIT")
 class WindowsPlatformTest {
 
     private record Principal(String name) implements UserPrincipal {
@@ -117,6 +120,7 @@ class WindowsPlatformTest {
         return WindowsAccess.closedWith(SYSTEM, ADMINISTRATORS, SERVICE, rights);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6339")
     @Test
     @DisplayName("PCS-034 a first installation: the home is closed to every account but SYSTEM and Administrators, each folder is closed with the entry of the service account (jars: read and run, settings, logs, data and attachments: modify), and the secret directory, its four folders of the uses (SPL-005) and the folder of the attachment keys beside it are made with the installing user (everything) and the service account (read), nothing is read, nothing is changed in owner")
     void pcs034_aFirstInstallation() throws IOException {
@@ -150,6 +154,7 @@ class WindowsPlatformTest {
         assertThat(Files.readString(home.resolve("lib/veridger-admin.exe"))).isEqualTo("winsw");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6340")
     @Test
     @DisplayName("PCS-035 a re-run over an installation that has its secrets: the folders get their ACLs again, the secrets folder, the folder of the keys and the secrets are not read, changed or judged, nothing fails (the earlier design handed them to the service account, and a re-run was refused)")
     void pcs035_aRerunLeavesTheSecretsAlone() throws IOException {
@@ -174,6 +179,7 @@ class WindowsPlatformTest {
         assertThat(Files.readString(home.resolve("lib/veridger.exe"))).isEqualTo("winsw");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6341")
     @Test
     @DisplayName("PCS-034 / SPL-005 only the folders that are missing are made when the secrets folder exists without them (an installation made before the folders of the uses and before the attachments)")
     void pcs034_theMissingFoldersAloneAreMade() throws IOException {
@@ -190,6 +196,7 @@ class WindowsPlatformTest {
         verify(access).set(keys, forSecrets);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6342")
     @Test
     @DisplayName("WSEC-10 (changed by PCS) a failure after the folders were closed (the copy of the jars) puts the ACL back of every folder that was read, the last one first; the failure of the run is the one that is reported")
     void wsec10_aLaterFailurePutsEverythingBack() throws IOException {
@@ -204,6 +211,7 @@ class WindowsPlatformTest {
                 home.resolve("etc/drivers"), home.resolve("etc"), home.resolve("lib"), home);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6343")
     @Test
     @DisplayName("WSEC-11 (changed by PCS) a path that cannot be put back does not stop the others and is attached to the failure")
     void wsec11_aPathThatCannotBePutBackIsAttached() throws IOException {
@@ -218,6 +226,7 @@ class WindowsPlatformTest {
         assertThat(restored()).as("all nine, although one failed").hasSize(9).endsWith(home.resolve("lib"), home);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6344")
     @Test
     @DisplayName("SYS-05 pre-existing home owned by an untrusted account is refused before modifying any ACL")
     void sys05_untrustedPreExistingOwnerIsRefusedBeforeModifyingAcls() throws IOException {
@@ -231,6 +240,7 @@ class WindowsPlatformTest {
         verify(access, never()).set(any(), any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6345")
     @Test
     @DisplayName("PCS-037 WindowsAccess has no operation that changes an owner or takes a privilege: no reassign, no grantTree, no setOwner")
     void pcs037_noChangeOfOwner() {

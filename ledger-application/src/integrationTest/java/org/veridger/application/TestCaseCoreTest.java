@@ -11,6 +11,8 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
@@ -37,6 +39,7 @@ import org.veridger.domain.error.ValidationReason;
  * Test cases of a project: syncing the tests of a suite with their cases and milestone links (idempotency, Anti-Gaming hard
  * refusals, and unlink/relink linked_seq guards) and runs written inline (results, replays, and standings).
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class TestCaseCoreTest {
 
@@ -76,6 +79,7 @@ class TestCaseCoreTest {
         return new ResultInput(TestRuns.caseId(s, title), "FAIL", null, null, null, "expected 1 but was 2", null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8724")
     @Test
     @DisplayName("TCM-APP-01: a project without test cases refuses a sync; the first sync links the cases <CODE>-TC-<KIND>-<NNNN> to their tests and the milestone, and the same suite again in another order changes nothing")
     void firstSyncAndReplay(Scenario s) {
@@ -158,6 +162,7 @@ class TestCaseCoreTest {
         assertThat(Expect.firstIssue(twice).reason()).isEqualTo(ValidationReason.TEST_KEY_TWICE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7385")
     @Test
     @DisplayName("TCM-APP-03: Anti-Gaming refuses unlinking or disabling unmet cases on a gated active milestone; met cases can be unlinked and relinking them resets their standing via linked_seq")
     void antiGamingUnlinkAndRelink(Scenario s) {
@@ -187,6 +192,7 @@ class TestCaseCoreTest {
                 + "AND not_run_count = 2").param(s.projectId()).query(Long.class).single()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7386")
     @Test
     @DisplayName("TCM-APP-04: a run requires linked cases on the milestone; adding another case preserves prior passes on existing cases while the new case starts not run")
     void runsCountTowardTheMilestone(Scenario s) {
@@ -221,6 +227,7 @@ class TestCaseCoreTest {
         assertThat(after.unmet()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8725")
     @Test
     @DisplayName("TCM-APP-05: a run key answers the same run again and refuses other results; a case outside the plan, a case given twice and a flaky failure are refused; a case that passes only on retries in 3 of its last 5 results is unstable")
     void runKeysRefusalsAndFlaky(Scenario s) {
@@ -254,6 +261,7 @@ class TestCaseCoreTest {
         assertThat(run(s, null, pass(s, "b::two")).met()).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8726")
     @Test
     @DisplayName("TCM-APP-09: a server that keeps no files refuses a run that would come as a file and an ingest id with TEST_INGEST_OFF, and nothing is begun")
     void filesAreOffWithoutAttachments(Scenario s) {
@@ -271,6 +279,7 @@ class TestCaseCoreTest {
         assertThat(s.testRunCountInProject()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8727")
     @Test
     @DisplayName("TCM-APP-10: legacy deliverable and task bundles do not grant test_sync, test_upload, or test_scope")
     void legacyBundlesDoNotAutoGrantTestScopes(Scenario s) {

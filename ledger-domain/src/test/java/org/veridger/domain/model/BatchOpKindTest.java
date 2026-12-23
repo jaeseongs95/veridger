@@ -8,15 +8,17 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
 import org.veridger.domain.value.Tokens;
 
 /** DOM-025: the operations of a batch. */
+@VeridgerKind("UNIT")
 class BatchOpKindTest {
 
     @DisplayName("DOM-025: batch operation kinds carry the old key sets")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.BatchAndErrorsTest.dom025_batchOperationKindsCarryTheOldKeySets()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2102")
     void dom025_batchOperationKindsCarryTheOldKeySets() {
         assertThat(Tokens.allowed(BatchOpKind.values())).containsExactly("save", "transition", "record_deliverable",
                 "record_case", "link", "correct", "milestone", "record_verification", "test_scope", "test_waiver",
@@ -77,7 +79,7 @@ class BatchOpKindTest {
 
     @DisplayName("DOM-025: a batch holds at most two hundred operations")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.BatchAndErrorsTest.dom025_aBatchHoldsAtMostTwoHundredOperations()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2099")
     void dom025_aBatchHoldsAtMostTwoHundredOperations() {
         assertThat(BatchOpKind.MAX_OPS_PER_BATCH).isEqualTo(200);
     }

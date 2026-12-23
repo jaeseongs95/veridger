@@ -24,6 +24,8 @@ import org.springframework.util.unit.DataSize;
 import org.springframework.web.ErrorResponseException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.servlet.HandlerExceptionResolver;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.domain.error.AdminCode;
@@ -34,6 +36,7 @@ import org.veridger.domain.error.AdminException;
  * the security chain reads, and the range of its limit. The reading, the replay and the form rules themselves are tested once, in
  * {@code BoundedBodyFilterTest} of ledger-web.
  */
+@VeridgerKind("UNIT")
 class RequestSizeFilterUnitTest {
 
     private static RequestSizeFilter filter(long maxBytes, AtomicReference<@Nullable Exception> resolved) {
@@ -95,6 +98,7 @@ class RequestSizeFilterUnitTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0134")
     @Test
     @DisplayName("ADM-RSF-01 RequestSizeFilter rejects bad charsets and oversized declared or chunked bodies")
     void rejectsInvalidCharsetAndOversizedBodies() throws Exception {

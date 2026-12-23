@@ -13,6 +13,8 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.keys.HostKey;
 import org.veridger.hook.keys.HostKeyException;
 import org.veridger.hook.keys.HostKeyException.Reason;
@@ -24,6 +26,7 @@ import org.veridger.hook.keys.KeyFolder;
  * go through the hook); every reason is the {@link HostKeyException} of {@link HostKeyStore#load}, and none carries key
  * material or a path.
  */
+@VeridgerKind("UNIT")
 class HostKeyStoreTest {
 
     /** The reason that the load of this server is refused with; fails if the load is not refused. */
@@ -36,6 +39,7 @@ class HostKeyStoreTest {
         throw new AssertionError("the load was not refused");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1841")
     @Test
     @DisplayName("HK-058 a store without a key folder (neither the variable nor a home folder) refuses every load with FOLDER_UNAVAILABLE")
     void unconfiguredFolderIsRefused() {
@@ -43,6 +47,7 @@ class HostKeyStoreTest {
         assertThat(reasonOf(store, "ledger")).isEqualTo(Reason.FOLDER_UNAVAILABLE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1839")
     @Test
     @DisplayName("HK-058 a server that is empty or holds a line break is SERVER_INVALID, before the key folder is looked at or created")
     void invalidServerIsRefusedBeforeTheFolder(@TempDir Path temp) {
@@ -53,6 +58,7 @@ class HostKeyStoreTest {
         assertThat(keys).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1844")
     @Test
     @DisplayName("HK-058 a key folder that cannot be created (its parent is a plain file) is IO_FAILED with the cause kept for the debug log")
     void uncreatableFolderIsIoFailed(@TempDir Path temp) throws IOException {
@@ -66,6 +72,7 @@ class HostKeyStoreTest {
         assertThat(parent).hasContent("plain file");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1840")
     @Test
     @DisplayName("HK-058 a key file larger than any key file (16 KiB) is CORRUPT and is neither read whole nor replaced")
     void oversizedFileIsCorrupt(@TempDir Path temp) throws IOException {
@@ -83,6 +90,7 @@ class HostKeyStoreTest {
         assertThat(Files.readAllBytes(file)).isEqualTo(big);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1842")
     @Test
     @DisplayName("HK-058 an account name is needed for the ACL entry only: where the file system has ACLs and no account is named, a new key is refused with OWNER_UNKNOWN and nothing is left behind; an existing key is read all the same")
     void ownerUnknownWhereTheFileSystemHasAcls(@TempDir Path temp) {
@@ -99,6 +107,7 @@ class HostKeyStoreTest {
         assertThat(fresh).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1843")
     @Test
     @DisplayName("HK-058 where the file system has POSIX permissions the account name is not needed: a new key is made without it")
     void noAccountNeededWithPosixPermissions(@TempDir Path temp) {
@@ -107,6 +116,7 @@ class HostKeyStoreTest {
         assertThat(new HostKeyStore(KeyFolder.of(temp.resolve("keys")), "").load("ledger").keyId()).hasSize(64);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1838")
     @Test
     @DisplayName("HK-058 loads of one server are one key and loads of two servers are two keys, in one store")
     void oneKeyPerServerInOneStore(@TempDir Path temp) {

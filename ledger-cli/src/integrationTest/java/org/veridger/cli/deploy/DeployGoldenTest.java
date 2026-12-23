@@ -21,12 +21,15 @@ import org.veridger.cli.secret.ProcessUser;
 import org.veridger.cli.seed.InstallDefaults;
 import org.veridger.cli.seed.PackagedSeed;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * SET-008: the defaults of an installation moved into the seed bundle, the rendered files did not change. The digests are those of the
  * files the renderer produced for these inputs before the unit SETUP (taken from the code of that commit, with the defaults as
  * constants of the code): every file of the three targets, byte for byte, path and content.
  */
+@VeridgerKind("INT")
 class DeployGoldenTest {
 
     /** A Linux server. */
@@ -185,6 +188,7 @@ class DeployGoldenTest {
             "personal pc", "09d2be30498adb057b386356b338b0c6be703833cabd16f4f80e0bf5bb595ef1",
             "windows server", "819c9e62752b66bc2029cb0d6a910426ebffdba725d12133ef59ac3dcdf9b5b9");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9133")
     @Test
     @DisplayName("SET-008 / the files rendered for the three targets are byte for byte those of the renderer before the unit SETUP (the defaults moved, the files did not)")
     void set008_theRenderedFilesAreUnchanged() {
@@ -215,6 +219,7 @@ class DeployGoldenTest {
                         .contains("/driver-state/jdbc-driver.yaml"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9134")
     @Test
     @DisplayName("the production wiring (the components found by an ApplicationContextRunner: ServicePlatforms, both platforms, the reader and the renderer, no hand assembly) renders the files of SET-008 byte for byte")
     void w7sp01_theProductionWiringRendersTheSameFiles() {
@@ -239,6 +244,7 @@ class DeployGoldenTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9135")
     @Test
     @DisplayName("SET-008 / giving the name and the two ports of the defaults explicitly renders the same files as leaving them out")
     void set008_explicitDefaultsRenderTheSame() {

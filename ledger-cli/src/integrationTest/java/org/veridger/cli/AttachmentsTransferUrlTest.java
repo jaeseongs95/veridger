@@ -15,6 +15,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
 import org.veridger.cli.support.CliExtension.Outcome;
@@ -31,6 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code transferUrl} of the data object that {@code artifact_read} and {@code artifact_begin} gave, when there is no
  * {@code --url}. {@code --url} wins, and an address that {@code --url} would refuse is refused before a byte or a ticket is sent.
  */
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class AttachmentsTransferUrlTest {
 
@@ -60,6 +63,7 @@ class AttachmentsTransferUrlTest {
         return Files.writeString(tmp.resolve("download.json"), mapper.writeValueAsString(plan));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8931")
     @Test
     @DisplayName("attachments-download without --url goes to the transferUrl of the plan, and with --url goes to that and never asks the transferUrl")
     void downloadUsesTheAddressOfThePlan(Cli cli) throws Exception {
@@ -81,6 +85,7 @@ class AttachmentsTransferUrlTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8932")
     @Test
     @DisplayName("a transferUrl of the plan that --url would refuse (plain http of another host, user information, a query) is ATTACHMENTS_TRANSFER_URL_INVALID; nothing is sent and no file appears; --url still wins")
     void downloadRefusesAForeignPlainAddress(Cli cli) throws Exception {
@@ -103,6 +108,7 @@ class AttachmentsTransferUrlTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8933")
     @Test
     @DisplayName("a plan without transferUrl (or with an empty one) is as before: the local server is the default and --url is taken")
     void downloadWithoutAnAddressIsAsBefore(Cli cli) throws Exception {
@@ -158,6 +164,7 @@ class AttachmentsTransferUrlTest {
         return Files.writeString(tmp.resolve("paths.txt"), "evidence.txt\n");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8934")
     @Test
     @DisplayName("attachments-upload send without --url goes to the transferUrl of the staging data, and with --url goes to that and never asks the transferUrl")
     void uploadUsesTheAddressOfTheStagingData(Cli cli) throws Exception {
@@ -183,6 +190,7 @@ class AttachmentsTransferUrlTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8935")
     @Test
     @DisplayName("a transferUrl of the staging data that --url would refuse is ATTACHMENTS_TRANSFER_URL_INVALID and no request is made; --url still wins; without any address the local server is the default")
     void uploadRefusesAForeignPlainAddress(Cli cli) throws Exception {

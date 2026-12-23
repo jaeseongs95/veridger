@@ -21,6 +21,8 @@ import org.veridger.cli.UsageException;
 import org.veridger.cli.deploy.DeployLayout.Platform;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.stereotype.Component;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * DPL-02 to DPL-09: what differs between the operating system families is in the platform adapters ({@link ServicePlatform})
@@ -28,6 +30,7 @@ import org.springframework.stereotype.Component;
  * path), the form of the path of the Java runtime, and the steps that only some platforms have. The code that is common to the
  * platforms holds none of it.
  */
+@VeridgerKind("INT")
 class PlatformBoundaryTest {
 
     private static final Path MAIN = Path.of("src", "main", "java", "org", "veridger", "cli");
@@ -45,6 +48,7 @@ class PlatformBoundaryTest {
                 8865, null, null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9171")
     @Test
     @DisplayName("DPL-02 a path as a platform writes it into its files is put below a root by that platform: a Linux path drops its leading slash, a Windows path makes its drive letter a directory name")
     void dpl02_aPathBelowARoot() {
@@ -54,6 +58,7 @@ class PlatformBoundaryTest {
         assertThat(onWindows.hostPath(root, "C:/ProgramData/x/lib")).isEqualTo(root.resolve("C/ProgramData/x/lib"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9172")
     @ParameterizedTest
     @EnumSource(Platform.class)
     @DisplayName("DPL-02 without a root a path that is not an absolute path of this host is refused naming platform, whichever platform wrote it (the file system of the host decides)")
@@ -65,6 +70,7 @@ class PlatformBoundaryTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9173")
     @Test
     @DisplayName("DPL-03 the code common to the platforms (the writer of files, the forms of the values) holds no drive letter pattern and no path form of an operating system: the paths are Path and the file system of the host")
     void dpl03_theCommonCodeHoldsNoPathForm() throws IOException {
@@ -76,6 +82,7 @@ class PlatformBoundaryTest {
                 .doesNotContain("WINDOWS_JAVA").doesNotContain("POSIX_PATH").doesNotContain("A-Za-z]:");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9174")
     @Test
     @DisplayName("DPL-04 each platform judges the form of the path of the Java runtime: Linux refuses a drive path and a space, Windows accepts a drive path with a space (Program Files) and refuses a Linux path")
     void dpl04_theFormOfTheJavaPath() {
@@ -87,6 +94,7 @@ class PlatformBoundaryTest {
         assertThat(onWindows.refusedOptions(parameters(windows, LINUX_JAVA))).containsExactly(DeployOptions.JAVA);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9175")
     @Test
     @DisplayName("DPL-05 what only some platforms do is a capability that only they implement: the service wrapper is Windows's (PCS: no seal); every platform is a ServicePlatform")
     void dpl05_theCapabilities() {
@@ -97,6 +105,7 @@ class PlatformBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9176")
     @Test
     @DisplayName("DPL-06 the value record, the layout and the platform enum hold no flag of a platform: the record does not ask which platform it is for and the enum is a name")
     void dpl06_noFlagOfAPlatformInTheCommonTypes() throws IOException {
@@ -105,6 +114,7 @@ class PlatformBoundaryTest {
         assertThat(Platform.values()).extracting(Platform::option).containsExactly("linux", "windows");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9177")
     @Test
     @DisplayName("DPL-07 (changed by PCS-037) the installer takes no privilege and changes no owner: no class of privileges, no native call in the module (the one boundary is in ledger-files), WindowsAccess is a component with no collaborator, and the sources of the module name none of them")
     void dpl07_noPrivilegesAndNoChangeOfOwner() throws IOException {
@@ -122,6 +132,7 @@ class PlatformBoundaryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9178")
     @Test
     @DisplayName("DPL-09 the options of the JVM are written in one place (JvmPreset) for what Java renders, and once in each installer, which starts Java before the preset can speak; the installers' option is the preset's, and every Java command of an installer uses the variable")
     void dpl09_theJvmOptionsAreAPreset() throws IOException {
@@ -153,6 +164,7 @@ class PlatformBoundaryTest {
                 .toList()).isNotEmpty().allSatisfy(line -> assertThat(line).contains("%JVMOPTS% -jar "));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9179")
     @Test
     @DisplayName("DPL-08 (changed by) the executable jars of the programs that reach a Windows native boundary (the command line tool, the MCP server, the admin web, the light hook client and the resident hook program) carry the manifest attribute Enable-Native-Access: ALL-UNNAMED, and no installer gives --enable-native-access on a command line")
     void dpl08_theJarsThatCallTheOperatingSystemAllowItInTheirManifest() throws IOException {

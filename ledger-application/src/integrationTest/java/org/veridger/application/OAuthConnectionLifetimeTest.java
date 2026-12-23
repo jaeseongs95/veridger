@@ -11,6 +11,8 @@ import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.application.oauth.OAuthTokenService.AuthenticatedOAuthCaller;
 import org.veridger.application.oauth.OAuthTokenService.TokenOutcome;
@@ -26,6 +28,7 @@ import org.veridger.database.repository.OAuthTokenRepository;
  * refresh that narrows {@code offline_access} away ends it with the access token that refresh issues. A connection with
  * a refresh token keeps the refresh-token lifetime.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class OAuthConnectionLifetimeTest {
 
@@ -33,6 +36,7 @@ class OAuthConnectionLifetimeTest {
     private static final Duration ACCESS = Duration.ofMinutes(15);
     private static final Duration REFRESH = Duration.ofDays(30);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8416")
     @Test
     @DisplayName("MSC-04: a connection without offline_access ends when its access token expires: the family is live and the token authenticates until then, neither after")
     void withoutOfflineAccessTheConnectionEndsWithItsAccessToken(Scenario s, @TempDir Path keys) {
@@ -56,6 +60,7 @@ class OAuthConnectionLifetimeTest {
         assertThat(tokens.isFamilyLive(family, ACCESS)).as("within the refresh-token lifetime").isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8417")
     @Test
     @DisplayName("MSC-04: a connection with offline_access stays live after its access token expires, until the refresh-token lifetime")
     void withOfflineAccessTheConnectionKeepsTheRefreshLifetime(Scenario s, @TempDir Path keys) {
@@ -74,6 +79,7 @@ class OAuthConnectionLifetimeTest {
         assertThat(tokens.isFamilyLive(family, ACCESS)).as("at the refresh-token lifetime").isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8418")
     @Test
     @DisplayName("MSC-04: a refresh that narrows offline_access away ends the connection with the access token it issues; a refresh that keeps it does not shorten it")
     void aRefreshWithoutOfflineAccessEndsTheConnectionWithItsAccessToken(Scenario s, @TempDir Path keys) {
@@ -106,6 +112,7 @@ class OAuthConnectionLifetimeTest {
         assertThat(authenticate(tokens, narrowed)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8419")
     @Test
     @DisplayName("MSC-04: a refresh that narrows offline_access away near the end of the connection does not extend it")
     void aNarrowingRefreshNearTheEndDoesNotExtendTheConnection(Scenario s, @TempDir Path keys) {

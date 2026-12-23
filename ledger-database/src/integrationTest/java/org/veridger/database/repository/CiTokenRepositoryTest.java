@@ -14,6 +14,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
@@ -22,6 +24,7 @@ import org.veridger.domain.model.Project;
 import org.veridger.domain.value.Sha256;
 
 /** The CI upload tokens of a project, as the server stores, finds, lists and ends them. */
+@VeridgerKind("INT")
 @DatabaseTest
 class CiTokenRepositoryTest {
 
@@ -55,6 +58,7 @@ class CiTokenRepositoryTest {
         return id;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7424")
     @Test
     @DisplayName("a token reads back whole by its id and by its hash, with its milestone and every time in UTC; another id or hash finds "
             + "nothing")
@@ -68,6 +72,7 @@ class CiTokenRepositoryTest {
         assertThat(tokens.findByTokenHash("0".repeat(64))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7425")
     @Test
     @DisplayName("a used and ended token reads back with its last use, its end and who ended it")
     void anEndedTokenReadsBackWithItsEnd() {
@@ -85,6 +90,7 @@ class CiTokenRepositoryTest {
         assertThat(ctx.tx(() -> tokens.touchLastUsed(stored.id(), T0.plusSeconds(10)))).as("an ended token is not used").isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7426")
     @Test
     @DisplayName("the tokens of a project are listed newest first, a tie by id; the tokens of another project are not among them")
     void theTokensOfAProjectAreListedNewestFirst() {
@@ -103,6 +109,7 @@ class CiTokenRepositoryTest {
         assertThat(tokens.listByProject(other.id().value())).extracting(CiToken::id).containsExactly(foreign.id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7427")
     @Test
     @DisplayName("the list of every token holds at most the rows asked for, newest first")
     void theListOfEveryTokenIsLimited() {

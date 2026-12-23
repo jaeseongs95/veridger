@@ -12,6 +12,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
 import org.veridger.database.repository.SchemaHistoryRepository.Row;
 import org.veridger.database.schema.MigrationFile;
@@ -26,6 +28,7 @@ import org.veridger.domain.value.Sha256;
  * verifier share. No database: the history is a value, so every state is a list of rows. A row is one attempt of a version
  * (the key is the version and the attempt, the common form of the three products).
  */
+@VeridgerKind("UNIT")
 class SchemaHistoryTest {
 
     private static final Instant T0 = Instant.parse("2026-11-05T10:00:00Z");
@@ -67,6 +70,7 @@ class SchemaHistoryTest {
                         List.of(row(TWO, 1, Outcome.SUCCEEDED), row(TWO, 2, Outcome.FAILED)), TWO, Verdict.LATEST_FAILED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6503")
     @ParameterizedTest
     @MethodSource("cases")
     @DisplayName("SCH-030 the verdict of a file follows from the attempts of its version")
@@ -74,6 +78,7 @@ class SchemaHistoryTest {
         assertThat(new SchemaHistory(c.rows()).verdictOf(c.file())).isEqualTo(c.verdict());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6504")
     @Test
     @DisplayName("SCH-030 only the attempts of the version of the file count")
     void otherVersionsAreNotLookedAt() {
@@ -84,6 +89,7 @@ class SchemaHistoryTest {
         assertThat(history.attemptsOf(2)).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6505")
     @Test
     @DisplayName("RUN-015 the next attempt of a version is the highest attempt recorded plus one, counted from 1 for a version never attempted")
     void theNextAttempt() {
@@ -96,6 +102,7 @@ class SchemaHistoryTest {
         assertThat(new SchemaHistory(List.of()).nextAttemptOf(1)).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6506")
     @Test
     @DisplayName("RUN-012 a version counts as applied by a peer only when a SUCCEEDED attempt of it has the digest of the file")
     void appliedWithTheSameDigest() {
@@ -108,6 +115,7 @@ class SchemaHistoryTest {
         assertThat(new SchemaHistory(List.of()).isAppliedWithDigestOf(TWO)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6507")
     @Test
     @DisplayName("SCH-030 a version of the history without a file is SCHEMA_APPLIED_FILE_MISSING; a later success with the version not applied is SCHEMA_OUT_OF_ORDER")
     void theRefusalsThatDoNotDependOnOneFile() {
@@ -127,6 +135,7 @@ class SchemaHistoryTest {
         history.requireNothingLaterApplied(file(4, "four"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6508")
     @Test
     @DisplayName("RUN-013 a digest mismatch names both digests")
     void theMismatch() {

@@ -13,6 +13,8 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
@@ -23,6 +25,7 @@ import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;
 
 /** The {@code before_data} of {@code ledger_history} through the MCP tools: its keys are snake_case. */
+@VeridgerKind("INT")
 @McpServerTest
 class HistoryBeforeDataTest {
 
@@ -31,6 +34,7 @@ class HistoryBeforeDataTest {
     record Row(long id, String op, @Nullable Map<String, @Nullable Object> beforeData) {
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0518")
     @Test
     @DisplayName("MCR-H13: the before_data of an EDIT row has snake_case keys and holds the row before the edit; "
             + "the CREATE row has none")
@@ -84,6 +88,7 @@ class HistoryBeforeDataTest {
     record ChangeRow(String op, Map<String, List<String>> changes) {
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0517")
     @Test
     @DisplayName("MCR-H14: the changes of a history row are written with the snake_case field names and as "
             + "[before, after] pairs")

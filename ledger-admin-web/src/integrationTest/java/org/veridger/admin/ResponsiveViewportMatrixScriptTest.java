@@ -31,6 +31,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTestInfrastructure;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.DevToolsBrowser;
@@ -97,6 +99,7 @@ import tools.jackson.databind.JsonNode;
  * transitions, full-screen compact dialogs, top-layer toasts, dirty-close & IME guards, 200% text zoom, focus
  * non-obscuration, dark-theme first paint, strict CSP violation detection, and Tabulator v6 interactive behavior.
  */
+@VeridgerKind("INT")
 @ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY,
@@ -675,6 +678,7 @@ class ResponsiveViewportMatrixScriptTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7863")
     @Test
     @DisplayName("all admin screens pass the fourteen-viewport responsive, CSP, accessibility, zoom, and Tabulator interaction checks")
     void allScreensPassViewportMatrixCspAndInteractions(@TempDir Path work) throws Exception {

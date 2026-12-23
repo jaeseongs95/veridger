@@ -13,6 +13,8 @@ import org.assertj.core.groups.Tuple;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.write.WriteStatus;
 import org.veridger.domain.rule.ToolContract;
@@ -35,6 +37,7 @@ import tools.jackson.databind.JsonNode;
  * {@code ledger_test_results}, {@code ledger_link(kind=test_case_milestone)}, {@code ledger_batch(op=test_case_save)},
  * {@code ledger_tests}, and Anti-Gaming protections.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class TestCaseToolsTest {
 
@@ -69,6 +72,7 @@ class TestCaseToolsTest {
                 .filter(m -> name.equals(m.name())).findFirst().orElseThrow().id();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0847")
     @Test
     @DisplayName("TCM-MCP-01: ledger_test_case_save, ledger_test_sync, and ledger_test_results are write tools, and ledger_tests is a read tool with its views and filters")
     void theToolsHaveTheirContract(McpSession session) {
@@ -110,6 +114,7 @@ class TestCaseToolsTest {
         assertThat(tests.at("priority").orElseThrow().allowed()).containsExactly("P1", "P2", "P3");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7502")
     @Test
     @DisplayName("TCM-MCP-02: a project without test cases refuses writes with TESTS_DISABLED; with them on, an agent syncs three cases, records a run with one failure, and reads catalog+tally, case detail, gaps, runs, unmet results, and paged/filtered catalog; removed views revision/diff are rejected")
     void aCatalogARunAndTheirReads(McpSession session, Scenario scenario) {
@@ -203,6 +208,7 @@ class TestCaseToolsTest {
         assertThat(filtered.cases()).extracting(TestOutputs.Case::id).containsExactly(one, two);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0849")
     @Test
     @DisplayName("TCM-MCP-03: in one batch an agent gives a task of the milestone a test scope and asks for a waiver of a case; a reviewer approves the waiver with ledger_review, test_plan is rejected by ledger_review, and ledger_tests shows the waived case")
     void aScopeAndAWaiver(McpSession session, Scenario scenario) {
@@ -254,6 +260,7 @@ class TestCaseToolsTest {
                 .containsExactly(Tuple.tuple(two, "APPROVED"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7503")
     @Test
     @DisplayName("TCM-MCP-06: ledger_test_case_save creates and edits manual/automated cases with optimistic locking and validation, ledger_batch(op=test_case_save) runs atomically, and ledger_tests filters by kind/priority/state")
     void testCaseSaveCreateEditLockValidationAndBatch(McpSession session, Scenario scenario) {
@@ -435,6 +442,7 @@ class TestCaseToolsTest {
                 TestOutputs.Tests.class).testCase()).priority();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7504")
     @Test
     @DisplayName("TCM-MCP-07: ledger_link(test_case_milestone) links/unlinks across milestones, unlinked cases fail TEST_MILESTONE_EMPTY / TEST_CASE_NOT_IN_MILESTONE, and Anti-Gaming refuses unlinking/retiring unmet protected cases")
     void milestoneLinkAndAntiGamingProtection(McpSession session, Scenario scenario) {

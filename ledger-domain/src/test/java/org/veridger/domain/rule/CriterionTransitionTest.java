@@ -8,6 +8,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.value.AuthorId;
@@ -15,6 +16,7 @@ import org.veridger.domain.value.Evidence;
 import org.veridger.domain.value.SessionKey;
 
 /** DOM-019, VRF-017: the transitions of a criterion. */
+@VeridgerKind("UNIT")
 class CriterionTransitionTest {
 
     private static final Evidence EVIDENCE = Evidence.of("https://ci.example/run/1", null);
@@ -24,7 +26,7 @@ class CriterionTransitionTest {
     private static final AuthorId OTHER = AuthorId.of("codex:other");
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.TransitionPolicyTest.dom019_criterionPolicy()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2164")
     @DisplayName("DOM-019: a criterion moves to COMPLETED, MET or NOT_MET only with evidence (EVIDENCE_REQUIRED), leaving MET to UNKNOWN needs evidence too, and a move to the same state is TRANSITION_INVALID")
     void dom019_criterionPolicy() {
         CriterionReports none = new CriterionReports(List.of());
@@ -45,7 +47,7 @@ class CriterionTransitionTest {
 
     @DisplayName("VRF-017: the registrant and the completer of a criterion do not judge it; another session or no known registrant may; evidence comes first")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.TransitionPolicyTest.vrf017_theSessionThatRegisteredOrCompletedACriterionDoesNotJudgeIt()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2175")
     void vrf017_theSessionThatRegisteredOrCompletedACriterionDoesNotJudgeIt() {
         List<SessionKey> registrants = List.of(ME.sessionKey());
         CriterionReports completedByOther = new CriterionReports(

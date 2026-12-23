@@ -36,12 +36,15 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * CLI-003 and CLI-004 (the schema runner through the command; the runner itself is SCH-001, SCH-002), CLI-038 (a command that
  * is not {@code migrate} on a database that is not up to date) and CLI-042 (a migration that stops). The database is a schema of
  * its own in the PostgreSQL of the test PC; the application context is the real one with that database as its DataSource.
  */
+@VeridgerKind("INT")
 @ExtendWith({ OutputCaptureExtension.class, CliExtension.class, EnglishMessages.class })
 class MigrateCommandTest {
 
@@ -100,6 +103,7 @@ class MigrateCommandTest {
         return HexFormat.of().formatHex(sha256(all.getBytes(StandardCharsets.UTF_8)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9010")
     @Test
     @DisplayName("CLI-003 migrate on an empty database applies every V file in numeric order: one schema_history row per file (attempt 1), outcome SUCCEEDED, the script name and the SHA-256 of an independent reader, applied_at in UTC; exit 0")
     void migratesAnEmptyDatabase(Cli cli) throws Exception {
@@ -128,6 +132,7 @@ class MigrateCommandTest {
         assertThat(output.info()).contains(String.valueOf(files.size())).contains("V1").contains("V" + files.size());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9011")
     @Test
     @DisplayName("CLI-004 migrate again changes nothing: exit 0, the output says the schema is up to date, the history rows and the data are exactly as they were")
     void migratesAnUpToDateDatabaseAgain(Cli cli) throws Exception {
@@ -145,6 +150,7 @@ class MigrateCommandTest {
         assertThat(output.info()).contains("up to date");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9012")
     @Test
     @DisplayName("CLI-038 a command that needs the schema on a database without it is SCHEMA_NOT_READY (exit 1) naming the migrate command; nothing is created")
     void otherCommandsRefuseAnUnmigratedDatabase(Cli cli, CapturedOutput captured) {
@@ -158,6 +164,7 @@ class MigrateCommandTest {
                 .isEqualTo(0L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9013")
     @Test
     @DisplayName("CLI-038 the same command after migrate works")
     void afterMigrateTheCommandWorks(Cli cli) {
@@ -169,6 +176,7 @@ class MigrateCommandTest {
         assertThat(database.jdbc().sql("SELECT id FROM project").query().listOfRows()).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9014")
     @Test
     @DisplayName("CLI-042 a schema file whose digest differs from the applied one stops migrate: MIGRATION_FAILED (exit 1) naming the file, before anything is applied, and no row is added to schema_history")
     void aChangedFileStopsTheMigration(Cli cli, CapturedOutput captured) {
@@ -187,6 +195,7 @@ class MigrateCommandTest {
                 .as("a changed file is no attempt: no row is added or changed").isEqualTo(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9015")
     @Test
     @DisplayName("CMP-17 migrate on a database with a project that a release before 17.0.2 migrated last (its history ends at V55) stops with UPGRADE_PATH_REFUSED (exit 1) naming V55, 17.0.2 and V56 and the steps, before anything is applied: no row is added to schema_history")
     void anOlderDatabaseIsToldToUpgradeStepByStep(Cli cli, CapturedOutput captured) {
@@ -205,6 +214,7 @@ class MigrateCommandTest {
         assertThat(database.jdbc().sql(HISTORY).query().listOfRows()).as("nothing was applied").isEqualTo(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9016")
     @Test
     @DisplayName("migrate gives every milestone carried over with a name the name rule cannot address (over 100 characters, white space at an end, a control character) a unique name the rule addresses, prints each rename and audits it under the CLI actor; a second migrate renames nothing")
     void migrateRepairsCarriedOverMilestoneNames(Cli cli) {
@@ -240,6 +250,7 @@ class MigrateCommandTest {
                 .query().listOfRows()).hasSize(3);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9017")
     @Test
     @DisplayName("MSO-06 migrate numbers the milestones an upgrade left without an order (by name when the ledger holds no record of their creation), prints one line for the project, and a second migrate numbers nothing")
     void migrateNumbersTheMilestonesWithoutAnOrder(Cli cli) {

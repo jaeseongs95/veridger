@@ -11,6 +11,8 @@ import java.util.Optional;
 import java.util.concurrent.Callable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.OwnerAuditWriter;
@@ -36,6 +38,7 @@ import org.veridger.testing.TestOwners;
  * (read first, then the insert): the primary key decides, the loser ends with the translated {@code DUPLICATE_KEY} and never
  * with a raw exception, and the winner leaves one row and one {@code added} audit row.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class CommonCodeCreationRaceTest {
 
@@ -68,6 +71,7 @@ class CommonCodeCreationRaceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8139")
     @Test
     @DisplayName("TXF-002: 8 concurrent addIfAbsent of one new code add one row and one added audit row; exactly one call adds the code, every other call answers empty or ends with DUPLICATE_KEY, never a raw exception")
     void txf002_concurrentAddIfAbsent(Scenario s) {
@@ -96,6 +100,7 @@ class CommonCodeCreationRaceTest {
                 .isEqualTo(revision + 1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8140")
     @Test
     @DisplayName("TXF-002: 8 concurrent set of one new code leave one row and one added audit row; every call answers or ends with DUPLICATE_KEY or VERSION_CONFLICT, never a raw exception")
     void txf002_concurrentSet(Scenario s) {
@@ -129,6 +134,7 @@ class CommonCodeCreationRaceTest {
                 s.bean(LinkRepository.class), s.bean(ProjectAttrRepository.class));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8141")
     @Test
     @DisplayName("TXF-002: a creation at the very same moment as another call (the read saw no row, the row exists at the insert) breaks the primary key and ends with the translated DUPLICATE_KEY for set and addIfAbsent, with nothing written and no revision bump")
     void txf002_creationBreaksThePrimaryKey(Scenario s) {

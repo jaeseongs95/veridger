@@ -13,12 +13,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Guards the six thin {@code deploy/} bootstrap scripts: forbids embedded scripting engines and internal tracking IDs,
  * enforces tight line-count bounds, verifies trust-boundary checks and Java handoff targets, and keeps
  * {@code .github/workflows/release-publish.yml} key-pinning and version-sync checks aligned.
  */
+@VeridgerKind("UNIT")
 class DeployScriptGuardTest {
 
     private static final List<String> ALL_SCRIPTS = List.of(

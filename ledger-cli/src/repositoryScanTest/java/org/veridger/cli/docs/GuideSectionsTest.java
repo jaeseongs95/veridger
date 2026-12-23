@@ -11,6 +11,8 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Parts of the guides and of the 2.0.0 note that describe the first
@@ -18,6 +20,7 @@ import org.junit.jupiter.params.provider.EnumSource;
  * languages; the sentences are read in the language of the document. The rows name the READMEs; the READMEs are short now and
  * the text lives in the guides of {@code docs/} ({@link Language#guide()}).
  */
+@VeridgerKind("UNIT")
 class GuideSectionsTest {
 
     private static final String NOTE = "docs/release-notes/2.0.0.md";
@@ -47,6 +50,7 @@ class GuideSectionsTest {
         return spans;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6145")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("SET-060: the first setup of the installation guide and the 2.0.0 note describe setup, the seed, the operator step for the usage privilege, exit code 3 and the install defaults with the same commands in both languages, and the architecture guide names the module ledger-seed; the License section of the README names the three license files")
@@ -74,6 +78,7 @@ class GuideSectionsTest {
         assertThat(license).contains("(LICENSE)").contains("ADDITIONAL-TERMS").contains("THIRD_PARTY_NOTICES");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6146")
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("ATA-024: the guides and the 2.0.0 note state the five attachment tools, the eleven attachment settings, key rotation with attachments-key-create and attachments-rekey, that the guides back up the key directory apart from the attachment directory and the database (the 2.0.0 note keeps the advice of its release), and attachments-check after a restore")

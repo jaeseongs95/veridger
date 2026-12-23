@@ -41,6 +41,8 @@ import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
 import org.springframework.core.io.ClassPathResource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * INS-007 to INS-010: the grant template of the application account read as text (GRANT statements and nothing else, every table
@@ -49,6 +51,7 @@ import org.springframework.core.io.ClassPathResource;
  * ({@code ledger.test.app-user}) in a schema of its own. That the account runs every path of the applications and cannot
  * change the history is {@code DmlAccountTest}.
  */
+@VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class GrantTemplateTest {
 
@@ -94,6 +97,7 @@ class GrantTemplateTest {
         return rights;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0290")
     @Test
     @DisplayName("INS-007 the template holds only GRANT statements of SELECT, INSERT, UPDATE, DELETE and MAINTAIN on tables to the placeholder account")
     void ins007_theTemplateHoldsOnlyPlainGrants() {
@@ -105,6 +109,7 @@ class GrantTemplateTest {
                 "TRIGGER", "ALL PRIVILEGES");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0289")
     @Test
     @DisplayName("INS-008 every table in the current schema is granted by the template, it names no other table, nobody can update or delete the history, and MAINTAIN is given only on the tables whose statistics a large sync refreshes")
     void ins008_everyTableIsConsciouslyGranted() {
@@ -117,6 +122,7 @@ class GrantTemplateTest {
                 .containsExactlyInAnyOrder("test_case", "test_case_milestone", "test_case_state");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0288")
     @ParameterizedTest
     @ValueSource(strings = { "", "a'b", "a b", "a;b", "a-b", "a.b", "1abc", "a\"b", "a\nb", "ünicode",
             "abcdefghijklmnopqrstuvwxyz01234" })
@@ -139,6 +145,7 @@ class GrantTemplateTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0292")
     @ParameterizedTest
     @ValueSource(strings = { "public", "PUBLIC", "Public", "current_user", "CURRENT_USER", "Session_User", "session_user",
             "current_role", "CURRENT_ROLE" })
@@ -150,6 +157,7 @@ class GrantTemplateTest {
         assertThatThrownBy(() -> applier.apply(name)).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0294")
     @ParameterizedTest
     @ValueSource(strings = { "publicity", "public_app", "current_users", "my_public", "session_user_x" })
     @DisplayName("a name that only contains such a word is still an account name")
@@ -157,6 +165,7 @@ class GrantTemplateTest {
         assertThat(GrantApplier.isAccountName(name)).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0291")
     @ParameterizedTest
     @ValueSource(strings = { "a", "APP_ACCOUNT", "ledger_app", "A1_b2", "abcdefghijklmnopqrstuvwxyz0123" })
     @DisplayName("INS-009 a plain identifier is an account name")
@@ -164,12 +173,14 @@ class GrantTemplateTest {
         assertThat(GrantApplier.isAccountName(name)).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0287")
     @Test
     @DisplayName("INS-009 a missing name is not an account name")
     void ins009_nullIsNotAnAccountName() {
         assertThat(GrantApplier.isAccountName(null)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0293")
     @Test
     @DisplayName("INS-010 applying the template a second time changes nothing; an account that does not exist is an InfrastructureException SCHEMA_GRANT_FAILED with its cause and no SQL in it")
     void ins010_theGrantsCanBeAppliedAgain(Databases databases) throws SQLException {

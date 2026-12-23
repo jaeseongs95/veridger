@@ -8,6 +8,8 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.AttentionService.AttentionQuery;
 import org.veridger.application.read.HistoryService;
@@ -39,6 +41,7 @@ import org.veridger.testing.TestOwners;
  * completion stays there until the case is met by a later result or waived. The history of a milestone holds the rows of its
  * test cases.
  */
+@VeridgerKind("INT")
 @LedgerServiceTest
 class TestAttentionTest {
 
@@ -95,6 +98,7 @@ class TestAttentionTest {
         s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8721")
     @Test
     @DisplayName("TCM-APP-13: an issue or task completed with tests_waived_reason is in the queue until a reviewer verifies it or it moves again; one completed with its scope met is not, and failures known at the completion are not a failure after it")
     void waivedCompletions(Scenario s) {
@@ -127,6 +131,7 @@ class TestAttentionTest {
         assertThat(queue(s, "RESOLVED_TESTS_WAIVED")).containsExactly(waivedIssue);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8722")
     @Test
     @DisplayName("TCM-APP-14: a case of the scope that fails or errors in a result published after the completion puts the task in the queue, also once verified; a later pass or a waiver approved by a reviewer takes it out, and a task without the case is not listed")
     void failuresAfterCompletion(Scenario s) {
@@ -161,6 +166,7 @@ class TestAttentionTest {
         assertThat(queue(s, "DONE_THEN_FAILED")).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8723")
     @Test
     @DisplayName("TCM-APP-15: the history of a milestone holds its linked test cases, its runs, its case waivers and the scope changes of its items, and not those of another milestone")
     void milestoneHistory(Scenario s) {
@@ -201,6 +207,7 @@ class TestAttentionTest {
                 .extracting(HistoryService.HistoryView::entityId).containsOnly(elsewhere);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7384")
     @Test
     @DisplayName("TCM-APP-16: milestone history isolates multi-milestone link/unlink/waiver/sync/bulk-link events and prior_id history lookup merges bidirectionally with exact count")
     void milestoneHistoryIsolationAndBidirectionalPriorIdMerge(Scenario s) {

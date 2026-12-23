@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.domain.model.ProjectAttrInput;
@@ -34,6 +35,7 @@ import tools.jackson.databind.JsonNode;
  * stages the file and answers a signed ticket, the chunks go to {@code /tests/ingest-chunk} with that ticket as their only
  * credential, the progress can be read back, and {@code ledger_test_results} with {@code ingest_id} publishes the run.
  */
+@VeridgerKind("INT")
 @McpServerTest
 class TestIngestTransferTest {
 

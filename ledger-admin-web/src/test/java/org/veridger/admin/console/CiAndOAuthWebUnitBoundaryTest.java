@@ -23,6 +23,8 @@ import org.springframework.boot.context.properties.source.MapConfigurationProper
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.console.ProjectCiController.IssueTokenForm;
 import org.veridger.admin.console.ProjectCiController.RevokeTokenForm;
 import org.veridger.admin.console.ProjectCiController.TrustPolicyForm;
@@ -43,6 +45,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * Unit boundary tests for Admin Web CI & OAuth console components: {@link ProjectCiController},
  * {@link OAuthConsoleFilter}, {@link OAuthPages}, {@link OAuthCeiling}, and {@link ProjectCiPages}.
  */
+@VeridgerKind("UNIT")
 class CiAndOAuthWebUnitBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
@@ -55,6 +58,7 @@ class CiAndOAuthWebUnitBoundaryTest {
                 auditAfter);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5992")
     @Test
     @DisplayName("ProjectCiController delegates page, issueToken, revokeToken, saveTrustPolicy, and setTrustPolicyState with flash attributes")
     void projectCiControllerDelegation() {
@@ -152,6 +156,7 @@ class CiAndOAuthWebUnitBoundaryTest {
         return page;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0123")
     @Test
     @DisplayName("OAuthConsoleFilter, OAuthPages, and OAuthCeiling cover an unknown tab, the audit cursor (read, or refused "
             + "when it is no id), an unverified step-up, and ceiling narrowing")

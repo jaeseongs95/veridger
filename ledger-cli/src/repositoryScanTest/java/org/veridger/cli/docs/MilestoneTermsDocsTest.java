@@ -11,6 +11,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * since the milestones replaced the versions of a project, the READMEs and the documents describe the work and the
@@ -22,6 +24,7 @@ import org.junit.jupiter.api.Test;
  * or of a runtime is not. Some lines tell the history: how the schema upgrade folds the former release versions of a 12.x
  * database into milestones, or how the release notes are named. They are not read as a description of the current model.
  */
+@VeridgerKind("UNIT")
 class MilestoneTermsDocsTest {
 
     /** Phrases of the project versions that the milestones replaced, compared in lower case. */
@@ -78,6 +81,7 @@ class MilestoneTermsDocsTest {
         return found;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6159")
     @Test
     @DisplayName("no README and no document of docs/ describes the work of a project per version (the milestones replaced the versions)")
     void noDocumentKeepsTheProjectVersions() {
@@ -92,6 +96,7 @@ class MilestoneTermsDocsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6160")
     @Test
     @DisplayName("the READMEs and the administration guide describe the overview per milestone in both languages")
     void theOverviewIsDescribedPerMilestone() {
@@ -103,6 +108,7 @@ class MilestoneTermsDocsTest {
         assertThat(Repository.read("docs/administration.ko.md")).contains("선택한 프로젝트의 마일스톤별 출시 기준 진행률");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6161")
     @Test
     @DisplayName("the check finds a project that owns versions in other words and leaves the other versions alone")
     void theCheckFindsTheConceptInOtherWords() {
@@ -130,6 +136,7 @@ class MilestoneTermsDocsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6162")
     @Test
     @DisplayName("no README and no document of docs/ words the project versions in any form")
     void noDocumentWordsTheProjectVersions() {
@@ -139,6 +146,7 @@ class MilestoneTermsDocsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6163")
     @Test
     @DisplayName("both READMEs show the same console screenshots, each with an alternative text and a caption of the milestone model")
     void theScreenshotsHaveMilestoneTextsInBothLanguages() {

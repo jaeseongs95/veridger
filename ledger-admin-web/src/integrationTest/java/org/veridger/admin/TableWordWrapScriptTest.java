@@ -18,6 +18,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.HeadlessBrowser;
@@ -53,6 +55,7 @@ import tools.jackson.databind.json.JsonMapper;
  * the styles and scripts of the application and opened from the disk by a headless Chrome or Edge in a frame of the size of
  * the screen ({@link AdrScreenScriptTest}); the test fails, it is not skipped, when there is no browser.
  */
+@VeridgerKind("INT")
 @AdminTest
 class TableWordWrapScriptTest {
 
@@ -201,6 +204,7 @@ class TableWordWrapScriptTest {
                 "/deliverables" + p, "/grants", "/projects");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7885")
     @Test
     @DisplayName("at 1440 x 900 and 1024 x 768 no word of a heading or a cell of an admin list table is cut inside, no cell content reaches out of its cell, the tables stay inside the page and at 1440 no list table scrolls sideways")
     void wordsAreWholeOnDesktopAndTablet() throws Exception {
@@ -226,6 +230,7 @@ class TableWordWrapScriptTest {
         assertThat(failures).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7886")
     @Test
     @DisplayName("at 390 x 844 the adaptive tables of the admin lists keep their words whole as stacked row cards without sideways scrolling")
     void tablesScrollOnAPhone() throws Exception {

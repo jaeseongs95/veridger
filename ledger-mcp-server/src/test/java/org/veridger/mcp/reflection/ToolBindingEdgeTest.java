@@ -21,6 +21,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
@@ -36,6 +38,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Unit tests covering parameter validation, Jackson error mapping, polymorphic type-id errors, closed-set choice
  * checks, and reflective exception unwrapping in {@link ToolBinding} and {@link ToolBindings}.
  */
+@VeridgerKind("UNIT")
 class ToolBindingEdgeTest {
 
     private final JsonMapper bootMapper = JsonMapper.builder().build();
@@ -228,6 +231,7 @@ class ToolBindingEdgeTest {
                 .orElseThrow();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6748")
     @Test
     @DisplayName("null arguments default to empty map, response options are ignored, and unknown keys are reported sorted")
     void nullArgumentsResponseOptionsAndUnknownKeys() {
@@ -250,6 +254,7 @@ class ToolBindingEdgeTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6749")
     @Test
     @DisplayName("structured arguments reject JSON strings while scalar String accepts text, and null array elements report indexed REQUIRED")
     void structuredStringRejectionAndNullArrayElements() {
@@ -281,6 +286,7 @@ class ToolBindingEdgeTest {
                     }));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6750")
     @Test
     @DisplayName("Jackson binding failures map unknown properties, ignored properties, type mismatches, polymorphic type IDs, and instantiation errors")
     void jacksonErrorMappingAndNestedPaths() {
@@ -350,6 +356,7 @@ class ToolBindingEdgeTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6751")
     @Test
     @DisplayName("choice validation checks scalar strings, string lists, nested record metadata, and rejects empty @Choice sets")
     void choiceValidationAndMetadataCollection() {
@@ -399,6 +406,7 @@ class ToolBindingEdgeTest {
                 .hasMessageContaining("allows nothing");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6752")
     @Test
     @DisplayName("reflective invocation unwraps RuntimeException and Error, wraps checked exceptions, and wraps IllegalAccessException")
     void reflectiveInvocationExceptionHandling() throws NoSuchMethodException {
@@ -431,6 +439,7 @@ class ToolBindingEdgeTest {
                 .hasCauseInstanceOf(IllegalAccessException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6753")
     @Test
     @DisplayName("choice validation handles nested @JsonProperty lists, null/empty collections, polymorphic subtypes without the slot, non-record variants, and failing accessors")
     void choiceValidationHandlesNestedListsPolymorphicSubtypesAndAccessorFailures() {

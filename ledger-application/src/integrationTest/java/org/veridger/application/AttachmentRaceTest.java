@@ -46,6 +46,8 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
 import org.veridger.testing.TestOwners;
 import org.springframework.dao.DuplicateKeyException;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ATA-009 (two requests for the same chunk of the same upload) and ATA-033 (two rekeys of the same current file) on the PostgreSQL of
@@ -55,6 +57,7 @@ import org.springframework.dao.DuplicateKeyException;
  * ({@link Parallel#all}), many rounds, with no claim about who was first: what is asserted is the effect (one chunk applied once, the
  * file as long as the row says, the loser's answer one of the allowed ones, the finish giving the declared hash).
  */
+@VeridgerKind("INT")
 @AttachmentContext
 class AttachmentRaceTest {
 
@@ -115,6 +118,7 @@ class AttachmentRaceTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-009
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8037")
     @Test
     @DisplayName("ATA-009 (a): the same chunk twice, the first not committed yet: the second waits for it and answers idempotently with the current state; the chunk is applied once and the finish gives the declared SHA-256")
     void ata009_theSameChunkTwice(Scenario s) throws Exception {
@@ -135,6 +139,7 @@ class AttachmentRaceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8038")
     @Test
     @DisplayName("ATA-009 (b): another content for the chunk that another request has appended and not recorded yet: ARTIFACT_CHUNK_CONFLICT, and the winner's chunk is applied and finishes with the declared SHA-256")
     void ata009_anotherContentForTheSameChunk(Scenario s) throws Exception {
@@ -153,6 +158,7 @@ class AttachmentRaceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8039")
     @Test
     @DisplayName("ATA-009 (c): two requests with the same chunk at one barrier, many rounds: the chunk is applied once; the answers are the state or ARTIFACT_BUSY, never two segments")
     void ata009_atOneBarrierTheSameContent(Scenario s) throws Exception {
@@ -182,6 +188,7 @@ class AttachmentRaceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8040")
     @Test
     @DisplayName("ATA-009 (d): two requests with different content for the same chunk at one barrier, many rounds: exactly one is applied, the other is ARTIFACT_CHUNK_CONFLICT or ARTIFACT_BUSY; the finish agrees with the winner")
     void ata009_atOneBarrierOtherContent(Scenario s) throws Exception {
@@ -219,6 +226,7 @@ class AttachmentRaceTest {
         return new Rekeyed(id, Uploads.currentStorage(s.ctx(), id));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8041")
     @Test
     @DisplayName("ATA-033: two rekeys of the same current file, the first not committed yet: the second waits, then ends with the translated DuplicateKeyException; the current file is the winner's and the audit row is one")
     void ata033_theLoserOfTwoRekeysEndsWithDuplicateKey(Scenario s) throws Exception {
@@ -250,6 +258,7 @@ class AttachmentRaceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8042")
     @Test
     @DisplayName("ATA-033: two rekeys of the same current file at one barrier, many rounds: exactly one adds the row; the other answers false or ends with DuplicateKeyException; never two rows of the same rev")
     void ata033_atOneBarrier(Scenario s) {
@@ -285,6 +294,7 @@ class AttachmentRaceTest {
 
     // ------------------------------------------------------------------------------------------------
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8043")
     @Test
     @DisplayName("(a): concurrent artifact_begin with the same (owner, operationKey) and identical files replays idempotently without INTEGRITY_VIOLATION")
     void concurrentBeginSameOperationKeyIdempotent(Scenario s) {
@@ -310,6 +320,7 @@ class AttachmentRaceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8044")
     @Test
     @DisplayName("(b): concurrent artifact_begin with the same (owner, operationKey) and different files fails ARTIFACT_OPERATION_CONFLICT, never INTEGRITY_VIOLATION")
     void concurrentBeginSameOperationKeyDifferentFilesConflicts(Scenario s) {
@@ -330,6 +341,7 @@ class AttachmentRaceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8045")
     @Test
     @DisplayName("(c): concurrent artifact_begin burst enforces max-open-per-owner and staging-budget-bytes quotas without overshooting")
     void concurrentBeginRespectsQuotaLimits(Scenario s) {

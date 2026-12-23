@@ -22,6 +22,8 @@ import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.AdminSessionPruner;
 import org.veridger.application.admin.AdminSessionService;
 import org.veridger.application.admin.AdminSessionService.IssuedSession;
@@ -52,6 +54,7 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.database.LockWaits;
 
+@VeridgerKind("INT")
 @LedgerServiceTest
 class AdminSessionServiceTest {
 
@@ -69,6 +72,7 @@ class AdminSessionServiceTest {
         service.updatePolicy(AdminSessionService.DEFAULT_TTL_MINUTES, "minutes", OWNER);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7973")
     @Test
     @DisplayName("session policy defaults to 1440 minutes (1 day), accepts valid bounds, and rejects invalid ranges/units")
     void policyBoundsAndAudit(Scenario scenario) {
@@ -95,6 +99,7 @@ class AdminSessionServiceTest {
         assertThat(service.currentPolicy().ttlMinutes()).isEqualTo(43200);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7974")
     @Test
     @DisplayName("single-use token rotation permits 5s same-client grace and kills entire family + records audit on reuse beyond grace")
     void tokenRotationAndReuseDetectionKillSwitch(Scenario scenario) {
@@ -134,6 +139,7 @@ class AdminSessionServiceTest {
         assertThat(compromiseAudits).isEqualTo(1L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7975")
     @Test
     @DisplayName("client fingerprint mismatch on restore or active session verify immediately revokes family and logs compromise")
     void clientFingerprintMismatchRevokesFamily(Scenario scenario) {
@@ -151,6 +157,7 @@ class AdminSessionServiceTest {
         assertThat(service.restoreAndRotate(s2.rawToken(), CHROME_WIN, PASSKEY).status()).isEqualTo(RestoreStatus.REJECTED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7976")
     @Test
     @DisplayName("absolute expiration never slides on rotation, downward policy change expires older sessions immediately, and upward change never extends issued sessions")
     void absoluteExpirationAndRetroactiveDownwardPolicy(Scenario scenario) {
@@ -180,6 +187,7 @@ class AdminSessionServiceTest {
         assertThat(service.overview(null).activeSessions()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7977")
     @Test
     @DisplayName("logout, targeted revoke, revoke-all, malformed token rejection, and passkey revoke/reset immediately revoke live sessions")
     void revocationPathsAndPasskeyCoupling(Scenario scenario) {
@@ -291,6 +299,7 @@ class AdminSessionServiceTest {
         return result;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7978")
     @Test
     @DisplayName("concurrent revocation serializes against restoreAndRotate, RESTORED_GRACE, and verifyAndTouch without committing new tokens")
     void concurrentRevocationBlocksRestoreGraceAndTouch(Scenario scenario)
@@ -344,6 +353,7 @@ class AdminSessionServiceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7979")
     @Test
     @DisplayName("hasEnded is false for a blank or unknown family and a live one, true for a revoked family and for one older than a lowered policy, and changes nothing (the live family still verifies, the old one is not revoked)")
     void hasEndedReadsRevocationAndPolicyExpiry(Scenario scenario) {
@@ -370,6 +380,7 @@ class AdminSessionServiceTest {
         assertThat(service.verifyAndTouch(fresh.familyId(), CHROME_WIN).status()).isEqualTo(VerifyStatus.VALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7980")
     @Test
     @DisplayName("a session family that a lower policy ended stays ended when the policy is raised again: hasEnded is true, verifyAndTouch is EXPIRED_OR_REVOKED, its cookie token is REJECTED and its stored expiry is its creation plus the lower limit; a family inside the lower limit keeps its own expiry and stays valid; a family that an earlier lower policy ended while only the policy row held it ends for good at the next change too")
     void aLowerPolicyEndsFamiliesForGood(Scenario scenario) {
@@ -406,6 +417,7 @@ class AdminSessionServiceTest {
                 .isEqualTo(RestoreStatus.REJECTED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7981")
     @Test
     @DisplayName("a change of the policy and the sessions follow one another: a raise that runs while a lowering is open waits for it and then reads the lowered limit, so a family created meanwhile under the earlier limit is ended by the raise itself and stays ended after the policy is raised again; a restore of a family that an open lowering ends waits for it and is REJECTED")
     void aPolicyChangeAndTheSessionsFollowOneAnother(Scenario scenario)
@@ -449,6 +461,7 @@ class AdminSessionServiceTest {
         assertThat(service.hasEnded(old.familyId())).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7982")
     @Test
     @DisplayName("ASB-KDF-04: the salt of the installation is made at random the first time it is asked for (128 bits as hex), kept in the policy row and answered the same from then on; a salt that is already stored is kept")
     void credentialSaltIsMadeOnceAndKept(Scenario scenario) {
@@ -492,6 +505,7 @@ class AdminSessionServiceTest {
         return restored;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7983")
     @Test
     @DisplayName("a family restores only under the sign-in it signed in with and the credential it was bound to: under a passkey sign-in a token and an OpenID Connect family are REJECTED and revoked as SIGN_IN_CHANGED while a passkey family restores; under a changed admin token or a changed OpenID Connect owner the earlier family is REJECTED and revoked while a family of the current credential restores; a token family without a binding (as written before bindings were stored) is REJECTED; a passkey sign-in stores no binding")
     void aFamilyRestoresOnlyUnderItsOwnSignInAndCredential(Scenario scenario) {
@@ -546,6 +560,7 @@ class AdminSessionServiceTest {
                 .isEqualTo(RestoreStatus.REJECTED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7984")
     @Test
     @DisplayName("pruneExpiredAndRevoked removes only sessions past retention grace while preserving active, unexpired, and recent reuse-detection sessions")
     void pruneRemovesOnlyStaleSessionsPastRetention(Scenario scenario) {
@@ -611,6 +626,7 @@ class AdminSessionServiceTest {
         service.updatePolicy(1440, "minutes", OWNER);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7985")
     @Test
     @DisplayName("FUP-14: a lifetime without a unit is refused as an unknown unit naming the three units, and a sign-out that carries a blank session id signs out the family of its persistent token")
     void fup14_aMissingUnitIsRefusedAndABlankSessionIdFallsBackToTheToken(Scenario scenario) {

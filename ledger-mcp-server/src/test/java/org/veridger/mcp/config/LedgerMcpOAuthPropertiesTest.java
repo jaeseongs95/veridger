@@ -12,6 +12,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthPruneService;
 import org.veridger.mcp.config.LedgerMcpProperties.OAuth;
 import org.veridger.mcp.support.TestMcpProperties;
@@ -22,6 +24,7 @@ import org.veridger.mcp.support.TestMcpProperties;
  * access token and the pruning keeps at least {@link OAuthPruneService#MIN_RETENTION}. With OAuth off, none of them is
  * checked. The code lifetime is fixed and no setting.
  */
+@VeridgerKind("UNIT")
 class LedgerMcpOAuthPropertiesTest {
 
     private static final Path KEYS = Path.of("keys");
@@ -47,6 +50,7 @@ class LedgerMcpOAuthPropertiesTest {
                 Duration.ofSeconds(5), Duration.ofMinutes(30), 1000L, Duration.ofSeconds(30), oauth);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6718")
     @Test
     @DisplayName("OAP-18: OAuth off, or missing, checks nothing; OAuth on with https URLs, a key directory and coherent durations is usable")
     void usableSettings() {
@@ -65,6 +69,7 @@ class LedgerMcpOAuthPropertiesTest {
                 .isOAuthDurationsUsable()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6719")
     @Test
     @DisplayName("OAP-18: OAuth on without a key directory, or with a public or authorization URL that is plain http on another host or malformed, is refused")
     void unusableUrls() {
@@ -78,6 +83,7 @@ class LedgerMcpOAuthPropertiesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6720")
     @Test
     @DisplayName("OAP-18: OAuth on with a zero or negative duration, a refresh token that does not outlive the access token, or a pruning retention under its minimum is refused")
     void unusableDurations() {

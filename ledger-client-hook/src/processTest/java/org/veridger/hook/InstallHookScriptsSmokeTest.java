@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.HostShells;
 
@@ -36,6 +37,7 @@ import org.veridger.testing.HostShells;
  * and a tiny fake {@code ledger-hook-resident.jar} executed by the real JDK JVM to verify delegation
  * to {@code install-hook} without depending on script internals or comments.
  */
+@VeridgerKind("CLI")
 class InstallHookScriptsSmokeTest {
 
     private static final String FAKE_RESIDENT_SOURCE = """

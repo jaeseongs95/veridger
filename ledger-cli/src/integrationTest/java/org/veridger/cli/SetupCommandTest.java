@@ -35,6 +35,8 @@ import org.veridger.cli.support.TestLedgerDatabase;
 import org.veridger.seed.SeedBundle;
 import org.veridger.seed.SeedCode;
 import org.springframework.core.io.ClassPathResource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * SET-010 to SET-014, SET-016, SET-019, SET-020: {@code setup}, the first setup of the ledger database, over the test
@@ -42,6 +44,7 @@ import org.springframework.core.io.ClassPathResource;
  * database (the DDL account); the application account of the tests ({@code ledger.test.app-user}) is the account whose right to
  * use the schema the command checks over a connection of its own. The seed is the bundle that the build made.
  */
+@VeridgerKind("INT")
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class SetupCommandTest {
 
@@ -105,6 +108,7 @@ class SetupCommandTest {
         return database.appAccount();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9082")
     @Test
     @DisplayName("SET-010 setup on a migrated-by-itself schema: schema, grants, the 14 codes of the seed through the code service (revision and audit trail kept), and a report with equal counts and digests")
     void set010_theFirstSetup(Cli cli) {
@@ -133,6 +137,7 @@ class SetupCommandTest {
         assertThat(digests.group(1)).isEqualTo(digests.group(2)).isEqualTo(SeedBundle.packaged().digest());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9083")
     @Test
     @DisplayName("SET-011 a second setup changes nothing (codes, revision, audit trail, history) and prints the same report")
     void set011_aSecondRunChangesNothing(Cli cli) {
@@ -149,6 +154,7 @@ class SetupCommandTest {
         assertThat(second.info()).contains("Added 0 seed code(s)").contains("up to date");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9084")
     @Test
     @DisplayName("SET-012 a code the owner changed or retired is kept as he left it, his own code is untouched, nothing is audited, and the report says 12 equal and 2 changed")
     void set012_aChangedCodeIsKept(Cli cli) {
@@ -173,6 +179,7 @@ class SetupCommandTest {
         assertThat(digests.group(2)).isNotEqualTo(digests.group(1));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9085")
     @Test
     @DisplayName("after the categories were replaced as an import of a ledger with other categories leaves them (two codes with the names and the order of the old ledger, written without the code service), setup keeps them and says 12 equal and 2 differ; the exit code is 0 and nothing changes")
     void reh4Seed01_categoriesThatAnImportReplaced(Cli cli) {
@@ -207,6 +214,7 @@ class SetupCommandTest {
         return properties;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9086")
     @Test
     @DisplayName("SET-013 the application account may not use the schema yet (setup run without --app-account): exit 3, the account is named, the guidance points to --app-account, the schema is migrated and no code is added")
     void set013_theOperatorStepIsMissing(Cli cli) throws IOException {
@@ -226,6 +234,7 @@ class SetupCommandTest {
                 .contains("let this account use the schema");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9087")
     @Test
     @DisplayName("SET-014 after setup stopped without --app-account, running setup --app-account grants schema usage and finishes what the one before stopped: the result of SET-010")
     void set014_aRerunFinishesTheStoppedRun(Cli cli) {
@@ -239,6 +248,7 @@ class SetupCommandTest {
         assertThat(report(output)).startsWith("Seed check: 14 codes in the seed, 14 present in the database, 14 equal to the seed, 0 differ from the seed and were kept (" + KEPT_REASON + ")");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9088")
     @Test
     @DisplayName("the Korean report says that a code that differs from the seed was kept whether the operator changed it or it was imported, with the same six values")
     void reh4Seed02_theKoreanReport() throws IOException {
@@ -263,6 +273,7 @@ class SetupCommandTest {
                 Arguments.of(new String[] { "setup", "--mcp-account=a" }, ErrorCode.UNKNOWN_OPTION));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9089")
     @ParameterizedTest
     @MethodSource("usageRefusals")
     @DisplayName("SET-016 setup takes the options of migrate and refuses a wrong command line (exit 2) before anything is changed")
@@ -275,6 +286,7 @@ class SetupCommandTest {
                 .param(database.schemaName()).query().listOfRows()).as("nothing was migrated").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9090")
     @Test
     @DisplayName("SET-019 an application account the DBMS does not know is GRANT_FAILED (exit 1) after the schema was migrated, no code is added, and setup with the right account finishes")
     void set019_anUnknownAccount(Cli cli) {
@@ -291,6 +303,7 @@ class SetupCommandTest {
         assertThat(codesOfTheDatabase()).isEqualTo(SeedBundle.packaged().codes());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9091")
     @Test
     @DisplayName("SET-020 setup without options after a migrate --app-account: the same check and the same complete seed")
     void set020_withoutOptions(Cli cli) {

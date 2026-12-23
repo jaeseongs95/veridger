@@ -23,6 +23,8 @@ import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServ
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthKeyBootstrapService;
 import org.veridger.application.oauth.OAuthKeyStore;
 import org.veridger.application.oauth.OAuthSettingService;
@@ -37,6 +39,7 @@ import org.veridger.mcp.support.TestMcpProperties;
  * runtime OFF/PAUSED/ON narrowing, DCR redirect-host resolution, the 5-second setting cache, and discovery 404
  * gating when OAuth is OFF.
  */
+@VeridgerKind("UNIT")
 class OAuthEndpointAndDiscoveryBoundaryTest {
 
     private static final Instant START = Instant.parse("2026-12-10T12:00:00Z");
@@ -82,6 +85,7 @@ class OAuthEndpointAndDiscoveryBoundaryTest {
                 Duration.ofSeconds(30), oauth);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6731")
     @Test
     @DisplayName("OAuthEndpointPolicy enforces disabled defaults without reading the runtime settings, caches the settings until they expire, and hides registrationEndpoint when OFF")
     void endpointPolicyDisabledCachingAndRuntimeStateBoundaries() {
@@ -127,6 +131,7 @@ class OAuthEndpointAndDiscoveryBoundaryTest {
         verify(settingService, times(2)).resolveEffective(any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6732")
     @Test
     @DisplayName("OAuthDiscoveryController returns 404 Not Found for protected-resource, authorization-server, and JWKS when runtime state is OFF")
     void discoveryControllerReturns404WhenOff() {

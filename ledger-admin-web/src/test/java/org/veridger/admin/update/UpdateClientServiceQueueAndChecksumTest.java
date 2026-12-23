@@ -28,6 +28,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.info.BuildProperties;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.domain.value.OwnerIdentity;
@@ -42,6 +44,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Verifies boundary and failure paths across {@link ChecksumVerifier}, {@link GitHubReleaseClient},
  * {@link UpdateService}, and {@link FileUpdateQueue}.
  */
+@VeridgerKind("UNIT")
 class UpdateClientServiceQueueAndChecksumTest {
 
     private static final KeyPair TEST_KEY = TestSshSignatures.newKey();
@@ -82,6 +85,7 @@ class UpdateClientServiceQueueAndChecksumTest {
                         currentVersion, migrationMarker));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0419")
     @Test
     @DisplayName("Checksum verifier parses valid manifests, rejects malformed lines, and checks digests and release headers")
     void checksumVerifierManifestAndDigestBoundaries(@TempDir Path dir) throws IOException {
@@ -134,6 +138,7 @@ class UpdateClientServiceQueueAndChecksumTest {
                 .hasMessageContaining("mismatch");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0417")
     @Test
     @DisplayName("GitHub release client enforces metadata size caps, SemVer tags, asset filtering, and URL sanitization")
     void gitHubReleaseClientMetadataValidationBranches(@TempDir Path dir) throws IOException {
@@ -248,6 +253,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0416")
     @Test
     @DisplayName("GitHub release client validates download URIs across null, scheme, port, host, file output, and transport errors")
     void gitHubReleaseClientDownloadValidationAndFileOutput(@TempDir Path dir) throws IOException {
@@ -302,6 +308,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         assertThat(unnamed.inspect().availability()).isEqualTo(UpdateService.Availability.UPDATE_AVAILABLE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0420")
     @Test
     @DisplayName("Update service gates disabled updates, major upgrades, pending queue state, missing assets, and temp cleanup errors")
     void updateServiceBoundaryAndFailurePaths(@TempDir Path dir) throws IOException {
@@ -409,6 +416,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         assertThat(blockingSubdir).isDirectory();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0418")
     @Test
     @DisplayName("File update queue handles empty or malformed state files, directory collisions, and full atomic staging")
     void fileUpdateQueueEdgeCasesAndAtomicStaging(@TempDir Path dir) throws IOException {

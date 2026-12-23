@@ -8,9 +8,11 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.ingest.JUnitXmlReader.XmlCase;
 
 /** The one rule of the message of a result: ledger ids masked, at most 2000 characters, never half a mask or half a character. */
+@VeridgerKind("UNIT")
 class ResultMessageTest {
 
     private static final String ID = "ACME-I-0001";

@@ -22,6 +22,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * What is left of the private copy of a driver jar when the JVM ends. The copy is deleted when the driver is closed, and only
@@ -30,6 +31,7 @@ import org.junit.jupiter.api.io.TempDir;
  * is deleted when the JVM ends, whatever file is there by then. So a child JVM loads and closes a driver, puts a file of its own
  * at the path of the closed copy, and ends; the file must still be there after that.
  */
+@VeridgerKind("CLI")
 class PrivateCopyAtExitTest {
 
     /** The file in which the child JVM leaves the path of the copy that it closed. */

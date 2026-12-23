@@ -9,6 +9,8 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.Fields;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.RecordVerificationCommand;
@@ -17,6 +19,7 @@ import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.json.JsonMapper;
 
 /** DOM-025 (application side): wire records of a batch carry the exact keys of {@link BatchOpKind}. */
+@VeridgerKind("UNIT")
 class BatchWireTest {
 
     private static final JsonMapper JSON = JsonMapper.builder()
@@ -53,6 +56,7 @@ class BatchWireTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1036")
     @ParameterizedTest
     @EnumSource(BatchOpKind.class)
     @DisplayName("DOM-025: an operation record has the keys of its BatchOpKind and the op discriminator")

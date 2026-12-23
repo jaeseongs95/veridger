@@ -21,6 +21,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.release.SemVer;
@@ -28,6 +29,7 @@ import org.veridger.testing.files.FaultFileSystem;
 import org.veridger.testing.files.FaultFileSystem.Operation;
 
 /** The files that a staged update puts into the update directory, when something else writes there too. */
+@VeridgerKind("UNIT")
 class FileUpdateQueueStagingTest {
 
     private static final String JAR = "ledger-cli.jar";

@@ -21,6 +21,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.AttachmentLinks;
 import org.veridger.application.attachment.AttachmentProperties;
@@ -61,6 +63,7 @@ import org.veridger.domain.value.StorageKey;
  * attachment, at the service level), 013, 025, 026, 028 and 029. A failure of the service between two file steps is made with the test
  * double {@link FailingUploadService}, which throws once in the step it is told to and passes every other call on.
  */
+@VeridgerKind("INT")
 @AttachmentContext
 class AttachmentServiceTest {
 
@@ -76,6 +79,7 @@ class AttachmentServiceTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-001
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8061")
     @Test
     @DisplayName("ATA-001: begin, three chunks of 256, 256 and 88 KiB, finish, status and read in pages give the body and its declared SHA-256")
     void ata001_theNormalUpload(Scenario s) {
@@ -128,6 +132,7 @@ class AttachmentServiceTest {
         assertThat(Uploads.currentStorage(ctx, finished.attachmentId()).rev()).as("the finish writes rev 0").isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8062")
     @Test
     @DisplayName("ATA-001: an empty body and a body of one byte are uploads like any other")
     void ata001_smallBodies(Scenario s) {
@@ -144,6 +149,7 @@ class AttachmentServiceTest {
         assertThat(Uploads.readAll(flow, actor, single.attachmentId(), 100)).isEqualTo(one);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8063")
     @Test
     @DisplayName("ATA-001: an unlinked attachment and pending upload are visible only to the uploading session")
     void ata001_readersAndOwners(Scenario s) {
@@ -168,6 +174,7 @@ class AttachmentServiceTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-002
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8064")
     @Test
     @DisplayName("ATA-002: out of order, the last chunk again (idempotent), another content for it, an earlier sequence, a wrong chunk hash")
     void ata002_theRulesOfTheSequence(Scenario s) throws IOException {
@@ -209,6 +216,7 @@ class AttachmentServiceTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-003
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8065")
     @Test
     @DisplayName("ATA-003: a declared SHA-256 that is not the bytes' fails the finish with ARTIFACT_HASH_MISMATCH; the bytes and the row stay and the finish fails again the same way")
     void ata003_aWrongDeclaredHash(Scenario s) throws IOException {
@@ -234,6 +242,7 @@ class AttachmentServiceTest {
         assertThat(flow.uploadStatus(actor, id).state()).isEqualTo("STAGING");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8066")
     @Test
     @DisplayName("ATA-003: fewer bytes than declared fail the finish with ARTIFACT_INCOMPLETE; after the missing chunk is sent the same upload finishes")
     void ata003_aMissingChunkCanBeSentAfterTheFailedFinish(Scenario s) throws IOException {
@@ -257,6 +266,7 @@ class AttachmentServiceTest {
         assertThat(Uploads.readAll(flow, actor, finished.attachmentId(), 250)).isEqualTo(body);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8067")
     @Test
     @DisplayName("ATA-003: a chunk that would pass the declared size is refused with ARTIFACT_HASH_MISMATCH and nothing is appended")
     void ata003_aChunkPastTheDeclaredSizeIsRefused(Scenario s) {
@@ -274,6 +284,7 @@ class AttachmentServiceTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-013
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8068")
     @Test
     @DisplayName("ATA-013: a chunk appended and not recorded (the record step failed once): finish answers ARTIFACT_INCOMPLETE, the same chunk is applied once, finish passes")
     void ata013_theTailOfAFailedChunk(Scenario s) throws IOException {
@@ -310,6 +321,7 @@ class AttachmentServiceTest {
         assertThat(Uploads.readAll(flow, actor, finished.attachmentId(), 123)).isEqualTo(body);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8069")
     @Test
     @DisplayName("ATA-013: a tail that is another chunk is not the one sent again: ARTIFACT_CHUNK_CONFLICT, and the tail is not cut off")
     void ata013_anotherChunkOverATail(Scenario s) throws IOException {
@@ -336,6 +348,7 @@ class AttachmentServiceTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-028
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8070")
     @Test
     @DisplayName("ATA-028: the end segment was appended and the transaction of the finish failed: finish again finds the tail to be the end segment, appends nothing and passes with the same attachment id")
     void ata028_theEndSegmentTail(Scenario s) throws IOException {
@@ -368,6 +381,7 @@ class AttachmentServiceTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-025
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8071")
     @Test
     @DisplayName("ATA-025: the same operation key with the same content gives the same upload; other content is ARTIFACT_OPERATION_CONFLICT; the request receipt is not used")
     void ata025_beginTwiceWithTheSameOperationKey(Scenario s) {
@@ -399,6 +413,7 @@ class AttachmentServiceTest {
         assertThat(s.requestReceiptCount()).as("no second decision point").isEqualTo(receipts);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8072")
     @Test
     @DisplayName("ATA-025: an operation key is required, and a blank or too long one is refused")
     void ata025_theOperationKeyIsRequired(Scenario s) {
@@ -415,6 +430,7 @@ class AttachmentServiceTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-026
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8073")
     @Test
     @DisplayName("ATA-026: no purpose and the purpose evidence are accepted; upload, staged and x are refused with ARTIFACT_UNSUPPORTED_PURPOSE and no row")
     void ata026_thePurpose(Scenario s) {
@@ -446,6 +462,7 @@ class AttachmentServiceTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-029
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8074")
     @Test
     @DisplayName("ATA-029: while an append holds the lock past the end of the file, the read of another attachment and the status of the same upload answer, and a second chunk gets ARTIFACT_BUSY without waiting")
     void ata029_anAppendDoesNotBlockReadsAndStatus(Scenario s) throws IOException {
@@ -482,6 +499,7 @@ class AttachmentServiceTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-012 (the check of a record)
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8075")
     @Test
     @DisplayName("ATA-012: the check of a record that points to an attachment: an attachment of the writing author passes, one that does not exist or is another author's is ARTIFACT_NOT_FOUND, no id passes")
     void ata012_theAttachmentCheckOfARecord(Scenario s) {
@@ -513,6 +531,7 @@ class AttachmentServiceTest {
 
     // ------------------------------------------------------------------------------------------------ the expiry
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8076")
     @Test
     @DisplayName("an upload that has expired and was not yet removed takes no chunk and no finish: ARTIFACT_EXPIRED")
     void anExpiredUploadTakesNothing(Scenario s) {
@@ -534,6 +553,7 @@ class AttachmentServiceTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-044
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8077")
     @Test
     @DisplayName("ATA-044: multi-file bundle extends sibling expiry, fails atomically if any file is incomplete, and commits all files together")
     void ata044_multiFileBundleLifecycleAtomicityAndExpiryExtension(Scenario s) {

@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The quality criteria of the repository are written in three places: the contributor rules (AGENTS.md, for the development and
@@ -14,10 +16,12 @@ import org.junit.jupiter.api.Test;
  * no issues for the criteria. All of them hold a release to the tests of the purposes. The covered lines have only a floor, which
  * the Quality Gate of the server holds: the rules and the guide name the same figure, and the check only shows the measure.
  */
+@VeridgerKind("UNIT")
 class QualityCriteriaDocsTest {
 
     private static final String SCRIPT = ".github/scripts/sonar_quality_criteria.py";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6175")
     @Test
     @DisplayName("the check judges duplication below 1.0% and only shows the coverage, and the development guide states the same and the floor of the server in both languages")
     void theGuideStatesTheFiguresOfTheCheck() {
@@ -37,6 +41,7 @@ class QualityCriteriaDocsTest {
                 .doesNotContain("커버리지 각 9");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6176")
     @Test
     @DisplayName("AGENTS.md states the same criteria as requirements for the development and the release analysis, holds a release to the tests of the purposes and names the coverage as a floor only")
     void theContributorRulesStateTheSameRequirements() {

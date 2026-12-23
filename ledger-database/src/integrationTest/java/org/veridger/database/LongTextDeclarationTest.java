@@ -11,6 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.support.ReportingDataSource;
 import org.veridger.domain.error.InfrastructureCode;
@@ -20,6 +21,7 @@ import org.veridger.domain.error.InfrastructureException;
  * RUN-001, RUN-002: the declaration that the placeholder {@code ${long_text}} of the schema files stands for is {@link SqlBuilder}'s.
  * No database here. The declaration of the test PostgreSQL that holds 40000 characters is RUN-004, in {@code SchemaMigratorTest}.
  */
+@VeridgerKind("INT")
 class LongTextDeclarationTest {
 
     private static SqlBuilder reporting(String product) throws SQLException {

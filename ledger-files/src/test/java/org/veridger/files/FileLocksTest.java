@@ -24,8 +24,10 @@ import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.files.FaultFileSystem;
 
+@VeridgerKind("UNIT")
 class FileLocksTest {
 
     @TempDir

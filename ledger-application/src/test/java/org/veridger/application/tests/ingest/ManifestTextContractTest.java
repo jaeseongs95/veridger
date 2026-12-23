@@ -12,6 +12,7 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.ingest.TestRecord.Header;
 import org.veridger.application.tests.ingest.TestRecord.ResultLine;
 import org.veridger.domain.rule.TestCaseResult;
@@ -25,6 +26,7 @@ import tools.jackson.databind.node.ObjectNode;
  * The server reads a manifest as the shared contract vectors say, the ones every producer of a manifest is held to: what a
  * producer writes is read here as it was meant, and what a producer refuses is not accepted here.
  */
+@VeridgerKind("UNIT")
 class ManifestTextContractTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();

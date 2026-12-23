@@ -11,12 +11,14 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 
 /** DOM-032: the number of rows a caller asks for. */
+@VeridgerKind("UNIT")
 class MaxRowsTest {
 
     private static ValidationIssue onlyIssue(Throwable failure) {
@@ -28,7 +30,7 @@ class MaxRowsTest {
 
     @DisplayName("DOM-032: max rows")
     @Test
-    @VeridgerCase(testRef = "org.veridger.domain.ValuesTest.dom032_maxRows()")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2230")
     void dom032_maxRows() {
         assertThat(MaxRows.of(1).value()).isEqualTo(1);
         assertThat(MaxRows.of(1000).value()).isEqualTo(1000);

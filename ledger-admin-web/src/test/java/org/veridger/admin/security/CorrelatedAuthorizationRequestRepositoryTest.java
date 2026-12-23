@@ -35,8 +35,10 @@ import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequest
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
 import org.springframework.security.oauth2.core.endpoint.PkceParameterNames;
+import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.json.JsonMapper;
 
+@VeridgerKind("UNIT")
 class CorrelatedAuthorizationRequestRepositoryTest {
 
     private static final Instant START = Instant.parse("2026-12-16T12:00:00Z");

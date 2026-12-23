@@ -21,6 +21,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantScreens;
 import org.veridger.application.admin.SessionAliasService;
 import org.veridger.application.admin.SessionListSort;
@@ -39,8 +41,10 @@ import org.veridger.domain.rule.HistoryEntity;
  * {@link GrantsController} form/filter helpers, {@link SessionNames}, {@link Links}, and
  * {@link ConsoleDatabaseConfiguration}.
  */
+@VeridgerKind("INT")
 class ConsoleFilterLinksAndSessionTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7946")
     @Test
     @DisplayName("Session author input resolves, splits, and extracts host and session parts across all boundary forms")
     void sessionAuthorInputCoversAllSplitResolveAndPartBranches() {
@@ -89,6 +93,7 @@ class ConsoleFilterLinksAndSessionTest {
         assertThat(SessionAuthorInput.hostPart("codex:s1:extra")).isEqualTo("codex");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7947")
     @Test
     @DisplayName("List date filter translates ranges, time zones, sort columns, validation errors, and sort links")
     void listDateFilterQueryValidationAndModelPopulation() {
@@ -209,6 +214,7 @@ class ConsoleFilterLinksAndSessionTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0006")
     @Test
     @DisplayName("Grants controller form split and filter helpers handle blank values, custom hosts, and comma-separated scopes")
     void grantsControllerFormAndFilterEdgeBranches() {
@@ -306,6 +312,7 @@ class ConsoleFilterLinksAndSessionTest {
                 .isEqualTo(3);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7948")
     @Test
     @DisplayName("Links formats HTTP checks, item pages, history item hrefs, attention drilldowns, and filtered links")
     void linksCoversAllEntityAttentionAndFilterBranches() {
@@ -405,6 +412,7 @@ class ConsoleFilterLinksAndSessionTest {
         assertThat(links.projectHref("/tasks", "  ")).isEqualTo("/tasks");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0007")
     @Test
     @DisplayName("Console database configuration can be instantiated and fails context startup without a registered driver")
     void consoleDatabaseConfigurationFailsStartupWithoutRegisteredDriver() {

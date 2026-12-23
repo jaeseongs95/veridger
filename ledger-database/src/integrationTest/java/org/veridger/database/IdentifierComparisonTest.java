@@ -9,6 +9,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.schema.IdentifierComparison;
 import org.veridger.database.schema.SchemaProperties;
@@ -20,6 +21,7 @@ import org.veridger.domain.error.InfrastructureException;
 import org.veridger.testing.database.TestSchemaServices;
 
 /** A database whose text columns ignore case or accents is refused when it is connected: identifiers must compare exactly. */
+@VeridgerKind("INT")
 @DatabaseTest
 class IdentifierComparisonTest {
 

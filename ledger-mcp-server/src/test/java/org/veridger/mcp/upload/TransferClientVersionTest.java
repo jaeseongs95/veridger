@@ -16,10 +16,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.attestation.ProductVersion;
 
 /** CMP-09: the file transfers serve a client of the major version of the server only. */
+@VeridgerKind("UNIT")
 class TransferClientVersionTest {
 
     private static final ProductVersion SERVER = new ProductVersion(15, 2, 3);
@@ -32,6 +35,7 @@ class TransferClientVersionTest {
         return refusal;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6779")
     @Test
     @DisplayName("CMP-09 no header is a client before 15.0.0, a header that is no version is shown as a dash, another major version is named; all are refused with the major version of the server")
     void otherClientsAreRefused() {
@@ -45,6 +49,7 @@ class TransferClientVersionTest {
         assertThat(refused("16.0.0").getStackTrace()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6780")
     @Test
     @DisplayName("CMP-09 a client of the major version of the server passes, whatever its minor and patch versions; the public check compares with the version of the build")
     void theSameMajorPasses() {
@@ -58,6 +63,7 @@ class TransferClientVersionTest {
                 .serverMajor()).isEqualTo(ProductVersion.current().major());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6781")
     @Test
     @DisplayName("CMP-09 the download checks the version after the ticket and before the file is looked up or sent")
     void theDownloadRefusesBeforeTheFile() {

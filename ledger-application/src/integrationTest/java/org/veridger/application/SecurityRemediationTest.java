@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.GrantService.RevokeCommand;
@@ -36,9 +38,11 @@ import org.veridger.testing.TestOwners;
  * APP-05 (unsigned uploadId lookup still requires a live grant for the upload owner),
  * and MCP-06 (reserved owner identity {@code user:owner} / {@code user:*} rejected by attestation & grant APIs).
  */
+@VeridgerKind("INT")
 @AttachmentContext
 class SecurityRemediationTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8707")
     @Test
     @DisplayName("SEC-APP-01: editor, owner, and resolver of a merged source issue are all blocked from verifying the root issue (SAME_SESSION)")
     void app01_mergedSourceContributorsCannotVerifyRoot(Scenario s) {
@@ -87,6 +91,7 @@ class SecurityRemediationTest {
         assertThat(s.issue(root.id()).status().name()).isEqualTo("VERIFIED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8708")
     @Test
     @DisplayName("SEC-MCP-07: user:owner and user:* are rejected by the attestation verifier and GrantService")
     void mcp06_reservedOwnerIdentityIsRejectedForSessionsAndGrants(Scenario s) {
@@ -100,6 +105,7 @@ class SecurityRemediationTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8709")
     @Test
     @DisplayName("SEC-APP-05: unsigned uploadStatus is refused with SESSION_NOT_GRANTED once the upload owner's grant is revoked")
     void app05_unsignedUploadStatusRequiresLiveOwnerGrant(Scenario s) {
