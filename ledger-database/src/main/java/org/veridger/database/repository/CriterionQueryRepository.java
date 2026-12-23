@@ -44,9 +44,12 @@ public class CriterionQueryRepository {
         public static final Filter NONE = new Filter(null, null, Boolean.FALSE);
     }
 
-    /** Columns shown in a milestone criterion list; the milestone by its current name and its id. */
+    /**
+     * Columns shown in a milestone criterion list; the milestone by its current name and its id. The text is null when the
+     * criterion was saved with an empty one.
+     */
     public record CriterionSummary(CriterionId id, @Nullable String milestone, String milestoneId,
-            @Nullable String goalLabel, @Nullable String code, String criterionText, CriterionState state,
+            @Nullable String goalLabel, @Nullable String code, @Nullable String criterionText, CriterionState state,
             long version, @Nullable Instant createdAt, @Nullable Instant updatedAt) {
     }
 

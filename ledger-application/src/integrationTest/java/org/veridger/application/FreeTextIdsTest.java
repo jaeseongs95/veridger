@@ -18,6 +18,8 @@ import org.veridger.application.history.Snapshot;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.HistoryService.HistoryQuery;
+import org.veridger.application.read.ListService;
+import org.veridger.application.read.ListService.CriteriaQuery;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Parallel;
@@ -229,6 +231,9 @@ class FreeTextIdsTest {
         DetailService.IssueDetail detail = s.bean(DetailService.class).issue(issue.id());
         assertThat(detail.symptom()).isEmpty();
         assertThat(detail.rootCause()).isEmpty();
+        assertThat(s.bean(DetailService.class).criterion(criterion.id()).criterionText()).isEmpty();
+        assertThat(s.bean(ListService.class).criteria(new CriteriaQuery(s.projectId(), null, null, null, null)).items())
+                .extracting(ListService.CriterionItem::criterionText).containsExactly("");
     }
 
     @Test
